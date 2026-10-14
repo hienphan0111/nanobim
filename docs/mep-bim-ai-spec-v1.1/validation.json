@@ -1,0 +1,28 @@
+{
+  "status": "PASS",
+  "counts": {
+    "requirements": 75,
+    "tasks": 58,
+    "acceptanceGroups": 75,
+    "traceRows": 75
+  },
+  "unchangedBaselineRequirements": 73,
+  "unmappedSupportTasks": [
+    "T-004",
+    "T-005",
+    "T-006",
+    "T-027",
+    "T-037",
+    "T-044"
+  ],
+  "checked": [
+    "REQ/AT/task registries and references",
+    "One-to-one REQ/AT traceability",
+    "73 original requirement rows unchanged",
+    "Task dependencies defined and acyclic",
+    "Local Markdown links",
+    "Markdown table columns and code fences",
+    "Unicode replacement character check"
+  ],
+  "issues": []
+}

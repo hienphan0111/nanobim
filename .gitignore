@@ -1,0 +1,154 @@
+# ==============================================================================
+# NanoBIM - .gitignore
+# Hỗ trợ Revit Add-in (.NET/C#), Python AI Agents, Node.js/Web UI & CAD/BIM Data
+# ==============================================================================
+
+# --- Autodesk Revit & CAD Artifacts ---
+# Revit Journal files
+journal.*.txt
+Revit.exe.*
+Revit*.log
+*.slog
+
+# Revit Backup Files (e.g. Project.0001.rvt, Family.0001.rfa)
+*.*.????.rvt
+*.*.????.rfa
+*.*.????.rte
+
+# AutoCAD temp & lock files
+*.dwl
+*.dwl2
+*.bak
+*.ac$
+*.dcl
+
+# --- .NET / C# / Visual Studio / JetBrains Rider ---
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Bb]uild/
+[Bb]uilds/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.pidb
+*.booproj
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.DotSettings.user
+_ReSharper*/
+
+# NuGet Packages & Cache
+*.nupkg
+packages/
+project.lock.json
+project.assets.json
+*.nuget.props
+*.nuget.targets
+
+# --- Python / AI Agent / RAG ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environments
+.venv/
+venv/
+ENV/
+env/
+env.bak/
+venv.bak/
+
+# Pytest / Coverage / Mypy
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Local Vector Stores & Databases
+*.db
+*.sqlite
+*.sqlite3
+chroma_data/
+chromadb/
+faiss_index/
+
+# --- Node.js / Web Prototype / Frontend ---
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+.pnpm-store/
+dist-ssr/
+*.local
+
+# --- Environment Variables & Sensitive Credentials ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.pfx
+secrets/
+credentials.json
+token.json
+
+# --- Operating System & Editor Files ---
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+desktop.ini
+$RECYCLE.BIN/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# VS Code (giữ cấu hình chung nếu có, bỏ qua trạng thái cá nhân)
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+*.code-workspace
+
+# Temporary & Log files
+*.log
+tmp/
+temp/
+scratch/

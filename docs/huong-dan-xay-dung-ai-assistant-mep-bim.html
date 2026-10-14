@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Cẩm nang xây dựng AI Assistant cho thiết kế cơ điện và BIM trên Revit: kiến trúc, dữ liệu, Add-in, công cụ, Agent, MCP và lộ trình phát triển.">
+<meta name="color-scheme" content="light">
+<title>Hướng dẫn xây dựng AI Assistant cho MEP & BIM trên Revit</title>
+<style>
+:root{--ink:#18364b;--text:#293e4c;--muted:#607483;--teal:#006d66;--teal-soft:#e7f3ef;--line:#dce5e8;--paper:#fff;--bg:#f3f6f6;--amber:#93600d;--amber-soft:#fff6e4;--nav:276px}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:16px;line-height:1.78}a{color:var(--teal);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}button,input{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid #1a9187;outline-offset:4px}::selection{background:#c8e7dc}.skip{position:fixed;top:-100px;left:20px;z-index:10;padding:10px 16px;background:white}.skip:focus{top:16px}.layout{max-width:1430px;margin:auto;display:grid;grid-template-columns:var(--nav) minmax(0,1fr);gap:46px;padding:38px 42px 70px}.sidebar{position:sticky;top:26px;align-self:start;max-height:calc(100vh - 52px);overflow:auto;padding:0 14px 16px 0;scrollbar-width:thin}.brand{font-size:12px;letter-spacing:.16em;font-weight:750;color:var(--teal);margin:0 0 17px}.nav-intro{font-size:14px;color:var(--muted);margin:0 0 22px}.toc{border-top:1px solid var(--line)}.toc summary{padding:15px 0;font-size:13px;font-weight:750;letter-spacing:.05em;cursor:pointer;color:var(--ink)}.toc ol{margin:0;padding:0;list-style:none;counter-reset:none}.toc li{margin:2px 0}.toc a{display:flex;gap:11px;padding:8px 10px;text-decoration:none;font-size:13px;line-height:1.45;border-radius:7px;border-left:3px solid transparent;color:#425c6c}.toc a span{flex:0 0 23px;color:#7a8d98;font-variant-numeric:tabular-nums;font-size:12px;padding-top:1px}.toc a:hover{background:#e6eeef}.toc a[aria-current="location"]{background:var(--teal-soft);border-left-color:var(--teal);color:#005e57;font-weight:650}.sidebar-footer{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:15px;margin-top:18px}.sidebar-footer a{display:inline-block;margin-top:8px}.content{min-width:0;max-width:985px}.hero{padding:13px 0 33px;border-bottom:1px solid var(--line);margin-bottom:25px}.eyebrow{color:var(--teal);font-size:12px;letter-spacing:.16em;font-weight:750;margin:0 0 18px}.hero h1{font-size:clamp(30px,3.45vw,48px);letter-spacing:-.045em;line-height:1.2;margin:0 0 23px;color:var(--ink);max-width:850px}.hero h1 span{color:var(--teal)}.lead{font-size:19px;line-height:1.7;max-width:800px;color:#466071;margin:0 0 19px}.meta{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:12px;color:var(--muted)}.reader-tools{display:none;position:relative;padding:18px 0 22px;gap:10px;align-items:end;flex-wrap:wrap}.js .reader-tools{display:flex}.search-wrap{flex:1;min-width:220px}.search-wrap label{display:block;font-size:12px;font-weight:700;color:var(--ink);margin-bottom:5px}.search-wrap input{width:100%;height:45px;border:1px solid #bed0d3;border-radius:8px;background:white;padding:8px 13px;color:var(--text);font-size:15px}.button{display:inline-flex;justify-content:center;align-items:center;min-height:45px;padding:8px 15px;border:1px solid #bed0d3;border-radius:8px;background:white;color:var(--ink);font-size:14px;text-decoration:none;white-space:nowrap}.button:hover{background:var(--teal-soft)}#search-status{width:100%;font-size:13px;min-height:21px;color:var(--muted);margin:0}.section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:32px 35px;margin:0 0 22px;scroll-margin-top:22px}.section[hidden],.toc li[hidden]{display:none}.section-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:22px}.section-num{font-size:13px;font-weight:750;color:var(--teal);background:var(--teal-soft);padding:4px 8px;border-radius:6px;line-height:1.6;flex-shrink:0;margin-top:3px}.section h2{margin:0;font-size:26px;letter-spacing:-.025em;line-height:1.35;color:var(--ink)}.section h3{font-size:19px;line-height:1.45;color:var(--ink);margin:31px 0 12px;letter-spacing:-.01em}.section h4{font-size:16px;color:var(--ink);margin:22px 0 8px}.section p{margin:0 0 16px}.section ul,.section ol{padding-left:23px;margin:13px 0 20px}.section li{margin:7px 0;padding-left:3px}.section> :last-child{margin-bottom:0}strong{color:var(--ink);font-weight:700}.callout{background:var(--teal-soft);border-left:3px solid var(--teal);padding:17px 20px;margin:22px 0;color:#234d47;border-radius:0 8px 8px 0}.callout p:last-child{margin-bottom:0}.callout.warning{background:var(--amber-soft);border-left-color:#c9973f;color:#77541e}.callout strong{color:inherit}.table-wrap{max-width:100%;overflow-x:auto;margin:20px 0 24px;border:1px solid var(--line);border-radius:8px}table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.65;background:white}th{background:#f0f5f5;font-weight:700;color:var(--ink);text-align:left;vertical-align:top;padding:13px 14px;border-bottom:1px solid var(--line)}td{padding:13px 14px;vertical-align:top;border-bottom:1px solid #e6eded}tr:last-child td{border-bottom:0}td:first-child{font-weight:600;color:var(--ink)}table.wide{min-width:650px}.diagram{margin:25px 0 21px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden}.diagram-scroll{overflow:auto;padding:16px 9px 5px}.diagram svg{display:block;width:100%;min-width:650px;height:auto;font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif}.diagram figcaption{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding:11px 16px;background:#f7fafb}.fig-note{font-size:12px;color:var(--muted);margin-top:-10px!important}.source-ref{font-size:11px;vertical-align:super;line-height:0;white-space:nowrap;margin-left:3px;text-decoration:none;font-weight:650}.refs{font-size:14px}.refs li{padding:9px 0 12px 3px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.refs small{display:block;color:var(--muted);margin-top:3px}.back-link{font-size:12px;text-decoration:none;float:right;white-space:nowrap;margin-top:10px}.term{font-weight:700;color:var(--ink)}.checklist li::marker{color:var(--teal)}.empty{display:none;padding:35px;background:white;border:1px solid var(--line);border-radius:12px}.empty.is-visible{display:block}.doc-footer{padding:12px 0 0;font-size:12px;color:var(--muted);text-align:center}.no-js-note{font-size:13px;background:var(--amber-soft);padding:13px 16px;border-radius:8px}.reading-line{position:fixed;left:0;top:0;height:3px;width:0;background:var(--teal);z-index:5}.print-toc{display:none}
+@media(min-width:1500px){.layout{gap:60px;padding-inline:46px}}
+@media(max-width:1100px){.layout{grid-template-columns:230px minmax(0,1fr);padding:28px 24px;gap:24px}.section{padding:26px}.toc a{font-size:12px}.section h2{font-size:24px}}
+@media(max-width:820px){html{scroll-padding-top:12px}.layout{display:block;padding:20px 16px 40px}.sidebar{position:static;max-height:none;overflow:visible;padding:0;margin-bottom:21px}.brand{margin-bottom:8px}.nav-intro{display:none}.toc{border-bottom:1px solid var(--line)}.toc ol{display:grid;grid-template-columns:1fr 1fr;gap:2px 9px;padding-bottom:12px}.toc a{font-size:13px}.sidebar-footer{display:none}.hero{padding-top:6px}.hero h1{font-size:35px}.lead{font-size:17px}.section{padding:25px 22px}.section h2{font-size:24px}.diagram-scroll{padding:8px}.reader-tools{padding-top:3px}}
+@media(max-width:480px){body{font-size:15px}.layout{padding:17px 12px 32px}.hero h1{font-size:31px}.hero{padding-bottom:24px}.section{padding:23px 17px;border-radius:10px}.section h2{font-size:23px}.section h3{font-size:18px}.section-head{gap:11px}.section-num{font-size:12px}.toc ol{grid-template-columns:1fr}.reader-tools{gap:8px}.search-wrap{flex-basis:100%}.button{flex:1}.table-wrap table{min-width:570px}.callout{padding:14px 15px}th,td{padding:11px 12px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{@page{size:A4;margin:17mm 15mm}html{scroll-behavior:auto}body{background:white;font-size:10pt;line-height:1.55;color:#233744}.layout{display:block;padding:0;max-width:none}.sidebar,.reader-tools,.reading-line,.back-link,.skip,.empty,.no-js-note{display:none!important}.content{max-width:none}.hero{margin-bottom:16px;padding:0 0 15px}.hero h1{font-size:27pt}.lead{font-size:12pt}.meta{font-size:9pt}.section,.section[hidden]{display:block!important;border:0;border-top:1px solid #ccd7dd;border-radius:0;margin:0;padding:20px 0;break-inside:auto}.section h2{font-size:19pt}.section h3{font-size:13pt;break-after:avoid}.section-head{break-after:avoid}.section-num{font-size:10pt}.table-wrap{overflow:visible;border-radius:0}table,table.wide,.table-wrap table{min-width:0;font-size:9pt}thead{display:table-header-group}tr{break-inside:avoid}th,td{padding:8px}figure,.callout{break-inside:avoid}.diagram-scroll{overflow:visible;padding:7px}.diagram svg{min-width:0;max-height:215mm}.diagram figcaption{font-size:8pt}.fig-note{display:none}.refs{font-size:9pt}a{color:inherit;text-decoration:none}.print-toc{display:block;margin:20px 0;break-after:page}.print-toc ol{columns:2;column-gap:25px;font-size:10pt;padding-left:20px}.print-toc li{break-inside:avoid;margin:6px 0}.doc-footer{font-size:8pt}.section p{orphans:3;widows:3}}
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">Đi thẳng đến nội dung</a>
+<div class="reading-line" aria-hidden="true"></div>
+<div class="layout">
+<aside class="sidebar" aria-label="Điều hướng tài liệu">
+<p class="brand">MEP / BIM · AI ASSISTANT</p>
+<p class="nav-intro">Cẩm nang nền tảng cho người quản lý BIM và kỹ sư thiết kế cơ điện.</p>
+<details class="toc" open>
+<summary>MỤC LỤC TRA CỨU</summary>
+<nav aria-label="Mục lục"><ol>
+<li><a href="#muc-01"><span>01</span>Mục tiêu và định hướng</a></li>
+<li><a href="#muc-02"><span>02</span>Các khái niệm nền tảng</a></li>
+<li><a href="#muc-03"><span>03</span>Kiến trúc tổng thể</a></li>
+<li><a href="#muc-04"><span>04</span>Add-in, Agent và lõi nghiệp vụ</a></li>
+<li><a href="#muc-05"><span>05</span>Nền tảng dữ liệu kỹ thuật</a></li>
+<li><a href="#muc-06"><span>06</span>Thực thi và triển khai Revit</a></li>
+<li><a href="#muc-07"><span>07</span>Kho kiến thức và cách AI học</a></li>
+<li><a href="#muc-08"><span>08</span>Hai quy trình công việc</a></li>
+<li><a href="#muc-09"><span>09</span>Phân tích CAD và quản lý Family</a></li>
+<li><a href="#muc-10"><span>10</span>MCP và đặc tả công cụ</a></li>
+<li><a href="#muc-11"><span>11</span>Kiểm tra chất lượng</a></li>
+<li><a href="#muc-12"><span>12</span>Lộ trình và phiên bản đầu tiên</a></li>
+<li><a href="#muc-13"><span>13</span>Kiến thức cần học</a></li>
+<li><a href="#muc-14"><span>14</span>Thương mại hóa sản phẩm</a></li>
+<li><a href="#muc-15"><span>15</span>Chuẩn bị dự án thí điểm</a></li>
+<li><a href="#muc-16"><span>16</span>Nguồn tham khảo</a></li>
+</ol></nav>
+</details>
+<div class="sidebar-footer">16 mục · 5 sơ đồ · Có thể đọc ngoại tuyến<br><a href="#top">↑ Về đầu tài liệu</a></div>
+</aside>
+<main class="content" id="main">
+<header class="hero">
+<p class="eyebrow">CẨM NANG KIẾN TRÚC & LỘ TRÌNH PHÁT TRIỂN</p>
+<h1>Xây dựng AI Assistant<br>cho <span>MEP & BIM</span> trên Revit</h1>
+<p class="lead">Từ công cụ phục vụ công việc hằng ngày đến một nền tảng trợ lý kỹ thuật có thể mở rộng và thương mại hóa.</p>
+<div class="meta"><span>Dành cho: BIM Manager & kỹ sư cơ điện</span><span>Ngày biên soạn: 11/10/2026</span><span>Phiên bản tài liệu: 1.0</span></div>
+</header>
+<div class="reader-tools" role="search" aria-label="Tìm trong tài liệu">
+<div class="search-wrap"><label for="search">TÌM THEO NỘI DUNG HOẶC THUẬT NGỮ</label><input id="search" type="search" placeholder="Ví dụ: family, cao độ, kho kiến thức, MCP…" autocomplete="off" aria-controls="article"></div>
+<button class="button" id="clear-search" type="button">Xóa tìm kiếm</button>
+<button class="button" id="print" type="button">In / Lưu PDF</button>
+<p id="search-status" role="status" aria-live="polite">Tìm kiếm không phân biệt dấu. Chọn một mục trong mục lục để chuyển nhanh.</p>
+</div>
+<noscript><p class="no-js-note">Bạn vẫn có thể đọc toàn bộ tài liệu và dùng mục lục. Bật JavaScript để sử dụng bộ lọc tìm kiếm; hoặc nhấn Ctrl+F để tìm trong trang.</p></noscript>
+<div class="print-toc"><h2>Mục lục</h2><ol id="print-list"></ol></div>
+<div id="empty" class="empty" role="status">Không tìm thấy mục phù hợp. Hãy dùng từ khóa ngắn hơn hoặc xóa tìm kiếm.</div>
+<article id="article">
+<section id="muc-01" class="section" aria-labelledby="h-01">
+<div class="section-head"><span class="section-num">01</span><h2 id="h-01">Mục tiêu và định hướng xây dựng</h2></div>
+<p>Với hai nhóm công việc đang thực hiện, hướng phù hợp là xây dựng <strong>một nền tảng trợ lý kỹ thuật MEP/BIM, trong đó AI điều phối công việc, các công cụ thực hiện thao tác kỹ thuật, và kho kiến thức cung cấp phương pháp cùng căn cứ thiết kế.</strong></p>
+<p>Kiến trúc này phục vụ mục tiêu vừa sử dụng ngay, vừa phát triển thành sản phẩm. Mỗi công cụ mới có thể dùng độc lập trong Revit, sau đó được đưa vào những quy trình tự động lớn hơn.</p>
+<h3>1.1. Hai nhóm công việc cần hỗ trợ</h3>
+<div class="table-wrap"><table><thead><tr><th>Nhóm công việc</th><th>Chuỗi hoạt động</th><th>Điểm quyết định chính</th></tr></thead><tbody>
+<tr><td>Tư vấn thiết kế cơ điện</td><td>Nhận CAD kiến trúc → thống kê công năng → đề xuất giải pháp → tính toán → lập mô hình/bản vẽ → thống kê khối lượng.</td><td>Chốt cơ sở thiết kế, giả thiết, phương pháp tính và lựa chọn phương án.</td></tr>
+<tr><td>Dựng BIM từ thiết kế có sẵn</td><td>Nhận CAD MEP → thiết lập dự án → chuẩn bị family → dựng model → gán thông tin → kiểm tra → xuất khối lượng.</td><td>Bảo đảm đúng hồ sơ nguồn; làm rõ thông tin thiếu hoặc mâu thuẫn.</td></tr>
+</tbody></table></div>
+<h3>1.2. Giả định triển khai ban đầu</h3>
+<p>Giai đoạn đầu phục vụ người quản lý BIM và một nhóm nhỏ, làm việc trên Revit desktop. Nên chọn một phiên bản Revit mục tiêu và một phạm vi nghiệp vụ cụ thể để kiểm chứng. Khi thương mại hóa, mở rộng các thành phần vận hành nhưng giữ phần lõi nghiệp vụ đã được kiểm định.</p>
+<div class="callout"><strong>Nguyên tắc phát triển:</strong> xây công cụ hữu ích cho công việc thật, chuẩn hóa cách sử dụng và nghiệm thu, rồi ghép thành quy trình có AI hỗ trợ.</div>
+<a class="back-link" href="#top">↑ Mục lục</a>
+</section>
+
+<section id="muc-02" class="section" aria-labelledby="h-02">
+<div class="section-head"><span class="section-num">02</span><h2 id="h-02">Các khái niệm nền tảng</h2></div>
+<p>Add-in, AI agent, MCP và RAG mô tả các bộ phận khác nhau. Hiểu ranh giới giữa chúng giúp phân chia trách nhiệm khi xây dựng phần mềm.</p>
+<div class="table-wrap"><table class="wide"><thead><tr><th>Thành phần</th><th>Vai trò trong công việc</th><th>Ví dụ</th></tr></thead><tbody>
+<tr><td>Revit Add-in</td><td>Ứng dụng được cài vào Revit, cung cấp giao diện và khả năng thao tác mô hình.</td><td>Bảng điều khiển trợ lý, nút kiểm tra thông tin, bảng xem trước thay đổi.</td></tr>
+<tr><td>Revit API</td><td>Giao diện lập trình do Autodesk cung cấp để đọc và sửa dữ liệu Revit.</td><td>Đọc thiết bị, tạo ống, gán parameter, tạo view.</td></tr>
+<tr><td>Tool — công cụ</td><td>Chức năng có đầu vào, đầu ra và phạm vi rõ ràng.</td><td>Thống kê thiết bị theo tầng; kiểm tra parameter bắt buộc.</td></tr>
+<tr><td>Workflow — quy trình</td><td>Trình tự các bước, điều kiện và điểm kiểm tra của một công việc.</td><td>Nhận CAD → kiểm tra → ánh xạ → xem trước → dựng mô hình → nghiệm thu.</td></tr>
+<tr><td>LLM — mô hình ngôn ngữ</td><td>Hiểu yêu cầu, diễn giải tài liệu, đề xuất cách xử lý.</td><td>Hiểu yêu cầu “kiểm tra thiết bị tầng 3 chưa có mã hệ thống”.</td></tr>
+<tr><td>AI agent</td><td>Sử dụng LLM để chọn và gọi công cụ, theo dõi kết quả và xử lý bước tiếp theo.</td><td>Tìm thiết bị thiếu dữ liệu, tra quy tắc đặt mã, đề xuất bảng bổ sung.</td></tr>
+<tr><td>RAG</td><td>Tìm tài liệu liên quan và cung cấp cho AI khi trả lời.</td><td>Tra hướng dẫn nội bộ và dẫn đúng trang hoặc thời điểm trong video.</td></tr>
+<tr><td>MCP</td><td>Giao thức để ứng dụng AI tiếp cận công cụ và dữ liệu theo cách thống nhất.</td><td>Công bố công cụ kiểm tra mô hình để nhiều ứng dụng AI có thể gọi.</td></tr>
+</tbody></table></div>
+<p>Một <strong>tool</strong> có thể chạy bằng nút bấm mà không cần AI. Một <strong>workflow</strong> có thể hoạt động theo trình tự cố định. <strong>Agent</strong> hữu ích ở những đoạn cần hiểu yêu cầu, lựa chọn công cụ hoặc xử lý thông tin chưa hoàn toàn có cấu trúc.</p>
+<p>Ranh giới này cho phép phát triển từng phần mà không phải chờ toàn bộ hệ thống hoàn thiện.</p>
+</section>
+
+<section id="muc-03" class="section" aria-labelledby="h-03">
+<div class="section-head"><span class="section-num">03</span><h2 id="h-03">Kiến trúc tổng thể</h2></div>
+<p>Hệ thống cần phân định rõ <strong>giao diện, điều phối, nghiệp vụ và dữ liệu</strong>. Sơ đồ dưới đây thể hiện quan hệ chức năng; các khối chưa nhất thiết là những máy chủ hoặc ứng dụng riêng biệt.</p>
+<figure class="diagram"><div class="diagram-scroll" tabindex="0" aria-label="Sơ đồ kiến trúc tổng thể; có thể cuộn ngang"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 680" role="img" aria-labelledby="kien-truc-tong-the-title kien-truc-tong-the-desc"><title id="kien-truc-tong-the-title">kien truc tong the</title><desc id="kien-truc-tong-the-desc">Sơ đồ quan hệ giữa các thành phần. Phần giải thích chi tiết nằm trong mục nội dung tương ứng.</desc><defs><marker id="kien-truc-tong-the-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#718499"/></marker></defs><path d="M400 65 V95" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)"/><path d="M400 145 V185" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)"/><path d="M285 217 H225" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)" marker-start="url(#kien-truc-tong-the-arrow)"/><path d="M515 217 H575" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)" marker-start="url(#kien-truc-tong-the-arrow)"/><path d="M670 185 V145" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)" marker-start="url(#kien-truc-tong-the-arrow)"/><path d="M335 249 V277 H130 V305" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)" marker-start="url(#kien-truc-tong-the-arrow)"/><path d="M400 249 V305" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)"/><path d="M400 369 V400 H100 V435" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)"/><path d="M400 400 H300 V435" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)"/><path d="M400 400 H500 V435" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)"/><path d="M400 400 H700 V435" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)"/><path d="M100 495 V580" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)" marker-start="url(#kien-truc-tong-the-arrow)"/><path d="M300 495 V580" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)"/><path d="M500 495 V540 H350 V580" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)" marker-start="url(#kien-truc-tong-the-arrow)"/><path d="M700 495 V553 H370 V580" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)" marker-start="url(#kien-truc-tong-the-arrow)"/><path d="M500 540 H595 V580" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#kien-truc-tong-the-arrow)" marker-start="url(#kien-truc-tong-the-arrow)"/><rect x="285" y="15" width="230" height="50" rx="9" fill="#193b50" stroke="#193b50"/><text x="400.0" y="45.0" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="500">Kỹ sư / BIM Manager</text><rect x="285" y="95" width="230" height="50" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="400.0" y="125.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Giao diện trong Revit</text><rect x="285" y="185" width="230" height="64" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="400.0" y="212.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Điều phối công việc</text><text x="400.0" y="232.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Workflow và Agent</text><rect x="35" y="185" width="190" height="64" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="130.0" y="212.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Mô hình AI</text><text x="130.0" y="232.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Hiểu và đề xuất</text><rect x="575" y="185" width="190" height="64" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="670.0" y="222.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Tra cứu kiến thức</text><rect x="575" y="95" width="190" height="50" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="670.0" y="125.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Kho kiến thức đã duyệt</text><rect x="35" y="305" width="190" height="64" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="130.0" y="332.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Dữ liệu dự án</text><text x="130.0" y="352.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Trạng thái và lịch sử</text><rect x="285" y="305" width="230" height="64" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="400.0" y="332.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Danh mục công cụ</text><text x="400.0" y="352.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Quyền và đầu vào</text><rect x="15" y="435" width="170" height="60" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="100.0" y="460.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Tính toán</text><text x="100.0" y="480.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">kỹ thuật</text><rect x="215" y="435" width="170" height="60" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="300.0" y="460.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Phân tích</text><text x="300.0" y="480.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">CAD</text><rect x="415" y="435" width="170" height="60" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="500.0" y="460.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Thao tác</text><text x="500.0" y="480.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Revit</text><rect x="615" y="435" width="170" height="60" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="700.0" y="460.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Kiểm tra</text><text x="700.0" y="480.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">chất lượng</text><rect x="20" y="580" width="370" height="64" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="205.0" y="607.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Dữ liệu kỹ thuật chuẩn hóa</text><text x="205.0" y="627.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Thông số • đơn vị • nguồn • phiên bản</text><rect x="440" y="580" width="310" height="64" rx="9" fill="#193b50" stroke="#193b50"/><text x="595.0" y="607.0" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="500">Mô hình Revit</text><text x="595.0" y="627.0" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="500">Hình học • thông tin • kết nối</text></svg></div><figcaption>Sơ đồ 1. Kiến trúc chức năng: từ yêu cầu kỹ sư đến công cụ, dữ liệu và mô hình.</figcaption></figure>
+<p class="fig-note">Trên màn hình nhỏ, kéo ngang để xem trọn sơ đồ.</p>
+<div class="callout"><strong>Nguyên tắc xuyên suốt:</strong> AI có thể đề xuất hành động; phần mềm phải kiểm tra hành động đó trước khi thực hiện.</div>
+<p>Ví dụ, khi AI đề xuất đổi đường kính một tuyến ống, hệ thống phải xác định được tuyến nào, kích thước nào được phép, căn cứ thay đổi, các phần tử bị ảnh hưởng và cách kiểm tra kết quả.</p>
+<div class="table-wrap"><table><thead><tr><th>Khối chức năng</th><th>Trách nhiệm chính</th><th>Đầu ra điển hình</th></tr></thead><tbody>
+<tr><td>Giao diện trong Revit</td><td>Nhận yêu cầu, xác định phạm vi, trình bày kết quả và phương án.</td><td>Yêu cầu gắn với dự án và tập phần tử.</td></tr>
+<tr><td>Workflow và Agent</td><td>Giữ mục tiêu, trạng thái, các bước và điểm cần quyết định.</td><td>Kế hoạch xử lý và yêu cầu gọi công cụ.</td></tr>
+<tr><td>Danh mục công cụ</td><td>Quản lý khả năng hiện có, quyền truy cập, đầu vào và tác động.</td><td>Lệnh được kiểm tra và chuyển đến đúng bộ thực thi.</td></tr>
+<tr><td>Lõi nghiệp vụ</td><td>Tính toán, phân tích CAD, dựng mô hình và kiểm tra bằng phương pháp đã duyệt.</td><td>Kết quả kỹ thuật có thể kiểm chứng.</td></tr>
+<tr><td>Kho kiến thức</td><td>Cung cấp tài liệu, phương pháp, căn cứ và ví dụ theo đúng phạm vi.</td><td>Nội dung có nguồn tham chiếu và phiên bản.</td></tr>
+<tr><td>Dữ liệu dự án</td><td>Lưu thông tin, trạng thái nhiệm vụ, quyết định và lịch sử.</td><td>Bối cảnh nhất quán cho các công cụ.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="muc-04" class="section" aria-labelledby="h-04">
+<div class="section-head"><span class="section-num">04</span><h2 id="h-04">Add-in, Agent và lõi nghiệp vụ</h2></div>
+<h3>4.1. Add-in: nơi kỹ sư tương tác và kiểm soát</h3>
+<p>Giao diện nên phục vụ cả thao tác bằng nút bấm và yêu cầu bằng ngôn ngữ tự nhiên. Các chức năng đáng có ngay từ đầu:</p>
+<ul>
+<li>Nhận biết dự án, mô hình, view và các phần tử đang được chọn.</li>
+<li>Chọn phạm vi xử lý: phần tử được chọn, một tầng, một hệ thống hoặc toàn mô hình.</li>
+<li>Hiển thị kết quả bằng bảng; chọn một dòng để tìm phần tử tương ứng trong Revit.</li>
+<li>Hiển thị giá trị trước và sau khi thay đổi hàng loạt.</li>
+<li>Hiển thị nguồn tài liệu, giả thiết và các điểm còn thiếu thông tin.</li>
+<li>Theo dõi tiến độ, hủy tác vụ và xem lịch sử thực hiện.</li>
+</ul>
+<p>Kết quả “17 thiết bị thiếu mã hệ thống” cần đi kèm danh sách kiểm tra được trong mô hình. Đoạn hội thoại cần được hỗ trợ bằng các thao tác trực quan phù hợp với công việc BIM.</p>
+<p><strong>C#/.NET là nền tảng phù hợp cho phần Add-in.</strong> Cần chọn phiên bản Revit mục tiêu sớm vì môi trường phát triển và khả năng tương thích có thay đổi; ví dụ, Revit 2025 chuyển sang .NET 8.<a class="source-ref" href="#nguon-1" aria-label="Nguồn 1">[1]</a></p>
+<h3>4.2. Điều phối: giữ mục tiêu và tiến độ</h3>
+<p>Phần điều phối cần trả lời được các câu hỏi:</p>
+<ul>
+<li>Người dùng muốn đạt kết quả gì?</li><li>Đang làm trên dự án và phiên bản tài liệu nào?</li><li>Còn thiếu dữ liệu gì, và công cụ nào được phép sử dụng?</li><li>Bước nào đã hoàn thành, bước nào thất bại?</li><li>Khi nào cần kỹ sư quyết định?</li>
+</ul>
+<p>Nên bắt đầu với <strong>một agent điều phối cùng các workflow rõ ràng</strong>. Khi nghiệp vụ đủ lớn, mới cân nhắc các vai trò chuyên biệt như đọc hồ sơ, tính toán hoặc kiểm tra BIM.</p>
+<p>Số lượng agent không tự bảo đảm chất lượng. Tác vụ quan trọng vẫn cần đầu vào, quy tắc và phép kiểm tra độc lập.</p>
+<h3>4.3. Lõi nghiệp vụ: phương pháp có thể kiểm chứng</h3>
+<div class="table-wrap"><table><thead><tr><th>Nhóm nghiệp vụ</th><th>Nội dung cần xây dựng</th></tr></thead><tbody>
+<tr><td>Thiết lập dự án</td><td>Quy tắc đặt tên, template, level, view, hệ thống và thông tin dự án.</td></tr>
+<tr><td>Tính toán</td><td>Công thức, bảng tra, điều kiện áp dụng, đơn vị và cách làm tròn.</td></tr>
+<tr><td>Dựng mô hình</td><td>Ánh xạ CAD, chọn family, đặt thiết bị, dựng tuyến và nối hệ thống.</td></tr>
+<tr><td>Kiểm tra</td><td>Quy tắc hình học, kết nối, thông tin và thiết kế.</td></tr>
+<tr><td>Hồ sơ</td><td>Bảng thống kê, bản vẽ, thuyết minh và báo cáo.</td></tr>
+<tr><td>Khối lượng</td><td>Phạm vi, cách đo, phân loại, xử lý phần tử liên kết và trùng lặp.</td></tr>
+</tbody></table></div>
+<p>Ví dụ với việc chọn kích thước ống gió: AI hỗ trợ nhận diện dữ liệu thiếu và tìm phương pháp; công cụ tính thực hiện phép tính đã duyệt; công cụ kiểm tra xác nhận điều kiện và giới hạn; kỹ sư xem kết quả, căn cứ rồi quyết định thiết kế.</p>
+<p>Nên giữ lõi nghiệp vụ tương đối độc lập với Revit để kiểm tra bằng dữ liệu mẫu và tái sử dụng trong môi trường khác.</p>
+</section>
+
+<section id="muc-05" class="section" aria-labelledby="h-05">
+<div class="section-head"><span class="section-num">05</span><h2 id="h-05">Nền tảng dữ liệu kỹ thuật chung</h2></div>
+<p>Các công cụ phải dùng chung ý nghĩa của dữ liệu, đơn vị và cách định danh. Nếu mỗi công cụ tự đặt tên và lưu dữ liệu riêng, nền tảng sẽ khó mở rộng.</p>
+<h3>5.1. Từ điển dữ liệu MEP/BIM</h3>
+<div class="table-wrap"><table><thead><tr><th>Đối tượng</th><th>Thông tin cần quản lý</th></tr></thead><tbody>
+<tr><td>Dự án</td><td>Mã, loại công trình, giai đoạn, đơn vị và bộ yêu cầu áp dụng.</td></tr>
+<tr><td>Không gian</td><td>Mã phòng, công năng, tầng, diện tích, chiều cao và nguồn xác định.</td></tr>
+<tr><td>Hệ thống</td><td>Bộ môn, loại hệ thống, phạm vi phục vụ và thông số thiết kế.</td></tr>
+<tr><td>Thiết bị</td><td>Mã, loại, vị trí, thông số, family/type và quan hệ với hệ thống.</td></tr>
+<tr><td>Đoạn tuyến</td><td>Điểm đầu–cuối, kích thước, cao độ, độ dốc, vật liệu và kết nối.</td></tr>
+<tr><td>Kết quả tính</td><td>Đầu vào, phương pháp, phiên bản công thức, kết quả và người duyệt.</td></tr>
+<tr><td>Vấn đề cần xử lý</td><td>Phần tử liên quan, loại lỗi, bằng chứng, mức ảnh hưởng và trạng thái.</td></tr>
+<tr><td>Nguồn tham chiếu</td><td>File, phiên bản, trang, đối tượng CAD hoặc mốc thời gian video.</td></tr>
+</tbody></table></div>
+<p>Một thiết bị cần được truy ngược về bản vẽ nguồn. Một kích thước cần được truy ngược về phép tính hoặc hồ sơ thiết kế đã cung cấp nó.</p>
+<h3>5.2. Ba chi tiết không thể bỏ qua</h3>
+<ul>
+<li><strong>Đơn vị:</strong> giá trị phải đi kèm loại đại lượng và đơn vị. Đơn vị hiển thị trong Revit không đồng nghĩa đơn vị lưu trữ nội bộ; chẳng hạn chiều dài nội bộ dùng feet. Cần chuyển đổi qua cơ chế đơn vị của API.<a class="source-ref" href="#nguon-2" aria-label="Nguồn 2">[2]</a></li>
+<li><strong>Tọa độ:</strong> quản lý phép biến đổi giữa CAD, mô hình chủ, mô hình liên kết và tọa độ dự án.</li>
+<li><strong>Định danh:</strong> lưu quan hệ giữa mã đối tượng nghiệp vụ, tài liệu Revit và phần tử tương ứng; tránh chỉ dựa vào tên hiển thị.</li>
+</ul>
+<h3>5.3. Nguồn dữ liệu chính thức</h3>
+<p>Cần quy định nguồn chính thức cho từng loại thông tin. Ví dụ: vị trí hiện tại lấy từ mô hình Revit; kết quả tính đã duyệt lấy từ hồ sơ tính toán; yêu cầu áp dụng lấy từ bộ căn cứ của dự án. Bản sao dùng để tìm kiếm phải có thông tin về thời điểm cập nhật.</p>
+<div class="callout"><strong>Mục tiêu:</strong> khi một giá trị thay đổi, hệ thống biết nguồn nào đã thay đổi, kết quả nào chịu ảnh hưởng và bước nào cần tính hoặc kiểm tra lại.</div>
+</section>
+
+<section id="muc-06" class="section" aria-labelledby="h-06">
+<div class="section-head"><span class="section-num">06</span><h2 id="h-06">Thực thi và triển khai Revit</h2></div>
+<h3>6.1. Hàng đợi và ngữ cảnh API hợp lệ</h3>
+<p>Khi trợ lý chạy bên ngoài Revit hoặc từ một bảng điều khiển không khóa giao diện, yêu cầu cần được chuyển vào ngữ cảnh API hợp lệ. Autodesk cung cấp <strong>External Events</strong> cho loại tương tác này; thay đổi tài liệu phải được thực hiện trong <strong>Transaction</strong>.<a class="source-ref" href="#nguon-3" aria-label="Nguồn 3">[3]</a><a class="source-ref" href="#nguon-4" aria-label="Nguồn 4">[4]</a></p>
+<figure class="diagram"><div class="diagram-scroll" tabindex="0" aria-label="Sơ đồ trình tự thực thi Revit; có thể cuộn ngang"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 735" role="img" aria-labelledby="seq-title"><title id="seq-title">Trình tự thực hiện yêu cầu thay đổi mô hình Revit</title><defs><marker id="seq-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#718499"/></marker></defs><rect x="17" y="15" width="136" height="42" rx="8" fill="#e0f0ed" stroke="#91c3b8"/><text x="85" y="41" text-anchor="middle" fill="#18364b" font-size="15">Kỹ sư</text><path d="M85 58 V710" stroke="#c9d4df" stroke-dasharray="5 5"/><rect x="227" y="15" width="136" height="42" rx="8" fill="#e0f0ed" stroke="#91c3b8"/><text x="295" y="41" text-anchor="middle" fill="#18364b" font-size="15">Agent</text><path d="M295 58 V710" stroke="#c9d4df" stroke-dasharray="5 5"/><rect x="437" y="15" width="136" height="42" rx="8" fill="#e0f0ed" stroke="#91c3b8"/><text x="505" y="41" text-anchor="middle" fill="#18364b" font-size="15">Công cụ</text><path d="M505 58 V710" stroke="#c9d4df" stroke-dasharray="5 5"/><rect x="647" y="15" width="136" height="42" rx="8" fill="#e0f0ed" stroke="#91c3b8"/><text x="715" y="41" text-anchor="middle" fill="#18364b" font-size="15">Revit</text><path d="M715 58 V710" stroke="#c9d4df" stroke-dasharray="5 5"/><path d="M85 95 H295" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="190.0" y="86" text-anchor="middle" fill="#18364b" font-size="13">Yêu cầu và phạm vi</text><path d="M295 142 H505" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="400.0" y="133" text-anchor="middle" fill="#18364b" font-size="13">Đọc dữ liệu</text><path d="M505 189 H715" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="610.0" y="180" text-anchor="middle" fill="#18364b" font-size="13">Đọc qua API hợp lệ</text><path d="M715 236 H505" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="610.0" y="227" text-anchor="middle" fill="#18364b" font-size="13">Dữ liệu và trạng thái</text><path d="M505 283 H295" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="400.0" y="274" text-anchor="middle" fill="#18364b" font-size="13">Kết quả có cấu trúc</text><path d="M295 330 H505" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="400.0" y="321" text-anchor="middle" fill="#18364b" font-size="13">Lập phương án</text><path d="M505 377 H85" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="295.0" y="368" text-anchor="middle" fill="#18364b" font-size="13">Xem trước thay đổi và vấn đề</text><path d="M85 424 H505" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="295.0" y="415" text-anchor="middle" fill="#18364b" font-size="13">Duyệt phương án</text><path d="M505 471 H715" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="610.0" y="462" text-anchor="middle" fill="#18364b" font-size="13">External Event</text><path d="M715 606 H505" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="610.0" y="597" text-anchor="middle" fill="#18364b" font-size="13">Kết quả thực tế hoặc trạng thái đã đổi</text><path d="M505 662 H85" stroke="#718499" stroke-width="1.5" marker-end="url(#seq-arr)"/><text x="295.0" y="653" text-anchor="middle" fill="#18364b" font-size="13">Báo cáo kết quả / đề nghị cập nhật</text><rect x="520" y="495" width="270" height="80" rx="8" fill="#fff3db" stroke="#dac28b"/><text x="655" y="517" text-anchor="middle" fill="#18364b" font-size="13"><tspan x="655">Kiểm tra lại tài liệu và phần tử</tspan><tspan x="655" dy="21">Nếu phù hợp: Transaction + kiểm tra</tspan><tspan x="655" dy="21">Nếu đã đổi: tính lại phương án</tspan></text></svg></div><figcaption>Sơ đồ 2. Từ yêu cầu, xem trước và phê duyệt đến thực thi và báo cáo kết quả.</figcaption></figure>
+<h3>6.2. Các quy tắc thực thi cần thiết</h3>
+<ul>
+<li>Không giữ Transaction mở trong lúc chờ AI hoặc chờ người dùng duyệt.</li>
+<li>Mỗi yêu cầu gắn với đúng tài liệu, phạm vi và phương án đã được duyệt.</li>
+<li>Nếu mô hình đổi sau khi xem trước, kiểm tra lại trước khi ghi.</li>
+<li>Gửi lại yêu cầu do mất kết nối không được tạo thêm một bộ phần tử trùng.</li>
+<li>Tác vụ lớn cần tiến độ, khả năng hủy và báo cáo phần đã hoàn thành.</li>
+<li>Hoàn tác một Transaction không đồng nghĩa hoàn tác mọi file xuất hoặc mọi thao tác ở hệ thống khác.</li>
+</ul>
+<p>Các việc chỉ đọc hoặc nằm trong phạm vi đã cấp quyền có thể chạy trực tiếp. Thay đổi lớn hoặc ảnh hưởng thiết kế nên có bước xem trước phù hợp.</p>
+<h3>6.3. Bố trí triển khai ban đầu</h3>
+<div class="table-wrap"><table><thead><tr><th>Nơi chạy</th><th>Thành phần</th></tr></thead><tbody>
+<tr><td>Trong Revit</td><td>Giao diện, đọc/ghi API, chọn và hiển thị phần tử.</td></tr>
+<tr><td>Tiến trình hỗ trợ trên máy hoặc máy chủ nội bộ</td><td>Điều phối, xử lý CAD, tính toán, hàng đợi và tra cứu.</td></tr>
+<tr><td>Dịch vụ AI được lựa chọn</td><td>Hiểu yêu cầu, xử lý ngôn ngữ và hình ảnh cần thiết.</td></tr>
+<tr><td>Kho dữ liệu</td><td>Tài liệu, cấu hình, kết quả tính, nhật ký và trạng thái.</td></tr>
+</tbody></table></div>
+<p>Xử lý tài liệu nặng ngoài tiến trình Revit giúp giảm ảnh hưởng tới công việc đang mở. Khi cần xử lý hàng loạt trên đám mây, có thể đánh giá <strong>Autodesk Automation API cho Revit</strong>, sử dụng engine trên cloud để xử lý dữ liệu Revit.<a class="source-ref" href="#nguon-5" aria-label="Nguồn 5">[5]</a></p>
+</section>
+
+<section id="muc-07" class="section" aria-labelledby="h-07">
+<div class="section-head"><span class="section-num">07</span><h2 id="h-07">Kho kiến thức và cách AI học phương pháp</h2></div>
+<p>Kho dữ liệu cần được chuyển thành ba loại tài sản: <strong>tài liệu tra cứu, quy trình thực hiện và quy tắc có thể chạy</strong>. Đây là cách để AI bám sát phương pháp làm việc thực tế tại Việt Nam.</p>
+<h3>7.1. Vai trò của RAG và fine-tuning</h3>
+<p>RAG lấy nội dung liên quan từ kho dữ liệu rồi đưa vào ngữ cảnh của mô hình khi trả lời. Fine-tuning phục vụ điều chỉnh hành vi hoặc hiệu năng nhiệm vụ. Với kiến thức riêng và thường xuyên cập nhật, RAG thường là điểm khởi đầu phù hợp.<a class="source-ref" href="#nguon-6" aria-label="Nguồn 6">[6]</a></p>
+<p>Để trợ lý thực hiện công việc, cần thêm các bước chuẩn hóa và duyệt. Nội dung tìm được phải chuyển thành phương pháp và công cụ có thể kiểm chứng khi cần tính toán hoặc sửa mô hình.</p>
+<figure class="diagram"><div class="diagram-scroll" tabindex="0" aria-label="Sơ đồ chuẩn hóa kho kiến thức; có thể cuộn ngang"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 610" role="img" aria-labelledby="chuan-hoa-kho-kien-thuc-title chuan-hoa-kho-kien-thuc-desc"><title id="chuan-hoa-kho-kien-thuc-title">chuan hoa kho kien thuc</title><desc id="chuan-hoa-kho-kien-thuc-desc">Sơ đồ quan hệ giữa các thành phần. Phần giải thích chi tiết nằm trong mục nội dung tương ứng.</desc><defs><marker id="chuan-hoa-kho-kien-thuc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#718499"/></marker></defs><path d="M132 77 V103 H400 V125" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><path d="M400 77 V125" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><path d="M668 77 V103 H400" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><path d="M400 181 V220" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><path d="M400 282 V330" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><path d="M260 358 H185 V250 H260" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><text x="155" y="307" text-anchor="middle" fill="#52677a" font-size="13">Cần sửa</text><path d="M400 386 V420 H132 V455" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><path d="M400 420 V455" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><text x="425" y="410" text-anchor="middle" fill="#52677a" font-size="13">Đạt</text><path d="M400 420 H668 V455" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><path d="M132 517 V550" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><path d="M400 517 V550" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><path d="M668 517 V550" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#chuan-hoa-kho-kien-thuc-arrow)"/><rect x="20" y="15" width="225" height="62" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="132.5" y="41.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Video bài giảng</text><text x="132.5" y="61.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Lời nói và thao tác</text><rect x="287" y="15" width="225" height="62" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="399.5" y="41.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Bản vẽ / mô hình mẫu</text><text x="399.5" y="61.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Hình học và thông tin</text><rect x="555" y="15" width="225" height="62" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="667.5" y="41.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Tiêu chuẩn / biểu mẫu</text><text x="667.5" y="61.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Quy định và phương pháp</text><rect x="260" y="125" width="280" height="56" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="400.0" y="158.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Trích xuất nội dung</text><rect x="260" y="220" width="280" height="62" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="400.0" y="246.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Gắn nguồn, phiên bản</text><text x="400.0" y="266.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">và phạm vi áp dụng</text><rect x="260" y="330" width="280" height="56" rx="9" fill="#fff3db" stroke="#dac28b"/><text x="400.0" y="363.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Chuyên gia kiểm tra và duyệt</text><rect x="20" y="455" width="225" height="62" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="132.5" y="481.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Tài liệu tra cứu</text><text x="132.5" y="501.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Căn cứ và ví dụ</text><rect x="287" y="455" width="225" height="62" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="399.5" y="481.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Quy trình nghiệp vụ</text><text x="399.5" y="501.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Bước và điều kiện</text><rect x="555" y="455" width="225" height="62" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="667.5" y="481.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Công thức / quy tắc</text><text x="667.5" y="501.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Đầu vào và phép kiểm tra</text><rect x="20" y="550" width="225" height="45" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="132.5" y="577.5" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">AI giải thích, dẫn nguồn</text><rect x="287" y="550" width="225" height="45" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="399.5" y="577.5" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Workflow thực hiện</text><rect x="555" y="550" width="225" height="45" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="667.5" y="577.5" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Công cụ tính, kiểm tra</text></svg></div><figcaption>Sơ đồ 3. Từ dữ liệu gốc đến tài liệu, workflow và công cụ đã được duyệt.</figcaption></figure>
+<h3>7.2. Cách xử lý từng loại dữ liệu</h3>
+<div class="table-wrap"><table class="wide"><thead><tr><th>Nguồn</th><th>Cần trích xuất</th><th>Cách sử dụng sau chuẩn hóa</th></tr></thead><tbody>
+<tr><td>Video bài giảng</td><td>Lời nói, hình ảnh tại bước quan trọng, thao tác, điều kiện và ngoại lệ.</td><td>Hướng dẫn theo bước; dẫn tới đúng thời điểm trong video.</td></tr>
+<tr><td>Bản vẽ CAD mẫu</td><td>Layer, block, thuộc tính, chữ, hình học, ghi chú, mặt cắt, sơ đồ nguyên lý.</td><td>Quy tắc nhận diện và ánh xạ; ví dụ dựng mô hình; bộ đối chiếu.</td></tr>
+<tr><td>Mô hình Revit mẫu</td><td>Family, parameter, hệ thống, kết nối, view, schedule, cách tổ chức.</td><td>Bộ mẫu chuẩn và kết quả mong đợi để kiểm thử.</td></tr>
+<tr><td>Tiêu chuẩn, quy chuẩn</td><td>Điều khoản, bảng, chú thích, ngoại lệ, phiên bản, phạm vi áp dụng.</td><td>Tra cứu có căn cứ; đề xuất và kiểm tra quy tắc.</td></tr>
+<tr><td>Bảng tính</td><td>Ô đầu vào, công thức, bảng tra, đơn vị, điều kiện và kết quả.</td><td>Công cụ tính toán có thể kiểm chứng.</td></tr>
+<tr><td>Thuyết minh mẫu</td><td>Cấu trúc, dữ liệu bắt buộc, nội dung cố định và phần phụ thuộc dự án.</td><td>Sinh hồ sơ từ dữ liệu và kết quả tính đã duyệt.</td></tr>
+</tbody></table></div>
+<h3>7.3. Video: gắn lời nói với thao tác và điều kiện</h3>
+<p>Một bài giảng về dựng hệ thống cấp nước nên được chuyển thành quy trình gồm:</p>
+<ul><li>Đầu vào cần có.</li><li>Cách xác định hệ thống và thiết bị.</li><li>Các bước dựng tuyến.</li><li>Điều kiện cần kiểm tra trước khi nối.</li><li>Trường hợp ngoại lệ.</li><li>Tiêu chí xác nhận hoàn thành.</li></ul>
+<p>Mỗi bước vẫn giữ liên kết về video gốc. Nếu bài giảng sử dụng giao diện hoặc API của phiên bản Revit cũ, cần ghi rõ phiên bản.</p>
+<h3>7.4. Tiêu chuẩn, quy chuẩn: quản lý căn cứ áp dụng</h3>
+<p>Mỗi tài liệu nên có mã, tên, phiên bản, tình trạng kiểm tra hiệu lực, phạm vi, các sửa đổi liên quan và người xác nhận sử dụng cho dự án.</p>
+<p>Khi tra cứu, lọc theo bộ căn cứ của dự án trước, sau đó mới tìm đoạn liên quan. Câu trả lời cần phân biệt:</p>
+<ul><li>Nội dung trong tài liệu.</li><li>Diễn giải của trợ lý.</li><li>Giả thiết đang sử dụng.</li><li>Điểm chưa đủ cơ sở kết luận.</li></ul>
+<p>Video hoặc bản vẽ mẫu cũ có thể minh họa phương pháp; áp dụng cho dự án hiện tại vẫn cần đối chiếu bộ căn cứ đã chọn.</p>
+<h3>7.5. Bảng tính: kiểm tra công thức và phạm vi sử dụng</h3>
+<p>File Excel có thể chứa giả thiết chỉ phù hợp với dự án ban đầu, giá trị nhập cứng hoặc liên kết tới file khác. Trước khi chuyển thành công cụ, cần kiểm tra các yếu tố này. Công cụ tính cần lưu đầu vào, đơn vị, phương pháp, phiên bản và kết quả trung gian cần thiết.</p>
+<h3>7.6. Các kho dữ liệu cần phân biệt</h3>
+<div class="table-wrap"><table><thead><tr><th>Kho</th><th>Nội dung</th></tr></thead><tbody>
+<tr><td>Kho file gốc</td><td>Video, CAD, RVT, PDF, Excel và các phiên bản.</td></tr>
+<tr><td>Cơ sở dữ liệu có cấu trúc</td><td>Dự án, thiết bị, tính toán, quy tắc và quyền truy cập.</td></tr>
+<tr><td>Chỉ mục tìm kiếm</td><td>Nội dung đã chuẩn bị để tìm theo từ khóa và ý nghĩa.</td></tr>
+<tr><td>Kho kết quả kiểm thử</td><td>Ví dụ chuẩn, đáp án, kết quả mong đợi và lỗi đã gặp.</td></tr>
+</tbody></table></div>
+<p>Chỉ mục tìm kiếm có thể xây dựng lại từ dữ liệu nguồn. Không nên dùng nó làm nơi duy nhất lưu giữ kiến thức.</p>
+<h3>7.7. Học từ công việc cần có bước duyệt</h3>
+<p>Khi kỹ sư sửa kết quả, hệ thống ghi nhận trường hợp và lý do sửa, tạo đề xuất cập nhật quy tắc hoặc ví dụ, rồi kiểm thử trước khi phát hành.</p>
+<div class="callout warning"><strong>Phân biệt phạm vi:</strong> một thay đổi riêng cho dự án không nên tự động trở thành quy tắc chung cho mọi dự án hoặc khách hàng.</div>
+</section>
+
+<section id="muc-08" class="section" aria-labelledby="h-08">
+<div class="section-head"><span class="section-num">08</span><h2 id="h-08">Hai quy trình công việc</h2></div>
+<p>Hai quy trình có thể dùng chung nền tảng nhưng cần các điểm quyết định khác nhau.</p>
+<figure class="diagram"><div class="diagram-scroll" tabindex="0" aria-label="Sơ đồ hai quy trình công việc; có thể cuộn ngang"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 760" role="img" aria-labelledby="hai-quy-trinh-cong-viec-title hai-quy-trinh-cong-viec-desc"><title id="hai-quy-trinh-cong-viec-title">hai quy trinh cong viec</title><desc id="hai-quy-trinh-cong-viec-desc">Sơ đồ quan hệ giữa các thành phần. Phần giải thích chi tiết nằm trong mục nội dung tương ứng.</desc><defs><marker id="hai-quy-trinh-cong-viec-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#718499"/></marker></defs><path d="M400 65 V91 H187 V120" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><path d="M400 91 H612 V120" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><path d="M187 180 V225" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><path d="M187 285 V330" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><path d="M187 390 V435" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><path d="M612 180 V225" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><path d="M612 285 V330" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><text x="659" y="313" text-anchor="middle" fill="#52677a" font-size="13">Chưa đủ</text><path d="M760 360 H785 V204 H710 V225" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><text x="701" y="200" text-anchor="middle" fill="#52677a" font-size="13">Đối chiếu lại</text><path d="M465 255 H433 V465 H465" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><text x="417" y="372" text-anchor="middle" fill="#52677a" font-size="13">Đủ</text><path d="M187 495 V522 H400 V545" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><path d="M612 495 V522 H400" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><path d="M400 600 V635" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><path d="M400 690 V720" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><text x="425" y="711" text-anchor="middle" fill="#52677a" font-size="13">Đạt</text><path d="M260 662 H200 V573 H260" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#hai-quy-trinh-cong-viec-arrow)"/><text x="159" y="624" text-anchor="middle" fill="#52677a" font-size="13">Cần sửa</text><rect x="260" y="10" width="280" height="55" rx="9" fill="#193b50" stroke="#193b50"/><text x="400.0" y="42.5" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="500">Tiếp nhận và kiểm tra hồ sơ</text><rect x="40" y="120" width="295" height="60" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="187.5" y="145.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">THIẾT KẾ MỚI</text><text x="187.5" y="165.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Nhận diện không gian và nhu cầu</text><rect x="465" y="120" width="295" height="60" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="612.5" y="145.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">DỰNG BIM TỪ THIẾT KẾ</text><text x="612.5" y="165.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Trích xuất nội dung hồ sơ</text><rect x="40" y="225" width="295" height="60" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="187.5" y="250.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Đề xuất giải pháp</text><text x="187.5" y="270.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">và giả thiết thiết kế</text><rect x="465" y="225" width="295" height="60" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="612.5" y="250.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Kiểm tra thông tin</text><text x="612.5" y="270.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">đủ và nhất quán</text><rect x="40" y="330" width="295" height="60" rx="9" fill="#fff3db" stroke="#dac28b"/><text x="187.5" y="365.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Kỹ sư chốt cơ sở thiết kế</text><rect x="465" y="330" width="295" height="60" rx="9" fill="#fff3db" stroke="#dac28b"/><text x="612.5" y="355.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Làm rõ các điểm thiếu</text><text x="612.5" y="375.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">hoặc mâu thuẫn</text><rect x="40" y="435" width="295" height="60" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="187.5" y="470.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Tính toán và lựa chọn thiết bị</text><rect x="465" y="435" width="295" height="60" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="612.5" y="460.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Ánh xạ đối tượng</text><text x="612.5" y="480.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">và thông tin mô hình</text><rect x="260" y="545" width="280" height="55" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="400.0" y="577.5" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Dựng / cập nhật Revit</text><rect x="260" y="635" width="280" height="55" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="400.0" y="667.5" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Kiểm tra và nghiệm thu</text><rect x="260" y="720" width="280" height="35" rx="9" fill="#193b50" stroke="#193b50"/><text x="400.0" y="742.5" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="500">Xuất hồ sơ và khối lượng</text></svg></div><figcaption>Sơ đồ 4. Thiết kế mới cần chốt cơ sở thiết kế; dựng BIM cần làm rõ và thể hiện đúng hồ sơ nguồn.</figcaption></figure>
+<h3>8.1. Tư vấn thiết kế cơ điện</h3>
+<p>Đầu ra đầu tiên nên là <strong>bảng dữ liệu không gian và cơ sở thiết kế</strong>. Từ CAD kiến trúc, hệ thống đề xuất:</p>
+<ul><li>Danh sách phòng và công năng.</li><li>Diện tích, tầng và dữ liệu hình học đọc được.</li><li>Các phòng chưa rõ ranh giới hoặc tên gọi.</li><li>Thông tin còn thiếu để tính toán từng hệ.</li><li>Phương án và giả thiết cần kỹ sư chốt.</li></ul>
+<p>Cao độ trần, số người sử dụng, đặc tính vận hành hoặc yêu cầu đặc biệt có thể không nằm trong bản vẽ. Các giá trị suy luận cần có trạng thái riêng để kỹ sư nhận biết.</p>
+<p>Sau khi chốt cơ sở thiết kế, công cụ tính mới xử lý các đầu vào đó. Kết quả được chuyển tiếp sang lựa chọn thiết bị, dựng mô hình và tạo thuyết minh.</p>
+<h3>8.2. Dựng BIM từ thiết kế đã có</h3>
+<p>Mục tiêu là thể hiện đúng thiết kế nguồn và yêu cầu mô hình. Nếu hồ sơ thiếu cao độ hoặc có mâu thuẫn, hệ thống lập vấn đề cần làm rõ. Thay đổi phương án thiết kế được ghi nhận như một quyết định riêng.</p>
+<div class="callout"><strong>Cấu hình dự án phải xác định rõ:</strong> trợ lý đang hỗ trợ thiết kế hay đang triển khai mô hình từ thiết kế đã có?</div>
+</section>
+
+<section id="muc-09" class="section" aria-labelledby="h-09">
+<div class="section-head"><span class="section-num">09</span><h2 id="h-09">Phân tích CAD và quản lý Family</h2></div>
+<h3>9.1. Kết hợp hình học với ngữ cảnh bản vẽ</h3>
+<p>Chuỗi phân tích CAD cần bao gồm:</p>
+<ol>
+<li>Kiểm tra đơn vị, tọa độ, tỷ lệ và phiên bản hồ sơ.</li><li>Đọc layer, block, thuộc tính, chữ và đối tượng hình học.</li><li>Ghép ghi chú với đối tượng có khả năng liên quan.</li><li>Nhận diện thiết bị, tuyến, kích thước và hệ thống.</li><li>Đối chiếu mặt bằng với mặt cắt, chi tiết và sơ đồ nguyên lý.</li><li>Hiển thị chỗ chưa chắc chắn để kỹ sư xác nhận.</li><li>Chuyển thành dữ liệu kỹ thuật chuẩn hóa rồi mới dựng Revit.</li>
+</ol>
+<p>Không phải đường giao nhau trên mặt bằng nào cũng nối với nhau. Ký hiệu 2D có thể chưa đủ thông tin về family hoặc cao độ. Cần lưu các ứng viên cùng bằng chứng nhận diện, thay vì chỉ giữ kết quả cuối.</p>
+<p>Nên có bộ đọc CAD chuyên trách để lấy thông tin gốc cần thiết, rồi sử dụng Revit để hiển thị đối chiếu và dựng mô hình.</p>
+<h3>9.2. Family là đối tượng kỹ thuật</h3>
+<p>Với MEP, hình dáng cần đi cùng parameter, host, connector, phân loại hệ thống và hành vi sử dụng. Revit phân biệt các connector và quan hệ kết nối; các thông tin này có thể truy cập qua API.<a class="source-ref" href="#nguon-7" aria-label="Nguồn 7">[7]</a></p>
+<p>Một bản ghi family nên có:</p>
+<ul><li>Category, loại thiết bị và phiên bản hỗ trợ.</li><li>Quy tắc đặt tên và bộ parameter.</li><li>Connector, vị trí, hướng, miền kỹ thuật và thông số liên quan.</li><li>Phạm vi kích thước hoặc type được phép sử dụng.</li><li>Nguồn tạo, người duyệt và trạng thái kiểm tra.</li><li>Ví dụ sử dụng đúng.</li></ul>
+<p>Giai đoạn đầu nên tập trung chọn và cấu hình family đã kiểm định, sau đó mở rộng sang tạo family theo các mẫu tham số rõ ràng.</p>
+</section>
+
+<section id="muc-10" class="section" aria-labelledby="h-10">
+<div class="section-head"><span class="section-num">10</span><h2 id="h-10">MCP và đặc tả công cụ</h2></div>
+<h3>10.1. MCP là lớp kết nối</h3>
+<p>MCP giúp tái sử dụng năng lực của nền tảng. Giao thức có các khái niệm host, client và server; server có thể cung cấp tools, resources và prompts. MCP không quyết định cách ứng dụng tổ chức logic AI.<a class="source-ref" href="#nguon-8" aria-label="Nguồn 8">[8]</a></p>
+<div class="table-wrap"><table><thead><tr><th>Thành phần</th><th>Ví dụ trong sản phẩm</th></tr></thead><tbody>
+<tr><td>Tool</td><td>Kiểm tra parameter, tra dữ liệu hệ thống, chạy phép tính.</td></tr><tr><td>Resource</td><td>Thông tin dự án, kết quả kiểm tra, tài liệu hướng dẫn.</td></tr><tr><td>Prompt</td><td>Mẫu yêu cầu kiểm tra hồ sơ hoặc hướng dẫn thực hiện nhiệm vụ.</td></tr>
+</tbody></table></div>
+<figure class="diagram"><div class="diagram-scroll" tabindex="0" aria-label="Sơ đồ vai trò MCP; có thể cuộn ngang"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 445" role="img" aria-labelledby="vai-tro-mcp-title vai-tro-mcp-desc"><title id="vai-tro-mcp-title">vai tro mcp</title><desc id="vai-tro-mcp-desc">Sơ đồ quan hệ giữa các thành phần. Phần giải thích chi tiết nằm trong mục nội dung tương ứng.</desc><defs><marker id="vai-tro-mcp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#718499"/></marker></defs><path d="M192 70 V96 H400 V120" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#vai-tro-mcp-arrow)"/><path d="M607 70 V96 H400" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#vai-tro-mcp-arrow)"/><path d="M400 172 V215" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#vai-tro-mcp-arrow)"/><path d="M400 267 V310" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#vai-tro-mcp-arrow)"/><path d="M400 362 V382 H132 V400" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#vai-tro-mcp-arrow)"/><path d="M400 382 V400" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#vai-tro-mcp-arrow)"/><path d="M400 382 H668 V400" fill="none" stroke="#718499" stroke-width="1.6" marker-end="url(#vai-tro-mcp-arrow)"/><rect x="55" y="15" width="275" height="55" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="192.5" y="37.5" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Trợ lý trong Revit</text><text x="192.5" y="57.5" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">MCP Client</text><rect x="470" y="15" width="275" height="55" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="607.5" y="37.5" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Ứng dụng AI khác</text><text x="607.5" y="57.5" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">MCP Client</text><rect x="265" y="120" width="270" height="52" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="400.0" y="151.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">MCP Server</text><rect x="265" y="215" width="270" height="52" rx="9" fill="#fff3db" stroke="#dac28b"/><text x="400.0" y="246.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Quyền truy cập và phạm vi</text><rect x="265" y="310" width="270" height="52" rx="9" fill="#e0f0ed" stroke="#91c3b8"/><text x="400.0" y="341.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Công cụ nghiệp vụ dùng chung</text><rect x="20" y="400" width="225" height="40" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="132.5" y="425.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Bộ thực thi Revit</text><rect x="287" y="400" width="225" height="40" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="399.5" y="425.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Tra cứu kiến thức</text><rect x="555" y="400" width="225" height="40" rx="9" fill="#f5f8fb" stroke="#c9d4df"/><text x="667.5" y="425.0" text-anchor="middle" fill="#18364b" font-size="14" font-weight="500">Tính toán kỹ thuật</text></svg></div><figcaption>Sơ đồ 5. Nhiều ứng dụng có thể dùng cùng công cụ nghiệp vụ qua MCP.</figcaption></figure>
+<p>Có thể xây tool trước, tích hợp vào trợ lý nội bộ, rồi công bố qua MCP khi cần kết nối nhiều ứng dụng. Logic nghiệp vụ được giữ độc lập với giao thức hoặc nhà cung cấp AI.</p>
+<p>Đối với tool Revit, MCP server vẫn cần cầu nối tới phiên Revit đang chạy. Các yêu cầu sửa mô hình vẫn phải tuân theo cơ chế thực thi của Revit.</p>
+<h3>10.2. Đặc tả thống nhất cho mỗi tool</h3>
+<p>Một bản đặc tả thống nhất giúp bổ sung công cụ liên tục mà hệ thống vẫn dễ quản lý. Ví dụ: <strong>“Gán mã hệ thống cho thiết bị”</strong>.</p>
+<div class="table-wrap"><table><thead><tr><th>Mục đặc tả</th><th>Nội dung</th></tr></thead><tbody>
+<tr><td>Mục đích</td><td>Gán mã theo quy tắc đã chọn.</td></tr>
+<tr><td>Đầu vào</td><td>Tài liệu, danh sách thiết bị, quy tắc và lựa chọn ghi đè.</td></tr>
+<tr><td>Điều kiện</td><td>Parameter tồn tại, cho phép ghi; phần tử thuộc phạm vi xử lý.</td></tr>
+<tr><td>Xem trước</td><td>Giá trị hiện tại, giá trị đề xuất và trường hợp cần quyết định.</td></tr>
+<tr><td>Tác động</td><td>Danh sách phần tử và parameter dự kiến thay đổi.</td></tr>
+<tr><td>Đầu ra</td><td>Thành công, bỏ qua, thất bại và lý do.</td></tr>
+<tr><td>Kiểm tra</td><td>Mã đúng định dạng, không trùng ngoài phạm vi được phép.</td></tr>
+<tr><td>Khôi phục</td><td>Cơ chế hoàn tác hoặc lưu giá trị trước thay đổi.</td></tr>
+<tr><td>Truy vết</td><td>Phiên bản tool, quy tắc, người thực hiện và thời điểm.</td></tr>
+</tbody></table></div>
+<div class="callout"><strong>Tiêu chí của một tool tốt:</strong> xác định được thành công bằng dữ liệu, thay vì để AI đọc thông báo rồi tự suy đoán.</div>
+</section>
+
+<section id="muc-11" class="section" aria-labelledby="h-11">
+<div class="section-head"><span class="section-num">11</span><h2 id="h-11">Kiểm tra chất lượng và đánh giá AI</h2></div>
+<h3>11.1. Các lớp chất lượng mô hình</h3>
+<p>“Không có clash” mới phản ánh một phần chất lượng. Cần đánh giá đồng thời nhiều lớp.</p>
+<div class="table-wrap"><table><thead><tr><th>Lớp kiểm tra</th><th>Ví dụ</th></tr></thead><tbody>
+<tr><td>Hình học</td><td>Giao cắt vật lý, khoảng hở, không gian bảo trì, cao độ.</td></tr>
+<tr><td>Kết nối</td><td>Đầu nối chưa nối, hệ thống đứt, quan hệ kết nối không đúng.</td></tr>
+<tr><td>Thông tin</td><td>Thiếu parameter, sai mã, sai đơn vị, thông tin không nhất quán.</td></tr>
+<tr><td>Thiết kế</td><td>Thông số ngoài phạm vi phương pháp đã duyệt; thiếu đầu vào để kiểm tra.</td></tr>
+<tr><td>Hồ sơ nguồn</td><td>Model khác bản vẽ, thiếu thiết bị, sai kích thước hoặc vị trí.</td></tr>
+<tr><td>Hồ sơ xuất</td><td>Thiếu view, sai template, thiếu nhãn hoặc nội dung thuyết minh.</td></tr>
+<tr><td>Khối lượng</td><td>Sai phạm vi, đếm trùng, sai phân loại hoặc cách đo.</td></tr>
+</tbody></table></div>
+<p><strong>Với xung đột:</strong> phân biệt va chạm vật lý, khoảng hở sử dụng và các quan hệ được chấp nhận. Mỗi vấn đề có phần tử liên quan, bằng chứng, người xử lý và trạng thái.</p>
+<p><strong>Với khối lượng:</strong> thống nhất mô hình chủ hay cả mô hình liên kết, giai đoạn nào, cách tính phụ kiện và cách làm tròn. Khối lượng hình học cần đi qua quy tắc đo bóc của hồ sơ cần xuất.</p>
+<h3>11.2. Bộ đánh giá riêng cho AI</h3>
+<ul><li>Có tìm đúng tài liệu và đúng phiên bản không?</li><li>Đoạn trích có thực sự hỗ trợ kết luận không?</li><li>Khi thiếu dữ liệu, có nhận ra và nêu đúng phần thiếu không?</li><li>Có chọn đúng công cụ và đúng phạm vi không?</li><li>Kết quả cuối có đạt tiêu chí kỹ thuật không?</li></ul>
+<p>Giữ một số dự án và tình huống kiểm tra riêng, không dùng hết làm ví dụ hướng dẫn. Mỗi lần đổi mô hình AI, workflow, công thức hoặc tool, chạy lại những trường hợp liên quan.</p>
+</section>
+
+<section id="muc-12" class="section" aria-labelledby="h-12">
+<div class="section-head"><span class="section-num">12</span><h2 id="h-12">Lộ trình và phiên bản đầu tiên</h2></div>
+<p>Phát triển theo các sản phẩm nhỏ có thể nghiệm thu và đưa vào công việc. Chưa cần chốt thời gian khi chưa biết đội ngũ, dữ liệu và phiên bản Revit; trước hết chốt điều kiện hoàn thành từng chặng.</p>
+<div class="table-wrap"><table class="wide"><thead><tr><th>Chặng</th><th>Xây dựng</th><th>Giá trị sử dụng</th><th>Điều kiện chuyển tiếp</th></tr></thead><tbody>
+<tr><td>1. Chuẩn hóa nghiệp vụ</td><td>Quy trình đầu tiên, dữ liệu chuẩn, thuật ngữ, tiêu chí đầu ra.</td><td>Yêu cầu rõ cho đội phát triển.</td><td>Xác định đầu vào, đầu ra và cách nghiệm thu.</td></tr>
+<tr><td>2. Công cụ Revit nền tảng</td><td>Đọc dữ liệu, kiểm tra, xem trước, gán thông tin, thống kê.</td><td>Giảm thao tác thủ công ngay.</td><td>Chạy ổn định trên dự án thử nghiệm.</td></tr>
+<tr><td>3. Trợ lý kiến thức</td><td>Tra tài liệu, video, phương pháp và mẫu hồ sơ.</td><td>Giảm thời gian tìm hướng dẫn.</td><td>Có nguồn; nhận diện câu hỏi thiếu cơ sở.</td></tr>
+<tr><td>4. Agent kết hợp công cụ</td><td>Hiểu yêu cầu và thực hiện workflow đã định nghĩa.</td><td>Làm nhiều bước từ một yêu cầu.</td><td>Kiểm soát kết quả và phạm vi thao tác.</td></tr>
+<tr><td>5. Tự động hóa CAD có giới hạn</td><td>Một hệ, một loại đối tượng, quy tắc nhận diện rõ.</td><td>Giảm thời gian dựng BIM.</td><td>Đo được lỗi nhận diện và công sửa lại.</td></tr>
+<tr><td>6. Mở rộng sản phẩm</td><td>Nhiều người dùng, bộ cấu hình, triển khai và cập nhật.</td><td>Thử nghiệm thương mại.</td><td>Có hỗ trợ và chất lượng lặp lại.</td></tr>
+</tbody></table></div>
+<h3>12.1. Phạm vi đề xuất cho phiên bản đầu tiên</h3>
+<p>Tập trung vào <strong>kiểm tra và chuẩn hóa thông tin MEP trong Revit</strong>, với khoảng 6–8 công cụ:</p>
+<ol><li>Đọc bối cảnh dự án và phạm vi được chọn.</li><li>Thống kê thiết bị theo tầng và hệ thống.</li><li>Kiểm tra parameter bắt buộc.</li><li>Kiểm tra mã trùng hoặc sai quy tắc.</li><li>Đề xuất bổ sung dữ liệu từ bảng quy tắc.</li><li>Xem trước và áp dụng thay đổi.</li><li>Xuất khối lượng theo cấu hình đã thống nhất.</li><li>Tra hướng dẫn liên quan tới lỗi đang gặp.</li></ol>
+<p>Các chức năng này xây được gần như đầy đủ nền tảng: giao diện, đọc/ghi API, dữ liệu, tool, phê duyệt, nhật ký và đánh giá kết quả.</p>
+<h3>12.2. Bước mở rộng tiếp theo</h3>
+<p>Chọn một bài toán CAD hẹp, chẳng hạn đặt một nhóm thiết bị từ các block đã chuẩn hóa. Khi khả năng này ổn định, mở rộng dần sang tuyến và kết nối.</p>
+</section>
+
+<section id="muc-13" class="section" aria-labelledby="h-13">
+<div class="section-head"><span class="section-num">13</span><h2 id="h-13">Kiến thức cần học</h2></div>
+<p>Việc học nên gắn với vai trò <strong>chủ sản phẩm và người kiểm định chuyên môn</strong>. Nếu trực tiếp phát triển, cần học sâu phần lập trình và API. Nếu có đội kỹ thuật, vẫn cần hiểu đủ để đánh giá kiến trúc và nghiệm thu.</p>
+<div class="table-wrap"><table class="wide"><thead><tr><th>Nhóm kiến thức</th><th>Nội dung nên nắm</th><th>Bài tập áp dụng</th></tr></thead><tbody>
+<tr><td>Phân tích nghiệp vụ</td><td>Đầu vào, đầu ra, điều kiện, ngoại lệ, người quyết định.</td><td>Đặc tả một công việc hằng tuần.</td></tr>
+<tr><td>Dữ liệu BIM</td><td>Category, family/type, parameter, system, connector, phase, link.</td><td>Lập từ điển dữ liệu và quy tắc thông tin.</td></tr>
+<tr><td>Nền tảng phần mềm</td><td>C#/.NET, cấu trúc dữ liệu, lỗi, bất đồng bộ, kiểm thử, Git.</td><td>Hiểu vòng đời yêu cầu từ giao diện tới kết quả.</td></tr>
+<tr><td>Revit API</td><td>Đọc/ghi phần tử, đơn vị, tọa độ, Transaction, External Events.</td><td>Mô tả cách tool kiểm tra và thay đổi mô hình.</td></tr>
+<tr><td>Hình học và mạng MEP</td><td>Vector, phép biến đổi, dung sai, giao cắt, đồ thị kết nối.</td><td>Phân tích tuyến và quan hệ giữa thiết bị.</td></tr>
+<tr><td>Cơ sở dữ liệu và tích hợp</td><td>Bảng, quan hệ, định danh, JSON, API, quản lý phiên bản.</td><td>Thiết kế dữ liệu dự án và hồ sơ tính toán.</td></tr>
+<tr><td>LLM và agent</td><td>Ngữ cảnh, tool calling, đầu ra có cấu trúc, giới hạn suy luận.</td><td>Thiết kế workflow có điểm kiểm tra rõ ràng.</td></tr>
+<tr><td>RAG và xử lý tài liệu</td><td>OCR, lời nói thành văn bản, chia đoạn, từ khóa, embeddings, dẫn nguồn.</td><td>Chuẩn hóa bài giảng và bộ tài liệu.</td></tr>
+<tr><td>Đánh giá hệ thống</td><td>Bộ mẫu chuẩn, sai số, kiểm thử hồi quy, đo thời gian và chi phí.</td><td>So sánh thủ công với dùng trợ lý.</td></tr>
+<tr><td>Vận hành sản phẩm</td><td>Phân quyền, cấu hình khách hàng, cập nhật, hỗ trợ, sao lưu.</td><td>Chuẩn bị bản thử nghiệm cho nhóm khác.</td></tr>
+</tbody></table></div>
+<div class="callout"><strong>Thứ tự học:</strong> nghiệp vụ và dữ liệu → Revit API và công cụ → kho kiến thức → agent và MCP → vận hành sản phẩm.</div>
+<h3>13.1. Ba bộ tài liệu cần sở hữu</h3>
+<ul><li><strong>Đặc tả nghiệp vụ:</strong> làm việc gì, khi nào, dựa vào đâu, kết quả nào được chấp nhận.</li><li><strong>Từ điển dữ liệu:</strong> mỗi đối tượng và thông số có nghĩa gì, lấy từ đâu, dùng đơn vị nào.</li><li><strong>Bộ ca nghiệm thu:</strong> dữ liệu đầu vào, kết quả đúng, trường hợp phải yêu cầu làm rõ.</li></ul>
+<p>Các tài liệu này hỗ trợ làm việc hiệu quả với lập trình viên và các công cụ AI phục vụ phát triển.</p>
+</section>
+
+<section id="muc-14" class="section" aria-labelledby="h-14">
+<div class="section-head"><span class="section-num">14</span><h2 id="h-14">Thương mại hóa sản phẩm</h2></div>
+<h3>14.1. Tách cấu hình khách hàng khỏi lõi sản phẩm</h3>
+<p>Hai công ty có thể dùng cùng công cụ gán mã thiết bị nhưng khác cách đặt tên, bộ parameter và biểu mẫu. Các khác biệt nên nằm trong cấu hình có phiên bản để không phải sửa phần mềm cho mỗi công ty.</p>
+<h3>14.2. Năng lực vận hành cần chuẩn bị</h3>
+<ul>
+<li>Tách dữ liệu và quyền truy cập theo tổ chức, dự án, người dùng.</li>
+<li>Quản lý template, family, quy tắc và tài liệu của từng khách hàng.</li>
+<li>Kiểm tra quyền ở cả tra cứu tài liệu và thực thi công cụ.</li>
+<li>Quản lý bản cài, phiên bản Revit hỗ trợ và khả năng quay về bản ổn định.</li>
+<li>Ghi nhật ký đủ để giải thích thay đổi và xử lý lỗi.</li>
+<li>Theo dõi chi phí AI, xử lý tài liệu và thời gian cho mỗi nhiệm vụ.</li>
+<li>Xác định quyền sử dụng video, tài liệu, family và dự án mẫu trước khi đưa vào sản phẩm thương mại.</li>
+</ul>
+<p>Dữ liệu tài liệu là nội dung để tham khảo. Câu chữ trong một file không được tự cấp quyền thực hiện hành động cho agent. Ranh giới quyền hạn cần được thực thi bằng phần mềm.</p>
+<h3>14.3. Đo giá trị sản phẩm</h3>
+<p>Với người dùng đầu tiên, đo <strong>thời gian hoàn thành, công kiểm tra lại, công sửa lỗi và mức độ lặp lại của kết quả</strong>. Số câu hỏi AI trả lời được chưa phản ánh đầy đủ giá trị sản phẩm.</p>
+</section>
+
+<section id="muc-15" class="section" aria-labelledby="h-15">
+<div class="section-head"><span class="section-num">15</span><h2 id="h-15">Chuẩn bị dự án thí điểm</h2></div>
+<p>Bắt đầu bằng <strong>một dự án mẫu, một bộ môn và một nhiệm vụ lặp lại có đầu ra rõ ràng</strong>.</p>
+<ol class="checklist">
+<li><strong>Chọn nhiệm vụ:</strong> xác định công việc muốn giảm thời gian, người thực hiện và tần suất.</li>
+<li><strong>Tập hợp đầu vào:</strong> mô hình, bản vẽ, bảng dữ liệu và yêu cầu áp dụng.</li>
+<li><strong>Giữ kết quả đã duyệt:</strong> dùng làm cơ sở đối chiếu và nghiệm thu.</li>
+<li><strong>Ghi lại cách làm:</strong> video, hướng dẫn hoặc trình tự thao tác hiện tại.</li>
+<li><strong>Liệt kê lỗi thường gặp:</strong> thiếu thông tin, sai quy tắc, trường hợp ngoại lệ.</li>
+<li><strong>Chốt phạm vi và tiêu chí:</strong> công cụ được phép thay đổi gì; xác định kết quả đúng bằng cách nào.</li>
+<li><strong>Đo trước và sau:</strong> thời gian, số lỗi, công kiểm tra và sửa lại.</li>
+</ol>
+<div class="callout"><p><strong>Bộ dữ liệu nhỏ nhưng đầy đủ</strong> sẽ là nền móng để xây công cụ đầu tiên, kiểm chứng kho kiến thức và đánh giá trợ lý trên công việc thật.</p></div>
+</section>
+
+<section id="muc-16" class="section" aria-labelledby="h-16">
+<div class="section-head"><span class="section-num">16</span><h2 id="h-16">Nguồn tham khảo</h2></div>
+<p>Các nguồn chính thức dưới đây hỗ trợ những đặc điểm kỹ thuật được dẫn trong bài. Kiến trúc, cách chia công cụ và lộ trình là đề xuất cho bối cảnh công việc đã mô tả. Khi triển khai, cần kiểm tra lại tài liệu phù hợp với phiên bản sản phẩm sử dụng.</p>
+<ol class="refs">
+<li id="nguon-1"><a href="https://help.autodesk.com/cloudhelp/2025/CHS/Revit-API/files/Revit_API_Developers_Guide/Introduction/Getting_Started/Using_the_Autodesk_Revit_API/Revit_API_Revit_API_Developers_Guide_Introduction_Getting_Started_Using_the_Autodesk_Revit_API_NET8_Update_html.html" target="_blank" rel="noopener noreferrer">Autodesk — Migrating From .NET 4.8 to .NET 8</a><small>Chuyển đổi môi trường phát triển của Revit 2025 và Add-in.</small></li>
+<li id="nguon-2"><a href="https://help.autodesk.com/cloudhelp/2025/ENU/Revit-API/files/Revit_API_Developers_Guide/Introduction/Application_and_Document/Revit_API_Revit_API_Developers_Guide_Introduction_Application_and_Document_Units_html.html" target="_blank" rel="noopener noreferrer">Autodesk — Units</a><small>Đơn vị nội bộ và chuyển đổi đơn vị trong Revit API.</small></li>
+<li id="nguon-3"><a href="https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API/files/Revit_API_Developers_Guide/Advanced_Topics/Revit_API_Revit_API_Developers_Guide_Advanced_Topics_External_Events_html.html" target="_blank" rel="noopener noreferrer">Autodesk — External Events</a><small>Chuyển yêu cầu từ giao diện modeless vào ngữ cảnh thực thi của Revit.</small></li>
+<li id="nguon-4"><a href="https://help.autodesk.com/cloudhelp/2024/ENU/Revit-API/files/Revit_API_Developers_Guide/Basic_Interaction_with_Revit_Elements/Revit_API_Revit_API_Developers_Guide_Basic_Interaction_with_Revit_Elements_Transactions_html.html" target="_blank" rel="noopener noreferrer">Autodesk — Transactions</a><small>Cơ chế quản lý thay đổi tài liệu.</small></li>
+<li id="nguon-5"><a href="https://aps.autodesk.com/developer/overview/automation-api" target="_blank" rel="noopener noreferrer">Autodesk Platform Services — Automation API</a><small>Tự động hóa và xử lý hàng loạt trên các engine CAD/BIM.</small></li>
+<li id="nguon-6"><a href="https://learn.microsoft.com/en-us/azure/ai-foundry/concepts/retrieval-augmented-generation" target="_blank" rel="noopener noreferrer">Microsoft Learn — Retrieval augmented generation (RAG) and indexes</a><small>RAG, chỉ mục tìm kiếm và phân biệt với fine-tuning.</small></li>
+<li id="nguon-7"><a href="https://help.autodesk.com/cloudhelp/2026/ENU/Revit-API/files/Revit_API_Developers_Guide/Discipline_Specific_Functionality/MEP_Engineering/Revit_API_Revit_API_Developers_Guide_Discipline_Specific_Functionality_MEP_Engineering_Connectors_html.html" target="_blank" rel="noopener noreferrer">Autodesk — Connectors</a><small>Connector, miền kỹ thuật và quan hệ kết nối trong mô hình MEP.</small></li>
+<li id="nguon-8"><a href="https://modelcontextprotocol.io/docs/learn/architecture" target="_blank" rel="noopener noreferrer">Model Context Protocol — Architecture overview</a><small>Host, client, server, tools, resources và prompts.</small></li>
+</ol>
+<p>File này nhúng sẵn nội dung, định dạng và sơ đồ. Chỉ việc mở các liên kết nguồn bên ngoài mới cần kết nối Internet.</p>
+<a class="back-link" href="#top">↑ Về đầu tài liệu</a>
+</section>
+</article>
+<footer class="doc-footer">Hướng dẫn xây dựng AI Assistant cho MEP & BIM trên Revit · Phiên bản 1.0 · 11/10/2026</footer>
+</main>
+</div>
+<script>
+(function(){
+'use strict';
+document.documentElement.classList.add('js');
+const sections=Array.from(document.querySelectorAll('article > section'));
+const navLinks=Array.from(document.querySelectorAll('.toc nav a'));
+const search=document.getElementById('search');
+const status=document.getElementById('search-status');
+const empty=document.getElementById('empty');
+const toc=document.querySelector('.toc');
+const norm=s=>s.toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/\s+/g,' ').trim();
+const index=sections.map(s=>norm(s.textContent));
+const printList=document.getElementById('print-list');
+sections.forEach(s=>{const li=document.createElement('li');const a=document.createElement('a');a.href='#'+s.id;a.textContent=s.querySelector('h2').textContent;li.appendChild(a);printList.appendChild(li)});
+function filter(){
+ const query=norm(search.value),words=query.split(' ').filter(Boolean);let count=0;
+ sections.forEach((section,i)=>{const show=words.every(word=>index[i].includes(word));section.hidden=!show;navLinks[i].closest('li').hidden=!show;if(show)count++});
+ empty.classList.toggle('is-visible',count===0);
+ status.textContent=query?count+' / '+sections.length+' mục phù hợp. Chọn mục trong mục lục hoặc dùng Ctrl+F để tìm vị trí cụ thể.':'Tìm kiếm không phân biệt dấu. Chọn một mục trong mục lục để chuyển nhanh.';
+ updateProgress();
+}
+search.addEventListener('input',filter);
+document.getElementById('clear-search').addEventListener('click',()=>{search.value='';filter();search.focus()});
+document.getElementById('print').addEventListener('click',()=>window.print());
+const small=window.matchMedia('(max-width:820px)');
+function adjustNav(){toc.open=!small.matches}adjustNav();small.addEventListener('change',adjustNav);
+navLinks.forEach(link=>link.addEventListener('click',()=>{if(small.matches)toc.open=false}));
+document.querySelectorAll('.source-ref').forEach(link=>link.addEventListener('click',()=>{if(search.value){search.value='';filter()}}));
+function showHashTarget(){const target=document.getElementById(location.hash.slice(1));if(target){const parent=target.closest('section');if(parent&&parent.hidden){search.value='';filter()}}}
+window.addEventListener('hashchange',showHashTarget);showHashTarget();
+const line=document.querySelector('.reading-line');
+function updateProgress(){const max=document.documentElement.scrollHeight-window.innerHeight;line.style.width=(max>0?Math.min(100,Math.max(0,window.scrollY/max*100)):0)+'%';let current=null;for(const section of sections){if(!section.hidden&&section.getBoundingClientRect().top<160)current=section.id}navLinks.forEach(a=>{if(a.hash==='#'+current)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')})}
+let scheduled=false;window.addEventListener('scroll',()=>{if(!scheduled){scheduled=true;requestAnimationFrame(()=>{updateProgress();scheduled=false})}},{passive:true});window.addEventListener('resize',updateProgress);updateProgress();
+})();
+</script>
+</body>
+</html>

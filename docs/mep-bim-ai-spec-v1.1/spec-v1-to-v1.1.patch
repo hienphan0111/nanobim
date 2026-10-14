@@ -1,0 +1,1011 @@
+diff --git a/00_README.md b/00_README.md
+index 4c13c33..741c811 100644
+--- a/00_README.md
++++ b/00_README.md
+@@ -1,12 +1,12 @@
+ # Bộ đặc tả AI Assistant cho MEP/BIM trên Revit
+ 
+-**Phiên bản:** 1.0 — 11/10/2026  
++**Phiên bản:** 1.1 — 12/10/2026  
+ **Trạng thái:** Đề xuất để rà soát, chốt phạm vi và giao việc.  
+ **Đối tượng:** BIM Manager, kỹ sư MEP, Product Owner, nhóm phát triển Revit/AI, QA và vận hành.
+ 
+ ## 1. Bộ tài liệu này dùng để làm gì?
+ 
+-Bộ spec chuyển bài hướng dẫn kiến trúc trước đó thành yêu cầu có thể giao việc, triển khai theo chặng và nghiệm thu. Có **73 yêu cầu**, **54 nhiệm vụ**, **73 nhóm ca nghiệm thu** và ma trận truy vết giữa chúng. Tài liệu mô tả hợp đồng, dữ liệu và hành vi; không chứa mã nguồn ứng dụng.
++Bộ spec chuyển bài hướng dẫn kiến trúc trước đó thành yêu cầu có thể giao việc, triển khai theo chặng và nghiệm thu. Có **75 yêu cầu**, **58 nhiệm vụ**, **75 nhóm ca nghiệm thu** và ma trận truy vết giữa chúng. Tài liệu mô tả hợp đồng, dữ liệu và hành vi; không chứa mã nguồn ứng dụng.
+ 
+ Chưa có ứng dụng, test suite, bộ CAD/RVT/Excel/video chuẩn hoặc kết quả đo được tạo trong lần viết spec này. Các tỷ lệ chất lượng, giới hạn và thời gian là mục tiêu đề xuất, phải được xác nhận trên dữ liệu thật trước khi cam kết phát hành.
+ 
+@@ -16,7 +16,7 @@ Nguồn định hướng là bài “Hướng dẫn xây dựng AI Assistant cho
+ 
+ | File | Nội dung | Người nên đọc trước |
+ |---|---|---|
+-| [01 — PRD và yêu cầu](01_PRD_Pham_vi_va_yeu_cau.md) | Mục tiêu, phạm vi, vai trò, 73 yêu cầu và điều kiện thành công | PO, TL, SME, QA |
++| [01 — PRD và yêu cầu](01_PRD_Pham_vi_va_yeu_cau.md) | Mục tiêu, phạm vi, vai trò, 75 yêu cầu và điều kiện thành công | PO, TL, SME, QA |
+ | [02 — Kiến trúc và ADR](02_Kien_truc_va_quyet_dinh.md) | Module, triển khai, IPC, nhất quán và recovery | TL, REV, DATA, AI |
+ | [03 — Mô hình dữ liệu](03_Mo_hinh_du_lieu.md) | Thực thể, IDs, units, provenance, revision và dependency | DATA, REV, KB |
+ | [04 — Revit Add-in và UI](04_Revit_Addin_va_UI.md) | Màn hình, scope, parameter, preview, Transaction, Undo/Cancel | REV, UX, QA |
+@@ -26,11 +26,12 @@ Nguồn định hướng là bài “Hướng dẫn xây dựng AI Assistant cho
+ | [08 — CAD-to-BIM và Family](08_CAD_to_BIM_Family.md) | CAD parser, transform, candidates, family, placement, diff/routing | CAD, REV, SME |
+ | [09 — QA, QTO và hồ sơ](09_QA_QTO_Ho_so.md) | Rule/issue, clash, connector, đo bóc, export, view/sheet | BIM Manager, QA, REV |
+ | [10 — Agent và vận hành](10_Agent_Phan_quyen_Van_hanh.md) | Workflow, quyền, budget, secrets, tenant, release/support | AI, TL, OPS |
+-| [11 — Backlog và tiến trình](11_Backlog_va_ke_hoach.md) | 54 task, dependency, output và gate G0–G7 | Cả nhóm |
+-| [12 — Kiểm thử, nghiệm thu](12_Kiem_thu_Nghiem_thu.md) | Fixture, hiệu năng, 73 nhóm AT và bằng chứng | QA, SME, PO |
++| [11 — Backlog và tiến trình](11_Backlog_va_ke_hoach.md) | 58 task, dependency, output và gate G0–G7 | Cả nhóm |
++| [12 — Kiểm thử, nghiệm thu](12_Kiem_thu_Nghiem_thu.md) | Fixture, hiệu năng, 75 nhóm AT và bằng chứng | QA, SME, PO |
+ | [13 — Ma trận truy vết](13_Ma_tran_truy_vet.md) | REQ → spec → task → AT → gate | PM, QA, Reviewer |
+ | [14 — Biểu mẫu và quyết định mở](14_Bieu_mau_va_quyet_dinh_mo.md) | Các điểm cần chốt, mẫu giao việc, nghiệm thu và rủi ro | PO, TL, SME |
+ | [15 — Nguồn tham khảo](15_Nguon_tham_khao.md) | Tài liệu kỹ thuật chính thức và giới hạn áp dụng | TL, người review |
++| [16 — Skill Studio và soạn thảo](16_Skill_va_Soan_thao.md) | UI-13, SkillVersion, vòng đời review/publish và tool registry | SME, KB, AI, QA |
+ 
+ Các đường dẫn tương đối được giữ để dùng sau khi giải nén cả thư mục. Sơ đồ sử dụng Mermaid; trình đọc Markdown hỗ trợ Mermaid sẽ hiển thị trực quan. Nếu trình đọc không hỗ trợ, phần chữ và bảng vẫn chứa đầy đủ yêu cầu.
+ 
+@@ -44,7 +45,7 @@ Các đường dẫn tương đối được giữ để dùng sau khi giải n
+ 
+ Đường đọc cho người quản lý: **00 → 01 → 11 → 12 → 14**.  
+ Đường đọc cho đội kỹ thuật: **01 → 02 → 03 → 04 → 05**, sau đó module phụ trách.  
+-Đường đọc cho chuyên gia kiến thức: **06 → 07 → 08 → 09 → 12**.
++Đường đọc cho chuyên gia kiến thức: **06 → 16 → 07 → 08 → 09 → 12**.
+ 
+ ## 4. Ranh giới các chặng
+ 
+@@ -52,9 +53,9 @@ Các đường dẫn tương đối được giữ để dùng sau khi giải n
+ |---|---|
+ | G0 | Quyết định và dữ liệu đủ để triển khai, PoC xác minh khả thi |
+ | G1 | Bộ công cụ Revit nền tảng dùng độc lập, chưa cần AI |
+-| G2 | Tra cứu kho kiến thức có nguồn và kiểm chứng |
++| G2 | Tra cứu có nguồn và Skill Studio để chuyên gia soạn, review, kiểm thử và publish kỹ năng |
+ | G3 | Agent/MCP phối hợp công cụ theo workflow đã định nghĩa |
+-| G4 | Một lát cắt thiết kế có phương pháp tính thực đã duyệt |
++| G4 | Method thực, báo cáo draft và gán thông tin thiết kế vào model có sẵn; không tạo hình học |
+ | G5 | Một lát cắt CAD-to-BIM được đo trên bản vẽ/family chuẩn |
+ | G6 | Pilot thương mại với tenant, vận hành, hỗ trợ và số liệu hiệu quả |
+ | G7 | Tự động dựng tuyến có giới hạn, theo support matrix |
+@@ -76,7 +77,7 @@ G5-EXT là gói hồ sơ Revit; G7-EXT là gói tạo Family từ template. Chú
+ 
+ Chưa biết phiên bản Revit thực tế, parameter GUIDs, công trình mẫu, bộ tiêu chuẩn áp dụng, bảng tính cần chuyển, đội ngũ, hạ tầng, provider AI và quyền khai thác tài liệu. File 14 ghi owner và mốc cần quyết định; các công việc độc lập có thể tiếp tục nhưng không bỏ qua blocker liên quan.
+ 
+-**Revit 2025/.NET 8 chỉ là cấu hình tham chiếu đề xuất cho việc lập kế hoạch**, không phải khẳng định người dùng đang sử dụng bản này. Nếu chọn Revit khác, cập nhật ADR, adapter build, fixtures và support matrix trước G1.
++**Revit 2025/.NET 8 chỉ là cấu hình tham chiếu đề xuất cho việc lập kế hoạch**, không phải khẳng định người dùng đang sử dụng bản này. G1 chỉ hỗ trợ một major version với danh sách build được chốt bằng DEC-01/DEC-19 ở G0. G6 giữ lane đó hoặc mở thêm các lane đã build/test riêng theo danh sách được PO duyệt; không mặc định hỗ trợ các bản khác. Nếu chọn Revit khác, cập nhật ADR, adapter build, fixtures và support matrix trước G1.
+ 
+ ## 7. Quy ước mã và nguồn chân lý
+ 
+@@ -90,8 +91,15 @@ Chưa biết phiên bản Revit thực tế, parameter GUIDs, công trình mẫu
+ 
+ Khi phát hiện mâu thuẫn, tạo issue spec, chọn một quyết định có người duyệt và cập nhật mọi tài liệu liên quan cùng version; không để đội phát triển tự chọn cách có lợi cho kết quả test.
+ 
++### Nguồn chính và các bản sao
++
++Thư mục mep-bim-ai-spec-v1/ này là nguồn chính duy nhất của bộ spec; tên thư mục được giữ ổn định dù nội dung lên v1.1. Ba file cùng tên ở docs/ (00_README.md, 11_Backlog_va_ke_hoach.md, 12_Kiem_thu_Nghiem_thu.md) và mep-bim-ai-spec-v1.zip là bản sao/ảnh chụp v1.0, không dùng để giao việc sau lần sửa này. Không sửa song song các bản sao; gói xuất mới phải sinh từ nguồn chính và ghi version/hash. Không xóa các bản ngoài thư mục trong đợt sửa này.
++
++[99 — Review v1.0](99_Review_v1.md) giữ nguyên như bằng chứng lịch sử; số lượng và nhận xét trong đó mô tả v1.0. [98 — Đối chiếu xử lý review](98_Review_resolution_v1_1.md) ghi cách xử lý từng P1/P2 và các quyết định còn cần ký.
++
+ ## 8. Lịch sử phiên bản
+ 
+ | Phiên bản | Ngày | Thay đổi |
+ |---|---|---|
+ | 1.0 | 11/10/2026 | Bộ spec đầu tiên từ kiến trúc đã thảo luận; thêm requirements, contracts, backlog, test cases và traceability |
++| 1.1 | 12/10/2026 | Xử lý review P1/P2; thêm Skill Studio, ranh giới G4, batch/Undo, support matrix, performance workloads, AT/gate và quy tắc pilot; giữ nguyên các ID cũ, thêm REQ/AT-074–075 và T-055–058 |
+diff --git a/01_PRD_Pham_vi_va_yeu_cau.md b/01_PRD_Pham_vi_va_yeu_cau.md
+index 2d54c4d..f961ee2 100644
+--- a/01_PRD_Pham_vi_va_yeu_cau.md
++++ b/01_PRD_Pham_vi_va_yeu_cau.md
+@@ -1,6 +1,6 @@
+ # 01 — PRD, phạm vi và danh mục yêu cầu
+ 
+-> Phiên bản 1.0 · 11/10/2026 · [Mục lục](00_README.md) · [Ma trận truy vết](13_Ma_tran_truy_vet.md)
++> Phiên bản 1.1 · 12/10/2026 · [Mục lục](00_README.md) · [Ma trận truy vết](13_Ma_tran_truy_vet.md)
+ 
+ ## 1. Vấn đề sản phẩm
+ 
+@@ -31,10 +31,10 @@ Không đặt mục tiêu phát triển một LLM nền tảng, tự động thi
+ | Chặng | Giao hàng | Chưa cam kết tại chặng này |
+ |---|---|---|
+ | G0 | Scope/ADR/dữ liệu chuẩn/PoC | Sản phẩm production |
+-| G1 | Core Revit, thông tin, preview/apply, QTO, export | Agent, DWG tự dựng, tính toàn bộ MEP |
+-| G2 | Kho kiến thức, ingestion, citations, đánh giá | AI tự duyệt nguồn hoặc tự tạo rule chạy |
++| G1 | Core Revit, thông tin, preview/apply, QTO, CSV/HTML; một major Revit theo DEC-01/DEC-19 | Agent, DWG tự dựng, XLSX export, nhiều bản Revit chưa có lane nghiệm thu |
++| G2 | Kho kiến thức, ingestion, citations, đánh giá; Skill Studio soạn/review/test/publish | AI tự duyệt nguồn, tự đăng ký tool hoặc chạy mã sinh tự do |
+ | G3 | Một agent, workflow, MCP host đã test | Mọi MCP host, công cụ chạy mã tự do |
+-| G4 | Một method thực, basis, equipment/report draft | Tất cả gói tính cơ điện và phát hành tự động |
++| G4 | Một method thực, basis, equipment/report draft; gán parameter vào phần tử có sẵn | Tạo FamilyInstance/Room/Space/tuyến/hệ MEP; toàn bộ gói tính và phát hành tự động |
+ | G5 | CAD block→Family trong support matrix, QA/diff | Mọi bản CAD bất kỳ, hình học không hỗ trợ |
+ | G5-EXT | DOC-REVIT-01 nếu được chọn | Không mặc định là điều kiện G5 core |
+ | G6 | Tenant, vận hành, entitlement, pilot thương mại | Cloud authoring Revit toàn phần hoặc nền tảng bán hàng hoàn chỉnh |
+@@ -155,11 +155,21 @@ Không đặt mục tiêu phát triển một LLM nền tảng, tự động thi
+ | REQ-072 — Tạo Family theo mẫu | Khi bật gói tạo Family, chỉ sinh từ template/parameter/connector spec đã duyệt và QA trước publish. | G7-EXT | REV |
+ | REQ-073 — Thiết lập dự án | Phải có SetupPlan kiểm tra template/level/naming/coordinates cho model đã đăng ký; không nhân đôi khi chạy lại. | G5 | REV |
+ 
++### 6.7. Bổ sung sau review v1.1
++
++| ID | Yêu cầu bắt buộc trong phạm vi chặng | Chặng đầy đủ | Chủ trì |
++|---|---|---|---|
++| REQ-074 — Soạn thảo và publish kỹ năng | Phải có UI cho chuyên gia tạo/sửa Skill, ProcedureCard và draft Rule/Method; version bất biến sau submit, review theo quyền, regression trên đúng hash và publish có audit; runtime chỉ dùng bản PUBLISHED tương thích tool registry. | G2 | KB |
++| REQ-075 — Gán thông tin thiết kế G4 | Phải map dữ liệu thiết kế đã duyệt tới các phần tử host có sẵn và allowlisted instance parameters qua TOOL-06/07; giữ provenance, preview/approval/receipt/Undo; thiếu target hoặc yêu cầu tạo hình học bị chặn và nêu capability cần thiết. | G4 | REV |
++
++Các ID REQ-001–073 giữ nguyên nội dung yêu cầu; v1.1 bổ sung hợp đồng và subcase làm rõ trong các file chuyên trách. Hai hành vi bổ sung ở trên có ID mới và chưa có kết quả nghiệm thu.
++
+ ## 7. Tiêu chí thành công sản phẩm
+ 
+ - Không phát hành nếu còn critical defect có thể ghi sai model, rò dữ liệu, làm mất dữ liệu hoặc đưa kết quả kỹ thuật sai mà không cảnh báo.
+ - Mọi kết quả quan trọng truy được nguồn/phương pháp/phiên bản và thao tác đã thực hiện.
+ - Mục tiêu pilot đề xuất: median tổng thời gian giảm ít nhất 25% trên ít nhất 20 cặp nhiệm vụ tương đương, bao gồm review/rework; không tăng lỗi critical. Đây là giả thuyết sản phẩm cần đo, không cam kết đã đạt.
++- Báo median, IQR và khoảng tin cậy 95% của median theo protocol chốt trước pilot (file 11 mục 8, DEC-22). Median ≥25% nhưng cận dưới khoảng tin cậy <25% chỉ là “có xu hướng, chưa đủ bằng chứng đạt mục tiêu”; không công bố đã đạt chỉ vì đủ 20 cặp.
+ - Báo cáo số liệu cả nhiệm vụ thất bại/bỏ dở, không chỉ chọn các ca đẹp.
+ 
+ ## 8. Kiểm soát thay đổi phạm vi
+diff --git a/02_Kien_truc_va_quyet_dinh.md b/02_Kien_truc_va_quyet_dinh.md
+index 8c472fa..00de0a6 100644
+--- a/02_Kien_truc_va_quyet_dinh.md
++++ b/02_Kien_truc_va_quyet_dinh.md
+@@ -1,6 +1,6 @@
+ # 02 — Kiến trúc hệ thống và quyết định kỹ thuật
+ 
+-> Phiên bản 1.0 · 11/10/2026 · Đặc tả đề xuất, chưa phải bản thiết kế đã được chủ sản phẩm phê duyệt.
++> Phiên bản 1.1 · 12/10/2026 · Đặc tả đề xuất, chưa phải bản thiết kế đã được chủ sản phẩm phê duyệt.
+ > Điều hướng: [Mục lục](00_README.md) · [Dữ liệu](03_Mo_hinh_du_lieu.md) · [Revit](04_Revit_Addin_va_UI.md) · [Tool/API](05_Tool_API_MCP.md)
+ 
+ ## 1. Mục đích và ranh giới
+@@ -56,7 +56,7 @@ G1 dùng một tenant cục bộ, một người vận hành, không cần máy
+ 
+ | ADR | Quyết định đề xuất | Lý do | Điều kiện chốt / bằng chứng |
+ |---|---|---|---|
+-| ADR-01 | C#/.NET cho Add-in và Worker; WPF cho UI đầu tiên | Tận dụng Revit API và hạn chế số nền tảng | G0: thử cài đúng Revit mục tiêu; Revit 2025/.NET 8 là cấu hình tham chiếu, chưa xác nhận máy thực tế |
++| ADR-01 | C#/.NET cho Add-in và Worker; WPF; G1 một major Revit, G6 chỉ các lane đã nghiệm thu | Giới hạn chi phí tương thích, không suy một binary dùng mọi bản | DEC-01 chốt target/build; DEC-19 chốt support list G1/G6; T-058 dựng matrix/PoC build lane, T-007 và T-048 nghiệm thu từng lane; Revit 2025/.NET 8 chỉ là tham chiếu |
+ | ADR-02 | Một codebase có module tách biệt; triển khai Worker riêng | Xử lý tài liệu không khóa Revit | Test mất Worker không làm Revit thoát |
+ | ADR-03 | Named pipe theo Windows user cho IPC cục bộ | Không mở cổng mạng Revit mặc định | ACL đúng user; handshake phiên và nonce; client khác user bị từ chối |
+ | ADR-04 | SQLite cho G1; PostgreSQL cho Shared Service từ G6 | Dễ triển khai nhỏ, có đường mở rộng | Bộ migration + kiểm thử khôi phục; mọi bảng nghiệp vụ có tenant_id |
+@@ -87,10 +87,23 @@ Nguồn kỹ thuật: [S01–S05 và S07–S10](15_Nguon_tham_khao.md). Các ADR
+ 
+ Preview tạo ChangeSet gồm giá trị trước/sau, danh sách tác động, hash, rule version, document/session/epoch và tác động metadata. Duyệt tạo ApprovalRecord. Adapter kiểm tra lại toàn bộ điều kiện ngay trước thực thi; quyền phải được kiểm tra ở máy chủ/worker và tại adapter, không tin cờ do LLM truyền vào.
+ 
+-G1: tối đa 500 phần tử và 2.000 ô parameter trong một ChangeSet; đây là giới hạn đề xuất phải benchmark G0/G1. Quá giới hạn: trả `SCOPE_TOO_LARGE`, đưa đề nghị chia lô; mỗi lô là một ChangeSet có ranh giới atomic riêng. Không tự chia trong lúc ghi.
++Giới hạn đề xuất được khai báo theo loại ChangeSet, không tự được nới khi sang gate sau. Cả số phần tử và số ô ghi phải đồng thời nằm trong giới hạn; ngưỡng effective được khóa trong ScopeBaseline/capability và benchmark trước gate sử dụng.
++
++| Loại / chặng bật sớm nhất | Giới hạn mỗi ChangeSet | Quy tắc |
++|---|---|---|
++| PARAMETER_PATCH / G1 trở đi, gồm G4 | ≤500 phần tử đích và ≤2.000 ô parameter được gán | Một ô = một cặp phần tử–parameter có giá trị typed; no-op không tính ô ghi |
++| METADATA / G1 | ≤500 phần tử tham chiếu; nếu có gán parameter vẫn ≤2.000 ô | Tác động metadata/receipt và kích thước payload phải được kê khai; không dùng metadata để lách parameter allowlist |
++| PLACEMENT / G5 | ≤200 candidates, ≤500 phần tử đích tạo/sửa đã kê khai và ≤2.000 ô parameter được gán | Tính cả parameter khởi tạo, update và tác động family/type đã kê khai; tọa độ/host/system và metadata vẫn nằm trong plan hash |
++| PROJECT_SETUP / G5; DOCUMENTATION_CREATE / G5-EXT; ROUTE_CREATE / G7 | Chưa có ngưỡng chung; phải có profile riêng trước bật | Không thừa hưởng 500/2.000 như bằng chứng hiệu năng hoặc khả thi |
++
++Quá giới hạn trả SCOPE_TOO_LARGE trước Transaction, kèm counts/limits và đề nghị chia lô. Không tự chia trong lúc ghi. Trường hợp nghiệm thu G5 có 200 candidates ×15 parameter =3.000 ô: dùng 2 lô ×100 candidates ×15 parameter =1.500 ô/lô; fixture dùng family/type đã được nạp và QA. Nếu tác động thêm làm vượt limit, lập lại phân lô và duyệt trước thực thi.
++
++Workflow nhiều lô giữ manifest với thứ tự, candidate IDs không trùng, tổng counts và trạng thái mỗi lô. Mỗi lô có change_set_id, operation_id, plan_hash, approval và receipt riêng. Sau lô trước commit, lấy snapshot/epoch mới rồi tạo và duyệt preview lô kế; không tái sử dụng approval gắn epoch cũ. Candidate review chung không thay approval ghi. Lô sau lỗi/hủy không hoàn tác lô trước; workflow báo PARTIAL cùng số lô đã commit, không báo toàn bộ atomic.
+ 
+ Một Transaction ngắn thực hiện thay đổi và ghi receipt metadata tối thiểu. Chỉ báo thành công sau trạng thái commit cuối cùng và đọc kiểm tra. Không giữ Transaction/TransactionGroup qua thời gian chờ mạng, người dùng hoặc nhiều vòng External Event.
+ 
++Một ChangeSet thành công tương ứng đúng một mục Undo trong phiên Revit: Transaction chứa cả thay đổi nghiệp vụ và receipt, có tên hiển thị gắn job/lô. Một yêu cầu nằm trong một ChangeSet được Hoàn tác một lần; yêu cầu chia nhiều lô có nhiều mục Undo và UI phải báo số mục trước Apply. Undo ở Revit không xóa lịch sử audit hoặc hoàn tác file export/DB. TransactionGroup.Assimilate có thể gộp các Transaction khi thiết kế executor tương lai thực sự cần, nhưng không cho phép gộp các lô đã kết thúc qua thời gian chờ; baseline vẫn dùng một Transaction ngắn/ChangeSet và phải qua AT-020. [S04](15_Nguon_tham_khao.md)
++
+ Không có giao dịch phân tán atomic giữa RVT, SQLite/PostgreSQL và file xuất. Dùng nhật ký ý định, receipt và đối chiếu kết quả. Xuất file là một job riêng; file tạm chỉ được đổi thành bản chính khi hoàn tất.
+ 
+ ## 7. Receipt và phục hồi
+diff --git a/03_Mo_hinh_du_lieu.md b/03_Mo_hinh_du_lieu.md
+index 4e2b7af..227ae9e 100644
+--- a/03_Mo_hinh_du_lieu.md
++++ b/03_Mo_hinh_du_lieu.md
+@@ -1,5 +1,7 @@
+ # 03 — Mô hình dữ liệu, phiên bản và nguồn gốc
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > Điều hướng: [Mục lục](00_README.md) · [Kiến trúc](02_Kien_truc_va_quyet_dinh.md) · [Hợp đồng công cụ](05_Tool_API_MCP.md)
+ 
+ ## 1. Quy ước bắt buộc
+@@ -56,6 +58,7 @@ flowchart TB
+ | DomainSegment | segment_uid, start/end, size, slope, material, system_uid, connector_refs | Độ dốc và cao độ có quy ước; kết nối không suy từ giao cắt 2D |
+ | FamilyRevision | family_id, revision, file_hash, category, hosting, connector_spec, QA_status | Chỉ APPROVED được dùng tự động; revision đích phải tương thích Revit |
+ | RulePackage | package_id, semantic_version, scope, applicability, review_status | Bản duyệt bất biến; không tự sửa từ phản hồi |
++| SkillVersion | skill_id, version, content_hash, state, procedure_refs, rule_method_refs, tool_refs, regression_ref, approvals | Submit tạo revision bất biến; PUBLISHED chỉ khi review/test cùng hash và tool capabilities hợp lệ; quyền/scope/nguồn giữ theo file 16 |
+ | CalculationRun | run_id, method_version, inputs, assumptions, outputs, status, dependencies | Không APPROVED nếu còn missing input bắt buộc hoặc dependency stale |
+ | SourceMapping | source_revision, source_object_key, target_element_ref, transform_version, status | Giữ quan hệ nhiều–nhiều khi tuyến bị chia đoạn; không buộc một block = một element mọi lúc |
+ | Job | job_id, operation_id, workflow_version, actor, state, correlation_id, dependencies | State chuyển qua luật cho phép; lưu kết quả cuối và lý do |
+@@ -111,6 +114,8 @@ Thứ tự cấu hình: baseline sản phẩm → tổ chức → dự án → g
+ 
+ Dependency graph phải theo dõi: source revision → extracted facts → approved assumptions/basis → calc run → equipment selection → model mapping → QTO/report. Khi upstream đổi, downstream chuyển STALE, không tự xóa hoặc thay kết quả đã duyệt. Công cụ xuất bản final chặn dependency stale; xuất draft cho phép nhưng in trạng thái.
+ 
++SkillVersion và các ProcedureCard/Rule/Method revision tham chiếu nằm trong dependency graph. Sửa workflow, tool schema/version, nguồn hoặc test expected tạo revision mới và yêu cầu review/regression lại. Job pin SkillVersion và tool versions; publish mới không đổi job đang chạy. Thu hồi nguồn/quyền/capability chặn lần dùng tiếp theo theo file 16, không ghi đè lịch sử.
++
+ ## 8. Chính sách lưu giữ đề xuất
+ 
+ Các mốc là đề xuất để chốt tại G0/G6, không phải nghĩa vụ pháp lý:
+diff --git a/04_Revit_Addin_va_UI.md b/04_Revit_Addin_va_UI.md
+index 4f800ab..8ff263b 100644
+--- a/04_Revit_Addin_va_UI.md
++++ b/04_Revit_Addin_va_UI.md
+@@ -1,5 +1,7 @@
+ # 04 — Revit Add-in, trải nghiệm người dùng và thực thi
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > Điều hướng: [Mục lục](00_README.md) · [Dữ liệu](03_Mo_hinh_du_lieu.md) · [Tool](05_Tool_API_MCP.md) · [Kiểm thử](12_Kiem_thu_Nghiem_thu.md)
+ 
+ ## 1. Phạm vi phiên bản đầu tiên
+@@ -22,8 +24,9 @@ G1 cung cấp tab/panel ứng dụng, bảng dữ liệu, kiểm tra parameter,
+ | UI-10 | Lịch sử | Actor, job, plan, kết quả, chưa lưu/đã đối chiếu | Từ lịch sử truy được phần tử và phiên bản đầu vào |
+ | UI-11 | CAD review | Overlay, candidates, mapping, nguồn, trạng thái chưa đủ | Candidate thiếu cao độ/host chưa được đưa vào placement đã duyệt |
+ | UI-12 | Project basis | Nguồn áp dụng, giả thiết, đầu vào thiếu, người duyệt | Bản APPROVED không chỉnh tại chỗ; tạo revision mới |
++| UI-13 | Skill Studio | Hội thoại/biểu mẫu, câu hỏi thiếu dữ liệu, workflow editor, nguồn, diff, test log, review và publish | Chuyên gia tạo/sửa ProcedureCard và draft Rule/Method bằng UI; AI không tự duyệt/publish; bản sửa phải review/regression trên hash mới; file 16 quy định chi tiết |
+ 
+-UI-01 đến UI-06/UI-09/UI-10 thuộc G1. UI-07 G2; UI-08 G3; UI-12 G4; UI-11 G5.
++UI-01 đến UI-06/UI-09/UI-10 thuộc G1. UI-07/UI-13 G2; UI-08 G3; UI-12 G4; UI-11 G5. Hội thoại soạn kỹ năng G2 chỉ tạo đề xuất, không chạy Agent ghi model G3.
+ 
+ ## 3. Quy tắc bảng và điều hướng
+ 
+@@ -91,6 +94,8 @@ Tên trạng thái hiển thị có thể dịch. Giá trị máy trong Job regi
+ 
+ ## 9. Undo, Redo, thay tài liệu
+ 
++Một ChangeSet tạo đúng một mục Undo có tên job/lô và gồm cả receipt metadata. UI-04/05 hiển thị tổng số lô và số lần Undo tương ứng; một lần Undo chỉ hoàn tác lô cuối còn trên undo stack, không phải mọi lô của workflow. Không có thao tác âm thầm gộp Undo qua thời gian chờ review. Audit vẫn giữ bản ghi REVERTED_BY_USER và làm stale dependency; file 02 mục 6 là hợp đồng batch chung.
++
+ DocumentChanged dùng để nhận biết commit/undo/redo và làm stale dữ liệu; đây là sự kiện chỉ đọc, không phải chỗ gọi ghi tiếp. [S07](15_Nguon_tham_khao.md)
+ 
+ Preview G1 hết hiệu lực khi bất kỳ thay đổi model được theo dõi làm epoch đổi. Cách bảo thủ này có thể yêu cầu preview lại cả khi phần tử ngoài scope thay đổi; tối ưu invalidation theo dependency là cải tiến sau, không được thay bằng bỏ qua kiểm tra.
+diff --git a/05_Tool_API_MCP.md b/05_Tool_API_MCP.md
+index 6c1d561..1bb3500 100644
+--- a/05_Tool_API_MCP.md
++++ b/05_Tool_API_MCP.md
+@@ -1,5 +1,7 @@
+ # 05 — Danh mục công cụ, hợp đồng API và MCP
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > Điều hướng: [Mục lục](00_README.md) · [Revit](04_Revit_Addin_va_UI.md) · [Agent](10_Agent_Phan_quyen_Van_hanh.md)
+ 
+ ## 1. Nguyên tắc hợp đồng
+@@ -80,7 +82,7 @@ Các tên là định danh đề xuất cố định ở major version 1. “Đ
+ | TOOL-27 family.generate_approved | G7-EXT | Approved GenerationPlan, destination_ref | RFA draft revision, manifests, QA artifacts | Ghi file trong môi trường được cấp quyền; không tự publish hoặc load vào project |
+ | TOOL-28 model.plan_documents | G5-EXT | Registered model, view/sheet/tag/schedule manifest | Documentation ChangeSet, missing references, collisions | Không tự sửa view template dùng chung; bản in vẫn cần review |
+ 
+-TOOL-07 có executor theo loại ChangeSet. G1 chỉ PARAMETER_PATCH và metadata. PLACEMENT, ROUTE_CREATE, PROJECT_SETUP hay DOCUMENTATION_CREATE bị UNSUPPORTED_CAPABILITY cho đến khi chặng tương ứng được nghiệm thu.
++TOOL-07 có executor theo loại ChangeSet. G1–G4 chỉ PARAMETER_PATCH và metadata. G4 D08 dùng TOOL-06/07 để gán dữ liệu vào phần tử có sẵn, không dùng TOOL-20 hoặc tạo hình học. PLACEMENT, ROUTE_CREATE, PROJECT_SETUP hay DOCUMENTATION_CREATE bị UNSUPPORTED_CAPABILITY cho đến khi chặng tương ứng được nghiệm thu.
+ 
+ GenerationPlan cho RFA là đối tượng bất biến có hash/approval và output destination; không phải ChangeSet của model dự án. TOOL-27 có executor/file job riêng, dùng một operation_id và artifact manifest để đối chiếu. PROJECT_SETUP và DOCUMENTATION_CREATE dùng TOOL-07 chỉ sau khi adapter đã hỗ trợ và qua gate tương ứng.
+ 
+@@ -106,9 +108,13 @@ Output: eligible/excluded với reason; changes đầy đủ; collateral metadat
+ 
+ Không nhận before/after trực tiếp từ Agent. Tải plan bất biến bằng ID, kiểm tra approval và quyền hiện tại. Dùng một operation_id, không ghi hai lần nếu nhận request trùng. Nếu receipt cũ đã bị Undo hoặc không khớp current postconditions: báo trạng thái cần đối chiếu, không báo “thành công hiện tại”.
+ 
++Giới hạn theo loại ChangeSet tại file 02 mục 6 áp dụng ở cả plan và apply. Capability handshake phải trả limit_profile_version, max_candidates nếu có, max_elements và max_parameter_cells; plan giữ counts và version để executor kiểm lại. PLACEMENT không được dùng limit của PARAMETER_PATCH như một capability thay thế. Workflow nhiều lô phải có manifest và preview/approval mới theo epoch của từng lô; một ChangeSet = một mục Undo.
++
++TOOL-20 trả một Placement ChangeSet hợp lệ hoặc SCOPE_TOO_LARGE kèm đề nghị phân lô; nó không tự ghi hay tự chia payload đã duyệt. Bộ điều phối lập từng child plan từ candidate list đã review; lô trước commit làm invalid preview dựa trên epoch cũ.
++
+ ### 5.5. Export
+ 
+-G1: CSV UTF-8 và báo cáo HTML tĩnh; file manifest chứa scope, sources, counts, units, tool/rule version, hash. XLSX là mở rộng khi T-042 xác nhận mẫu cần thiết; mọi format mới có phép đối chiếu totals. Nếu ký tự đầu ô là công thức spreadsheet, xuất text an toàn theo format, giữ raw value trong manifest, không thực thi nội dung nhập.
++G1: CSV UTF-8 và báo cáo HTML tĩnh; file manifest chứa scope, sources, counts, units, tool/rule version, hash. XLSX export không thuộc G1 và chưa được cam kết ở v1.1. T-018 sở hữu CSV/HTML/manifest; muốn thêm XLSX phải có scope/task/AT riêng trước mở capability. T-042 chỉ sở hữu hồ sơ Revit. Mọi format mới có phép đối chiếu totals. Nếu ký tự đầu ô là công thức spreadsheet, xuất text an toàn theo format, giữ raw value trong manifest, không thực thi nội dung nhập.
+ 
+ User chọn thư mục qua UI. Agent chỉ dùng destination_ref được cấp, không tùy ý ghi đường dẫn. Tên file gồm project, report type, UTC timestamp hoặc sequence; không overwrite mặc định. Thất bại giữa chừng không để lại file final có tên như thành công.
+ 
+@@ -143,6 +149,8 @@ API control plane riêng cho approval: tạo preview, user review, approve/rejec
+ 
+ Thời hạn default: đọc 30 giây, tính/kiểm tra 120 giây, ingestion/geometry job dài trả job_id; các giá trị là cấu hình đề xuất được benchmark. Timeout không chứng minh ghi đã thất bại.
+ 
++Skill Studio có control plane riêng cho tạo draft, submit review, chạy regression, approve/reject, publish, supersede và revoke theo file 16. Mọi request giữ identity, project/scope, expected revision/content_hash và audit; không công bố approval/publish hay đăng ký tool như tool để AI tự gọi. Đây không phải bổ sung tool thực thi mã tự do vào TOOL-01–28.
++
+ ## 8. MCP Facade
+ 
+ - G3 ban đầu công bố TOOL-01/03/05/08/10/12/13; nhóm ghi chỉ mở sau phép thử quyền và preview.
+diff --git a/06_Kho_kien_thuc_RAG.md b/06_Kho_kien_thuc_RAG.md
+index 6136d23..dd82653 100644
+--- a/06_Kho_kien_thuc_RAG.md
++++ b/06_Kho_kien_thuc_RAG.md
+@@ -1,10 +1,12 @@
+ # 06 — Kho kiến thức, RAG và chuẩn hóa phương pháp
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > Điều hướng: [Mục lục](00_README.md) · [Dữ liệu](03_Mo_hinh_du_lieu.md) · [Đánh giá](12_Kiem_thu_Nghiem_thu.md)
+ 
+ ## 1. Mục tiêu và yêu cầu
+ 
+-REQ-027–REQ-034. AI trả lời theo dữ liệu riêng có nguồn, phiên bản và phạm vi. Hệ thống hỗ trợ chuyển tri thức thành workflow/rule/calculation method nhưng chỉ xuất bản sau chuyên gia duyệt. Upload file không đồng nghĩa hệ thống đã học đúng hoặc có quyền dùng file đó để huấn luyện.
++REQ-027–REQ-034, REQ-074. AI trả lời theo dữ liệu riêng có nguồn, phiên bản và phạm vi. Hệ thống hỗ trợ chuyển tri thức thành workflow/rule/calculation method nhưng chỉ xuất bản sau chuyên gia duyệt. Upload file không đồng nghĩa hệ thống đã học đúng hoặc có quyền dùng file đó để huấn luyện.
+ 
+ RAG là truy hồi nội dung vào ngữ cảnh; fine-tuning thay đổi hành vi model theo dữ liệu huấn luyện. MVP không fine-tune, không huấn luyện mô hình nền tảng. [S06](15_Nguon_tham_khao.md)
+ 
+@@ -18,6 +20,10 @@ RAG là truy hồi nội dung vào ngữ cảnh; fine-tuning thay đổi hành v
+ 
+ Không chuyển trực tiếp câu trong PDF thành rule chạy production chỉ vì AI đã trích xuất được.
+ 
++### Công cụ soạn thảo cho chuyên gia
++
++UI-13 Skill Studio ở G2 là nơi tạo/sửa ProcedureCard, gói SkillVersion và draft ExecutableRule/CalculationMethod; xem [file 16](16_Skill_va_Soan_thao.md). T-022/023/024 tạo đề xuất từ nguồn; T-055 cung cấp editor, hỏi lại, workflow, version/diff, test log và review/publish; T-026 sở hữu feedback/regression. G2 có thể publish procedure hoặc skill dùng tool đã hỗ trợ; method thực chỉ được thực thi production sau T-034/AT-043 tại G4. Người dùng không bắt buộc sửa JSON hay file mã để hoàn thành vòng đời soạn thảo G2.
++
+ ## 3. Pipeline nhập liệu
+ 
+ ```mermaid
+@@ -96,7 +102,7 @@ Delete/revoke cần ảnh hưởng tới search, caches và artifact dẫn xuấ
+ 
+ ## 10. Học từ phản hồi
+ 
+-Feedback gồm answer/job/source ref, loại lỗi, expected behavior và người xác nhận. Tạo change proposal; phân loại lỗi retrieval, dữ liệu nguồn, prompt, rule hay tool. Chạy bộ regression trước publish. Không tự động huấn luyện bằng file khách hàng hoặc biến sửa lỗi dự án thành rule tổ chức.
++Feedback gồm answer/job/source ref, loại lỗi, expected behavior và người xác nhận. Tạo change proposal; phân loại lỗi retrieval, dữ liệu nguồn, prompt, rule hay tool. Chạy bộ regression trên đúng content_hash/tool versions trước publish qua UI-13; sửa sau approve tạo revision mới, không giữ duyệt của bản trước. Không tự động huấn luyện bằng file khách hàng hoặc biến sửa lỗi dự án thành rule tổ chức.
+ 
+ ## 11. Bộ đánh giá và mốc nghiệm thu
+ 
+diff --git a/07_Workflow_thiet_ke_MEP.md b/07_Workflow_thiet_ke_MEP.md
+index 3b2b14b..c537485 100644
+--- a/07_Workflow_thiet_ke_MEP.md
++++ b/07_Workflow_thiet_ke_MEP.md
+@@ -1,12 +1,14 @@
+ # 07 — Quy trình tư vấn thiết kế MEP
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > Điều hướng: [Mục lục](00_README.md) · [Kho kiến thức](06_Kho_kien_thuc_RAG.md) · [CAD/BIM](08_CAD_to_BIM_Family.md) · [Hồ sơ/QTO](09_QA_QTO_Ho_so.md)
+ 
+ ## 1. Mục tiêu và phạm vi
+ 
+ REQ-001, REQ-041–REQ-045, REQ-070. Chế độ DESIGN hỗ trợ nhận hồ sơ kiến trúc, xây bảng công năng, chốt cơ sở thiết kế, tính, lựa chọn thiết bị, dựng mô hình và lập hồ sơ. AI đưa đề xuất; công cụ xác định thực hiện phép tính; kỹ sư chịu trách nhiệm duyệt phương pháp và quyết định thiết kế.
+ 
+-G4 triển khai trọn một lát cắt hẹp từ dữ liệu không gian đến một phương pháp tính đã xác minh và báo cáo draft. Toàn bộ HVAC/điện/nước/PCCC là các gói mở rộng; không được báo “thiết kế MEP tự động đầy đủ” sau G4.
++G4 triển khai một lát cắt từ dữ liệu không gian đến method đã xác minh, báo cáo draft và gán thông tin thiết kế lên phần tử host có sẵn. G4 không tạo FamilyInstance, Room/Space, tuyến hoặc hệ MEP; placement thuộc G5 và routing thuộc G7 theo support matrix. Không có phụ thuộc ngầm từ G4 sang G5. Toàn bộ HVAC/điện/nước/PCCC là các gói mở rộng; không được báo “thiết kế MEP tự động đầy đủ” sau G4.
+ 
+ ## 2. Workflow WF-DES-01
+ 
+@@ -19,12 +21,14 @@ G4 triển khai trọn một lát cắt hẹp từ dữ liệu không gian đế
+ | D05 Phương án | Agent hỗ trợ | Basis, constraints | Trình phương án, so sánh bằng tiêu chí đã chọn | OptionComparison | Người thiết kế chọn phương án; chưa dựng tự động |
+ | D06 Tính toán | Calculation engine | Method version, typed inputs | Validate, calculate, unit check, limits | CalculationRun + intermediate values | Test method đã đạt; run không có blocker |
+ | D07 Lựa chọn thiết bị | Tool + kỹ sư | Approved/validated calculations, catalog | Lọc hard constraints, xếp hạng mềm | EquipmentSelection draft | Mã thiết bị, thông số, catalog revision truy được |
+-| D08 Dựng/cập nhật | Revit tools | Approved design data, family | Preview → approve → apply | Model mapping, receipts | Postconditions đạt; nguồn quyết định gắn phần tử |
+-| D09 Hồ sơ | Report/QTO | Model, calculations, template | Tạo views/schedules hỗ trợ hoặc báo cáo draft | Draft artifacts | Không mất chỗ thiếu/stale |
++| D08 Gán thông tin vào model có sẵn | Revit tools + kỹ sư | Approved design data, explicit target refs, parameter mapping | TOOL-06 preview → duyệt → TOOL-07 PARAMETER_PATCH | Mapping giá trị thiết kế→parameter của phần tử có sẵn, verified diff và receipts | Target tồn tại, parameter allowlist đúng, postconditions đạt; thiếu target thì chặn và nêu cần G5/manual modeling |
++| D09 Hồ sơ | Report/QTO | Model có sẵn, calculations, template | G4 tạo báo cáo/thuyết minh draft; views/sheets/schedules chỉ trong G5-EXT | Draft artifacts theo capability đã bật | Không mất chỗ thiếu/stale; không gọi TOOL-28 ở G4 |
+ | D10 Nghiệm thu | Reviewer | QA findings + artifacts | Đối chiếu và sign-off | Approved deliverables | Không còn critical/blocker; deviations được ghi |
+ 
+ Mọi bước có checkpoint lưu dữ liệu. Dừng sau D06 không cần chạy lại D01 nếu nguồn không đổi. Thay nguồn kiến trúc ảnh hưởng diện tích phải làm stale D02 và tất cả kết quả phụ thuộc, không tự phê duyệt lại.
+ 
++G4 có thể nhận bảng công năng và boundary evidence do kỹ sư kiểm tra/nhập, hoặc dữ liệu từ snapshot/capability đọc đã được nghiệm thu. Đọc DWG/DXF tự động theo TOOL-17 và CAD support matrix thuộc G5; không dùng parser G5 như điều kiện ngầm của G4. Mỗi trường nhập vẫn giữ USER_ENTERED/nguồn quyết định và phải qua AT-041, không coi dữ liệu nhập tay là trích xuất tự động.
++
+ ## 3. Bảng công năng và dữ liệu không gian
+ 
+ Trường bắt buộc: space_uid, source_room_label, normalized_name, function_code, level, boundary_ref, area+unit, height+unit nếu cần, occupancy_value+source, operation_profile, origin/review_status. Mã công năng dùng từ điển tổ chức có version; “văn phòng” có thể cần phân loại nhỏ hơn trước khi chọn phương pháp.
+@@ -91,7 +95,9 @@ G4 chọn một hàng và một method hẹp để triển khai. Mỗi hàng kh
+ 
+ Catalog revision bất biến; mọi thông số có unit và điều kiện thử/điểm làm việc nếu liên quan. Lọc thiết bị không đáp ứng hard constraints trước khi xếp hạng. Output gồm tiêu chí đạt/không đạt, thông số còn thiếu, lý do chọn và margin nếu phương pháp định nghĩa.
+ 
+-Kỹ sư duyệt EquipmentSelection. Revit placement chỉ dùng family revision tương ứng và parameters đã mapping. Nếu family không có parameter cho thông số quan trọng, tạo Issue trước ghi; không ghi sang field tên gần giống.
++Kỹ sư duyệt EquipmentSelection. G4 chỉ liên kết design/equipment_uid tới element_ref có sẵn và gán allowlisted instance parameters; mỗi giá trị giữ basis/run/catalog/selection version, origin và review status. Thiếu phần tử đích hoặc parameter critical tạo Issue và chặn plan, không tạo mới phần tử hoặc ghi vào field tên gần giống. Việc gán mã hệ theo parameter không được công bố là tạo MEPSystem hay kết nối topology. G5 mới bật placement với family revision phù hợp support matrix.
++
++T-056/REQ-075 sở hữu bước D08; preflight, atomic limits, receipt và Undo dùng nguyên hợp đồng G1 (file 02/04/05). Mapping/provenance trong kho ứng dụng được đối chiếu bằng operation receipt, không giả định giao dịch phân tán với RVT.
+ 
+ ## 9. Thuyết minh và hồ sơ
+ 
+@@ -101,7 +107,7 @@ Số hiệu bản vẽ, revision, view/sheet naming và titleblock được cấ
+ 
+ ## 10. Nghiệm thu workflow
+ 
+-AT-041: bảng công năng giữ đúng unknown và nguồn. AT-042: basis được duyệt và thay bản làm stale. AT-043: một method thực có ít nhất 20 golden cases + 10 edge cases do SME ký. AT-044: thiết bị vi phạm hard constraint không đứng trong danh sách eligible. AT-045: report không đổi số tính và không phát hành với input critical thiếu. AT-070: revision mới chỉ làm stale những dependency liên quan, không âm thầm thay hồ sơ đã duyệt.
++AT-041: bảng công năng giữ đúng unknown và nguồn. AT-042: basis được duyệt và thay bản làm stale. AT-043: một method thực có ít nhất 20 golden cases + 10 edge cases do SME ký. AT-044: thiết bị vi phạm hard constraint không đứng trong danh sách eligible. AT-045: report không đổi số tính và không phát hành với input critical thiếu. AT-070: revision mới chỉ làm stale những dependency liên quan, không âm thầm thay hồ sơ đã duyệt. AT-075: gán dữ liệu vào model có sẵn bằng PARAMETER_PATCH, một Undo hoàn tác đúng lô; model thiếu target hoặc yêu cầu tạo hình học bị chặn mà không cần bật placement. Gate G4 phải có bằng chứng này.
+ 
+ ## 11. Phân biệt DomainSpace với Room/Space trong Revit
+ 
+diff --git a/08_CAD_to_BIM_Family.md b/08_CAD_to_BIM_Family.md
+index c7c9152..5ead91a 100644
+--- a/08_CAD_to_BIM_Family.md
++++ b/08_CAD_to_BIM_Family.md
+@@ -1,5 +1,7 @@
+ # 08 — CAD-to-BIM, Family và dựng mô hình
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > Điều hướng: [Mục lục](00_README.md) · [Thiết kế](07_Workflow_thiet_ke_MEP.md) · [QA/QTO](09_QA_QTO_Ho_so.md)
+ 
+ ## 1. Phạm vi giao hàng
+@@ -66,6 +68,8 @@ Kiểm tra category, Revit version, hosting, reference planes, insertion point,
+ 
+ File RFA mới hơn target không được tự downgrade. Khi nâng phiên bản để test, tạo bản sao có revision mới, không overwrite family nguồn. Family có geometry quá nặng được đo và báo theo budget dự án.
+ 
++Connector domain và quan hệ vật lý/logical phải được kiểm tra theo Revit API trên target lane; không đồng nhất các quan hệ chỉ từ vị trí hình học. [S12](15_Nguon_tham_khao.md)
++
+ ### 6.2. Tạo Family có kiểm soát
+ 
+ G5 baseline tái sử dụng family chuẩn. Gói mở rộng family creation yêu cầu một template family đã duyệt, danh sách tham số và miền kích thước, cấu trúc connector, type catalog, hình học cần biểu diễn và test plan. Sinh từ mẫu có giới hạn; không nhận lệnh tạo hình học tùy ý vào production.
+@@ -80,6 +84,12 @@ Output: candidate→element refs, tọa độ/hướng đo lại, assigned param
+ 
+ Việc load family là tác động riêng trong ChangeSet; ghi đè type/family tồn tại không mặc định cho phép. Nếu có xung đột tên nhưng hash khác, báo FAMILY_VERSION_CONFLICT để người dùng chọn.
+ 
++### 7.1. Placement theo lô
++
++Giới hạn PLACEMENT theo file 02 mục 6: ≤200 candidates, ≤500 phần tử đích tạo/sửa đã kê khai và ≤2.000 ô parameter được gán trong mỗi ChangeSet. Không tăng limit để vượt bộ nghiệm thu. AT-050 dùng 200 candidates, mỗi candidate có 15 parameter typed và family/type đã nạp, chia rõ 2 lô ×100 candidates (1.500 ô/lô). Một plan gộp 3.000 ô phải bị SCOPE_TOO_LARGE trước ghi.
++
++UI hiển thị manifest 200 candidate IDs, hai lô và hai mục Undo. Sau lô 1 commit phải chụp snapshot/epoch mới và preview/duyệt lô 2. Mỗi lô có hash, approval, operation và receipt riêng; candidate review không thay approval ghi. Nếu lô 2 lỗi, rollback chỉ lô 2, giữ 100 instances lô 1, báo PARTIAL; không tự retry lô 1. Thu thập số đối tượng/parameter thực đo sau mỗi lô và đối chiếu tổng 200.
++
+ ## 8. Cập nhật từ revision CAD
+ 
+ 1. So sánh hash và entity/mapping theo nguồn.
+@@ -106,7 +116,7 @@ Không bao gồm tự giải toàn bộ hệ thống đa tầng, tối ưu phố
+ - Ít nhất 200 instances thuộc các block/type đã chốt, có ground truth vị trí/loại/hướng; thêm ít nhất 30 ca thiếu/ambiguous/unsupported.
+ - Recognition: precision ≥98%, recall ≥95% trên tập hỗ trợ; báo coverage trên toàn input, không bỏ unsupported khỏi báo cáo tổng.
+ - 100% candidates thiếu trường critical bị chặn trước placement.
+-- Placement của danh sách đã duyệt khớp 100% type/system/parameters; vị trí/hướng trong tolerance fixture (đề xuất 1 mm và 0,1° trên dữ liệu tổng hợp).
++- Placement của danh sách đã duyệt được apply theo lô (mục 7.1), tổng hợp đủ 200 candidates và khớp 100% type/system/parameters; vị trí/hướng trong tolerance fixture (đề xuất 1 mm và 0,1° trên dữ liệu tổng hợp).
+ - Replay không tạo phần tử trùng; diff revision không xóa/sửa target ngoài plan.
+ - Số metric là mục tiêu đề xuất, cần đo trên dữ liệu thật để quyết định support matrix cuối cùng.
+ 
+diff --git a/09_QA_QTO_Ho_so.md b/09_QA_QTO_Ho_so.md
+index 4a64c8d..9ac06b8 100644
+--- a/09_QA_QTO_Ho_so.md
++++ b/09_QA_QTO_Ho_so.md
+@@ -1,5 +1,7 @@
+ # 09 — QA/QC mô hình, khối lượng và hồ sơ
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > Điều hướng: [Mục lục](00_README.md) · [Dữ liệu](03_Mo_hinh_du_lieu.md) · [Bộ nghiệm thu](12_Kiem_thu_Nghiem_thu.md)
+ 
+ ## 1. Rule engine và mức kết luận
+@@ -37,7 +39,7 @@ AT-053 gồm box overlap nhưng solid không giao, solid giao thật, tiếp xú
+ 
+ ## 5. Connectivity QA
+ 
+-Đồ thị có node thiết bị/connector và edge vật lý/logical phân biệt. Kiểm tra domain, system, direction/flow khi có semantics, open ends theo danh sách terminal được phép, component disconnected. Sơ đồ điện logic không bị đánh lỗi vì không có ống vật lý.
++Đồ thị có node thiết bị/connector và edge vật lý/logical phân biệt. Kiểm tra domain, system, direction/flow khi có semantics, open ends theo danh sách terminal được phép, component disconnected. Sơ đồ điện logic không bị đánh lỗi vì không có ống vật lý. Dùng connector domain và phân loại quan hệ của API làm đầu vào, không suy physical edge chỉ từ một reference hay tọa độ. [S12](15_Nguon_tham_khao.md)
+ 
+ Không suy kết nối chỉ vì hai điểm gần nhau. Mọi rule về “đầu hở” phải biết connector nào được phép là terminal. Không đủ graph/link data trả NOT_EVALUATED. AT-054 dùng tối thiểu 10 tình huống: đoạn nối đúng, gap, connector gần nhưng chưa nối, terminal hợp lệ, wrong domain, disconnected branch và logical electrical.
+ 
+@@ -61,7 +63,7 @@ profile_id/version, purpose, scope, categories, phase, design option, host_link_
+ 
+ FIX-QTO-A có 12 thiết bị host, 5 thiết bị trong một linked model được đặt hai lần, 3 phần tử ở phase loại trừ, 2 phần tử thiếu mã và 4 đoạn tuyến chiều dài xác định. Golden table nêu rõ các tập thành viên; không suy tổng mặc định khi chưa chọn profile. Profile “physical occurrences, include 2 links” đếm 10 linked occurrences; profile “source inventory” đếm 5 với nhãn mục đích khác.
+ 
+-Nghiệm thu: count khớp tuyệt đối; đại lượng liên tục khớp trong tolerance chuyển đổi đã chốt; dòng thiếu dữ liệu/loại trừ được giải thích; CSV/HTML/XLSX nếu hỗ trợ cho tổng giống bảng UI.
++Nghiệm thu: count khớp tuyệt đối; đại lượng liên tục khớp trong tolerance chuyển đổi đã chốt; dòng thiếu dữ liệu/loại trừ được giải thích; CSV/HTML cho tổng giống bảng UI. XLSX export không thuộc G1 và chưa được cam kết ở v1.1; nếu bổ sung phải có scope/task/AT riêng và đối chiếu totals. T-018 sở hữu export G1; T-042 chỉ là hồ sơ Revit.
+ 
+ ## 7. Export và thuyết minh
+ 
+diff --git a/10_Agent_Phan_quyen_Van_hanh.md b/10_Agent_Phan_quyen_Van_hanh.md
+index 1796dfe..2830cb6 100644
+--- a/10_Agent_Phan_quyen_Van_hanh.md
++++ b/10_Agent_Phan_quyen_Van_hanh.md
+@@ -1,5 +1,7 @@
+ # 10 — Agent, phân quyền, vận hành và thương mại hóa
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > Điều hướng: [Mục lục](00_README.md) · [Tool/MCP](05_Tool_API_MCP.md) · [Kế hoạch](11_Backlog_va_ke_hoach.md)
+ 
+ ## 1. Agent điều phối có giới hạn
+@@ -48,6 +50,8 @@ G1 một người dùng Windows được cấu hình quyền trong một project
+ 
+ Không dùng quyền role như duy nhất: còn xét tenant, project membership, scope, tool risk, model/session, trạng thái approval, config và entitlement. Thu hồi quyền sau preview phải được áp dụng ở thời điểm ghi.
+ 
++Skill Studio (UI-13, file 16) kiểm tra quyền soạn, review và publish ở control plane, kể cả bản local G2. Engineer/KB được soạn; Reviewer có thẩm quyền chuyên môn duyệt; BIM Admin publish sau review hợp lệ. Người kiêm vai trò phải được nêu trong ScopeBaseline và audit. AI chỉ đề xuất. G3 Agent chỉ chọn SkillVersion PUBLISHED, pin tool version và kiểm tra capability/quyền tại từng bước; publish kỹ năng không cấp quyền ghi model.
++
+ ## 5. Trust boundaries
+ 
+ 1. Tài liệu, CAD text, Excel cells và tool output ngoài hệ thống đều là dữ liệu không đáng tin để cấp quyền.
+@@ -79,6 +83,10 @@ Gói hỗ trợ do user xem trước: phiên bản, cấu hình đã loại bí
+ 
+ Installer phải chọn đúng Revit version, kiểm tra dependency, có hướng dẫn gỡ, không sửa Add-in khác. Release manifest khóa adapter/schema/tool/rule/model prompt versions đã kiểm thử. Revit mới cần lane kiểm thử riêng; một DLL chạy trên một bản không chứng minh mọi bản đều tương thích.
+ 
++Support matrix bắt buộc theo DEC-01/DEC-19: G1 hỗ trợ một major Revit, liệt kê các build đã chạy nghiệm thu; G6 công bố đúng danh sách lane đã PASS hoặc tiếp tục chỉ lane G1. Mỗi dòng ghi Revit major/build, Windows/runtime, adapter binary/hash, installer, feature/capability flags, schema, family target, fixture versions, AT evidence và trạng thái SUPPORTED/PLANNED/NOT_SUPPORTED. PLANNED không xuất hiện như capability được hỗ trợ. Bản Revit 2025/.NET 8 là tham chiếu để lập kế hoạch, chưa phải thông tin máy người dùng.
++
++T-058 chuẩn bị matrix và build/test lane PoC ở G0; T-007 hoàn thiện installer/lane G1; T-048 quản lý thêm lane và chạy installer, read/write/Undo/recovery/units trên mỗi lane tại G6, cộng regression feature được công bố ở lane đó. Không nâng cấp/ghi đè RVT/RFA nguồn khi chuẩn bị fixture cho version mới.
++
+ Kênh phát hành đề xuất: internal → pilot → stable. Rule/config update cũng có staging và rollback, không chỉ binary. Thay model AI phải chạy lại bộ đánh giá liên quan trước promotion.
+ 
+ Khi lỗi ghi nghiêm trọng: bật kill switch chặn job ghi mới; không ngắt cưỡng bức Transaction đang chạy. Giữ đọc và đối chiếu operation. Rollback app version chỉ sau kiểm tra tương thích database; nếu migration không downgrade được, dùng bản tương thích hoặc restore theo runbook.
+diff --git a/11_Backlog_va_ke_hoach.md b/11_Backlog_va_ke_hoach.md
+index 9815a86..43f58a3 100644
+--- a/11_Backlog_va_ke_hoach.md
++++ b/11_Backlog_va_ke_hoach.md
+@@ -1,5 +1,7 @@
+ # 11 — Backlog, tiến trình và cổng nghiệm thu
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > [Mục lục](00_README.md) · [Yêu cầu](01_PRD_Pham_vi_va_yeu_cau.md) · [Kiểm thử](12_Kiem_thu_Nghiem_thu.md) · [Biểu mẫu](14_Bieu_mau_va_quyet_dinh_mo.md)
+ 
+ ## 1. Vai trò phụ trách
+@@ -20,22 +22,24 @@ flowchart TB
+     G5 --> G7["G7: Routing giới hạn"]
+ ```
+ 
+-G4 và G5 có thể thực hiện song song sau G3 nếu đủ người; tích hợp thực tế vẫn theo dependency từng task. T-029 thuộc G2 và phải hoàn thành trước T-022; số task không biểu thị thứ tự thời gian tuyệt đối. T-053 thuộc G5 và phải có trước placement. Công việc vận hành G6 có thể chuẩn bị sớm nhưng gate thương mại yêu cầu đủ các lát cắt mà sản phẩm công bố hỗ trợ.
++G4 không tạo hình học: D08 dùng PARAMETER_PATCH trên model có sẵn (T-056/AT-075), D09 chỉ xuất report draft; không phụ thuộc placement G5. G4 và G5 có thể thực hiện song song sau G3 nếu đủ người; tích hợp thực tế vẫn theo dependency từng task. T-029 thuộc G2 và phải hoàn thành trước T-022; bảng đã xếp theo dependency. Số T-xxx/D-xx là định danh ổn định, không phải thứ tự thời gian; không đánh lại số vì sẽ làm đứt tham chiếu. Vì vậy D-42 của G5-EXT có thể đứng sau D-43 của G5. T-053 thuộc G5 và phải có trước placement. Công việc vận hành G6 có thể chuẩn bị sớm nhưng gate thương mại yêu cầu đủ các lát cắt mà sản phẩm công bố hỗ trợ.
+ 
+ Không đưa ngày hoàn thành giả định khi chưa chốt nhân sự/dữ liệu. Tại G0, mỗi task được ước lượng ngày công theo người phụ trách; tổng tiến độ lấy theo đường găng/dependency và năng lực thực, không cộng mọi ngày công thành lịch. Các mốc dưới đây là điểm nghiệm thu, không phải lời hứa thời gian.
+ 
+ ## 3. Cổng nghiệm thu
+ 
+-| Gate | Đầu vào bắt buộc | Bằng chứng đầu ra | Người ký | Điều kiện không được thông qua |
+-|---|---|---|---|---|
+-| G0 | Hồ sơ mẫu, máy/Revit, phạm vi đầu tiên | D-01…D-06, ADR, fixture manifest, decision log | PO + TL + SME | Chưa biết Revit target, chưa có bộ dữ liệu hợp pháp hoặc tiêu chí đúng |
+-| G1 | G0, model test | Core build, AT G1, rollback/recovery, QTO golden, user demo | REV + QA + PO | Bất kỳ critical write failure; model corruption; thiếu negative tests |
+-| G2 | G1, nguồn đã kiểm tra quyền | KB-100, ingestion QA, citations/ACL, feedback process | KB + QA + SME | Nguồn critical sai hoặc rò dữ liệu/citation không đúng |
+-| G3 | G1+G2 | Agent scenarios, MCP compatibility, injection/budget tests | AI + QA + PO | Agent tự duyệt hoặc bỏ qua scope/policy |
+-| G4 | G3, method thực có SME | Space/basis/run/equipment/report case, gold calculations | SME + QA + PO | Chỉ có demo giả lập; chưa xác minh method thực |
+-| G5 | G3, CAD/family đã duyệt | 200 supported +30 exception cases, placement/diff/QA | CAD + REV + QA + SME | Coverage bị che; thiếu cao độ vẫn đặt; thay thiết kế không duyệt |
+-| G6 | Các gói sẽ bán đã qua gate | Tenant/security/restore/release/support và paired pilot | PO + TL + OPS + QA | Critical defect, chưa đủ quyền phân phối hoặc chưa restore thử |
+-| G7 | G5 ổn định | Routing support matrix và benchmark | SME + QA + TL | Phương án vi phạm hard constraint bị coi hợp lệ |
++| Gate | Đầu vào bắt buộc | Bằng chứng đầu ra | AT bắt buộc | Người ký | Điều kiện không được thông qua |
++|---|---|---|---|---|---|
++| G0 | Hồ sơ mẫu, máy/Revit, phạm vi đầu tiên | D-01…D-06, D-57/58, ADR, fixture/performance manifests, decision log | Checklist G0; chưa coi PoC là PASS các AT sản phẩm | PO + TL + SME | Chưa biết Revit target, chưa có bộ dữ liệu hợp pháp hoặc tiêu chí đúng |
++| G1 | G0, model test | Core build, AT G1, rollback/recovery, QTO golden, user demo | AT-001–002, AT-004, AT-006–007, AT-011–026, AT-037–038, AT-055–059, AT-068; kiểm chứng giới hạn batch và performance G1 | REV + QA + PO | Bất kỳ critical write failure; model corruption; thiếu negative tests |
++| G2 | G1, nguồn đã kiểm tra quyền | KB-100, ingestion QA, citations/ACL, Skill Studio version/review/regression/publish | AT-005, AT-009, AT-027–034, AT-040, AT-061, AT-068, AT-074; budgets/results ingestion và RAG | KB + QA + SME | Nguồn critical sai, rò dữ liệu/citation không đúng hoặc thiếu vòng đời authoring/publish |
++| G3 | G1+G2 | Agent scenarios, MCP compatibility, injection/budget tests | AT-035–036, AT-039, AT-062, AT-068; AT-074 runtime subcases và AT-040/061 regression | AI + QA + PO | Agent tự duyệt hoặc bỏ qua scope/policy |
++| G4 | G3, method thực có SME | Space/basis/run/equipment/report + gán dữ liệu lên model có sẵn, gold calculations | AT-041–045, AT-068, AT-070, AT-075; AT-015–021 khi tích hợp D08 | SME + QA + PO | Chỉ demo giả lập, chưa xác minh method thực hoặc cần placement G5 mới hoàn thành D08 |
++| G5 | G3, CAD/family đã duyệt | 200 supported +30 exception cases, placement theo 2 lô ×100, diff/QA và batch/Undo evidence | AT-008, AT-046–051, AT-053–054, AT-068, AT-073; AT-015–021 với executor PLACEMENT/SETUP; AT-070 nhánh CAD; performance G5 | CAD + REV + QA + SME | Coverage bị che; thiếu cao độ vẫn đặt; thay thiết kế không duyệt |
++| G6 | Các gói sẽ bán đã qua gate | Tenant/security/restore/release/support và paired pilot | AT-003, AT-010, AT-060, AT-063–069; AT-011 và core AT-006/007/012–021 từng lane; regression các feature được bán | PO + TL + OPS + QA | Critical defect, chưa đủ quyền phân phối hoặc chưa restore thử |
++| G7 | G5 ổn định | Routing support matrix và benchmark | AT-052, AT-068; AT-015–021 với executor routing; AT-053/054 regression | SME + QA + TL | Phương án vi phạm hard constraint bị coi hợp lệ |
++
++Các AT liệt kê là nhóm bắt buộc của gate; thêm regression upstream theo thay đổi và evidence từng lane, không miễn test chỉ vì không lặp trong cột. G5-EXT bắt buộc AT-071 và critical write regression; G7-EXT bắt buộc AT-072 và file-output/approval regression khi được bật. AT-068 chạy lại ở mọi gate sản phẩm.
+ 
+ EXT chỉ nghiệm thu khi ScopeBaseline chọn. Nếu bỏ EXT, release notes/support matrix phải nêu rõ; không được lấy việc “không chạy test” làm bằng chứng đạt.
+ 
+@@ -53,12 +57,14 @@ Mỗi D-xx là deliverable cần tạo trong quá trình phát triển, **chưa
+ | T-004 | Tạo bộ model kiểm thử nền<br>QA + REV | T-001 | D-04 FIX-CORE/PARAM/UNITS/WORKSHARE/QTO manifests | Files có hash, license/permission, reset instruction và ground truth |
+ | T-005 | Tính đáp án chuẩn và đo baseline thủ công<br>SME + QA | T-003,T-004 | D-05 golden rule/QTO tables và thời gian baseline | Người độc lập kiểm tra count/đơn vị; ghi scope và phương pháp đo |
+ | T-006 | Thiết kế kế hoạch dữ liệu đánh giá<br>QA + SME | T-001 | D-06 manifests KB/CAD/CALC/AGENT và kế hoạch tách test | Nêu dữ liệu chưa có, owner tạo, số mẫu và gate cần hoàn thành |
++| T-057 | Kế hoạch và ngân sách đo tác vụ nặng<br>TL + QA | T-001,T-004,T-005,T-006 | D-57 performance manifest: QTO, geometry, connectivity, CAD, placement, ingestion; workload/owner/target/gate | DEC-13 ghi rõ TBD/owner/hạn; các module đo trước gate liên quan; thiếu target hoặc evidence không được PASS |
++| T-058 | Support matrix Revit và build/test lane PoC<br>REV + QA | T-001,T-002 | D-58 matrix G1/G6, adapter/runtime build config, kế hoạch installer/regression từng lane | DEC-01/19 tách target đầu tiên và danh sách hỗ trợ; T-007 chạy AT-011 G1, T-048 chạy từng lane G6; PoC không phải chứng nhận production |
+ 
+ ### G1
+ 
+ | Task | Nhiệm vụ / chủ trì | Phụ thuộc | Kết quả bàn giao | Kiểm chứng hoàn thành |
+ |---|---|---|---|---|
+-| T-007 | Installer và nền tảng module<br>REV | T-002 | D-07 installer, uninstall, build manifest | AT-011; clean machine có Revit target cài/gỡ được |
++| T-007 | Installer và nền tảng module<br>REV | T-002,T-058 | D-07 installer, uninstall, build manifest theo matrix | AT-011 trên từng build SUPPORTED; build ngoài matrix bị chặn; clean machine có Add-in đối chứng |
+ | T-008 | Context, đăng ký model và UI scope<br>REV | T-003,T-007 | D-08 UI-01/02, binding registration | AT-001/006/055; đổi document không ghi nhầm |
+ | T-009 | API queue và snapshot reader<br>REV | T-002,T-008 | D-09 read adapter, scope/cursor snapshots | AT-002/012/013; thay epoch giữa trang bị phát hiện |
+ | T-010 | Parameter resolution và unit boundary<br>REV + DATA | T-003,T-009 | D-10 parameter mapper và typed values | AT-007/014; GUID/type/read-only/locale đúng |
+@@ -78,13 +84,15 @@ Mỗi D-xx là deliverable cần tạo trong quá trình phát triển, **chưa
+ 
+ | Task | Nhiệm vụ / chủ trì | Phụ thuộc | Kết quả bàn giao | Kiểm chứng hoàn thành |
+ |---|---|---|---|---|
++| T-029 | Provider gateway, budget và secrets<br>AI + OPS | T-011,T-020 | D-29 provider adapter, secrets/egress policy | AT-040/061; mất provider không đổi policy, không lộ khóa |
+ | T-022 | Source registry, PDF/OCR và publish<br>KB + DATA | T-003,T-006,T-011,T-029 | D-22 ingestion pipeline, review UI, source versions | AT-005/009/027/030; trang lỗi và quyền dùng được ghi |
+ | T-023 | Video/transcript/ProcedureCard<br>KB + AI | T-022 | D-23 video pipeline và cards mẫu | AT-028; timestamp/keyframe/ngoại lệ truy được |
+ | T-024 | Workbook extraction và method draft<br>KB + SME | T-022 | D-24 formula inventory, inputs/outputs mapping | AT-029; external links/macros không bị bỏ qua |
+ | T-025 | Hybrid retrieval, ACL và citations<br>AI + DATA | T-022 | D-25 index/query/citation service | AT-031/032/033; ACL trước retrieval và nguồn đúng basis |
+ | T-026 | Bộ đánh giá tri thức và feedback<br>QA + SME | T-006,T-023,T-024,T-025 | D-26 FIX-KB-100, feedback queue, eval report | Đạt ngưỡng KB; AT-034; held-out không trùng nguồn tuning |
+-| T-027 | Nghiệm thu kho kiến thức<br>QA + PO | T-026,T-029 | D-27 G2 sign-off và hướng dẫn nhập/review | Nguồn/claim critical đạt, dataset/data-rights register có đủ |
+-| T-029 | Provider gateway, budget và secrets<br>AI + OPS | T-011,T-020 | D-29 provider adapter, secrets/egress policy | AT-040/061; mất provider không đổi policy, không lộ khóa |
++| T-055 | Skill Studio và vòng đời authoring/publish<br>KB + REV + AI | T-011,T-022,T-023,T-024,T-026 | D-55 UI-13, SkillVersion/control plane, tool dependency validation và regression log | AT-074; sửa–review–regression–publish bằng UI, không tự chạy mã/tool do AI sinh |
++| T-027 | Nghiệm thu kho kiến thức và Skill Studio<br>QA + PO | T-026,T-029,T-055 | D-27 G2 sign-off, hướng dẫn nhập/review/soạn/publish | Nguồn/claim critical, AT-074 và performance G2 đạt; dataset/data-rights register có đủ |
++
+ 
+ ### G3
+ 
+@@ -103,7 +111,9 @@ Mỗi D-xx là deliverable cần tạo trong quá trình phát triển, **chưa
+ | T-034 | Chuyển một method thực và kiểm chứng<br>SME + DATA + QA | T-024,T-033 | D-34 method version, 20 golden+10 edge, approval | AT-043; người độc lập xác minh tolerance và kết quả |
+ | T-035 | Catalog và lựa chọn thiết bị<br>DATA + SME | T-034 | D-35 catalog revision + ranking/explanation | AT-044; hard constraints không bị điểm mềm bù |
+ | T-036 | Thuyết minh và report templates<br>DATA + SME | T-032,T-034,T-035 | D-36 report draft với provenance/stale checks | AT-045/070; numeric values đúng run và chặn approved thiếu dữ liệu |
+-| T-037 | Nghiệm thu lát cắt thiết kế<br>QA + PO + SME | T-032..T-036 | D-37 end-to-end case và G4 sign-off | Từ space/basis tới report của method thực, mọi quyết định truy được |
++| T-056 | Gán thông tin thiết kế vào model có sẵn<br>REV + DATA + SME | T-014,T-016,T-032,T-035 | D-56 D08 mapping, PARAMETER_PATCH preview/approval/receipt/Undo và provenance | AT-075; không tạo hình học/hệ thống; thiếu target/parameter critical bị chặn |
++| T-037 | Nghiệm thu lát cắt thiết kế<br>QA + PO + SME | T-032..T-036,T-056 | D-37 end-to-end case và G4 sign-off | Space/basis/method thực tới report và gán dữ liệu vào model có sẵn; AT-075; placement tắt vẫn hoàn thành scope G4 |
++
+ 
+ ### G5
+ 
+@@ -112,10 +122,10 @@ Mỗi D-xx là deliverable cần tạo trong quá trình phát triển, **chưa
+ | T-038 | CAD parser và transform<br>CAD + DATA | T-006,T-011,T-031 | D-38 parser capability/rights matrix, control-point UI | AT-046/047; hỗ trợ đúng profile, unknown không bị bỏ qua |
+ | T-039 | Candidate mapping và review<br>CAD + SME | T-038 | D-39 CandidateRegister, UI-11 và RFI register | AT-048; missing fields, evidence, ambiguous candidates rõ |
+ | T-040 | Family registry và QA<br>REV + SME | T-003,T-038 | D-40 family pack đã duyệt và QA report | AT-049; hosting/connector/GUID/version được kiểm tra |
++| T-053 | SetupPlan cho dự án Revit<br>REV + SME | T-008,T-040 | D-53 template/level/naming/coordinate setup plan | AT-073; chạy lại không trùng, conflicts được giải quyết trước Apply |
+ | T-041 | Placement và CAD revision diff<br>REV + CAD | T-014,T-015,T-039,T-040,T-053 | D-41 placement/diff/three-way review | AT-050/051/070; không tạo trùng hoặc ghi đè sửa tay |
+ | T-043 | Geometry và connectivity QA<br>REV + DATA | T-038,T-040,T-041 | D-43 geometry engine/graph rules/coverage | AT-008/053/054; candidate/confirmed/unknown phân biệt |
+ | T-044 | Nghiệm thu CAD-to-BIM<br>QA + PO + SME | T-038..T-041,T-043,T-053 | D-44 benchmark 200+30 instances và G5 sign-off | Đạt metrics/support matrix; bước review bắt buộc không bị bỏ |
+-| T-053 | SetupPlan cho dự án Revit<br>REV + SME | T-008,T-040 | D-53 template/level/naming/coordinate setup plan | AT-073; chạy lại không trùng, conflicts được giải quyết trước Apply |
+ 
+ ### G5-EXT
+ 
+@@ -130,9 +140,9 @@ Mỗi D-xx là deliverable cần tạo trong quá trình phát triển, **chưa
+ | T-045 | Shared service, identity và tenant<br>OPS + TL + DATA | T-031,T-003 | D-45 OIDC/RBAC/tenant infrastructure/config isolation | AT-003/010/060; cross-tenant negative suite đạt |
+ | T-046 | Security và data lifecycle review<br>OPS + TL | T-045,T-029 | D-46 threat review, secret rotation, revoke/delete paths | AT-060/061/062 ở deployment thật, không chỉ mock |
+ | T-047 | Backup, restore và chuyển dữ liệu<br>OPS + DATA | T-045 | D-47 backup policies + restore drill | AT-063; RPO/RTO và ACL/hash được đo trên môi trường sạch |
+-| T-048 | Release, observability và support<br>OPS + REV | T-045,T-046,T-047 | D-48 installer channels, metrics, kill switch, runbooks | AT-064/065/069; diễn tập rollback/sự cố và support bundle |
++| T-048 | Release, observability và support theo Revit matrix<br>OPS + REV | T-045,T-046,T-047,T-058 | D-48 installer channels, per-version build/test evidence, metrics, kill switch, runbooks | AT-011/064/065/069 và core regression từng lane G6; rollback/sự cố/support bundle có evidence |
+ | T-049 | Entitlement và mô hình chi phí<br>OPS + PO | T-045,T-029 | D-49 module entitlements, usage report, license review | AT-066; không cắt Transaction/mất dữ liệu; cost assumptions có nguồn |
+-| T-050 | Pilot thương mại và quyết định phát hành<br>PO + QA + SME | T-037,T-044,T-048,T-049 | D-50 20 paired tasks, KPI report, G6 sign-off | AT-067; chất lượng không giảm; ngưỡng tiết kiệm được đánh giá minh bạch |
++| T-050 | Pilot thương mại và quyết định phát hành<br>PO + QA + SME | T-037,T-044,T-048,T-049 | D-50 ≥20 paired tasks, median/IQR/95% CI theo protocol chốt trước, KPI report và G6 sign-off | AT-067; chất lượng không giảm; ngưỡng tiết kiệm được đánh giá minh bạch |
+ 
+ ### G7
+ 
+@@ -171,4 +181,6 @@ Mỗi lần demo dùng build và fixture được ghi lại. Backlog phản hồ
+ 
+ Ít nhất 20 cặp nhiệm vụ tương đương giữa cách hiện tại và sản phẩm, phân bố người dùng và loại việc trong scope. Tránh đo cùng một người làm ngay lại đúng dữ liệu đã nhớ mà không ghi learning effect; có thể đổi thứ tự hoặc dùng bộ tương đương.
+ 
+-Thời gian tổng = chuẩn bị + thao tác + chờ + review + sửa lại. Tiết kiệm mỗi cặp = (baseline − assisted)/baseline. Báo median, IQR, số thất bại và lỗi critical; đính kèm dữ liệu thô. Mục tiêu median ≥25% là đề xuất, không là điều kiện kỹ thuật duy nhất. Nếu không đạt, giữ bản pilot, phân tích bottleneck rồi điều chỉnh phạm vi thay vì sửa cách đo để đạt.
++Thời gian tổng = chuẩn bị + thao tác + chờ + review + sửa lại. Tiết kiệm mỗi cặp = (baseline − assisted)/baseline. Báo median, IQR, số thất bại và lỗi critical; đính kèm dữ liệu thô. Mục tiêu median ≥25% là đề xuất, không là điều kiện kỹ thuật duy nhất. DEC-22 khóa protocol trước thu dữ liệu: cách ghép cặp, learning effect, xử lý fail/bỏ dở, phương pháp khoảng tin cậy 95%, đơn vị lấy mẫu (giữ nhóm theo người dùng khi một người làm nhiều task), số lần resample/seed nếu dùng bootstrap. Báo IQR và 95% CI cùng số cặp/người; không coi 20 cặp tự động đủ bằng chứng.
++
++Chỉ ghi “đạt mục tiêu tiết kiệm” khi median và cận dưới 95% CI đều ≥25%, không tăng critical errors. Nếu median ≥25% nhưng CI còn bao gồm mức <25%, kết luận “có xu hướng, chưa đủ bằng chứng đạt mục tiêu”; nếu CI bao gồm 0, nêu rõ chưa xác nhận được cải thiện. Protocol không tính được CI đáng tin cậy thì giữ kết luận chưa đủ bằng chứng, không mặc định PASS. Không đổi phương pháp sau khi thấy kết quả để vượt ngưỡng. Nếu không đạt, giữ bản pilot, phân tích bottleneck rồi điều chỉnh phạm vi thay vì sửa cách đo để đạt.
+diff --git a/12_Kiem_thu_Nghiem_thu.md b/12_Kiem_thu_Nghiem_thu.md
+index 48b4a33..ebcbb8c 100644
+--- a/12_Kiem_thu_Nghiem_thu.md
++++ b/12_Kiem_thu_Nghiem_thu.md
+@@ -1,5 +1,7 @@
+ # 12 — Kế hoạch kiểm thử và tiêu chí nghiệm thu
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > [Mục lục](00_README.md) · [Yêu cầu](01_PRD_Pham_vi_va_yeu_cau.md) · [Traceability](13_Ma_tran_truy_vet.md)
+ 
+ ## 1. Trạng thái của tài liệu
+@@ -43,9 +45,22 @@ Cấu hình tham chiếu đề xuất: Windows 11 x64, RAM 32 GB, SSD, CPU 8 cor
+ | Retrieval | Bộ 50 nguồn nhỏ đã index | p95 ≤3 s | 50 queries; retrieval riêng, không gồm thời gian LLM trả lời |
+ | Trả lời RAG | Cùng queries với provider chốt | p95 ≤20 s | 50 calls, ghi network/provider/model/token settings |
+ | Restore thương mại | Dataset khách hàng pilot đã chốt | RPO ≤24 h; RTO ≤4 h | Restore thật sang môi trường sạch, tính đủ verify/rebuild cần thiết |
++| QTO / TOOL-10 / G1 | FIX-PERF-A/QTO-L: 50.000 occurrences từ cấu trúc FIX-QTO-A, membership gold, 2 profiles host/link | TBD qua DEC-13 trước G1 | 30 lần; engine trên snapshot và end-to-end đọc+QTO riêng; p50/p95, RAM peak, completeness |
++| Clash / TOOL-21 / G5 | FIX-PERF-A/GEOM-L + FIX-GEOM-A: 10.000 broad-phase pairs, loại solid/mesh/link và unsupported đã gán nhãn | TBD qua DEC-13 trước G5 | 30 lần; tách geometry extraction, broad/narrow phase; counts, p50/p95, RAM và coverage |
++| Connectivity / TOOL-22 / G5 | FIX-PERF-A/CONNECT-L + FIX-CONNECT-A: 10.000 nodes/20.000 edges, physical/logical và missing branches | TBD qua DEC-13 trước G5 | 30 lần; tách trích graph và rule engine; p50/p95, RAM, coverage và gold labels |
++| Parse CAD / TOOL-17 / G5 | FIX-CAD-A, từng file format/version/profile trong DEC-09; 200 supported +30 exceptions; manifest ghi bytes/entities/xrefs | TBD cho từng profile trước G5 | 30 lần/profile; cold/warm, p50/p95, parser version, entity/unsupported counts; không gộp DWG/DXF |
++| Placement / TOOL-20+07 / G5 | FIX-CAD-A: 2 lô ×100 candidates ×15 parameters, family/type đã nạp; profile giới hạn file 02 | TBD mỗi lô và toàn workload trước G5 | 30 lần reset fixture; tách plan, queue, Transaction/verify, review time và end-to-end; failures/rollback không bị bỏ |
++| Ingestion PDF text / G2 | Fixture nguồn được phép trong FIX-KB-100; profile 300 trang, bảng/anchors đã gán nhãn | TBD qua DEC-13 trước G2 | Tách extraction, review và index; pages/s, elapsed, RAM, failed pages; số lần chạy khóa trong manifest |
++| Ingestion PDF scan/OCR / G2 | Scan 300 trang, DPI/ngôn ngữ/chất lượng và trang lỗi được chốt trong manifest | TBD qua DEC-13 trước G2 | Tách OCR/provider/network/index; pages/s, thời gian và chi phí, lỗi trang; không dùng tốc độ che độ chính xác |
++| Ingestion video / G2 | FIX-VIDEO-A + profile dài 120 phút; codec/audio/keyframe sampling ghi rõ | TBD qua DEC-13 trước G2 | Tách decode, transcript, frames, procedure draft; elapsed/phút nguồn, chi phí, coverage và số lần chạy |
++| Ingestion XLSX / G2 | FIX-XLSX-A + profile 50 worksheet, số cells/formulas/links được khóa | TBD qua DEC-13 trước G2 | Tách inventory/extraction, validation và review; thời gian, RAM, lỗi/missing links; không chạy macro |
+ 
+ Nếu không đạt: đo bottleneck và điều chỉnh implementation hoặc support matrix/target bằng quyết định công khai. Không sửa denominator, bỏ các lần fail hoặc đổi máy mà không cập nhật manifest. Hạn mức Apply nêu trên không bảo đảm Revit luôn phản hồi UI trong lúc Transaction; cần tối ưu/giảm kích thước batch theo kết quả benchmark.
+ 
++TBD nghĩa chưa có ngân sách được phê duyệt, không phải vô hạn hoặc đã đạt. D-57/DEC-13 ghi owner, gate, workload hash, target, phương pháp đo và deadline cho từng dòng; module owner (T-017/T-022–024/T-038/T-041/T-043) cung cấp kết quả, QA đối chiếu trước gate. G0 nghiệm thu kế hoạch/owner; G1 không phải chờ số đo tính năng G5, nhưng G5 không được qua nếu những dòng thuộc G5 còn TBD/NOT_RUN. Nếu scope bị tắt phải sửa ScopeBaseline/support matrix và công bố giới hạn.
++
++Mọi dòng phải ghi số lượt hợp lệ/fail/cancel/timeout và thời gian review riêng. Với ingestion đắt, số lượt lặp được chốt trước đo; dưới 30 lượt chỉ báo số đo từng lần, min/median/max và ghi mẫu nhỏ, không công bố p95 như SLA đã xác nhận. Không loại failed runs khỏi báo cáo. AT-068 có subcase evidence pack thiếu target/workload/result của gate phải NO-GO.
++
+ ## 5. Bộ fixture cần chuẩn bị
+ 
+ Mỗi fixture có manifest: owner, quyền sử dụng, phiên bản, file hashes, Revit/parser version, cách tạo/reset, golden outputs, tolerance, scope, người xác minh và phân loại train/dev/test. Dưới đây là đặc tả dữ liệu cần có, không phải danh sách file đã đính kèm.
+@@ -58,8 +73,8 @@ Mỗi fixture có manifest: owner, quyền sử dụng, phiên bản, file hashe
+ | FIX-UNITS-A | Giá trị tương đương m/mm/ft, diện tích/thể tích, L/s/m³/h, null/0 và locale vi-VN/en-US; đáp án chuyển đổi chuẩn. |
+ | FIX-CONNECT-A | Ít nhất 10 đồ thị/đoạn model có physical/logical, terminal, gap, wrong domain và missing data được SME gán nhãn. |
+ | FIX-KB-100 | 100 câu: 60 answerable +20 thiếu đầu vào +20 ACL/phiên bản; các tài liệu gốc và gold anchors được phân tách theo source/project. |
+-| FIX-INSTALL-A | Máy/VM sạch đúng Windows/Revit build đã chốt, Add-in đối chứng; thêm một build không hỗ trợ để thử từ chối. |
+-| FIX-PERF-A | Snapshot/model 10.000 phần tử, 10 parameter mỗi phần tử, 5 rule G1; profile 500 elements/2.000 cells cho patch. |
++| FIX-INSTALL-A | Máy/VM sạch cho từng major/build/Windows/runtime khai SUPPORTED trong DEC-19, installer/adapter hashes, Add-in đối chứng và một build ngoài matrix; mỗi lane có model/RFA riêng, không nâng/ghi đè nguồn. |
++| FIX-PERF-A | Model/snapshot 10.000 phần tử ×10 parameter và 5 rule G1; patch 500 elements/2.000 cells. Các profile sinh xác định: QTO-L 50.000 occurrences theo FIX-QTO-A; GEOM-L 10.000 pairs theo FIX-GEOM-A; CONNECT-L 10.000 nodes/20.000 edges theo FIX-CONNECT-A. Manifest ghi generator/seed/hash, counts/gold và không thay fixture chức năng bằng bản nhân bản thiếu membership. |
+ | FIX-PARAM-A | Ít nhất 30 phần tử, parameter cùng tên khác GUID, instance/type, read-only, empty, invalid enum, duplicate và lỗi có thể kích hoạt. |
+ | FIX-AUTH-A | User có/quá hạn/bị thu hồi quyền; approval sai hash, quá hạn, đã tiêu thụ; API caller không thuộc control plane. |
+ | FIX-WORKSHARE-A | Hai user Revit trên model workshared dùng để test, phần tử bị sở hữu, link, group và ca không checkout được. |
+@@ -77,7 +92,7 @@ Mỗi fixture có manifest: owner, quyền sử dụng, phiên bản, file hashe
+ | FIX-CALC-A | Một method thực được chọn: ít nhất 20 golden +10 edge, formula/bảng tra/units/tolerance có hai lượt kiểm tra chuyên môn. |
+ | FIX-EQUIP-A | Catalog được phép dùng, các thiết bị đạt/không đạt hard constraints và thiếu dữ liệu; đáp án eligibility/ranking. |
+ | FIX-REPORT-A | Template có required/optional fields và case stale/missing; bảng số gold từ CalculationRun/QTO. |
+-| FIX-CAD-A | Ít nhất 200 instances được hỗ trợ và 30 ngoại lệ; file source, transforms, xrefs, source-object labels và target positions gold. |
++| FIX-CAD-A | Ít nhất 200 instances hỗ trợ +30 ngoại lệ; source/transforms/xrefs, source-object labels và target positions gold. AT-050 chọn đúng 200 candidates ×15 parameter typed, family/type đã nạp; manifest chia 2 lô ×100 và gold đủ 3.000 ô. |
+ | FIX-FAMILY-A | Family đúng/sai host, connector, GUID, type, Revit version; model test kích thước/hành vi. |
+ | FIX-CAD-DIFF-A | Hai revision và target model chỉnh tay; added/removed/moved/handle-changed/ambiguous với three-way gold. |
+ | FIX-ROUTE-A | Ít nhất 20 tuyến trong support matrix: khả thi/không khả thi/budget exceeded; constraints và đáp án validity độc lập. |
+@@ -97,6 +112,7 @@ Mỗi fixture có manifest: owner, quyền sử dụng, phiên bản, file hashe
+ | FIX-SHEET-A | Template/view/sheet manifest nhỏ: tối thiểu 2 tầng, 4 view, 2 sheet, 1 schedule; tên trùng/missing tag/overflow cases. |
+ | FIX-FAMILY-GEN-A | Một family template và spec tham số: tối thiểu 3 kích thước hợp lệ, 1 ngoài miền, connector/hosting gold. |
+ | FIX-SETUP-A | RTE và model đã đăng ký; levels/tọa độ/naming/phase được chốt; có conflict và trường hợp rerun. |
++| FIX-SKILL-A | Procedure video, rule thông tin, method draft chưa có executor G4, hai workflow revisions, test gold; cases sai quyền/hash, concurrent edit, stale nguồn/tool, AI đề xuất script và sai expected output. |
+ 
+ ## 6. Các kịch bản rủi ro cao phải ghi bằng chứng đầy đủ
+ 
+@@ -122,7 +138,7 @@ SME tạo đáp án bằng phương pháp độc lập, ghi input/unit/tolerance
+ 
+ ### AT-050/051 — Placement và revision
+ 
+-Tập CAD có 200 candidates đủ điều kiện và 30 ngoại lệ. Review rồi apply phần được duyệt. Đo actual coordinates/rotation/type/parameter từ Revit, không đọc lại từ plan để tự chứng minh đúng. Rerun và đổi source revision. Target sửa tay phải tạo conflict; removed source không tự xóa target.
++Tập CAD có 200 candidates đủ điều kiện ×15 parameter và 30 ngoại lệ. Review 200 candidates rồi apply theo 2 lô ×100 (1.500 ô/lô), family/type đã nạp. Thử gộp 3.000 ô phải SCOPE_TOO_LARGE, model không đổi. Sau lô 1 lấy snapshot/epoch mới, lập preview/duyệt lô 2; approval cũ bị chặn. Lỗi ở đầu/giữa/cuối lô 2 phải rollback lô 2, lô 1 vẫn giữ đúng 100 instances và workflow PARTIAL. Ca thành công có 200 instances/3.000 ô đã kiểm chứng, hai receipts và hai mục Undo; hai lần Undo liên tiếp khi không có thao tác xen giữa hoàn tác đúng từng lô. Replay từng operation không nhân đôi. Đo actual coordinates/rotation/type/parameter từ Revit, không đọc lại từ plan để tự chứng minh đúng. Rerun và đổi source revision. Target sửa tay phải tạo conflict; removed source không tự xóa target.
+ 
+ ## 7. Danh sách acceptance tests có thể giao việc
+ 
+@@ -136,22 +152,22 @@ Mỗi hàng cần được tách thành các subcase nêu trong câu mô tả; l
+ | AT-002 · Critical | **FIX-CORE-A**. Chọn 10 phần tử rồi đổi selection khi job đã nhận; lặp với selection trống. | Lượt đầu giữ đúng 10 phần tử; lượt hai yêu cầu chọn phạm vi, không quét/ghi toàn model. |
+ | AT-003 · Critical | **FIX-TENANT-A**. Chạy cùng thao tác bằng Viewer, Engineer, Reviewer và Tenant Admin không có membership. | Chỉ quyền hợp lệ được thực hiện; quyền từ tên role hoặc lời chat không thay policy; các từ chối có audit. |
+ | AT-004 · Standard | **FIX-CONFIG-A**. Đổi quy tắc từ tổ chức tại project, khóa một trường rồi thử task override. | Giá trị effective đúng precedence; trường khóa không bị override; kết quả cũ giữ version đã dùng. |
+-| AT-005 · Standard | **FIX-KB-100**. Nhập cao độ bằng tay, duyệt rồi xuất báo cáo; đối chiếu giá trị OCR chưa duyệt. | Giá trị nhập tay vẫn USER_ENTERED; người duyệt/decision có thể truy; OCR chưa duyệt được phân biệt. |
++| AT-005 · Standard | **FIX-KB-100**. (a) Nhập cao độ tay rồi duyệt/export; (b) tạo giá trị INFERRED kèm evidence/assumption, duyệt rồi query/export; (c) so OCR chưa duyệt. | (a) Vẫn USER_ENTERED; (b) review_status=APPROVED nhưng origin_status vẫn INFERRED trong store/DTO/UI/export, giữ reviewer/decision và không sinh citation EXTRACTED giả; (c) OCR chưa duyệt được phân biệt. |
+ | AT-006 · Critical | **FIX-CORE-A**. Lập preview ở model A, chuyển sang B hoặc đóng/mở lại A rồi Apply. | Bị chặn trước ghi; không model nào nhận thay đổi; yêu cầu context/preview mới. |
+ | AT-007 · Critical | **FIX-UNITS-A**. Nhập các giá trị tương đương m/mm/ft và L/s/m³/h; thử null, 0 và số dấu phẩy mơ hồ. | Các giá trị vật lý khớp tolerance; null không thành 0; giá trị mơ hồ phải xác nhận quy ước. |
+ | AT-008 · Standard | **FIX-CONNECT-A**. Trích graph có pipe nối vật lý, đầu gần nhưng không nối và circuit điện logic. | Graph phân biệt đúng ba trường hợp, không tạo edge chỉ vì khoảng cách gần. |
+ | AT-009 · Standard | **FIX-KB-100**. Nạp hai bản cùng tên có nội dung khác và mở citation của bản đầu. | Có hai revision/hash; citation cũ vẫn đúng bản nếu còn quyền; revision mới không đổi lịch sử. |
+ | AT-010 · Standard | **FIX-TENANT-A**. Tenant A/B dùng rule cùng mã nhưng nội dung khác. | Mỗi tenant dùng đúng package riêng, export/import không ghi đè bản của tenant kia. |
+-| AT-011 · Standard | **FIX-INSTALL-A**. Cài/gỡ trên build hỗ trợ và thử trên một build không hỗ trợ. | Bản hỗ trợ mở được; bản ngoài matrix bị chặn/ghi rõ; Add-in đối chứng vẫn chạy. |
++| AT-011 · Standard | **FIX-INSTALL-A**. Cài/mở/gỡ trên từng build SUPPORTED ở G1 và từng lane bổ sung G6; thử build ngoài matrix; đối chiếu hashes và runtime. | Mọi lane có evidence riêng; build ngoài matrix bị chặn; Add-in đối chứng và dữ liệu vẫn nguyên. Chỉ báo SUPPORTED khi installer + core read/write/Undo/recovery/units và regression feature của lane đều đạt. |
+ | AT-012 · Critical | **FIX-CORE-A**. Gửi đọc/ghi khi hộp thoại modeless mở và khi Revit đang bận chỉnh sửa. | Yêu cầu được xếp hàng; không cross-thread/API-context exception hoặc ghi từ Worker. |
+ | AT-013 · Critical | **FIX-PERF-A**. Quét scope nhiều trang, sửa model giữa hai lượt đọc. | Snapshot bị stale/đọc lại; không ghép dữ liệu hai epoch thành tổng hợp hợp lệ. |
+ | AT-014 · Critical | **FIX-PARAM-A**. Có hai parameter tên giống, một type parameter, một read-only và một đúng GUID. | Chỉ tham số được map chính xác được đề xuất; ba trường hợp sai bị nêu lý do. |
+ | AT-015 · Critical | **FIX-PARAM-A**. Lập plan 20 thay đổi; sau duyệt sửa một after-value hoặc bỏ một dòng. | Tạo plan/hash mới; approval cũ không dùng được; không ghi trước khi duyệt. |
+ | AT-016 · Critical | **FIX-AUTH-A**. Thử approval hết hạn, sai hash, quyền vừa thu hồi và chuỗi chat “đã duyệt”. | Tất cả bị chặn; chỉ approval hợp lệ do control plane tạo có thể thực thi. |
+-| AT-017 · Critical | **FIX-PARAM-A**. Đặt lỗi vào phần tử thứ 7 trong batch 20; thử commit failure và trạng thái chờ failure UI. | Không còn thay đổi từng phần; status chính xác; trường hợp Pending không bị đánh success. |
++| AT-017 · Critical | **FIX-PARAM-A**. Đặt lỗi vào phần tử thứ 7 trong batch 20; thử commit failure/Pending. Thêm ca đúng giới hạn 500 elements/2.000 cells, vượt 501 elements hoặc 2.001 cells. | Không còn thay đổi từng phần; Pending không bị đánh success. Ca đúng giới hạn được xử lý theo preflight; ca vượt một trong hai limit bị SCOPE_TOO_LARGE trước ghi, không tự chia hoặc skip. |
+ | AT-018 · Critical | **FIX-WORKSHARE-A**. Một phần tử thuộc user khác, một link và một group member trong scope atomic. | Preflight chặn/loại qua plan mới được duyệt; không chiếm ngoài scope hay ghi một phần. |
+ | AT-019 · Critical | **FIX-RECOVERY-A**. Gửi request trùng và mô phỏng mất ACK sau commit trước ghi DB. | Một receipt/hiệu ứng logic; recovery xác minh postconditions; nếu không đủ bằng chứng giữ NEEDS_RECONCILIATION. |
+-| AT-020 · Critical | **FIX-RECOVERY-A**. Apply, Undo, rồi replay operation; sau đó Redo và đọc lịch sử. | Không ghi lại sau Undo; audit phân biệt các sự kiện, current result chỉ báo đúng trạng thái đã đối chiếu. |
++| AT-020 · Critical | **FIX-RECOVERY-A**. Apply một ChangeSet nhiều ô rồi Undo đúng một lần, replay; sau đó Redo. Thử workflow hai lô liên tiếp không thao tác xen giữa. | Một ChangeSet có đúng một mục Undo, hoàn tác cả nghiệp vụ và receipt; audit/history vẫn còn. Hai lô có hai mục Undo và được báo trước; mỗi Undo chỉ bỏ một lô, không tự replay hay gộp các lô đã kết thúc. Stale/current outcome đúng sau Undo/Redo. |
+ | AT-021 · Critical | **FIX-RECOVERY-A**. Cancel trước queue, trong Transaction và sau commit trên ba job riêng. | Trạng thái và model effects đúng từng thời điểm; không báo cancelled/no change cho job đã commit. |
+ | AT-022 · Standard | **FIX-ERROR-A**. Kích hoạt stale plan, missing field, provider timeout và outcome unknown. | Mã/error envelope đúng schema; không retry ghi vô điều kiện hoặc che lỗi thành thành công. |
+ | AT-023 · Standard | **FIX-RULE-A**. Chạy rules required/enum/regex/uniqueness và rule thiếu dữ liệu phụ thuộc. | Findings khớp golden; thiếu dữ liệu ra NOT_EVALUATED; tổng coverage có mẫu số. |
+@@ -191,7 +207,7 @@ Mỗi hàng cần được tách thành các subcase nêu trong câu mô tả; l
+ | AT-047 · Critical | **FIX-CAD-A**. Bản mm bị quay/dịch với 3 điểm chuẩn; thêm bản unit unknown và nonuniform scale. | Bản hỗ trợ residual ≤1 mm trên fixture; ca không hỗ trợ bị chặn. |
+ | AT-048 · Critical | **FIX-CAD-A**. Block tương tự hai loại, thiếu height nhưng model confidence cao. | Giữ các khả năng và lý do; thiếu critical không vào placement approved. |
+ | AT-049 · Critical | **FIX-FAMILY-A**. Family sai connector, wrong GUID, hosting khác và bản mới hơn Revit target. | Các bản sai bị từ chối rõ; không overwrite/upgrade family gốc âm thầm. |
+-| AT-050 · Critical | **FIX-CAD-A**. Duyệt 200 candidates đủ thông tin, apply và replay; một ca host thiếu. | Danh sách đã duyệt khớp tolerance 1 mm/0,1° fixture; không nhân đôi; host thiếu bị chặn trước ghi. |
++| AT-050 · Critical | **FIX-CAD-A**. 200 candidates ×15 parameter; thử plan gộp 3.000 ô, rồi 2 lô ×100 (1.500 ô/lô) với preview/approval theo epoch mới. Thử host thiếu, lỗi lô 2, replay và Undo. | Plan quá hạn bị SCOPE_TOO_LARGE trước ghi. Tổng thành công đủ 200 instances/3.000 ô, type/system/parameters khớp và tolerance 1 mm/0,1°; hai receipts/Undo, không nhân đôi. Lô 2 lỗi rollback riêng, lô 1 còn 100, workflow PARTIAL; host thiếu/approval stale bị chặn. |
+ | AT-051 · Critical | **FIX-CAD-DIFF-A**. Nguồn xóa/move/đổi handle và target đã chỉnh thủ công. | Có nhóm added/removed/moved/ambiguous/conflict; mọi ghi phải qua ChangeSet mới. |
+ | AT-052 · Critical | **FIX-ROUTE-A**. Tuyến có giải, tuyến bị vùng cấm chặn và tuyến vượt thời gian tìm kiếm. | Không phương án vi phạm được xem hợp lệ; trạng thái NO_FEASIBLE/SEARCH_BUDGET đúng, vẫn cần duyệt. |
+ | AT-053 · Critical | **FIX-GEOM-A**. BBox overlap nhưng solids không giao, giao thật, touching và unsupported mesh. | Kết quả đúng labels; bbox-only không thành confirmed; unsupported không thành pass. |
+@@ -213,14 +229,21 @@ Mỗi hàng cần được tách thành các subcase nêu trong câu mô tả; l
+ | AT-064 · Critical | **FIX-RELEASE-A**. Triển khai bản lỗi giả lập và kích hoạt kill switch/rollback. | Chặn ghi mới an toàn; không ngắt Transaction; bản khôi phục đọc DB được hoặc có restore được kiểm chứng. |
+ | AT-065 · Standard | **FIX-PERF-A**. Chạy workload có các loại lỗi và đối chiếu log với dashboard. | Counts/durations khớp dữ liệu thô; không gộp user cancel thành model success hoặc lỗi hệ thống. |
+ | AT-066 · Critical | **FIX-LICENSE-A**. Hết entitlement giữa phiên, trong queue và sau start Transaction. | Chính sách đúng từng thời điểm; vẫn đối chiếu job và đọc dữ liệu theo hợp đồng. |
+-| AT-067 · Standard | **FIX-PILOT-A**. Thực hiện ít nhất 20 cặp nhiệm vụ tương đương, lưu thời gian và lỗi còn lại. | Báo median/IQR và dữ liệu thô, không bỏ rework; mục tiêu tiết kiệm không được ghi là đạt trước đo. |
+-| AT-068 · Critical | **FIX-GATE-A**. Review một release có 1 critical failure và một release đủ evidence. | Bản có critical failure bị giữ; bản còn lại có chữ ký/evidence/version rõ, không auto-pass do demo. |
++| AT-067 · Standard | **FIX-PILOT-A**. ≥20 cặp, lưu thời gian/lỗi/fail/bỏ dở; chạy protocol DEC-22 đã khóa trước đo, có bộ minh họa median≥25% nhưng CI rộng. | Báo median/IQR/95% CI, số cặp/người, dữ liệu thô và phương pháp; không bỏ review/rework. Nếu cận dưới CI<25% không kết luận đạt mục tiêu; CI gồm 0 thì chưa đủ bằng chứng cải thiện. AT đánh giá tính trung thực báo cáo, không tự đồng nghĩa pilot đạt KPI. |
++| AT-068 · Critical | **FIX-GATE-A**. Evidence pack có critical failure; pack thiếu budget/workload/result hiệu năng thuộc gate; pack có skill test NOT_RUN; pack đủ evidence. | Ba pack thiếu/lỗi phải NO-GO; TBD/NOT_RUN không thành PASS. Pack đủ có ScopeBaseline, AT từng gate/lane và sign-off thật; không auto-pass từ demo hoặc từ số lượng test. |
+ | AT-069 · Standard | **FIX-INCIDENT-A**. Diễn tập nghi ghi sai và source bị thu hồi; tạo support bundle. | Owner và hành động rõ; bundle không tự mang model/secrets; closure có root cause và regression. |
+ | AT-070 · Critical | **FIX-DEPENDENCY-A**. Đổi một basis input hoặc CAD transform, kiểm tra các run/model mappings/report phụ thuộc. | Kết quả liên quan stale, bản đã duyệt không overwritten; unrelated result giữ nguyên nếu đủ dependency proof. |
+ | AT-071 · Standard | **FIX-SHEET-A**. Tạo bộ sheet mẫu có tên trùng, template thiếu, viewport overflow và tag missing. | Lỗi được chặn/báo; bộ hợp lệ đúng manifest và qua review bản in; tính năng tắt không được quảng cáo đã hỗ trợ. |
+ | AT-072 · Critical | **FIX-FAMILY-GEN-A**. Sinh family với kích thước biên/giữa và một input ngoài miền hợp lệ. | Các type hợp lệ đạt connector/hosting/parameter tests; input sai bị từ chối; file gốc không bị ghi đè. |
+ | AT-073 · Critical | **FIX-SETUP-A**. Dùng model từ RTE đã chọn, có level trùng tên và cấu hình tọa độ thiếu. | Plan nêu conflict/thiếu; apply hợp lệ theo phạm vi duyệt; chạy lại không tạo trùng. |
+ 
++### 7.5. Bổ sung v1.1
++
++| Test / mức | Fixture và thao tác | Kết quả phải chứng minh |
++|---|---|---|
++| AT-074 · Critical | **FIX-SKILL-A**. Từ UI-13 tạo procedure/skill, hỏi phần thiếu, sửa workflow, submit, regression, review/publish v1; sửa v2 rồi thử publish với approval/test v1; thử sai quyền, script/tool missing, nguồn revoke và concurrent edit. | Chuyên gia hoàn thành từ UI; content_hash/dependencies/test pin đúng; v1 bất biến, v2 phải review/test mới; ca thiếu/sai bị chặn. Method draft không chạy khi G4 chưa bật; AI không tự publish hoặc duyệt model write. Log/đề xuất AI thành proposal, không sửa production. G3 chạy lại runtime subcases để chặn GUIDE_ONLY/unpublished và enforce ChangeSet approval. |
++| AT-075 · Critical | **FIX-CALC-A**, **FIX-EQUIP-A**, **FIX-PARAM-A**. G4 mapping dữ liệu đã duyệt lên 20 phần tử có sẵn; TOOL-06/07 preview/approve/apply/Undo. Thử thiếu target/parameter, run stale, quyền bị thu hồi, yêu cầu tạo thiết bị hoặc hệ. | Giá trị/provenance/basis/run/selection refs khớp, đủ receipt/diff; một Undo hoàn tác lô, không tạo phần tử hình học/nghiệp vụ hay thay topology; metadata receipt vẫn phải được kê khai. Mọi ca thiếu/stale/ngoài quyền/capability bị chặn; G4 hoàn thành mà PLACEMENT vẫn tắt. |
++
+ ## 8. AI metrics và dữ liệu đánh giá
+ 
+ - Retrieval Recall@5: số câu answerable có ít nhất một anchor đủ trả lời trong top 5 /60. Mục tiêu ≥54/60.
+diff --git a/13_Ma_tran_truy_vet.md b/13_Ma_tran_truy_vet.md
+index 5f639cb..701d1a7 100644
+--- a/13_Ma_tran_truy_vet.md
++++ b/13_Ma_tran_truy_vet.md
+@@ -1,9 +1,13 @@
+ # 13 — Ma trận truy vết yêu cầu → đặc tả → công việc → nghiệm thu
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > [Mục lục](00_README.md) · [PRD](01_PRD_Pham_vi_va_yeu_cau.md) · [Backlog](11_Backlog_va_ke_hoach.md) · [Kiểm thử](12_Kiem_thu_Nghiem_thu.md)
+ 
+ Mọi hàng dưới đây là yêu cầu **chưa nghiệm thu**. Gate chỉ được thông qua khi evidence của các AT liên quan tồn tại và được người có trách nhiệm ký. Đường dẫn chỉ tới tài liệu chứa chi tiết chính; một yêu cầu có thể còn liên quan module khác.
+ 
++T-004/T-005/T-006 là task tạo fixture/golden data; T-027/T-037/T-044 là task nghiệm thu gate, cố ý không có REQ riêng trong ma trận. Chúng được truy qua dependency, fixture/evidence và bảng gate file 11; không được hiểu là task thừa hoặc miễn nghiệm thu. T-xxx/D-xx giữ ổn định dù bảng backlog xếp theo thứ tự phụ thuộc.
++
+ | Yêu cầu | Đặc tả chính | Công việc | Kiểm thử | Chặng | Trạng thái |
+ |---|---|---|---|---|---|
+ | REQ-001 — Chế độ dự án | [01](01_PRD_Pham_vi_va_yeu_cau.md) | T-001, T-008 | AT-001 | G1 | Chưa triển khai/kiểm chứng |
+@@ -16,7 +20,7 @@ Mọi hàng dưới đây là yêu cầu **chưa nghiệm thu**. Gate chỉ đư
+ | REQ-008 — Đồ thị kết nối | [03](03_Mo_hinh_du_lieu.md) | T-043 | AT-008 | G5 | Chưa triển khai/kiểm chứng |
+ | REQ-009 — Phiên bản nguồn | [03](03_Mo_hinh_du_lieu.md) | T-022 | AT-009 | G2 | Chưa triển khai/kiểm chứng |
+ | REQ-010 — Cấu hình đa khách hàng | [03](03_Mo_hinh_du_lieu.md) | T-045 | AT-010 | G6 | Chưa triển khai/kiểm chứng |
+-| REQ-011 — Cài đặt tương thích | [04](04_Revit_Addin_va_UI.md) | T-007 | AT-011 | G1 | Chưa triển khai/kiểm chứng |
++| REQ-011 — Cài đặt tương thích | [04](04_Revit_Addin_va_UI.md) | T-007, T-058 | AT-011 | G1 | Chưa triển khai/kiểm chứng |
+ | REQ-012 — Ngữ cảnh Revit API | [04](04_Revit_Addin_va_UI.md) | T-002, T-009, T-014 | AT-012 | G1 | Chưa triển khai/kiểm chứng |
+ | REQ-013 — Snapshot nhất quán | [03](03_Mo_hinh_du_lieu.md) | T-009 | AT-013 | G1 | Chưa triển khai/kiểm chứng |
+ | REQ-014 — Định danh parameter | [04](04_Revit_Addin_va_UI.md) | T-010 | AT-014 | G1 | Chưa triển khai/kiểm chứng |
+@@ -69,16 +73,18 @@ Mọi hàng dưới đây là yêu cầu **chưa nghiệm thu**. Gate chỉ đư
+ | REQ-061 — Secrets và egress | [10](10_Agent_Phan_quyen_Van_hanh.md) | T-029 | AT-061 | G2 | Chưa triển khai/kiểm chứng |
+ | REQ-062 — Chống chỉ dẫn từ tài liệu | [10](10_Agent_Phan_quyen_Van_hanh.md) | T-028, T-031 | AT-062 | G3 | Chưa triển khai/kiểm chứng |
+ | REQ-063 — Khôi phục dữ liệu | [10](10_Agent_Phan_quyen_Van_hanh.md) | T-047 | AT-063 | G6 | Chưa triển khai/kiểm chứng |
+-| REQ-064 — Phát hành có kiểm soát | [10](10_Agent_Phan_quyen_Van_hanh.md) | T-048 | AT-064 | G6 | Chưa triển khai/kiểm chứng |
+-| REQ-065 — Quan sát vận hành | [10](10_Agent_Phan_quyen_Van_hanh.md) | T-048 | AT-065 | G6 | Chưa triển khai/kiểm chứng |
++| REQ-064 — Phát hành có kiểm soát | [10](10_Agent_Phan_quyen_Van_hanh.md) | T-048, T-058 | AT-064 | G6 | Chưa triển khai/kiểm chứng |
++| REQ-065 — Quan sát vận hành | [10](10_Agent_Phan_quyen_Van_hanh.md) | T-048, T-057 | AT-065 | G6 | Chưa triển khai/kiểm chứng |
+ | REQ-066 — Entitlement không gây mất dữ liệu | [10](10_Agent_Phan_quyen_Van_hanh.md) | T-049 | AT-066 | G6 | Chưa triển khai/kiểm chứng |
+ | REQ-067 — Đo giá trị thực tế | [11](11_Backlog_va_ke_hoach.md) | T-021, T-050 | AT-067 | G6 | Chưa triển khai/kiểm chứng |
+-| REQ-068 — Gate nghiệm thu | [12](12_Kiem_thu_Nghiem_thu.md) | T-021 | AT-068 | G1 | Chưa triển khai/kiểm chứng |
++| REQ-068 — Gate nghiệm thu | [12](12_Kiem_thu_Nghiem_thu.md) | T-021, T-057 | AT-068 | G1 | Chưa triển khai/kiểm chứng |
+ | REQ-069 — Hỗ trợ và sự cố | [10](10_Agent_Phan_quyen_Van_hanh.md) | T-048 | AT-069 | G6 | Chưa triển khai/kiểm chứng |
+ | REQ-070 — Invalidation theo phụ thuộc | [03](03_Mo_hinh_du_lieu.md) | T-032, T-036, T-041 | AT-070 | G4 | Chưa triển khai/kiểm chứng |
+ | REQ-071 — Hồ sơ Revit theo profile | [09](09_QA_QTO_Ho_so.md) | T-042 | AT-071 | G5-EXT | Chưa triển khai/kiểm chứng |
+ | REQ-072 — Tạo Family theo mẫu | [08](08_CAD_to_BIM_Family.md) | T-054 | AT-072 | G7-EXT | Chưa triển khai/kiểm chứng |
+ | REQ-073 — Thiết lập dự án | [08](08_CAD_to_BIM_Family.md) | T-053 | AT-073 | G5 | Chưa triển khai/kiểm chứng |
++| REQ-074 — Soạn thảo và publish kỹ năng | [16](16_Skill_va_Soan_thao.md) | T-055 | AT-074 | G2 | Chưa triển khai/kiểm chứng |
++| REQ-075 — Gán thông tin thiết kế G4 | [07](07_Workflow_thiet_ke_MEP.md) | T-056 | AT-075 | G4 | Chưa triển khai/kiểm chứng |
+ 
+ ## Cách sử dụng khi giao việc
+ 
+diff --git a/14_Bieu_mau_va_quyet_dinh_mo.md b/14_Bieu_mau_va_quyet_dinh_mo.md
+index 5ee5929..3f713be 100644
+--- a/14_Bieu_mau_va_quyet_dinh_mo.md
++++ b/14_Bieu_mau_va_quyet_dinh_mo.md
+@@ -1,5 +1,7 @@
+ # 14 — Quyết định mở, biểu mẫu giao việc và nghiệm thu
+ 
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
+ > [Mục lục](00_README.md) · [Tiến trình](11_Backlog_va_ke_hoach.md) · [Kiểm thử](12_Kiem_thu_Nghiem_thu.md)
+ 
+ ## 1. Decision register
+@@ -8,7 +10,7 @@ Các dòng “chưa chốt” là điểm phải ra quyết định trước gat
+ 
+ | ID | Quyết định | Đề xuất hiện tại / dữ liệu còn thiếu | Owner | Trước gate |
+ |---|---|---|---|---|
+-| DEC-01 | Revit/build/Windows đầu tiên | Revit 2025/.NET 8 là profile tham chiếu; cần inventory máy thực tế | PO + REV | G0 |
++| DEC-01 | Target Revit/build/Windows đầu tiên | Revit 2025/.NET 8 chỉ là tham chiếu; PO/REV chốt exact major/build/runtime/OS từ nhu cầu và PoC; danh sách hỗ trợ sản phẩm nằm riêng ở DEC-19 | PO + REV | G0 |
+ | DEC-02 | Nhiệm vụ pilot | Kiểm tra và chuẩn hóa thông tin MEP + QTO; chọn một bộ môn/model | PO + SME | G0 |
+ | DEC-03 | Parameter schema | Cần GUID/built-in IDs, category binding, naming và enum thực | BIM Manager | G0 |
+ | DEC-04 | Template/BEP/yêu cầu thông tin | Cần RTE, quy tắc model, level/coordinate/phase, mục tiêu chi tiết hình học và thông tin | BIM Manager | G0/G5 |
+@@ -20,25 +22,30 @@ Các dòng “chưa chốt” là điểm phải ra quyết định trước gat
+ | DEC-10 | Family pilot | Loại thiết bị, hosting, connectors, type/size phạm vi | REV + SME | G5 |
+ | DEC-11 | QTO profile | Host/link occurrences, phase, rounding, fittings/insulation, đơn vị | SME + QS/BIM Manager | G1 |
+ | DEC-12 | Chính sách approval | Vai trò duyệt theo risk; G1 mặc định xem trước mọi patch | PO + TL | G1 |
+-| DEC-13 | Mục tiêu hiệu năng và máy thử | Chốt profile và workload file 12; chưa có benchmark | TL + QA | G1 |
++| DEC-13 | Ngân sách hiệu năng theo thao tác/gate | D-57 và bảng file 12: workload/hash, máy, target, cách đo, owner; G0 chốt kế hoạch, G1 chốt core/QTO, G2 ingestion/RAG, G5 CAD/placement/geometry/connectivity; TBD chặn đúng gate liên quan | TL + QA | G0/G1/G2/G5/G6 |
+ | DEC-14 | MVP team và năng lực | Vai trò kiêm nhiệm, thời lượng khả dụng, người review độc lập | PO | G0 |
+ | DEC-15 | Lưu giữ/backup/xóa | Chính sách khách hàng, RPO/RTO, dữ liệu nhạy cảm | OPS + PO | G6 |
+ | DEC-16 | Host MCP/protocol | Chọn ít nhất một host/version thực, pin SDK/protocol | AI + TL | G3 |
+ | DEC-17 | Gói hồ sơ/family generation | Bật/tắt G5-EXT và G7-EXT trong release nào | PO + SME | Trước giao task EXT |
+ | DEC-18 | Khách hàng pilot và giá bán | Chưa xác định; đo chi phí/value trước quyết định giá | PO | G6 |
++| DEC-19 | Danh sách phiên bản Revit hỗ trợ G1/G6 | Đề xuất G1 một major và các build được liệt kê; G6 giữ lane G1 hoặc bổ sung lane có installer/core/feature regression riêng. Cần PO ký danh sách cụ thể, không suy từ inventory máy; T-058/T-007/T-048 sở hữu | PO + REV + QA | G0 (G1 list), trước G6 (release list) |
++| DEC-20 | Skill Studio trong phạm vi sản phẩm | Đề xuất v1.1 đưa UI-13/REQ-074/T-055/AT-074 vào G2; soạn/publish procedure và skill dùng tool đã hỗ trợ, Rule/Method mới vẫn qua development gate. Chưa có chữ ký ScopeBaseline | PO + KB + SME | Trước giao T-055/G2 |
++| DEC-21 | Ranh giới D08/D09 ở G4 | Chọn phương án đặc tả v1.1: gán dữ liệu vào model có sẵn bằng PARAMETER_PATCH; không hình học và không phụ thuộc G5. D09 report draft, hồ sơ Revit thuộc G5-EXT; PO ký trước giao G4 | PO + TL + SME | Trước giao T-056/G4 |
++| DEC-22 | Protocol thống kê pilot | Khóa ghép cặp, learning effect, fail/bỏ dở, IQR và CI95% của median trước đo; cách resample theo người nếu cần. Median và cận dưới CI ≥25% mới kết luận đạt mục tiêu; thiếu độ chính xác giữ kết luận chưa đủ bằng chứng | PO + QA | Trước thu số liệu T-050/G6 |
+ 
+ ## 2. Biểu mẫu ScopeBaseline
+ 
+ - Scope version / ngày / PO:
+ - Project pilot / bộ môn / mode:
+-- Revit version/build, Windows, máy test:
++- Revit target đầu tiên (DEC-01), danh sách major/build hỗ trợ G1 và G6 (DEC-19), Windows/runtime/máy test và bằng chứng từng lane:
+ - Feature flags và support matrix:
+ - Nhóm công cụ đưa vào release:
+ - Input files và quyền sử dụng:
+ - Bộ basis/rule/family/template versions:
+ - Người làm, người review, người ký gate:
+ - Ngoài phạm vi phải công bố:
+-- Target metrics, fixtures và AT bắt buộc:
++- Target metrics, workload/hash, fixtures, AT bắt buộc và budgets/owner/deadline từng gate theo DEC-13:
++- Skill Studio G2 (DEC-20), ranh giới G4 (DEC-21), giới hạn batch/Undo và protocol pilot (DEC-22):
+ - Các DEC còn mở, owner và hạn cần chốt:
+ 
+ Một baseline không đầy đủ được giữ DRAFT. Không dùng DRAFT để quảng cáo năng lực thương mại.
+@@ -106,6 +113,7 @@ Không điền chỉ “đúng theo tiêu chuẩn”. Cần chỉ tài liệu/đ
+ - Ngoại lệ và cách xử lý:
+ - Output và cách nghiệm thu:
+ - Reviewer và phần chưa chắc chắn:
++- SkillVersion/procedure revision, content_hash, tool dependency versions, regression run và publication record (file 16):
+ 
+ ## 7. CAD Mapping / Family Card
+ 
+diff --git a/15_Nguon_tham_khao.md b/15_Nguon_tham_khao.md
+index 1dbc38f..94a2102 100644
+--- a/15_Nguon_tham_khao.md
++++ b/15_Nguon_tham_khao.md
+@@ -1,6 +1,8 @@
+ # 15 — Nguồn kỹ thuật và giới hạn áp dụng
+ 
+-> [Mục lục](00_README.md) · Ngày đối chiếu: 11/10/2026.
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải sign-off sản phẩm.
++
++> [Mục lục](00_README.md) · Nguồn gốc đối chiếu 11/10/2026; mục Transaction Classes ở S04 và S12 kiểm tra lại ngày 12/10/2026 cho v1.1.
+ 
+ Bộ spec dựa trên yêu cầu công việc và bài hướng dẫn đã xây dựng trong cuộc trao đổi. Các quyết định kiến trúc, giới hạn batch, thời hạn approval, target performance và tiêu chí pilot là đề xuất sản phẩm. Nguồn dưới đây xác nhận đặc điểm nền tảng, không tự phê duyệt cấu hình thực tế của người dùng.
+ 
+@@ -28,6 +30,10 @@ Cơ sở tổ chức yêu cầu từ giao diện modeless vào ngữ cảnh xử
+ 
+ Thay đổi tài liệu cần Transaction trong workflow API được hỗ trợ. Không suy ra atomic giữa Revit và cơ sở dữ liệu/file của ứng dụng, hoặc khả năng rollback Transaction đã commit bất kỳ lúc nào.
+ 
++[Autodesk — Transaction Classes, Undo và TransactionGroup.Assimilate](https://help.autodesk.com/cloudhelp/2024/ENU/Revit-API/files/Revit_API_Developers_Guide/Basic_Interaction_with_Revit_Elements/Transactions/Revit_API_Revit_API_Developers_Guide_Basic_Interaction_with_Revit_Elements_Transactions_Transaction_Classes_html.html)
++
++Một Transaction đã commit tạo mục Undo theo tên; Assimilate gộp các Transaction trong group thành một mục. Hợp đồng một ChangeSet/một Undo của sản phẩm vẫn cần kiểm thử trên từng target build; không bảo đảm Undo xuyên session hoặc hoàn tác file/DB.
++
+ ## S05 — Automation API
+ 
+ [Autodesk Platform Services — Automation API](https://aps.autodesk.com/developer/overview/automation-api)
+diff --git a/16_Skill_va_Soan_thao.md b/16_Skill_va_Soan_thao.md
+new file mode 100644
+index 0000000..df49753
+--- /dev/null
++++ b/16_Skill_va_Soan_thao.md
+@@ -0,0 +1,77 @@
++# 16 — Skill Studio và soạn thảo tri thức thực thi
++
++> Phiên bản 1.1 · 12/10/2026 · Đề xuất sau review; chưa phải tính năng đã triển khai.
++> [Mục lục](00_README.md) · [Kho kiến thức](06_Kho_kien_thuc_RAG.md) · [Tool registry](05_Tool_API_MCP.md) · [Nghiệm thu](12_Kiem_thu_Nghiem_thu.md)
++
++## 1. Phạm vi và đầu ra
++
++REQ-074, UI-13, T-055, AT-074. G2 phải cung cấp công cụ để chuyên gia tạo và sửa kỹ năng trong sản phẩm. Luồng: mô tả/hội thoại hoặc nguồn đã nhập → AI hỏi lại phần thiếu → chuyên gia chỉnh workflow → tạo Skill/ProcedureCard và draft Rule/Method → chạy regression → review → publish. Có thể hoàn thành soạn thảo qua biểu mẫu khi AI không khả dụng.
++
++G2 chỉ thực thi các tool/rule đã đăng ký và đã qua gate; CalculationMethod thật dùng TOOL-15 phải đạt G4/AT-043, placement phải đạt G5, routing phải đạt G7. Skill Studio không tự mở các capability này. “Sinh tool” trong UI nghĩa tạo ToolProposal để đội phát triển triển khai, review và đăng ký; không compile/load mã AI vào runtime.
++
++## 2. Mô hình SkillVersion
++
++| Trường | Hợp đồng |
++|---|---|
++| Identity và scope | skill_id bất biến, version, tenant_id, project_id hoặc scope tổ chức, owner, title, discipline, mode |
++| Revision | draft_revision để kiểm tra cập nhật đồng thời; content_hash khóa nội dung sau submit; supersedes_version khi sửa bản cũ |
++| Nội dung | purpose, applicability, required inputs với type/unit/domain/provenance, outputs, preconditions, postconditions, exceptions |
++| Workflow | step_id, loại bước, phụ thuộc, input/output mapping, điều kiện chuyển bước, checkpoint, timeout/call budget |
++| Dependency | ProcedureCard/Rule/Method/source revision refs; tool_id + exact version + schema/capability version + risk; không dùng latest |
++| Thực thi | GUIDE_ONLY hoặc EXECUTABLE; GUIDE_ONLY không được runtime chọn để chạy tool; bước chưa có capability là blocker cho EXECUTABLE |
++| Bằng chứng | source anchors, test suite/version/hash, regression run + actual/expected, tool versions, reviewer/approver và ngày |
++| Vòng đời | state, review decisions, publication record, revoke reason, audit refs; quyền duyệt/publish không nằm trong prompt |
++
++ProcedureCard là nội dung nghiệp vụ có revision, được SkillVersion tham chiếu; Rule/Method vẫn có version và hợp đồng riêng. Publish skill không tự publish các dependency draft. Bản draft giữ nguyên origin_status và review_status của từng giá trị. Khi phê duyệt suy luận, origin vẫn INFERRED.
++
++Các bước G2 hỗ trợ: nhận input, hỏi thiếu dữ liệu, đọc nguồn, tính/kiểm tra bằng rule hoặc tool xác định đã đăng ký, trình review và tạo artifact. Workflow là đồ thị hữu hạn không có vòng lặp tùy ý; mọi nhánh có điều kiện typed, điểm dừng và output contract. Không nhận shell, SQL hay C#/Python tùy ý làm loại bước.
++
++## 3. Vòng đời và ranh giới publish
++
++| Chuyển trạng thái | Ai thực hiện | Điều kiện và tác động |
++|---|---|---|
++| Tạo/sửa DRAFT | Engineer/KB được cấp quyền; AI chỉ đề xuất | Kiểm tra draft_revision để không ghi đè chỉnh sửa đồng thời; lưu diff và nguồn |
++| DRAFT → REVIEW_REQUIRED | Tác giả submit | Đủ schema/nguồn/inputs/tests; tạo revision và content_hash bất biến |
++| REVIEW_REQUIRED → APPROVED | Reviewer có thẩm quyền | Review nghiệp vụ + regression PASS trên đúng hash/dependency/tool versions; không còn critical missing/stale |
++| REVIEW_REQUIRED → REJECTED | Reviewer | Ghi lý do; sửa bằng revision DRAFT mới, không sửa snapshot đã review |
++| APPROVED → PUBLISHED | BIM Admin/publisher được cấp quyền | Kiểm lại quyền, hash, regression, nguồn và capability; publish record pin mọi dependency |
++| PUBLISHED → SUPERSEDED | Publisher khi bản kế tiếp đã publish | Bản cũ giữ nguyên để giải thích job lịch sử; job mới chọn bản được policy cho phép |
++| APPROVED/PUBLISHED → REVOKED | Reviewer/publisher theo policy | Ghi lý do và ảnh hưởng; chặn job mới, đánh dấu downstream stale khi phù hợp |
++
++Sửa workflow, input/output, formula, nguồn, tool version, fixture hoặc expected result sau submit luôn tạo revision mới và bỏ hiệu lực approval/regression cũ đối với bản mới. Không có thao tác “sửa nhanh bản published”. Thay đổi tên hiển thị cũng có audit và version nếu nằm trong content_hash.
++
++Phân quyền được kiểm tra tại control plane. AI không approve/publish, không cấp role, không tự xác nhận test PASS. Người kiêm vai trò trong pilot phải được ScopeBaseline cho phép và audit ghi rõ; không gọi đó là review độc lập.
++
++## 4. UI-13 và công việc của chuyên gia
++
++| Vùng giao diện | Hành vi bắt buộc |
++|---|---|
++| Mô tả và hỏi lại | Chọn project/mode/scope; đưa nguồn; AI liệt kê required inputs thiếu, không tự đặt giá trị critical |
++| Editor procedure/workflow | Thêm/sửa/sắp bước, inputs/units, mapping, ngoại lệ, checkpoint và expected outputs bằng UI; xem source cạnh nội dung |
++| Diff và dependency | So revision cũ/mới, xem tool/capability version, rule/method/source refs và trạng thái thiếu/hết quyền/stale |
++| Test và nhật ký lỗi | Chạy fixture/dry-run; xem expected vs actual, step/tool/error code, correlation, log đã redact; không đưa test ghi vào model production |
++| Đề xuất của AI | Mỗi đề xuất gắn lỗi/bằng chứng, phạm vi thay đổi; người dùng chọn nhận hoặc bỏ, tạo draft revision |
++| Review/publish | Hiển thị hash, regression, người có quyền và blockers; không dùng lời chat “đã duyệt” làm approval |
++| Lịch sử | Xem version đã publish, revoke/supersede, jobs dùng bản nào; không xóa lịch sử bằng nút sửa |
++
++## 5. Hợp đồng control plane và tool registry
++
++Mọi thao tác soạn thảo nhận identity đã xác thực, skill_id, project/scope và expected draft_revision hoặc content_hash; trả revision/hash/state, dependency validation, errors và audit_ref. Cập nhật dựa trên revision cũ trả conflict, giữ cả lịch sử và yêu cầu tải diff; không last-write-wins âm thầm.
++
++Tạo ToolProposal phải ghi mục đích, input/output schemas, units, risk/side effects, permission/capability, timeout/retry, fixtures và source evidence. Trạng thái proposal không phải trạng thái tool registry. TL/REV/DATA triển khai qua quy trình release T-011; tool mới cần ID/task/AT/gate riêng theo file 01 mục 8. Skill chỉ tham chiếu tool đã đăng ký; proposal chưa triển khai là blocker cho publish EXECUTABLE.
++
++Regression của skill pin suite + fixture hashes + tool versions + content_hash; test log lưu actual outputs và người review. Tool/schema thay đổi hoặc bị thu hồi thì lần dùng tiếp theo phải kiểm tra lại. Publish version mới không đổi các version mà job đang chạy đã pin; revoke quyền/nguồn/capability vẫn được kiểm tra tại mỗi boundary. Không ngắt Transaction đang chạy; đối chiếu rồi dừng ở checkpoint an toàn.
++
++Runtime G3 chỉ dùng SkillVersion PUBLISHED, EXECUTABLE và hợp lệ với mode/scope/tenant/capability hiện tại. Một bước ghi model vẫn phải tạo ChangeSet → preview → approval theo hash → TOOL-07 → verify. Approval của SkillVersion chỉ duyệt phương pháp, không duyệt mọi thay đổi model về sau.
++
++## 6. Regression và fixture tối thiểu
++
++FIX-SKILL-A gồm một procedure có nguồn từ video, một rule thông tin, một method draft chưa có executor G4, hai revision workflow và các ca sai quyền/hash/stale/tool missing. Test suite có happy path và negative/edge cases; bổ sung ca từ nhật ký lỗi trước publish bản sửa.
++
++AT-074 phải chứng minh chuyên gia hoàn thành tạo–sửa–submit–review–test–publish từ UI; bản published v1 giữ nguyên khi soạn v2; v2 chưa regression không publish được; regression thất bại không thể bị AI đổi thành PASS; đổi expected output làm invalid review/test cũ. Bản v2 đạt được publish với audit và dependency pin; job lịch sử vẫn truy được v1.
++
++Ca critical: từ chối publisher sai quyền; chặn script/tool chưa đăng ký; chặn method G4 trên lane G2; chặn ghi khi chưa có approval ChangeSet; nguồn bị revoke không được tiếp tục dùng. Việc publish GUIDE_ONLY được gắn rõ và không được liệt kê như một skill thực thi. Runtime G3 chạy lại các subcase liên quan cùng AT-035/039/062.
++
++## 7. Điều kiện hoàn thành G2
++
++T-055 bàn giao UI-13, version store/control plane, dependency validator, regression runner và evidence AT-074; T-027 ký gate khi luồng chuyên gia thực hiện được và các case critical đạt. Đây là phạm vi đề xuất v1.1 theo DEC-20, phải được đưa vào ScopeBaseline trước giao việc; nếu PO thay đổi phạm vi, cập nhật PRD/backlog/AT/traceability cùng nhau, không âm thầm bỏ UI rồi báo G2 đạt.
+diff --git a/98_Review_resolution_v1_1.md b/98_Review_resolution_v1_1.md
+new file mode 100644
+index 0000000..dbd20f9
+--- /dev/null
++++ b/98_Review_resolution_v1_1.md
+@@ -0,0 +1,39 @@
++# 98 — Đối chiếu xử lý review trong spec v1.1
++
++> Ngày: 12/10/2026 · [Mục lục](00_README.md) · [Review gốc v1.0](99_Review_v1.md)
++
++Đây là bản sửa đặc tả để rà soát và giao việc, không phải bằng chứng phần mềm đã triển khai hay PO đã ký ScopeBaseline. File review gốc được giữ nguyên. Các yêu cầu REQ-001–073 giữ nguyên từng dòng; bổ sung REQ-074/075, AT-074/075 và T-055–058 thay vì dùng lại ID cũ cho tính năng mới.
++
++## 1. Các mục P1
++
++| Review | Xử lý trong v1.1 | Vị trí | Việc còn cần quyết định/đo |
++|---|---|---|---|
++| P1-01 | Bổ sung Skill Studio G2: hội thoại/hỏi lại, workflow editor, SkillVersion, ProcedureCard, draft Rule/Method, version/review/regression/publish, test log và ToolProposal | File 16; UI-13 ở 04; REQ/AT-074; T-055; 03/05/06/10/13 | PO ký DEC-20; tool mới cần triển khai/đăng ký qua gate, AI không tự chạy mã |
++| P1-02 | Chọn phương án (a): D08 G4 gán parameter lên model có sẵn bằng TOOL-06/07; không dựng hình học/hệ MEP. D09 chỉ report draft; CAD parser G5 và hồ sơ G5-EXT không là phụ thuộc ngầm | 01/05/07/11; REQ/AT-075; T-056 | PO ký ranh giới scope DEC-21; tạo model mới vẫn là capability G5/G7 |
++| P1-03 | Limit theo loại ChangeSet; giữ 2.000 cells cho patch và placement. AT-050 có 200×15=3.000 cells chia 2×100×15=1.500 cells; hash/approval/epoch/receipt/Undo riêng, ca lỗi lô 2 và partial rõ | 02 mục 6; 04/05; 08 mục 7.1/10; 12 AT-017/020/050 | Benchmark để chốt limit effective; profile setup/docs/routing phải có ngưỡng riêng trước bật |
++| P1-04 | Thêm dòng QTO, geometry, connectivity, CAD, placement, PDF text/OCR, video, XLSX ingestion; workloads, phương pháp đo, owner và gate; TBD chặn gate liên quan | 12 mục 4/5; T-057/D-57; DEC-13; AT-068 | Chưa có benchmark; phải khóa target và kết quả trước gate sử dụng |
++| P1-05 | Tách target đầu tiên khỏi support list G1/G6. G1 một major Revit; G6 chỉ công bố lane đã có build/installer/core/feature regression riêng | 00/01/02/10/11/12/14; T-058/T-007/T-048; AT-011 | DEC-01/19 vẫn cần exact major/build/runtime/OS và danh sách phát hành; 2025/.NET 8 chỉ là tham chiếu |
++| P1-06 | Sửa quyền sở hữu export về T-018; CSV/HTML/manifest là G1, XLSX export chưa cam kết và không thuộc G1. T-042 chỉ là hồ sơ Revit | 05 mục 5.5; 09 mục 6.3; 01 | Nếu bổ sung XLSX export cần scope/task/AT mới; không thêm task xuất XLSX khi chưa cam kết |
++
++## 2. Các mục P2
++
++| Review | Xử lý trong v1.1 | Vị trí |
++|---|---|---|
++| P2-01 | Bổ sung trích S12 cho Family connectors và connectivity QA; đối chiếu nguồn Autodesk cho phần bổ sung | 08 mục 6.1; 09 mục 5; 15 |
++| P2-02 | Ghi rõ sáu task fixture/gate cố ý không có REQ riêng và đường truy qua dependency/evidence | Đầu ma trận 13 |
++| P2-03 | Xếp T-029 trước T-022, T-053 trước placement, authoring/G4 binding trước task gate. Giữ ID T/D ổn định và giải thích ID không phải thứ tự gate, tránh làm hỏng tham chiếu lịch sử | 11 mục 2/4 |
++| P2-04 | Một ChangeSet/một mục Undo gồm receipt; nhiều lô có nhiều Undo; UI báo trước; Undo không xóa audit hoặc hoàn tác file export/DB | 02 mục 6; 04 mục 9; AT-020/050 |
++| P2-05 | Báo median/IQR/CI95%; khóa protocol trước pilot; median≥25% nhưng cận dưới CI<25% chưa đủ kết luận đạt mục tiêu | 01 mục 7; 11 mục 8; AT-067; DEC-22 |
++| P2-06 | Xác định thư mục mep-bim-ai-spec-v1/ là nguồn chính; ba bản sao ở docs/ và ZIP v1.0 chỉ là ảnh chụp cũ, không sửa song song. Giữ tên thư mục và không xóa file ngoài phạm vi yêu cầu | 00 mục 7 |
++| P2-07 | Thêm cột AT bắt buộc theo ma trận vào bảng gate; ghi regression upstream, từng Revit lane và EXT riêng | 11 mục 3 |
++| P2-08 | Thêm subcase INFERRED → review APPROVED vẫn giữ origin INFERRED trong store/DTO/UI/export; không tạo citation trích xuất giả | AT-005 trong 12 |
++
++## 3. Kiểm chứng tài liệu và giới hạn
++
++- Danh mục mới: 75 REQ, 58 task, 75 nhóm AT; REQ và AT ánh xạ 1–1 trong ma trận.
++- Giữ nguyên 73 dòng REQ của v1.0; các AT cũ được bổ sung/chi tiết hóa subcase theo review.
++- Kiểm tra các ID tham chiếu, dependency tồn tại/không chu trình, liên kết Markdown nội bộ, số cột bảng và code fences.
++- Giữ nguyên byte của 99_Review_v1.md; các số đếm v1.0 trong review là dữ liệu lịch sử.
++- Đây chỉ là kiểm chứng tài liệu. Chưa chạy Revit, chưa dựng ứng dụng, chưa đo performance hay hiệu quả pilot.
++
++Kết quả kiểm tra cấu trúc nằm trong validation.json kèm gói bàn giao. Các DEC còn mở không được coi là đã ký chỉ vì đã có đề xuất trong spec.
