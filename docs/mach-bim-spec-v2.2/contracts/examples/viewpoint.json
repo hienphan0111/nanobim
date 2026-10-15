@@ -1,0 +1,20 @@
+{
+  "id": "00000000-0000-4000-8000-000000000005",
+  "imageRevisionId": "00000000-0000-4000-8000-000000000008",
+  "imageSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "capturedAt": "2026-10-14T10:00:00Z",
+  "sourceKind": "REVIT_CAPTURE",
+  "target": {
+    "context": {
+      "bindingId": "00000000-0000-4000-8000-000000000001",
+      "sessionId": "00000000-0000-4000-8000-000000000002",
+      "documentKey": "synthetic:host-01",
+      "epoch": 12,
+      "revitBuild": "2025-reference-fixture"
+    },
+    "viewUniqueId": "view-fixture-01",
+    "elementUniqueIds": [
+      "element-fixture-01"
+    ]
+  }
+}

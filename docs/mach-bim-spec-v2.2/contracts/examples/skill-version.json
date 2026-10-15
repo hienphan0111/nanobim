@@ -1,0 +1,14 @@
+{
+  "id": "00000000-0000-4000-8000-000000000027",
+  "name": "Hướng dẫn review mẫu",
+  "mode": "GUIDE_ONLY",
+  "state": "DRAFT",
+  "contentHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "dependencyVersionIds": [],
+  "steps": [
+    {
+      "id": "read_source",
+      "dependsOn": []
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+flowchart TB
+  Source["Nguồn có rights và revision"] --> Extract["Ingestion và anchors"]
+  Extract --> Review["Curator hoặc SME review"]
+  Review --> Index["Publish và index có ACL"]
+  Index --> Retrieval["Retrieval theo project basis"]
+  Retrieval --> Answer["Answer hoặc proposal có evidence"]
+  Answer --> Human["Quyết định con người"]
+  Retrieval --> Skill["Skill Studio và regression"]
+  Human -->|Draft| Skill
+  Skill --> Runtime["Runtime với pinned tools và policy"]

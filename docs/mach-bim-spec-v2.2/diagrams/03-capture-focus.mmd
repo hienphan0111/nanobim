@@ -1,0 +1,17 @@
+sequenceDiagram
+  participant UI as UI reviewer hoặc assignee
+  participant API as Shared service
+  participant Worker as Local worker
+  participant Revit as Revit adapter
+  UI->>Worker: Capture expected context và scope
+  Worker->>Revit: Check epoch rồi chụp ảnh và target
+  Revit-->>Worker: Ảnh hash và metadata cùng epoch
+  Worker->>API: Upload và lưu viewpoint
+  UI->>API: Tạo issue và giao trách nhiệm
+  UI->>Worker: Focus viewpoint trên thiết bị đã pair
+  Worker->>Revit: Kiểm đúng file và target
+  alt Context hợp lệ
+    Revit-->>UI: Applied ACK đúng document và view
+  else Mismatch hoặc target thiếu
+    Revit-->>UI: Error và giữ evidence cũ
+  end

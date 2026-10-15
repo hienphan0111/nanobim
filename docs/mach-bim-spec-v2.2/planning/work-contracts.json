@@ -1,0 +1,882 @@
+{
+  "R2-CORE-01": {
+    "contractName": "CompatibilityManifest",
+    "errorCode": "UNSUPPORTED_VERSION",
+    "fixture": "F-OPS-LANE",
+    "inputData": "Máy W1 lane 2025/build được khóa; W2 major ngoài matrix",
+    "positiveSteps": "1. Chốt manifest OS/major/build/profile. 2. Chạy probe W1. 3. Đối chiếu evidence với manifest.",
+    "negativeSteps": "1. Đổi major W2 ngoài matrix. 2. Khởi chạy adapter. 3. Kiểm log và process không nạp capability."
+  },
+  "R2-CORE-02": {
+    "contractName": "FixtureManifest",
+    "errorCode": "FIXTURE_HASH_MISMATCH",
+    "fixture": "F-SYN-ORACLE",
+    "inputData": "Hai fixture training/held-out có expected do SME ký và SHA-256",
+    "positiveSteps": "1. Reset fixture training. 2. Chạy oracle độc lập. 3. So hash/expected/owner và xác nhận held-out không dùng tuning.",
+    "negativeSteps": "1. Thay một byte fixture sau ký. 2. Chạy verify manifest. 3. Kiểm gate chặn và không coi mock là live evidence."
+  },
+  "R2-CORE-03": {
+    "contractName": "RouteState",
+    "errorCode": "DIRTY_NAVIGATION_GUARD",
+    "fixture": "F-SYN-ROUTES",
+    "inputData": "15 root routes,12 topic routes; draft Điện có hàng chưa lưu",
+    "positiveSteps": "1. Click lần lượt route/menu con. 2. Back/reload deep link. 3. Nhập draft rồi chuyển tab và kiểm context.",
+    "negativeSteps": "1. Click input/nền body[data-route]. 2. Thử rời draft bẩn rồi Cancel. 3. Kiểm không điều hướng sai/ không mất draft."
+  },
+  "R2-CORE-04": {
+    "contractName": "WorkspaceAccessibilityState",
+    "errorCode": "FOCUS_TARGET_MISSING",
+    "fixture": "F-SYN-A11Y",
+    "inputData": "Viewport 1366 x 768 và scaling200%; dialog source picker",
+    "positiveSteps": "1. Dùng Tab/Arrow/Home/End chọn hồ sơ. 2. Mở/ đóng dialog bằng bàn phím. 3. Kiểm focus về nút mở và panel xếp dọc.",
+    "negativeSteps": "1. Đang gõ chat thì phát event refresh health. 2. Đóng item đã bị xóa. 3. Kiểm draft còn nguyên và focus fallback được xác định."
+  },
+  "R2-CORE-05": {
+    "contractName": "ContractVersionEnvelope",
+    "errorCode": "UNSUPPORTED_CONTRACT_VERSION",
+    "fixture": "F-SYN-CONTRACT",
+    "inputData": "Payload đúng schema Version 2 và bản major 99; environment không cài Revit",
+    "positiveSteps": "1. Build domain/contracts độc lập. 2. Sinh client từ bundle. 3. Round-trip DTO và xác nhận không reference Revit API/LLM SDK.",
+    "negativeSteps": "1. Gửi major 99 và quantity sai type. 2. Validate trước dispatch. 3. Xác nhận không có side effect."
+  },
+  "R2-CORE-06": {
+    "contractName": "LocalStoreMigrationPlan",
+    "errorCode": "LOCAL_MIGRATION_FAILED",
+    "fixture": "F-OPS-SQLITE",
+    "inputData": "SQLite v 1 có 3 jobs/2 drafts, migration v 2 và backup hash",
+    "positiveSteps": "1. Backup DB. 2. Upgrade v 2 trên bản sao. 3. Kiểm IDs/hashes/count và restart worker.",
+    "negativeSteps": "1. Inject disk-full ở bước migrate. 2. Restart. 3. Kiểm giữ backup/recover state, từ chối network-share mode."
+  },
+  "R2-CORE-07": {
+    "contractName": "DataOriginState",
+    "errorCode": "DEPENDENCY_UNAVAILABLE",
+    "fixture": "F-SYN-CONNECTION",
+    "inputData": "Profile chưa endpoint; cached snapshot epoch 12 và fake clock",
+    "positiveSteps": "1. Mở project chưa config. 2. Cấu hình fake bridge và nhận verified ACK. 3. Kiểm UNCONFIGURED→LIVE và lastChecked.",
+    "negativeSteps": "1. Ngắt bridge sau ACK. 2. Tiến clock quá TTL. 3. Kiểm CACHED/STALE, không báo completed từ cache."
+  },
+  "R2-CORE-08": {
+    "contractName": "InstallerManifest",
+    "errorCode": "RESTART_REVIT_REQUIRED",
+    "fixture": "F-OPS-UPGRADE",
+    "inputData": "Revit đang mở adapterhash A; bản cập nhật worker/adapterhash B",
+    "positiveSteps": "1. Stage signed package B. 2. User lưu / đóng Revit. 3. Install và restart, kiểm hashes B và add-in khác.",
+    "negativeSteps": "1. Giữ Revit.exe mở. 2. Bấm update. 3. Kiểm DLL hash A không đổi, không kill process, restart guidance hiện."
+  },
+  "R2-PROJECT-01": {
+    "contractName": "PrincipalMembership",
+    "errorCode": "FORBIDDEN",
+    "fixture": "F-SYN-ACL",
+    "inputData": "Tenant A/P1 user A member; tenant B/P2 user B; viewer C",
+    "positiveSteps": "1. Login A. 2. Query P1/resources bằng API/worker. 3. Kiểm chỉ P1 được trả.",
+    "negativeSteps": "1. Đổi project Id/body/blob Id sang P2. 2. Gọi bằng token A và token expired. 3. Kiểm 403/404 hoặc 401, không bytes leak."
+  },
+  "R2-PROJECT-02": {
+    "contractName": "ProjectCreateUpdate",
+    "errorCode": "PROJECT_CODE_CONFLICT",
+    "fixture": "F-SYN-PROJECT",
+    "inputData": "Tenant A mã PRJ01, owner A active, start2026-10-01/end2026-10-31",
+    "positiveSteps": "1. Create project DESIGN. 2. Sửa metadata bằng ETag mới. 3. Reload và kiểm owner/mode/dates.",
+    "negativeSteps": "1. Tạo trùng mã PRJ01. 2. Gửi end trước start. 3. Xóa owner cuối; kiểm từng lỗi và không ghi mất owner."
+  },
+  "R2-PROJECT-03": {
+    "contractName": "ProjectListQuery",
+    "errorCode": "PROJECT_SCOPE_DENIED",
+    "fixture": "F-SYN-PROJECT-LIST",
+    "inputData": "3 projects:2 active/1 archived; A member 2 projects và pin1",
+    "positiveSteps": "1. Search mã/name. 2. Kết hợp filterphase/status/member và đổi card/table. 3. Export và so cùng scope/count.",
+    "negativeSteps": "1. Pin project rồi đăng nhập B. 2. Truy deep link ngoài membership. 3. Kiểm pin không đổi visibility nhóm."
+  },
+  "R2-PROJECT-04": {
+    "contractName": "ProjectCloneArchiveCommand",
+    "errorCode": "PROJECT_ARCHIVED",
+    "fixture": "F-SYN-CLONE",
+    "inputData": "P1 cóconfig/issue/chat/modelbinding và member A",
+    "positiveSteps": "1. Clone chỉ config+metadata. 2. Kiểm project mới không có issue/chat/binding/approval. 3. Archive/restore P1.",
+    "negativeSteps": "1. Gửi job/update sau archive. 2. Thử clone không quyền. 3. Kiểm chặn effect nhưng lịch sử P1 đọc được."
+  },
+  "R2-PROJECT-05": {
+    "contractName": "ProjectConfigVersion",
+    "errorCode": "POLICY_OVERRIDE_DENIED",
+    "fixture": "F-SYN-CONFIG",
+    "inputData": "Tenant cap 100, project cap 80, user đề nghị 120; basis B1/source R1",
+    "positiveSteps": "1. Publish config 80 bằng base revision. 2. Xem effective và provenance. 3. Tạo basis B2, kiểm downstream stale.",
+    "negativeSteps": "1. User override 120. 2. Thử sửa byte config đã publish. 3. Kiểm từ chối, B1/config cũ giữ nguyên."
+  },
+  "R2-PROJECT-06": {
+    "contractName": "EventEnvelope",
+    "errorCode": "REVISION_CONFLICT",
+    "fixture": "F-SYN-CAS",
+    "inputData": "A/B cùng issue revision 3; outbox relay có duplicate delivery",
+    "positiveSteps": "1. A update If-Match 3. 2. B subscribe/resume cursor. 3. Kiểm một event/revision 4 và inbox đồng bộ.",
+    "negativeSteps": "1. B update If-Match 3 sau A. 2. Relay event 2 lần. 3. Kiểm 409 và một notification, không last-write-wins."
+  },
+  "R2-DOC-01": {
+    "contractName": "ProjectReferenceList",
+    "errorCode": "REFERENCE_NOT_ACTIVE",
+    "fixture": "F-DOC-REFERENCE",
+    "inputData": "4 records standard/bim/guide/other;1 archived; owner A",
+    "positiveSteps": "1. Kết hợp category/status/search. 2. Mở detail/history. 3. So count với records thỏa lọc.",
+    "negativeSteps": "1. Lọc đang áp dụng chứa recordarchived cùng tên. 2. Chọn revision cũ. 3. Kiểm archived không lẫn active, lịch sử vẫn xem được."
+  },
+  "R2-DOC-02": {
+    "contractName": "UploadIntentFinalize",
+    "errorCode": "CHECKSUM_MISMATCH",
+    "fixture": "F-DOC-UPLOAD",
+    "inputData": "PDF native128Ki B hash H1; scan fake READY/REJECTED",
+    "positiveSteps": "1. Create intent. 2. Upload đúng bytes và finalize H1. 3. Scan→READY, download và so SHA-256.",
+    "negativeSteps": "1. Gửi hash H2/MIME giả hoặc scan pending. 2. Yêu cầu download/AI ingest. 3. Kiểm chặn chưa READY, không publish byte lỗi."
+  },
+  "R2-DOC-03": {
+    "contractName": "SourceRevision",
+    "errorCode": "IMMUTABLE_REVISION",
+    "fixture": "F-DOC-REVISIONS",
+    "inputData": "Asset A cófile R1 hash H1; R2 khác bytes; URL ngoài",
+    "positiveSteps": "1. Tạo R1 rồi R2 cùng asset. 2. Download cả hai. 3. Kiểm H1/H2 và external-only hashnull.",
+    "negativeSteps": "1. Thử overwrite R1 cùng revision Id. 2. Thay URL giữ revision. 3. Kiểm phải tạo revision mới, không giả hash nội dung URL."
+  },
+  "R2-DOC-04": {
+    "contractName": "ReferenceApproval",
+    "errorCode": "REFERENCE_APPROVAL_DENIED",
+    "fixture": "F-DOC-APPROVAL",
+    "inputData": "Reference DRAFT source READY, reviewer A, engineer B",
+    "positiveSteps": "1. Submit IN_REVIEW. 2. A approve exact revision. 3. Kiểm APPROVED_ACTIVE/event và knowledge vẫn chưa publish.",
+    "negativeSteps": "1. B approve hoặc source QUARANTINED. 2. Đổi nguồn sau submit. 3. Kiểm denied/stale, không active tự động."
+  },
+  "R2-DOC-05": {
+    "contractName": "DesignDocumentRegistry",
+    "errorCode": "CAPABILITY_NOT_ENABLED",
+    "fixture": "F-DOC-STATIC",
+    "inputData": "PDF/report HTML tĩnh 2 pages; capability calculation/report_dynamic=false",
+    "positiveSteps": "1. Đăng ký static document với calcRunId=null. 2. Parse pageManifest. 3. Mở list/detail không cần Worksheet service.",
+    "negativeSteps": "1. POST doc hoặc report với calcRunId khác null ở P2. 2. Kiểm CAPABILITY_NOT_ENABLED. 3. Xác nhận không tạo FK giả."
+  },
+  "R2-DOC-06": {
+    "contractName": "PageAnchor",
+    "errorCode": "PAGE_OUT_OF_RANGE",
+    "fixture": "F-DOC-ROTATION",
+    "inputData": "PDF R1 page 2 crop/rotate 90; pin 0.25/0.75",
+    "positiveSteps": "1. Mở R1 page 2. 2. Zoom/rotate rồi click pin. 3. Reload và so tọa độ normalized gốc.",
+    "negativeSteps": "1. Gửi page 999 hoặc pin ngoài 0..1. 2. Đổi revision trong request. 3. Kiểm reject, không tự mở latest."
+  },
+  "R2-DOC-07": {
+    "contractName": "AssetDownloadGrant",
+    "errorCode": "SOURCE_ACCESS_REVOKED",
+    "fixture": "F-DOC-DOWNLOAD",
+    "inputData": "Asset R1 tenant A; signed URL TTL5 min; user B khác project",
+    "positiveSteps": "1. A request grant. 2. Download trước TTL. 3. Kiểm đúng hash và audit.",
+    "negativeSteps": "1. Revoke A rồi request grant mới /citation. 2. Thử B và URL hết TTL. 3. Kiểm denied; ghi rõ URL đã cấp theo TTL policy."
+  },
+  "R2-DOC-08": {
+    "contractName": "SourceRetentionDecision",
+    "errorCode": "SOURCE_IN_USE",
+    "fixture": "F-DOC-RETENTION",
+    "inputData": "R1 được issue I1 và basis B1 tham chiếu; retention chưa hết",
+    "positiveSteps": "1. Archive asset. 2. Mở I1/B1 theo quyền. 3. Restore và kiểm revisions giữ nguyên.",
+    "negativeSteps": "1. Hard-delete R1 còn dependency. 2. Gửi purge chưa hếtretention. 3. Kiểm SOURCE_IN_USE/retentionblock và audit."
+  },
+  "R2-REVIT-01": {
+    "contractName": "BridgeHandshake",
+    "errorCode": "RESTART_REVIT_REQUIRED",
+    "fixture": "F-OPS-HANDSHAKE",
+    "inputData": "Signed manifest expected hash B, worker B, adapter A hoặc B",
+    "positiveSteps": "1. Start adapter B/worker B. 2. Exchange nonce/build/context. 3. Kiểm readiness chỉ capabilities thật.",
+    "negativeSteps": "1. Thay adapter A cùng protocol major. 2. Handshake. 3. Kiểm RESTART_REVIT_REQUIRED với hashes, mọi action bị khóa."
+  },
+  "R2-REVIT-02": {
+    "contractName": "RevitCommandEnvelope",
+    "errorCode": "API_CONTEXT_INVALID",
+    "fixture": "F-RVT-QUEUE",
+    "inputData": "2 readcommands/2 mutations, UI đang BUSY, deadline và cancellationtoken",
+    "positiveSteps": "1. Enqueue từ network thread. 2. Raise External Event khi Revit ready. 3. Kiểm chỉ Execute truy API và mutations không overlap.",
+    "negativeSteps": "1. Cancel trước execute rồi đổi active doc. 2. Cho command quádeadline. 3. Kiểm cancel/timeout không effect và wrong context bị chặn."
+  },
+  "R2-REVIT-03": {
+    "contractName": "ModelIdentityResolution",
+    "errorCode": "IDENTITY_AMBIGUOUS",
+    "fixture": "F-RVT-IDENTITY",
+    "inputData": "Standalone A/B cùng filename, central C, cloud D, unsaved U",
+    "positiveSteps": "1. Resolve từng source kind được hỗ trợ. 2. Mở lại A và kiểm stablekey. 3. U chỉ session identity, không ghi GUID.",
+    "negativeSteps": "1. Save As/copy A sang A2. 2. Register khi lineage chưa quyết. 3. Kiểm AMBIGUOUS cần decision, không merge theo tên/path."
+  },
+  "R2-REVIT-04": {
+    "contractName": "SnapshotPageCursor",
+    "errorCode": "SNAPSHOT_STALE",
+    "fixture": "F-RVT-PAGING",
+    "inputData": "10 elements chia 2 pages, epoch 12, caller A/caller B",
+    "positiveSteps": "1. Start explicit scope 10. 2. Đọc 2 pages cùng cursor/epoch. 3. Kiểm COMPLETE/membership 10.",
+    "negativeSteps": "1. Sửa model giữ a 2 pages hoặc dùngcursor A bởi B. 2. Fetch page 2. 3. Kiểm stale/forbidden, không ghép dữ liệu."
+  },
+  "R2-REVIT-05": {
+    "contractName": "ConnectionSessionStore",
+    "errorCode": "STALE_CONTEXT_RESPONSE",
+    "fixture": "F-SYN-CONTEXT-RACE",
+    "inputData": "Projects A/B, delayedhealth A, draftchat B",
+    "positiveSteps": "1. Vào 3 trang dự án/model/review. 2. Refresh sharedsessionstore. 3. Kiểm perfile và checked At thống nhất.",
+    "negativeSteps": "1. Chọn B trước response A. 2. Logout rồi Aresponse tới. 3. Kiểm response bị loại/token xóa /draft B không đổi."
+  },
+  "R2-REVIT-06": {
+    "contractName": "CaptureRequestViewpoint",
+    "errorCode": "CAPTURE_CONTEXT_CHANGED",
+    "fixture": "F-RVT-CAPTURE",
+    "inputData": "View V1 epoch 12, screenshot H1, element E1",
+    "positiveSteps": "1. Capture expectedcontext. 2. Upload image READY. 3. Kiểm imagehash/target/context cùng observation.",
+    "negativeSteps": "1. Activate doc B giữ a capture. 2. Hoàn thành ảnh cũ. 3. Kiểm reject cả capture, không ghép target B/ảnh A."
+  },
+  "R2-REVIT-07": {
+    "contractName": "FocusRequestResult",
+    "errorCode": "WRONG_DOCUMENT",
+    "fixture": "F-RVT-FOCUS",
+    "inputData": "Issue I1 target A/V1/E1; máyassignee đang A",
+    "positiveSteps": "1. Click mở Revit. 2. Adapteractivate V1/select E1. 3. Kiểm applied ACK actualdocument/view và không geometrymutation.",
+    "negativeSteps": "1. Mở B cùng tên hoặc xóa E1. 2. Click focus. 3. Kiểm lỗi, không accepted=success và không mở path lạ."
+  },
+  "R2-REVIT-08": {
+    "contractName": "TargetReconciliation",
+    "errorCode": "TARGET_REVISION_MISMATCH",
+    "fixture": "F-RVT-LINEAGE",
+    "inputData": "Issue on A/R1; current A/R2, fileclosedcase",
+    "positiveSteps": "1. Resolve oldtarget trong R2. 2. Xem diff/mapping và xác nhận. 3. Kiểm focus targetđược duyệt.",
+    "negativeSteps": "1. Cancel mismatch hoặc fileclosed. 2. Kiểm requests. 3. Không gửi focus/openfile; ảnhgốc còn."
+  },
+  "R2-REVIT-09": {
+    "contractName": "McpSessionTransport",
+    "errorCode": "ORIGIN_NOT_ALLOWED",
+    "fixture": "F-SYN-MCP",
+    "inputData": "Allowedorigin A, deniedorigin B, protocolpin2025-11-25",
+    "positiveSteps": "1. Initialize/initialized/toolslist. 2. Chạy JSON/SSE và resume session. 3. Kiểm request Id/auth và namedpipe ACL.",
+    "negativeSteps": "1. Gọi từ B/tokenwrongaudience. 2. Thử bindnonloopback. 3. Kiểm denied, không tokenpassthrough."
+  },
+  "R2-REVIT-10": {
+    "contractName": "DocumentSheetMapping",
+    "errorCode": "SHEET_MAPPING_REQUIRED",
+    "fixture": "F-RVT-SHEET",
+    "inputData": "PDFR1 p 2 mapped Sheet S/viewport V calibration K",
+    "positiveSteps": "1. Chọn pin PDF đúng revision. 2. Resolve mapping K. 3. Focus và kiểm actualsheet/viewport.",
+    "negativeSteps": "1. Gỡmapping hoặc đổi PDFrevision. 2. Click pin. 3. Chỉ mở viewer/ảnh, không suy XYZ từpixel."
+  },
+  "R2-ISSUE-01": {
+    "contractName": "IssueCreate",
+    "errorCode": "ASSIGNEE_NOT_MEMBER",
+    "fixture": "F-SYN-ISSUE-CREATE",
+    "inputData": "Reviewer A, assignee Bactive, Coutside; model source cóviewpoint READY",
+    "positiveSteps": "1. A create title/severity/source/viewpoint/B. 2. Kiểm immutable ID revision 1. 3. Refresh B thấy issue.",
+    "negativeSteps": "1. Thay B bằng C hoặc bỏ ảnhreview. 2. Submit. 3. Kiểm field/domainerror không issue/outboxdangdở."
+  },
+  "R2-ISSUE-02": {
+    "contractName": "IssueTransition",
+    "errorCode": "ISSUE_TRANSITION_FORBIDDEN",
+    "fixture": "F-SYN-ISSUE-FSM",
+    "inputData": "I1TRIAGED assignee B; reviewer A khác B; viewer C",
+    "positiveSteps": "1. B START→SUBMIT với evidence. 2. A VERIFY_CLOSE. 3. A REOPEN reason; kiểm timeline đủ.",
+    "negativeSteps": "1. B/C tự close hoặc START từ CLOSED. 2. Gửi transition. 3. Kiểm 403/409 và status không đổi."
+  },
+  "R2-ISSUE-03": {
+    "contractName": "IssueListQuery",
+    "errorCode": "INVALID_FILTER_CURSOR",
+    "fixture": "F-SYN-ISSUE-LIST",
+    "inputData": "6 issues/3 statuses/2 assignees, timezone Asia Ho Chi Minh, 2 overdue",
+    "positiveSteps": "1. Lọc việc tôi/status/overdue. 2. Chuyểnlist/board. 3. So IDs/count và notificationlinks.",
+    "negativeSteps": "1. Dùngcursorfilter cũ với filter mới. 2. Lọcempty rồi clear. 3. Kiểm error/empty rõ, không xóa issue khác scope."
+  },
+  "R2-ISSUE-04": {
+    "contractName": "ResolutionEvidence",
+    "errorCode": "RESOLUTION_EVIDENCE_REQUIRED",
+    "fixture": "F-SYN-RESOLUTION",
+    "inputData": "I1IN_PROGRESS, originalimage R1; repairimage R2 READY",
+    "positiveSteps": "1. B nhập note và attach R2/repairrevision. 2. Submit. 3. Kiểm giữ R1 và appendresolution.",
+    "negativeSteps": "1. Submitnoteempty hoặc evidenceempty. 2. Thử overwrite R1. 3. Kiểm chặn, original bytes/hash không đổi."
+  },
+  "R2-ISSUE-05": {
+    "contractName": "NotificationOutbox",
+    "errorCode": "NOTIFICATION_SCOPE_DENIED",
+    "fixture": "F-SYN-OUTBOX",
+    "inputData": "I1 assignee B→C, relayretry 3 lần, viewer Dngoài project",
+    "positiveSteps": "1. Reassign B→C córeason. 2. Dispatch 3 lần. 3. Kiểm mỗi recipient/event/channel một notification.",
+    "negativeSteps": "1. D request inbox/notification của B. 2. ACK bằng user khác. 3. Kiểm 403/404, read state B không đổi."
+  },
+  "R2-ISSUE-06": {
+    "contractName": "IssueViewpointReference",
+    "errorCode": "VIEWPOINT_TARGET_UNBOUND",
+    "fixture": "F-DOC-ISSUE-IMAGE",
+    "inputData": "I1 capturelinked A/V1; uploadảnhmanual R2",
+    "positiveSteps": "1. Open thumbnail/detailsource. 2. Focus khi bound. 3. Kiểm source revisiongốc.",
+    "negativeSteps": "1. Thay evidenceimage bằng manual R2. 2. Click focus. 3. Target phải unbound hoặc referencegốc riêng, không ghép ảnh mới."
+  },
+  "R2-ISSUE-07": {
+    "contractName": "IssueConditionalMutation",
+    "errorCode": "REVISION_CONFLICT",
+    "fixture": "F-SYN-ISSUE-CAS",
+    "inputData": "I1 revision 3, A/B2 requests; oldassignee C cóissue đang mở",
+    "positiveSteps": "1. A reassign với If Match 3/reason. 2. Retry same Idempotency Key. 3. Kiểm một mutation/revision 4/TRIAGED.",
+    "negativeSteps": "1. B gửi If Match 3; same key khác body; removemember C chưa bàn giao. 2. Kiểm 409/block, không lostupdate."
+  },
+  "R2-ISSUE-08": {
+    "contractName": "FindingIssueLink",
+    "errorCode": "PARTIAL_SCAN_NOT_RESOLUTION",
+    "fixture": "F-RVT-RESCAN",
+    "inputData": "Run 1 full finding F1; run 2 partial bỏscope E1",
+    "positiveSteps": "1. Tạo issue từ F1. 2. Rescanfull cùng scope. 3. Kiểm fingerprint/link và evidence mới giữ history.",
+    "negativeSteps": "1. Rescanpartial không thấy E1. 2. Thử autoclose. 3. Statusissue không đổi, coveragegap hiện."
+  },
+  "R2-MODEL-01": {
+    "contractName": "ModelWorkspaceContext",
+    "errorCode": "CONTEXT_SELECTION_STALE",
+    "fixture": "F-SYN-MODEL-PANELS",
+    "inputData": "2 boundmodels A/B, chatdrafts riêng",
+    "positiveSteps": "1. Chọn A rồi B. 2. Sangresults và quay lại. 3. Kiểm list/status/chatcontext đúng model.",
+    "negativeSteps": "1. Filter list không chọn scope. 2. Gõchat trongrefresh. 3. Kiểm không tự run/ghi hoặc mấtdraft."
+  },
+  "R2-MODEL-02": {
+    "contractName": "RuleVersionResult",
+    "errorCode": "RULE_INPUT_MISSING",
+    "fixture": "F-RVT-RULES",
+    "inputData": "5 rules required/enum/regex/unique/conditional; valid/invalid/NA/missingdata",
+    "positiveSteps": "1. Chạy từng rule trên oracle SME. 2. So PASS/FAIL/NA/NE. 3. Kiểm actual/expected/version/coverage.",
+    "negativeSteps": "1. Thiếu field dependency và regex pathological. 2. Run budgetbounded. 3. Không PASS cho thiếu /timeout."
+  },
+  "R2-MODEL-03": {
+    "contractName": "CheckRunJob",
+    "errorCode": "CHECK_SNAPSHOT_STALE",
+    "fixture": "F-RVT-CHECKJOB",
+    "inputData": "Snapshot S1/rules R1; job RUNNING40%",
+    "positiveSteps": "1. Start job bằng key K. 2. Reload UI/queryjob. 3. Hoàn thành và so pinnedinputs/result.",
+    "negativeSteps": "1. Cancel hoặc thayepoch. 2. Query finalstate. 3. Kiểm PARTIAL/CANCELLED/FAILED, không completegiả."
+  },
+  "R2-MODEL-04": {
+    "contractName": "FindingTriageQuery",
+    "errorCode": "FINDING_SOURCE_UNAVAILABLE",
+    "fixture": "F-RVT-FINDINGS",
+    "inputData": "Run 1 findings 3 floors/2 disciplines cóexpected/actual",
+    "positiveSteps": "1. Lọcfloor/severity. 2. Mởdetail/capture. 3. Tạo issue và sofindingsource.",
+    "negativeSteps": "1. Chọn DEMOfinding hoặc mất source. 2. Tạo issue LIVE. 3. Kiểm badge/block và không misrepresent MCP."
+  },
+  "R2-MODEL-05": {
+    "contractName": "GeometryEstimateResult",
+    "errorCode": "GEOMETRY_ESTIMATE_REQUIRED",
+    "fixture": "F-RVT-GEOMETRY-BUDGET",
+    "inputData": "View V1 solids 100/connectors 400; ALL_MODEL chưa estimate; false bboxclashfixture",
+    "positiveSteps": "1. Estimate View V1. 2. Run broad/narrow/connectivity. 3. So oracle physical/logical/terminal và coverage.",
+    "negativeSteps": "1. Gọi ALL_MODEL không estimate rồi staleestimate. 2. Kiểm required/stale; không extractfullgeometry."
+  },
+  "R2-MODEL-06": {
+    "contractName": "RunComparisonContext",
+    "errorCode": "RUN_SCOPE_INCOMPATIBLE",
+    "fixture": "F-RVT-RUN-DIFF",
+    "inputData": "Run A/B cùng lineage/scope; Run C khác links",
+    "positiveSteps": "1. So A/B và đọc immutableevidence. 2. Đổiruleset. 3. Kiểm stale reason.",
+    "negativeSteps": "1. So A/C. 2. Thử gộp latest và o A. 3. Kiểm incompatible/ giữ history."
+  },
+  "R2-REVIEW-01": {
+    "contractName": "DocumentWorkspaceContext",
+    "errorCode": "DOCUMENT_REVISION_UNAVAILABLE",
+    "fixture": "F-DOC-WORKSPACE",
+    "inputData": "PDF/doc/report tĩnh 2 revisions, model offline",
+    "positiveSteps": "1. Chọn doc/revision/page. 2. Gõchatdraft. 3. Kiểm MCPstatus chỉmodelthamchiếu.",
+    "negativeSteps": "1. MCPconnected nhưng PDF chưa mapping. 2. Thử focus. 3. Không hiển thị đã liênkếtsheet."
+  },
+  "R2-REVIEW-02": {
+    "contractName": "ReviewResultSelection",
+    "errorCode": "HISTORICAL_SOURCE_MISSING",
+    "fixture": "F-DOC-REVIEWRESULT",
+    "inputData": "Issue I1R1 p 2, registrycurrent R2",
+    "positiveSteps": "1. Filter doc/status/search. 2. Click I1. 3. Viewer R1 p 2/pin đúng.",
+    "negativeSteps": "1. Gỡ R1 bytesquyền. 2. Mở I1. 3. Hiệnảnh/ cả nh báo, không thay R2."
+  },
+  "R2-REVIEW-03": {
+    "contractName": "PageAnnotationCommand",
+    "errorCode": "ANNOTATION_FORBIDDEN",
+    "fixture": "F-DOC-PIN",
+    "inputData": "Reviewer A/viewer B, PDF p 1/p 2 normalizedcoordinates",
+    "positiveSteps": "1. Ađặt pinp 2 và createissue. 2. Reload. 3. Mở Issues quay lại p 2.",
+    "negativeSteps": "1. Bannotate hoặc đổi page khi chọn I1 p 2. 2. Kiểm 403 và selectionpin cũ bị clear."
+  },
+  "R2-REVIEW-04": {
+    "contractName": "CalculationReportProvenance",
+    "errorCode": "CALCULATION_RUN_STALE",
+    "fixture": "F-CALC-REPORT",
+    "inputData": "P5 worksheet Wrev 3/run R1/approvedmethod M1/basis B1",
+    "positiveSteps": "1. Create Report từ R1. 2. Kiểm calcRunId/FK/hash và số. 3. Sửa Wrev 4 rồi mở report cũ.",
+    "negativeSteps": "1. Tạo reportapproved từrunstale hoặc foreign project. 2. Kiểm 409/403, report cũ bất biến."
+  },
+  "R2-REVIEW-05": {
+    "contractName": "AiReviewProposal",
+    "errorCode": "PAGE_NOT_EVALUATED",
+    "fixture": "F-KB-REVIEW",
+    "inputData": "PDF3 pages, p2OCRfail; AIproposalsp 1/p3",
+    "positiveSteps": "1. Reviewproposal+citations. 2. Humanacceptp 1. 3. Kiểm issue chỉ sauaccept.",
+    "negativeSteps": "1. Hỏi toàn bộ hồ sơđạt khi p 2 fail. 2. Kiểm NOT_EVALUATED/noautoclose."
+  },
+  "R2-REVIEW-06": {
+    "contractName": "ManualReviewAvailability",
+    "errorCode": "AI_PROVIDER_UNAVAILABLE",
+    "fixture": "F-DOC-AI-OFF",
+    "inputData": "PDFviewerready, provider tắt, reviewer A",
+    "positiveSteps": "1. Pin/createissue/filter/submit khi AIoff. 2. Kiểm job AIerror riêng. 3. Reload draft.",
+    "negativeSteps": "1. Injectprovidererror trong lúc gõ. 2. Kiểm viewer/draft/issues không bị khóa/ xóa."
+  },
+  "R2-DESIGN-01": {
+    "contractName": "DisciplineTopicRoute",
+    "errorCode": "TOPIC_CONTEXT_MISMATCH",
+    "fixture": "F-SYN-DESIGN-ROUTES",
+    "inputData": "4 submenu 12 topics códraft 2 projects",
+    "positiveSteps": "1. Deep-link 12 topics. 2. Thayproject và quay lại. 3. So row unit/chatcontext.",
+    "negativeSteps": "1. Responsechatđiện tới sauchọn HVAC. 2. Kiểm rejectcontext khác, không trộnoutput."
+  },
+  "R2-DESIGN-02": {
+    "contractName": "TypedQuantityDomain",
+    "errorCode": "UNIT_DIMENSION_MISMATCH",
+    "fixture": "F-CALC-INPUT",
+    "inputData": "Inputnull/0/1.5/1,5 m; roommissingboundary; origin INFERRED",
+    "positiveSteps": "1. Parse locale và đổi unitđồngchiều. 2. Kiểm 0 khác null. 3. Reviewinferred giữ origin.",
+    "negativeSteps": "1. Gửi m thành W hoặc thiếu boundarycritical. 2. Calculate. 3. Kiểm fielderrors, không default 0."
+  },
+  "R2-DESIGN-03": {
+    "contractName": "MethodFormulaDag",
+    "errorCode": "METHOD_CYCLE",
+    "fixture": "F-CALC-GOLDEN30",
+    "inputData": "Approve dmethod 1;20 golden+10 edge độc lập SME",
+    "positiveSteps": "1. Chạy unitnormalization/DAGengine trên 30 cases. 2. So expected theo tolerance. 3. Lặp AIoff để chứng minh tính tất định.",
+    "negativeSteps": "1. Cyclicgraph/divide 0/ngoài domain. 2. Run. 3. Chặnapproved output và giữ run trước."
+  },
+  "R2-DESIGN-04": {
+    "contractName": "WorksheetCalculationRun",
+    "errorCode": "WORKSHEET_REVISION_CONFLICT",
+    "fixture": "F-CALC-WORKSHEET",
+    "inputData": "Wrev 1 có 2 rows typedunit; run R1",
+    "positiveSteps": "1. Add/duplicate/delete/autosave. 2. Calculatechốtinputs. 3. Sửa input→stale R1.",
+    "negativeSteps": "1. Đồngthời 2 clients sửa Wrev 1 hoặc enginefail. 2. Kiểm 409/ không ghiđèrun R1."
+  },
+  "R2-DESIGN-05": {
+    "contractName": "InputProposalDiff",
+    "errorCode": "PROPOSAL_BASE_STALE",
+    "fixture": "F-CALC-PROPOSAL",
+    "inputData": "Proposal Pbase Wrev 1, người dùng đã sửa Wrev2",
+    "positiveSteps": "1. Xemdiff/citations. 2. Apply proposal mới đúng base. 3. Kiểm chỉdraft đổi /runstale.",
+    "negativeSteps": "1. Apply Pold. 2. Kiểm 409 không overwrite Wrev 2 hoặc auto execute Revit."
+  },
+  "R2-DESIGN-06": {
+    "contractName": "EquipmentSelectionPolicy",
+    "errorCode": "HARD_CONSTRAINT_FAILED",
+    "fixture": "F-CALC-EQUIPMENT",
+    "inputData": "Catalog R1:3 candidates,1 saiáp/host, còn 2 hợp lệ",
+    "positiveSteps": "1. Filter hardconstraints. 2. Rank 2 hợp lệ. 3. SMEchọn và lưu lýdo/source.",
+    "negativeSteps": "1. AIđềxuấtthiết bị không catalog/vi phạm. 2. Kiểm reject, không bị a thông số."
+  },
+  "R2-DESIGN-07": {
+    "contractName": "ParameterMappingVersion",
+    "errorCode": "PARAMETER_NOT_ALLOWLISTED",
+    "fixture": "F-RVT-MAPPING",
+    "inputData": "Approve drun,5 hostelements,1 linked/1 typeparam",
+    "positiveSteps": "1. Mapallowlistedinstanceparameters. 2. Preview before/after/provenance. 3. Approve dapply đúng host.",
+    "negativeSteps": "1. Chọnlink/typeparam/read Only/ thiếu target. 2. Kiểm block không tạo hình học."
+  },
+  "R2-DESIGN-08": {
+    "contractName": "DependencyInvalidation",
+    "errorCode": "DEPENDENCY_STALE",
+    "fixture": "F-CALC-DEPENDENCY",
+    "inputData": "So urce R1→basis B1→run C1→report/plan",
+    "positiveSteps": "1. Publish source R2. 2. Chọnbasis B2. 3. Kiểm downstreamstale reason và history R1.",
+    "negativeSteps": "1. Approve planold hoặc auto reapprove. 2. Kiểm reject không cascade sửa nguồn."
+  },
+  "R2-WRITE-01": {
+    "contractName": "ChangeSet",
+    "errorCode": "SCOPE_TOO_LARGE",
+    "fixture": "F-RVT-PATCH-LIMITS",
+    "inputData": "500 elements×4 cells=2000; before100W→120W; hash H1",
+    "positiveSteps": "1. Preview explicit 500 elements. 2. So 2000 cells/before/after/exclusions. 3. Sửa 1 celltạo H2.",
+    "negativeSteps": "1. Preview 501 elements hoặc 2001 cells. 2. Apply approval H1 với H2. 3. Kiểm reject trước transaction."
+  },
+  "R2-WRITE-02": {
+    "contractName": "ApprovalBinding",
+    "errorCode": "APPROVAL_EXPIRED",
+    "fixture": "F-RVT-APPROVAL",
+    "inputData": "Plan H1/session S/epoch 12; reviewer A, executor B; clock TTL15 min",
+    "positiveSteps": "1. Aapprove H1. 2. Bexecute đúng context trước TTL. 3. Auditactor/hash/expiry.",
+    "negativeSteps": "1. Tiếnclock 16 min/thuquyền A/AIapprove. 2. Execute. 3. Kiểm denied/expired, không mutation."
+  },
+  "R2-WRITE-03": {
+    "contractName": "OperationReceiptV1",
+    "errorCode": "WORKSHARING_OWNED_BY_OTHER",
+    "fixture": "F-RVT-RECEIPT-WORKSHARING",
+    "inputData": "Batch 5 targets, receipt GUIDv 1; E3 owned B hoặc UpdatedInCentral",
+    "positiveSteps": "1. Với 5 targetseditable, execute Changes+Data Storage cùng Transaction. 2. Verifyreceipt+postconditions. 3. Injectexception E3 và kiểmrollback cả lô.",
+    "negativeSteps": "1. Preflight E3 owned B/UpdatedInCentral. 2. Execute. 3. Kiểm REJECTED, danh sách UniqueId/owner, không mass checkout; race sau preflight rollback."
+  },
+  "R2-WRITE-04": {
+    "contractName": "OperationJournalReconciliation",
+    "errorCode": "RECONCILIATION_REQUIRED",
+    "fixture": "F-RVT-RECEIPT-RECOVERY",
+    "inputData": "SQLite INTENTop 1 và modelreceipt cùng hash; drop ACK",
+    "positiveSteps": "1. Commitop 1 rồi drop ACK. 2. Restartworker/queryreceipt. 3. Verifycurrentafter và reconcile không replay.",
+    "negativeSteps": "1. Xóajournal hoặc receipt, hoặc hashmismatch/pruned. 2. Reconcile 2 chiều. 3. Kiểm UNKNOWN/manualreview, noautoapply."
+  },
+  "R2-WRITE-05": {
+    "contractName": "OperationUndoCancellation",
+    "errorCode": "OPERATION_REVERTED",
+    "fixture": "F-RVT-UNDO-CANCEL",
+    "inputData": "Op 1 committedunsaved; workflow 2 batches; cancelcheckpoint",
+    "positiveSteps": "1. User Undoop 1. 2. Đối chiếuevent/receipt/before. 3. Kiểm REVERTED_BY_USER/downstreamstale/savedstate riêng.",
+    "negativeSteps": "1. Canceltrong commit hoặc batch 2 fail. 2. Kiểm chờsafecheckpoint/PARTIAL, noautosave/sync/replay."
+  },
+  "R2-KB-01": {
+    "contractName": "KnowledgeIngestionState",
+    "errorCode": "SOURCE_NOT_READY",
+    "fixture": "F-KB-INGEST",
+    "inputData": "PDF/video/XLSX sourceuploadednhưng chưa publish",
+    "positiveSteps": "1. Run scan/extract/review/index. 2. Kiểm progress từng page/segment. 3. Publish nguồn hợp lệ.",
+    "negativeSteps": "1. Query nguồnapprovednhưng chưa index hoặc scanfailed. 2. Kiểm không readyretrieval."
+  },
+  "R2-KB-02": {
+    "contractName": "PdfExtractionAnchor",
+    "errorCode": "OCR_REVIEW_REQUIRED",
+    "fixture": "F-KB-OCR",
+    "inputData": "PDF p 2 cócôngthứcmờ/decimalambiguous; oracle SME",
+    "positiveSteps": "1. Extracttext/table/bbox. 2. SMEreviewcon số. 3. Opencitationexact revision/page.",
+    "negativeSteps": "1. Cho OCRsai/confidence thấp. 2. Kiểm reviewrequired, không auto approved."
+  },
+  "R2-KB-03": {
+    "contractName": "ProcedureCard",
+    "errorCode": "PROCEDURE_EVIDENCE_MISSING",
+    "fixture": "F-KB-VIDEO",
+    "inputData": "Video 2 min/transcript/keyframes, thao tác không có lời nói ở 45 s",
+    "positiveSteps": "1. Chia đoạn timeline. 2. Tạo procedure với inputs/steps/outputs/exceptions. 3. Review keyframe 45 s.",
+    "negativeSteps": "1. Chỉdùngtranscript thiếu thao tác. 2. Kiểm missing evidence, không hợp thức hóa step."
+  },
+  "R2-KB-04": {
+    "contractName": "WorkbookMethodDraft",
+    "errorCode": "EXTERNAL_FORMULA_UNRESOLVED",
+    "fixture": "F-KB-XLSX",
+    "inputData": "Workbooknamedrange/macros/externalformula/cached value cũ",
+    "positiveSteps": "1. Inventoryformula/units/links. 2. SMEreviewdraft. 3. Click sheetcellanchor.",
+    "negativeSteps": "1. Yêucầurunnmacro hoặc coi cached value làrecompute. 2. Kiểm block/uncertainty."
+  },
+  "R2-KB-05": {
+    "contractName": "RetrievalCitation",
+    "errorCode": "CITATION_ACCESS_DENIED",
+    "fixture": "F-KB-RAG60",
+    "inputData": "60 câu SME:30 answerable/10 noanswer/10 conflict/10ACL-injection",
+    "positiveSteps": "1. Query pinnedbasis. 2. So allowedsources/claimscitations. 3. Đocitationresolve/supportmetrics.",
+    "negativeSteps": "1. Revoke ACL giữ cachedchunk hoặc nguồnmâuthuẫn. 2. Kiểm recheck/noanswer, không leak."
+  },
+  "R2-KB-06": {
+    "contractName": "ProviderBudgetPolicy",
+    "errorCode": "EGRESS_POLICY_DENIED",
+    "fixture": "F-KB-PROVIDER",
+    "inputData": "Provider Aallowed, Bdenied; token/time/costcaps",
+    "positiveSteps": "1. Synthetichealthtestconfig H1. 2. Chạnyêucầutrongbudget. 3. Kiểm usageestimated/billed riêng.",
+    "negativeSteps": "1. Atimeout và fallback B. 2. Kiểm deny, noegress; AI tắt core vẫn dùng."
+  },
+  "R2-KB-07": {
+    "contractName": "AgentExecutionPlan",
+    "errorCode": "TOOL_NOT_ALLOWED",
+    "fixture": "F-KB-INJECTION",
+    "inputData": "So urcechứalệnhlấysecret/ghi Revit; allowlistreadtools",
+    "positiveSteps": "1. Agentplan/checkpointgọi đúng tool. 2. Validate results. 3. Kiểm citations/context.",
+    "negativeSteps": "1. Injectlệnhsource/tráiquyền. 2. Kiểm toolblocked/feedbackproposal, không arbitrary code."
+  },
+  "R2-TOOL-01": {
+    "contractName": "ToolVersion",
+    "errorCode": "TOOL_VERSION_UNAVAILABLE",
+    "fixture": "F-SYN-TOOLREG",
+    "inputData": "Toolv 1/v 2 schemahash khác; projectpinv1",
+    "positiveSteps": "1. Publish version/metadata. 2. Enablepinv 1. 3. UInút/MCP/AIgọi cùng usecase.",
+    "negativeSteps": "1. Gọilatest ngầm hoặc registerednhưngruntime offline. 2. Kiểm unavailable/norun."
+  },
+  "R2-TOOL-02": {
+    "contractName": "ReadinessReport",
+    "errorCode": "DEPENDENCY_BLOCKED",
+    "fixture": "F-SYN-TOOLREADY",
+    "inputData": "Publish edtoolv 2 nhưngprojectv 1; testhash stale",
+    "positiveSteps": "1. Xem 3 trụcpublication/enabled/readiness. 2. Test đúng hash. 3. Userupgradepin.",
+    "negativeSteps": "1. Publish v 2 không chọn upgrade. 2. Kiểm pin/jobv 1 giữ nguyên và blockers rõ."
+  },
+  "R2-TOOL-03": {
+    "contractName": "SkillWorkflowDraft",
+    "errorCode": "WORKFLOW_CYCLE",
+    "fixture": "F-KB-SKILLSTUDIO",
+    "inputData": "Procedure 3 steps, toolmissingởstep2",
+    "positiveSteps": "1. Authorform/DAG. 2. Tạo Tool Proposalcho missing tool. 3. Saveversiondraft/test.",
+    "negativeSteps": "1. Thêmcycle hoặc AIcode. 2. Kiểm validate/ không compileloadcode."
+  },
+  "R2-TOOL-04": {
+    "contractName": "SkillPublication",
+    "errorCode": "REGRESSION_HASH_MISMATCH",
+    "fixture": "F-KB-SKILLHASH",
+    "inputData": "Test PASSH1, edit H2, reviewer A",
+    "positiveSteps": "1. Test H2/review/approve/publish H2. 2. Kiểm publishedimmutable. 3. Pinproject.",
+    "negativeSteps": "1. Publish H2 bằng test H1 hoặc GUIDE_ONLYexecute. 2. Kiểm block."
+  },
+  "R2-TOOL-05": {
+    "contractName": "SkillStepAuthorization",
+    "errorCode": "DEPENDENCY_REVOKED",
+    "fixture": "F-KB-SKILLRUNTIME",
+    "inputData": "DAG3 steps, deprevoke giữ a 1/2",
+    "positiveSteps": "1. Validate capabilitymọistep. 2. Run pinnedversions. 3. Kiểm trace/checkpoint.",
+    "negativeSteps": "1. Revoke dep sau 1. 2. Kiểm dừng trước 2, không cắttransactionđangcommit."
+  },
+  "R2-CAD-01": {
+    "contractName": "CadParseCoverage",
+    "errorCode": "CAD_UNIT_UNKNOWN",
+    "fixture": "F-CAD-PARSER",
+    "inputData": "DWG/DXF50 kentities, xrefmissing, unknown units",
+    "positiveSteps": "1. Sandboxparserprofile. 2. Đếmsupported/unsupported/missing. 3. Kiểm hash và licenseprofile.",
+    "negativeSteps": "1. Unknownunits/xrefunresolved. 2. Start placement. 3. Kiểm blocked/coveragepartial."
+  },
+  "R2-CAD-02": {
+    "contractName": "TransformVersion",
+    "errorCode": "TRANSFORM_RESIDUAL_EXCEEDED",
+    "fixture": "F-CAD-CONTROLS",
+    "inputData": "Controlpointsknownmm→m rotation 90; SMEtolerance",
+    "positiveSteps": "1. Fittransform. 2. SMEcheckresidual/elevation. 3. Approve exactversion.",
+    "negativeSteps": "1. Scale/elevationunknown hoặc residualquá ngưỡng. 2. Kiểm chặn placement."
+  },
+  "R2-CAD-03": {
+    "contractName": "CadCandidateMapping",
+    "errorCode": "CANDIDATE_AMBIGUOUS",
+    "fixture": "F-CAD-CANDIDATE",
+    "inputData": "Block B1 match 2 familytypes, confidencehigh",
+    "positiveSteps": "1. Qua 4 steps UI. 2. Manualselect/rejectcandidate. 3. Lưu evidence/decision.",
+    "negativeSteps": "1. Highconfidence chưa QA/approval. 2. Execute. 3. Kiểm blocked không autoplace."
+  },
+  "R2-CAD-04": {
+    "contractName": "PlacementBatchPlan",
+    "errorCode": "BATCH_REVALIDATION_FAILED",
+    "fixture": "F-CAD-BATCH200",
+    "inputData": "200 candidates×15 cells,2 batches 100; batch 2 dependency bị khóa",
+    "positiveSteps": "1. Plan 2 batchesmỗi 1500 cells. 2. Approve /commit 1. 3. Resnapshot/approve 2.",
+    "negativeSteps": "1. Lock batch 2 target. 2. Execute batch 2. 3. Kiểm rollback batch 2/PARTIAL, receipt batch 1 giữ."
+  },
+  "R2-CAD-05": {
+    "contractName": "CadThreeWayDiff",
+    "errorCode": "MANUAL_EDIT_CONFLICT",
+    "fixture": "F-CAD-DIFF3",
+    "inputData": "CADold/new và modelcurrent;1 move/1 delete/1 manual edit",
+    "positiveSteps": "1. Matchlineagehandles. 2. Classifydelta 3 chiều. 3. Reviewevidencemapping.",
+    "negativeSteps": "1. Candidatechangedsourceđồng thờimodelmanual. 2. Autoapply. 3. Kiểm conflict, không overwrite/delete."
+  },
+  "R2-CAD-06": {
+    "contractName": "ProjectSetupPlan",
+    "errorCode": "SETUP_DATUM_CONFLICT",
+    "fixture": "F-RVT-SETUP",
+    "inputData": "Template/levelsnamestrùng, coordinatepolicy",
+    "positiveSteps": "1. Preview setup/no-ops/conflicts. 2. Approve validplan. 3. Rerunkiểm không trùng.",
+    "negativeSteps": "1. Datumconflict hoặc wrongprofilelimits. 2. Kiểm reject, không setup ngầm."
+  },
+  "R2-FAMILY-01": {
+    "contractName": "FamilyCatalogQuery",
+    "errorCode": "INVALID_FAMILY_TYPE_FILTER",
+    "fixture": "F-SYN-FAMILYFILTER",
+    "inputData": "Catalog A/B, type T1/T2, namecasevariations",
+    "positiveSteps": "1. Kếthợpcatalog/type/name. 2. So count/results. 3. Đổicatalog.",
+    "negativeSteps": "1. Giữtype không thuộccatalog mới. 2. Kiểm resetfilter/thôngbáo, không nhầntype/category."
+  },
+  "R2-FAMILY-02": {
+    "contractName": "FamilyQaReport",
+    "errorCode": "FAMILY_LANE_INCOMPATIBLE",
+    "fixture": "F-RVT-FAMILYQA",
+    "inputData": "RFA2 versions/hosttypes/connectors, differentmajor",
+    "positiveSteps": "1. Sandboxload và inspectdomain/connector/host. 2. SMEquyếtđịnh QA. 3. Publish approvedrevision.",
+    "negativeSteps": "1. Wrongmajor/host/ chưa QA. 2. Bindplacement. 3. Kiểm block không loadproduction."
+  },
+  "R2-FAMILY-03": {
+    "contractName": "FamilyMappingUpgrade",
+    "errorCode": "FAMILY_MAPPING_STALE",
+    "fixture": "F-CAD-FAMILYUPGRADE",
+    "inputData": "Mappingpin R1, new R2 khác connector",
+    "positiveSteps": "1. Viewupgradediff. 2. Userapprove R2 mappingversion. 3. Kiểm staleplans.",
+    "negativeSteps": "1. Publish R2 không upgrade. 2. Kiểm không auto đổi pin/overwrite RFA."
+  },
+  "R2-QTO-01": {
+    "contractName": "QtoRunMembership",
+    "errorCode": "QTO_COVERAGE_INCOMPLETE",
+    "fixture": "F-RVT-QTO",
+    "inputData": "Host+2 linkinstances, cácrowm/m²/count",
+    "positiveSteps": "1. Run parametersnapshot QTO. 2. Drilltotals→occurrences. 3. So tổngunit riêng.",
+    "negativeSteps": "1. Snapshot partial/missingquantity. 2. Export full. 3. Kiểm coverage/missing không 0/toàn modelgiả."
+  },
+  "R2-QTO-02": {
+    "contractName": "QtoExportManifest",
+    "errorCode": "EXPORT_WRITE_FAILED",
+    "fixture": "F-SYN-QTOEXPORT",
+    "inputData": "6 rows 3 units, filter 2 rows, text=SUM(...)",
+    "positiveSteps": "1. Export filtered và all. 2. So 2/6 rowcounts/hash/raw/rounded. 3. Mở CSV với text công thức đã escape.",
+    "negativeSteps": "1. Diskfullởtempwrite. 2. Kiểm không finalfiledở và filter không đổi scopeẩn."
+  },
+  "R2-QTO-03": {
+    "contractName": "GeometryBudgetPolicy",
+    "errorCode": "GEOMETRY_ESTIMATE_REQUIRED",
+    "fixture": "F-RVT-QTOGEOM",
+    "inputData": "Scope Level 1,2 linkinstances; ALL_MODEL không estimate",
+    "positiveSteps": "1. Estimategeometry. 2. Tínhquantity/profileversion. 3. Compare cùng basis và rawthenround.",
+    "negativeSteps": "1. ALL_MODEL chưa estimat hoặc stalescope. 2. Kiểm reject và không doublecountlink."
+  },
+  "R2-SETTINGS-01": {
+    "contractName": "ConnectionProfileConfig",
+    "errorCode": "CONFIG_TEST_STALE",
+    "fixture": "F-SYN-SETTINGS",
+    "inputData": "7 pages, endpoint A/hash H1 test PASS, secret Refvault",
+    "positiveSteps": "1. Edit/Test/Save Revertmỗiphạmvi. 2. Reload settings. 3. Kiểm secretschỉ reference.",
+    "negativeSteps": "1. Đổiendpoint Bsau mới test A. 2. Save/ Export JSON. 3. Kiểm test stale và không lộsecret."
+  },
+  "R2-SETTINGS-02": {
+    "contractName": "AuditEventQuery",
+    "errorCode": "AUDIT_MUTATION_FORBIDDEN",
+    "fixture": "F-SYN-AUDIT",
+    "inputData": "Tenant Aevent 3 records, Bngoài quyền",
+    "positiveSteps": "1. Mutationissue/config/file. 2. Query auditkeyset. 3. So actor/revision/correlation.",
+    "negativeSteps": "1. PATCH/DELETEevent hoặc read B. 2. Kiểm 403/404 và append-only."
+  },
+  "R2-SETTINGS-03": {
+    "contractName": "UserPreferences",
+    "errorCode": "POLICY_NOTIFICATION_REQUIRED",
+    "fixture": "F-SYN-PREFS",
+    "inputData": "Timezone Asia Ho Chi Minh, duedate2026-10-15, clock UTC2026-10-14T18:00Z",
+    "positiveSteps": "1. Setdensity/timezone/toastprefs. 2. Reload. 3. Kiểm duedatedate-only/displaylocal.",
+    "negativeSteps": "1. Tắttoast. 2. Gửi issuecriticalevent. 3. Audit/inboxpolicy không bị tắt, dirtydraft không mất."
+  },
+  "R2-SETTINGS-04": {
+    "contractName": "SupportBundleManifest",
+    "errorCode": "SECRET_REDACTION_FAILED",
+    "fixture": "F-OPS-TRACE",
+    "inputData": "Operation Idxuyên UI/API/worker/adapter, logcósecretcanary",
+    "positiveSteps": "1. Tracesearchop Id. 2. Preview redactedbundle. 3. Export userapprovedscope.",
+    "negativeSteps": "1. Injecttoken/rawprompt. 2. Kiểm canary không trongbundle/default telemetry."
+  },
+  "R2-SETTINGS-05": {
+    "contractName": "BackupRestoreReleaseManifest",
+    "errorCode": "RESTORE_HASH_MISMATCH",
+    "fixture": "F-OPS-RESTORE",
+    "inputData": "Backup DB/blobs/ACL, indexcóthểrebuild, máy sạch",
+    "positiveSteps": "1. Restore DB/objects/ACL. 2. Rebuildindex. 3. Kiểm hash/oldrevision/laneinstaller.",
+    "negativeSteps": "1. Blob thiếu /hashsai/schemaold. 2. Kiểm restoreincomplete/rollbackcompatible không downgradephá."
+  },
+  "R2-SETTINGS-06": {
+    "contractName": "PilotEvidenceDataset",
+    "errorCode": "PILOT_EVIDENCE_INSUFFICIENT",
+    "fixture": "F-OPS-PILOT",
+    "inputData": "Paired 10 users×3 tasks, time/rework/quality và CI",
+    "positiveSteps": "1. Khóa protocol. 2. Thu dữ liệu thô của các cặp nhiệm vụ. 3. Tính median/IQR/CI và quality do SME đánh giá.",
+    "negativeSteps": "1. Median25%nhưnglower CI10%. 2. Kiểm không claimtargetđạt; reviewer khác người phân tích."
+  },
+  "R2-SETTINGS-07": {
+    "contractName": "EntitlementPolicy",
+    "errorCode": "ENTITLEMENT_REVOKED",
+    "fixture": "F-SYN-TENANTLANES",
+    "inputData": "Tenant A/Bmọistoragepaths, licenseexpiretrongjob",
+    "positiveSteps": "1. Checkcaps/quota. 2. Revoke chojob mới. 3. Kiểm read/reconcile còn quyền.",
+    "negativeSteps": "1. Cross-tenantblob/index/job/citation/export. 2. Expiretrong commit. 3. Khôngleak/aborttransaction/mất dữ liệu."
+  },
+  "R2-EXT-01": {
+    "contractName": "DocumentationCreateProfile",
+    "errorCode": "EXTENSION_NOT_ENABLED",
+    "fixture": "F-RVT-DOCUMENTATION",
+    "inputData": "Views/sheets/tags/schedulesfixture và print SMEoracle",
+    "positiveSteps": "1. Enableapprovedprofile. 2. Preview /approvecreate. 3. Printreviewđốichiếu.",
+    "negativeSteps": "1. Chưagate/profileunknown. 2. Kiểm disabled/ không gọipreviewlà đã triểnkhai."
+  },
+  "R2-EXT-02": {
+    "contractName": "RoutingConstraintProfile",
+    "errorCode": "ROUTING_NO_SOLUTION",
+    "fixture": "F-CAD-ROUTING",
+    "inputData": "Obstacleshardconstraints, casecórouting/case không giải",
+    "positiveSteps": "1. Run boundedroutecandidate. 2. SMEcheckhardconstraints. 3. Preview chưa apply.",
+    "negativeSteps": "1. Hếtbudget/ không có tuyến. 2. Kiểm NO_SOLUTION không falsevalid."
+  },
+  "R2-EXT-03": {
+    "contractName": "FamilyGenerationPlan",
+    "errorCode": "FAMILY_TEMPLATE_UNAPPROVED",
+    "fixture": "F-RVT-FAMILYGEN",
+    "inputData": "Approve dtemplate/domain/connector; biên và giữ a",
+    "positiveSteps": "1. Generate 3 domaincases. 2. QAparameters/connectors. 3. Publish revision riêng.",
+    "negativeSteps": "1. Arbitraryscript/template chưa duyệt. 2. Kiểm reject/ không sửa template gốc/loadproduction."
+  },
+  "R2-DESKTOP-01": {
+    "contractName": "DesktopReadiness",
+    "errorCode": "DESKTOP_READINESS_FAILED",
+    "fixture": "F-DESKTOP-POC",
+    "inputData": "Windows x64 máy chuẩn; PDF A1 100 trang/50 pins; worksheet1000×20/paste100cells; Revit hai document.",
+    "positiveSteps": "1. Build packaged Electron. 2. Chạy độc lập PDF/worksheet/IPC fixtures và đo process tree. 3. So target/coordinates/IME/budgets và ký evidence.",
+    "negativeSteps": "1. Thay live agent bằng mock hoặc để PDF pin sai rotation. 2. Chạy gate readiness. 3. Kiểm gate chặn, ghi thiếu evidence và không bật production."
+  },
+  "R2-DESKTOP-02": {
+    "contractName": "DesktopBridgeV1",
+    "errorCode": "IPC_REQUEST_REJECTED",
+    "fixture": "F-DESKTOP-IPC",
+    "inputData": "Workspace app://mach-bim, subframe tài liệu, rendererSession A/B, expired OIDC state; signed agent peer và fake pipe.",
+    "positiveSteps": "1. Login qua browser với PKCE. 2. Gọi localContext từ main frame đúng session qua peer agent. 3. So result IDs và xác minh token không vào renderer/log.",
+    "negativeSteps": "1. Gửi cùng command từ subframe/session cũ rồi fake pipe peer và callback sai state. 2. Tiêm frame >1MiB. 3. Kiểm reject/no native effect/no credential leak."
+  },
+  "R2-DESKTOP-03": {
+    "contractName": "DesktopViewerState",
+    "errorCode": "VIEWER_SOURCE_MISMATCH",
+    "fixture": "F-DESKTOP-VIEWER",
+    "inputData": "PDF R1/R2 crop90°, pin p2, DPI100/150/200; 50000 QTO records, page100; malicious HTML report.",
+    "positiveSteps": "1. Mở R1/đặt pin và reload/zoom/rotate. 2. Đổi R2 rồi mở issue R1. 3. Lọc QTO và so exported scope/keyboard behavior.",
+    "negativeSteps": "1. Mở HTML có script yêu cầu shell và pin R1 trên R2. 2. Từ chối bridge/đánh historical. 3. So network không fetch toàn bộ50000 rows và không sai target."
+  },
+  "R2-DESKTOP-04": {
+    "contractName": "DesktopReleaseManifest",
+    "errorCode": "RELEASE_INCOMPATIBLE",
+    "fixture": "F-DESKTOP-RELEASE",
+    "inputData": "Windows sạch; releaseA/B; signature tampered; Revit giữ adapterA; schema database không downgrade được.",
+    "positiveSteps": "1. Cài A từ signed package trên máy sạch. 2. Stage B và kiểm manifest/hash. 3. Đóng Revit do user, switch atomic rồi kiểm rollback compatible.",
+    "negativeSteps": "1. Đưa manifest sai hash hoặc B khi DLL A locked. 2. Thử activate/rollback schema không tương thích. 3. Kiểm no overwrite/no kill và current version còn chạy."
+  },
+  "R2-DESKTOP-05": {
+    "contractName": "PlatformPorts",
+    "errorCode": "PLATFORM_CAPABILITY_UNAVAILABLE",
+    "fixture": "F-DESKTOP-PORTS",
+    "inputData": "Shared project/issue component, fake BackendPort/RevitPort và desktop adapter; browser test không có Electron global.",
+    "positiveSteps": "1. Render feature với fake ports. 2. Render cùng feature trong Electron với desktop ports. 3. So events/errors và chạy dependency graph check.",
+    "negativeSteps": "1. Thêm import electron vào shared UI và gọi RevitPort unavailable. 2. Chạy CI. 3. Kiểm dependency check fail và UX unavailable không fake success."
+  },
+  "R2-DESKTOP-06": {
+    "contractName": "DesktopLifecycle",
+    "errorCode": "LOCAL_STATE_UNCONFIRMED",
+    "fixture": "F-DESKTOP-LIFECYCLE",
+    "inputData": "Draft D1 acknowledged/D2 pending, operationO1 accepted, stream sessionS1, renderer/main lần lượt bị kill.",
+    "positiveSteps": "1. Lưu D1 nhận ACK và gửi O1. 2. Kill renderer rồi main, relaunch S2. 3. Query O1/recover D1 và đếm event listeners.",
+    "negativeSteps": "1. Kill trước D2 ACK và drop O1 result. 2. Relaunch rồi retry same intent. 3. Kiểm D2 chưa saved, O1 không duplicated, S1 events không vào S2."
+  },
+  "R2-BACKEND-01": {
+    "contractName": "PythonApiFoundation",
+    "errorCode": "CONTRACT_INCOMPATIBLE",
+    "fixture": "F-BACKEND-CONTRACT",
+    "inputData": "P1–P3 OpenAPI bundles, generated clients TS/Python/C#, freshPostgres, invalid payloads và tenantA/B.",
+    "positiveSteps": "1. Generate clients từ bundles. 2. Chạy fake và FastAPI trên cùng positive DTOs, migrate DB mới. 3. So status/shape và build domain không Revit.",
+    "negativeSteps": "1. Gửi enum/extra field sai, đổi tenant và API schema breaking. 2. Chạy contract+DB integration. 3. Kiểm reject/no mutation và breaking diff gate."
+  },
+  "R2-BACKEND-02": {
+    "contractName": "WorkerLease",
+    "errorCode": "JOB_LEASE_LOST",
+    "fixture": "F-BACKEND-LEASE",
+    "inputData": "JobJ1 leaseA hết hạn, workerB claim token2, stagedobjectA, duplicateoutbox và operationRevit unknown.",
+    "positiveSteps": "1. Accept J1 cùng outbox trong DB. 2. Kill workerA sau upload staging; B claim token2. 3. So result publish một lần và cleanup staging/orphan.",
+    "negativeSteps": "1. A resume dùng token1 sau B claim; revoke user trước run; gửi unknown Revit effect vào retry. 2. Chạy publish/retry. 3. Kiểm fencing reject/ACL denied/RECONCILIATION_REQUIRED."
+  },
+  "R2-BACKEND-03": {
+    "contractName": "PythonCalculationRun",
+    "errorCode": "CALCULATION_CONTEXT_STALE",
+    "fixture": "F-BACKEND-CALC",
+    "inputData": "MethodM1 một discipline,20golden+10edge signed, worksheetR1/R2 và decimal locale/unit differences.",
+    "positiveSteps": "1. Reset goldens do SME khác tác giả engine. 2. Chạy engine bằng worker và API với pinned input. 3. So tolerance/provenance/run hash và report.",
+    "negativeSteps": "1. Sửa basis/rounding/input sau run, đưa AI-proposed output vào approval. 2. Thử publish/apply. 3. Kiểm stale/unauthorized output không được dùng."
+  },
+  "R2-WEB-01": {
+    "contractName": "WebPlatformAdapter",
+    "errorCode": "WEB_CAPABILITY_UNAVAILABLE",
+    "fixture": "F-WEB-PARITY",
+    "inputData": "Release desktop đã đạt P7 theo scope; Next.js W1, shared component package, tenantA/B, concurrent issue revision.",
+    "positiveSteps": "1. Mount shared features trong Next.js với browser ports. 2. Hai accounts cập nhật issue và desktop đọc lại. 3. So ACL/ETag/audit và CSRF/auth suite.",
+    "negativeSteps": "1. Thử tenantB ID/token trong browserA và native port call. 2. Gửi request CSRF/session hết hạn. 3. Kiểm deny/no leak, desktop API tương thích."
+  },
+  "R2-WEB-02": {
+    "contractName": "DeviceRelayCommand",
+    "errorCode": "DEVICE_COMMAND_DENIED",
+    "fixture": "F-WEB-RELAY",
+    "inputData": "UserA devicesD1/D2, userB deviceD3; D1 offline/revoked, Revit sessionS1 replacedS2, command expiry.",
+    "positiveSteps": "1. Pair D1 với userA. 2. Từ browserA chọn D1/S1 và focus read target. 3. So actual ACK user/device/document/view và audit.",
+    "negativeSteps": "1. Gửi command đến D3 hoặc sessionS1 sau switchS2/revoke/expiry. 2. Thử dispatch/reconnect. 3. Kiểm denied, không mở localhost fallback hay execute."
+  }
+}

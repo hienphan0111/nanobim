@@ -1,0 +1,4 @@
+jsonschema>=4.26,<5
+openapi-spec-validator>=0.8,<1
+PyYAML>=6,<7
+rfc3986-validator>=0.1.1,<1

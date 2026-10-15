@@ -1,0 +1,6 @@
+{
+  "code": "WRONG_DOCUMENT",
+  "message": "Mô hình đang mở không khớp issue.",
+  "correlationId": "00000000-0000-4000-8000-000000000001",
+  "retryable": false
+}

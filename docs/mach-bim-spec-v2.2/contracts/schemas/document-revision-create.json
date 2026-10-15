@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "assetId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "uploadId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "externalUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "revisionLabel": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "ownerId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "effectiveDate": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "required": [
+    "assetId",
+    "revisionLabel",
+    "ownerId"
+  ],
+  "additionalProperties": false
+}

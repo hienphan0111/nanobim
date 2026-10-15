@@ -1,0 +1,79 @@
+// Software-factory configuration.
+//
+// Edit the defaults below, or override any of them per run with the
+// FACTORY_* environment variables named next to each field (they can live in
+// .sandcastle/.env). CLI flags override both — see `npm run factory -- --help`.
+
+import { envBool, envInt, envList, envOr, oneOf } from "./factory/env.mts";
+import type { FactoryConfig } from "./factory/types.mts";
+
+export function loadConfig(): FactoryConfig {
+  return {
+    tracker: {
+      // Only issues carrying this label are visible to the factory.
+      label: envOr("FACTORY_LABEL", "Sandcastle"),
+    },
+
+    models: {
+      // Reasoning-heavy roles get Opus; high-volume roles get Sonnet.
+      intake: envOr("FACTORY_MODEL_INTAKE", "claude-opus-5-5"),
+      planner: envOr("FACTORY_MODEL_PLANNER", "claude-opus-5-5"),
+      implementer: envOr("FACTORY_MODEL_IMPLEMENTER", "claude-sonnet-5-5"),
+      fixer: envOr("FACTORY_MODEL_FIXER", "claude-sonnet-5-5"),
+      reviewer: envOr("FACTORY_MODEL_REVIEWER", "claude-opus-5-5"),
+      merger: envOr("FACTORY_MODEL_MERGER", "claude-sonnet-5-5"),
+      release: envOr("FACTORY_MODEL_RELEASE", "claude-sonnet-5-5"),
+    },
+
+    effort: {
+      planner: "high",
+      reviewer: "high",
+    },
+
+    limits: {
+      rounds: envInt("FACTORY_ROUNDS", 10),
+      issuesPerRound: envInt("FACTORY_ISSUES_PER_ROUND", 4),
+      maxParallel: envInt("FACTORY_MAX_PARALLEL", 2),
+      implementIterations: envInt("FACTORY_IMPLEMENT_ITERATIONS", 50),
+      fixIterations: envInt("FACTORY_FIX_ITERATIONS", 5),
+      fixAttempts: envInt("FACTORY_FIX_ATTEMPTS", 2),
+      idleTimeoutSeconds: envInt("FACTORY_IDLE_TIMEOUT", 600),
+      gateOutputChars: envInt("FACTORY_GATE_OUTPUT_CHARS", 12_000),
+      intakeMaxIssues: envInt("FACTORY_INTAKE_MAX_ISSUES", 15),
+    },
+
+    // Deterministic quality gate, run by the orchestrator (not the agent) after
+    // every implement/fix/review step. `--if-present` keeps projects without a
+    // given script green. Separate entries with `;;` in FACTORY_GATES.
+    gates: envList("FACTORY_GATES", [
+      "npm run typecheck --if-present",
+      "npm run lint --if-present",
+      "npm test --if-present",
+    ]),
+
+    review: { enabled: envBool("FACTORY_REVIEW", true) },
+
+    // local: merge green branches into the current branch and close issues.
+    // pr:    push each green branch and open a pull request for humans.
+    merge: { mode: oneOf("FACTORY_MERGE_MODE", ["local", "pr"], "local") },
+
+    release: {
+      enabled: envBool("FACTORY_RELEASE", false),
+      bump: oneOf("FACTORY_RELEASE_BUMP", ["none", "patch", "minor"], "patch"),
+    },
+
+    sandbox: {
+      imageName: process.env.FACTORY_IMAGE?.trim() || undefined,
+      setup: envList("FACTORY_SETUP", ["npm install"]),
+      setupTimeoutMs: envInt("FACTORY_SETUP_TIMEOUT_MS", 300_000),
+      copyToWorktree: envList("FACTORY_COPY_TO_WORKTREE", ["node_modules"]),
+    },
+
+    branchPrefix: envOr("FACTORY_BRANCH_PREFIX", "factory/issue-"),
+
+    paths: {
+      prompts: ".sandcastle/prompts",
+      reports: ".sandcastle/reports",
+    },
+  };
+}

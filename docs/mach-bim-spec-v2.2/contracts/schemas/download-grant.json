@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sourceRevisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "downloadUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "sourceRevisionId",
+    "downloadUrl",
+    "expiresAt",
+    "sha256"
+  ],
+  "additionalProperties": false
+}

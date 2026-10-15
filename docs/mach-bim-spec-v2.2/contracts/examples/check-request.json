@@ -1,0 +1,13 @@
+{
+  "kind": "MODEL",
+  "snapshotId": "00000000-0000-4000-8000-000000000004",
+  "scope": {
+    "kind": "EXPLICIT_IDS",
+    "elementRefs": [
+      "element-fixture-01"
+    ],
+    "includeLinks": false,
+    "scopeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "rulesetVersionId": "00000000-0000-4000-8000-000000000012"
+}

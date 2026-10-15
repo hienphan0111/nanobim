@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "workerBuildHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "expectedAdapterBuildHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "adapterContractVersion": {
+      "type": "string"
+    },
+    "nonce": {
+      "type": "string",
+      "minLength": 16
+    },
+    "projectId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "workerBuildHash",
+    "expectedAdapterBuildHash",
+    "adapterContractVersion",
+    "nonce",
+    "projectId"
+  ],
+  "additionalProperties": false
+}

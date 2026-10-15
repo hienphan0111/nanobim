@@ -1,0 +1,8 @@
+{
+  "action": "SUBMIT",
+  "note": "Đã sửa, đề nghị kiểm tra bằng chứng.",
+  "evidenceRevisionIds": [
+    "00000000-0000-4000-8000-000000000008"
+  ],
+  "repairRevisionId": "00000000-0000-4000-8000-000000000009"
+}

@@ -1,0 +1,608 @@
+{
+  "protocolProfile": "2025-11-25",
+  "applicationContractVersion": "2.1",
+  "note": "Registry blueprint. refs resolved in mcp-tools.bundled.json; handshake exact adapterBuildHash required.",
+  "tools": [
+    {
+      "name": "mach_revit_context",
+      "description": "Application-specific v2 bridge tool; not an MCP-standard tool name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "enum": [
+              "2.1"
+            ]
+          },
+          "deviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "READY",
+              "NO_REVIT",
+              "BUSY",
+              "UNSUPPORTED",
+              "RESTART_REVIT_REQUIRED"
+            ]
+          },
+          "contexts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bindingId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "sessionId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "documentKey": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "epoch": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "revitBuild": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "bindingId",
+                "sessionId",
+                "documentKey",
+                "epoch",
+                "revitBuild"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "workerBuildHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "expectedAdapterBuildHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "adapterBuildHash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "adapterContractVersion": {
+            "type": "string"
+          },
+          "processId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        },
+        "required": [
+          "contractVersion",
+          "deviceId",
+          "state",
+          "contexts",
+          "capabilities",
+          "checkedAt",
+          "workerBuildHash",
+          "expectedAdapterBuildHash",
+          "adapterBuildHash",
+          "adapterContractVersion",
+          "processId"
+        ],
+        "additionalProperties": false
+      },
+      "risk": "READ",
+      "domainGuards": [
+        "current actor/project/session",
+        "supported capability",
+        "schema+context validation",
+        "applied ACK for focus"
+      ]
+    },
+    {
+      "name": "mach_revit_capture_view",
+      "description": "Application-specific v2 bridge tool; not an MCP-standard tool name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expectedContext": {
+            "type": "object",
+            "properties": {
+              "bindingId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "sessionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "documentKey": {
+                "type": "string",
+                "minLength": 1
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "revitBuild": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "bindingId",
+              "sessionId",
+              "documentKey",
+              "epoch",
+              "revitBuild"
+            ],
+            "additionalProperties": false
+          },
+          "viewUniqueId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "SELECTED_ELEMENTS",
+                  "ACTIVE_VIEW",
+                  "EXPLICIT_IDS",
+                  "ALL_MODEL",
+                  "LEVEL",
+                  "SYSTEM"
+                ]
+              },
+              "elementRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 10000
+              },
+              "viewUniqueId": {
+                "type": "string"
+              },
+              "includeLinks": {
+                "type": "boolean"
+              },
+              "scopeHash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "levelUniqueId": {
+                "type": "string"
+              },
+              "systemUniqueId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "elementRefs",
+              "includeLinks",
+              "scopeHash"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "expectedContext",
+          "viewUniqueId",
+          "scope"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imageRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imageSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "REVIT_CAPTURE",
+              "DOCUMENT_CROP",
+              "MANUAL_UPLOAD"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "context": {
+                "type": "object",
+                "properties": {
+                  "bindingId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "documentKey": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "epoch": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "revitBuild": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "bindingId",
+                  "sessionId",
+                  "documentKey",
+                  "epoch",
+                  "revitBuild"
+                ],
+                "additionalProperties": false
+              },
+              "viewUniqueId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sheetUniqueId": {
+                "type": "string"
+              },
+              "viewportUniqueId": {
+                "type": "string"
+              },
+              "elementUniqueIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "camera": {
+                "type": "object",
+                "properties": {
+                  "eye": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "forward": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "up": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "coordinateSystem": {
+                    "type": "string",
+                    "enum": [
+                      "REVIT_INTERNAL"
+                    ]
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "m"
+                    ]
+                  }
+                },
+                "required": [
+                  "eye",
+                  "forward",
+                  "up",
+                  "coordinateSystem",
+                  "unit"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "context",
+              "viewUniqueId",
+              "elementUniqueIds"
+            ],
+            "additionalProperties": false
+          },
+          "pageAnchor": {
+            "type": "object",
+            "properties": {
+              "documentRevisionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pageIndex": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "coordinateSpace": {
+                "type": "string",
+                "enum": [
+                  "UNROTATED_CROP_NORMALIZED_TOP_LEFT"
+                ]
+              },
+              "point": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "documentRevisionId",
+              "pageIndex",
+              "coordinateSpace",
+              "point"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "imageRevisionId",
+          "imageSha256",
+          "capturedAt",
+          "sourceKind"
+        ],
+        "additionalProperties": false
+      },
+      "risk": "READ",
+      "domainGuards": [
+        "current actor/project/session",
+        "supported capability",
+        "schema+context validation",
+        "applied ACK for focus"
+      ]
+    },
+    {
+      "name": "mach_revit_focus_issue",
+      "description": "Application-specific v2 bridge tool; not an MCP-standard tool name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedContext": {
+            "type": "object",
+            "properties": {
+              "bindingId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "sessionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "documentKey": {
+                "type": "string",
+                "minLength": 1
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "revitBuild": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "bindingId",
+              "sessionId",
+              "documentKey",
+              "epoch",
+              "revitBuild"
+            ],
+            "additionalProperties": false
+          },
+          "reconciliationToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "viewpointId",
+          "expectedContext"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "APPLIED"
+            ]
+          },
+          "actualContext": {
+            "type": "object",
+            "properties": {
+              "bindingId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "sessionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "documentKey": {
+                "type": "string",
+                "minLength": 1
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "revitBuild": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "bindingId",
+              "sessionId",
+              "documentKey",
+              "epoch",
+              "revitBuild"
+            ],
+            "additionalProperties": false
+          },
+          "actualViewUniqueId": {
+            "type": "string"
+          },
+          "selectedUniqueIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "operationId",
+          "state",
+          "actualContext",
+          "actualViewUniqueId",
+          "selectedUniqueIds",
+          "warnings"
+        ],
+        "additionalProperties": false
+      },
+      "risk": "NAVIGATE",
+      "domainGuards": [
+        "current actor/project/session",
+        "supported capability",
+        "schema+context validation",
+        "applied ACK for focus"
+      ]
+    }
+  ]
+}

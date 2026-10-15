@@ -1,0 +1,973 @@
+openapi: 3.1.0
+info:
+  title: MẠCH BIM LocalWorker contract projection
+  version: 2.2.0
+  description: 'Spec2.2: LocalAgent logical DTO projection. Production Electron main
+    uses authenticated named pipes; this HTTP façade is development compatibility
+    only, default off. Revit wire2.1 retained. '
+servers:
+- url: http://127.0.0.1:51987/v2
+  description: DEVELOPMENT_ONLY_DISABLED_BY_DEFAULT; paired authenticated loopback;
+    never production browser access.
+security:
+- bearerAuth: []
+paths:
+  /bridge/handshake:
+    post:
+      operationId: localHandshake
+      summary: localHandshake
+      x-phase: P1
+      description: Membership/capability checks at current resource boundary. Idempotency
+        payload conflicts409. ETag required on versioned mutation; schema-valid is
+        not authorization.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: &id001
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/context-result.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/bridge-handshake-request.json
+  /projects/{projectId}/context:
+    post:
+      operationId: localContext
+      summary: localContext
+      x-phase: P1
+      description: Membership/capability checks at current resource boundary. Idempotency
+        payload conflicts409. ETag required on versioned mutation; schema-valid is
+        not authorization.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/context-result.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/context-request.json
+  /projects/{projectId}/snapshots:
+    post:
+      operationId: startSnapshot
+      summary: startSnapshot
+      x-phase: P1
+      description: Membership/capability checks at current resource boundary. Idempotency
+        payload conflicts409. ETag required on versioned mutation; schema-valid is
+        not authorization.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/snapshot-page.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/snapshot-request.json
+  /projects/{projectId}/snapshots/{snapshotId}:
+    get:
+      operationId: getSnapshotPage
+      summary: getSnapshotPage
+      x-phase: P1
+      description: Membership/capability checks at current resource boundary. Idempotency
+        payload conflicts409. ETag required on versioned mutation; schema-valid is
+        not authorization.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: snapshotId
+        in: path
+        required: true
+        schema: *id001
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/snapshot-page.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+  /projects/{projectId}/viewpoints:
+    post:
+      operationId: captureViewpoint
+      summary: captureViewpoint
+      x-phase: P3
+      description: Membership/capability checks at current resource boundary. Idempotency
+        payload conflicts409. ETag required on versioned mutation; schema-valid is
+        not authorization.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/viewpoint.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/capture-request.json
+  /projects/{projectId}/viewpoint-focus:
+    post:
+      operationId: focusViewpoint
+      summary: focusViewpoint
+      x-phase: P3
+      description: Membership/capability checks at current resource boundary. Idempotency
+        payload conflicts409. ETag required on versioned mutation; schema-valid is
+        not authorization.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/focus-result.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/focus-request.json
+  /projects/{projectId}/models:
+    get:
+      operationId: listModels
+      summary: listModels
+      x-phase: P1
+      description: P1 local registry projection owned by paired user/device. Same
+        DTO syncs with shared service P2; no cloud access assumed. Membership/capability
+        checks at current resource boundary. Idempotency payload conflicts409. ETag
+        required on versioned mutation; schema-valid is not authorization.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: discipline
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success; exact resource/version retained. Keyset cursor bound
+            to caller/filter; max100 rows, stable ordering.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/model-list.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+    post:
+      operationId: bindModel
+      summary: bindModel
+      x-phase: P1
+      description: P1 local registry projection owned by paired user/device. Same
+        DTO syncs with shared service P2; no cloud access assumed. Membership/capability
+        checks at current resource boundary. Idempotency payload conflicts409. ETag
+        required on versioned mutation; schema-valid is not authorization.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: &id002
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: *id002
+      responses:
+        '201':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/model-binding.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/model-bind.json
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    agent-channel-hello:
+      $ref: ./schemas/agent-channel-hello.json
+    approval-decision:
+      $ref: ./schemas/approval-decision.json
+    approval-record:
+      $ref: ./schemas/approval-record.json
+    approval-request:
+      $ref: ./schemas/approval-request.json
+    approval:
+      $ref: ./schemas/approval.json
+    archive-command:
+      $ref: ./schemas/archive-command.json
+    audit-event:
+      $ref: ./schemas/audit-event.json
+    audit-list:
+      $ref: ./schemas/audit-list.json
+    bridge-handshake-request:
+      $ref: ./schemas/bridge-handshake-request.json
+    calculate-request:
+      $ref: ./schemas/calculate-request.json
+    calculation-run:
+      $ref: ./schemas/calculation-run.json
+    capture-request:
+      $ref: ./schemas/capture-request.json
+    change-set:
+      $ref: ./schemas/change-set.json
+    chat-request:
+      $ref: ./schemas/chat-request.json
+    check-request:
+      $ref: ./schemas/check-request.json
+    command-accepted:
+      $ref: ./schemas/command-accepted.json
+    common:
+      $ref: ./schemas/common.json
+    config-publish:
+      $ref: ./schemas/config-publish.json
+    config-version:
+      $ref: ./schemas/config-version.json
+    connection-test-request:
+      $ref: ./schemas/connection-test-request.json
+    connection-test-result:
+      $ref: ./schemas/connection-test-result.json
+    context-request:
+      $ref: ./schemas/context-request.json
+    context-result:
+      $ref: ./schemas/context-result.json
+    design-document:
+      $ref: ./schemas/design-document.json
+    desktop-bootstrap:
+      $ref: ./schemas/desktop-bootstrap.json
+    desktop-command:
+      $ref: ./schemas/desktop-command.json
+    desktop-event:
+      $ref: ./schemas/desktop-event.json
+    desktop-release-manifest:
+      $ref: ./schemas/desktop-release-manifest.json
+    desktop-result:
+      $ref: ./schemas/desktop-result.json
+    document-create:
+      $ref: ./schemas/document-create.json
+    document-list:
+      $ref: ./schemas/document-list.json
+    document-revision-create:
+      $ref: ./schemas/document-revision-create.json
+    document-revision:
+      $ref: ./schemas/document-revision.json
+    download-grant:
+      $ref: ./schemas/download-grant.json
+    error:
+      $ref: ./schemas/error.json
+    event-envelope:
+      $ref: ./schemas/event-envelope.json
+    execute-request:
+      $ref: ./schemas/execute-request.json
+    family-list:
+      $ref: ./schemas/family-list.json
+    family:
+      $ref: ./schemas/family.json
+    finding-list:
+      $ref: ./schemas/finding-list.json
+    finding:
+      $ref: ./schemas/finding.json
+    focus-request:
+      $ref: ./schemas/focus-request.json
+    focus-result:
+      $ref: ./schemas/focus-result.json
+    geometry-estimate-request:
+      $ref: ./schemas/geometry-estimate-request.json
+    geometry-estimate:
+      $ref: ./schemas/geometry-estimate.json
+    issue-comment-create:
+      $ref: ./schemas/issue-comment-create.json
+    issue-comment:
+      $ref: ./schemas/issue-comment.json
+    issue-create:
+      $ref: ./schemas/issue-create.json
+    issue-list:
+      $ref: ./schemas/issue-list.json
+    issue-transition:
+      $ref: ./schemas/issue-transition.json
+    issue:
+      $ref: ./schemas/issue.json
+    job-cancel:
+      $ref: ./schemas/job-cancel.json
+    job:
+      $ref: ./schemas/job.json
+    membership-update:
+      $ref: ./schemas/membership-update.json
+    membership:
+      $ref: ./schemas/membership.json
+    memberships-result:
+      $ref: ./schemas/memberships-result.json
+    model-bind:
+      $ref: ./schemas/model-bind.json
+    model-binding:
+      $ref: ./schemas/model-binding.json
+    model-list:
+      $ref: ./schemas/model-list.json
+    notification-list:
+      $ref: ./schemas/notification-list.json
+    notification:
+      $ref: ./schemas/notification.json
+    operation-receipt-v1:
+      $ref: ./schemas/operation-receipt-v1.json
+    operation:
+      $ref: ./schemas/operation.json
+    page-manifest:
+      $ref: ./schemas/page-manifest.json
+    project-clone:
+      $ref: ./schemas/project-clone.json
+    project-create:
+      $ref: ./schemas/project-create.json
+    project-list:
+      $ref: ./schemas/project-list.json
+    project-reference:
+      $ref: ./schemas/project-reference.json
+    project-update:
+      $ref: ./schemas/project-update.json
+    project:
+      $ref: ./schemas/project.json
+    qto-export-request:
+      $ref: ./schemas/qto-export-request.json
+    qto-request:
+      $ref: ./schemas/qto-request.json
+    reference-create:
+      $ref: ./schemas/reference-create.json
+    reference-list:
+      $ref: ./schemas/reference-list.json
+    settings-update:
+      $ref: ./schemas/settings-update.json
+    settings:
+      $ref: ./schemas/settings.json
+    skill-version:
+      $ref: ./schemas/skill-version.json
+    snapshot-page:
+      $ref: ./schemas/snapshot-page.json
+    snapshot-request:
+      $ref: ./schemas/snapshot-request.json
+    upload-finalize:
+      $ref: ./schemas/upload-finalize.json
+    upload-grant:
+      $ref: ./schemas/upload-grant.json
+    upload-intent:
+      $ref: ./schemas/upload-intent.json
+    uploaded-asset:
+      $ref: ./schemas/uploaded-asset.json
+    viewpoint:
+      $ref: ./schemas/viewpoint.json
+    worker-lease:
+      $ref: ./schemas/worker-lease.json

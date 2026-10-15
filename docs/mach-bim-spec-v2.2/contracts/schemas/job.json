@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "jobId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "SUCCEEDED",
+        "PARTIAL",
+        "FAILED",
+        "CANCEL_REQUESTED",
+        "CANCELLED"
+      ]
+    },
+    "progress": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "resultRef": {
+      "type": "string"
+    },
+    "error": {
+      "$ref": "common.json#/$defs/error"
+    }
+  },
+  "required": [
+    "jobId",
+    "state",
+    "progress",
+    "correlationId"
+  ],
+  "additionalProperties": false
+}

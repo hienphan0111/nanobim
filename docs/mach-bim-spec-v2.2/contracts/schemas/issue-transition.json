@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "TRIAGE",
+        "START",
+        "SUBMIT",
+        "VERIFY_CLOSE",
+        "REOPEN",
+        "REASSIGN"
+      ]
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 10000
+    },
+    "evidenceRevisionIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "repairRevisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "newAssigneeId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "action",
+    "note",
+    "evidenceRevisionIds"
+  ],
+  "additionalProperties": false
+}

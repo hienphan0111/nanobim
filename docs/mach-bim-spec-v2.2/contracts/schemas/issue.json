@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "projectId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "TRIAGED",
+        "IN_PROGRESS",
+        "RESOLVED_PENDING_CHECK",
+        "CLOSED",
+        "REOPENED"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "assigneeId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "MODEL",
+            "DOCUMENT",
+            "GENERAL"
+          ]
+        },
+        "snapshotId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "bindingId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "documentRevisionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "pageIndex": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "projectId",
+    "revision",
+    "status",
+    "title",
+    "assigneeId",
+    "source",
+    "createdAt"
+  ],
+  "additionalProperties": false
+}

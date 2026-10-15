@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scope": {
+      "$ref": "common.json#/$defs/scope"
+    },
+    "profileVersionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "basisVersionId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "snapshotId",
+    "scope",
+    "profileVersionId"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "worker-lease",
+  "type": "object",
+  "properties": {
+    "jobId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "leaseOwner": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "leaseUntil": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "heartbeatAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "fencingToken": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "maxAttempts": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "retryClass": {
+      "enum": [
+        "IDEMPOTENT_READ",
+        "RECONCILE_REQUIRED",
+        "NEVER"
+      ]
+    },
+    "authorizationCheckedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "jobId",
+    "leaseOwner",
+    "leaseUntil",
+    "heartbeatAt",
+    "attempt",
+    "fencingToken",
+    "maxAttempts",
+    "retryClass",
+    "authorizationCheckedAt"
+  ],
+  "additionalProperties": false
+}

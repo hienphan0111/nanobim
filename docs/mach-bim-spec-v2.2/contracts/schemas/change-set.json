@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "operationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "PARAMETER_PATCH",
+        "PLACEMENT",
+        "PROJECT_SETUP",
+        "DOCUMENTATION_CREATE",
+        "FAMILY_GENERATE"
+      ]
+    },
+    "context": {
+      "$ref": "common.json#/$defs/context"
+    },
+    "scope": {
+      "$ref": "common.json#/$defs/scope"
+    },
+    "planHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "policyHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "dependencyHashes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    },
+    "cells": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "elementUniqueId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parameterIdentity": {
+            "type": "string",
+            "minLength": 1
+          },
+          "before": {
+            "$ref": "common.json#/$defs/quantity"
+          },
+          "after": {
+            "$ref": "common.json#/$defs/quantity"
+          }
+        },
+        "required": [
+          "elementUniqueId",
+          "parameterIdentity",
+          "before",
+          "after"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 2000
+    },
+    "elementCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 500
+    },
+    "candidateCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 200
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "operationId",
+    "kind",
+    "context",
+    "scope",
+    "planHash",
+    "policyHash",
+    "dependencyHashes",
+    "cells",
+    "elementCount",
+    "candidateCount",
+    "expiresAt"
+  ],
+  "additionalProperties": false
+}

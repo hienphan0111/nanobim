@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "MODEL_CHECK",
+        "DOCUMENT_REVIEW",
+        "DESIGN"
+      ]
+    },
+    "contextHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000
+    },
+    "sourceRevisionIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "allowedToolVersionIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "budgetProfileId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "sessionId",
+    "workspace",
+    "contextHash",
+    "message",
+    "sourceRevisionIds",
+    "allowedToolVersionIds",
+    "budgetProfileId"
+  ],
+  "additionalProperties": false
+}

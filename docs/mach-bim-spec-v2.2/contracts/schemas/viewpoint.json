@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "imageRevisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "imageSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "capturedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sourceKind": {
+      "type": "string",
+      "enum": [
+        "REVIT_CAPTURE",
+        "DOCUMENT_CROP",
+        "MANUAL_UPLOAD"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "context": {
+          "$ref": "common.json#/$defs/context"
+        },
+        "viewUniqueId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sheetUniqueId": {
+          "type": "string"
+        },
+        "viewportUniqueId": {
+          "type": "string"
+        },
+        "elementUniqueIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "camera": {
+          "type": "object",
+          "properties": {
+            "eye": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "z"
+              ],
+              "additionalProperties": false
+            },
+            "forward": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "z"
+              ],
+              "additionalProperties": false
+            },
+            "up": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "z"
+              ],
+              "additionalProperties": false
+            },
+            "coordinateSystem": {
+              "type": "string",
+              "enum": [
+                "REVIT_INTERNAL"
+              ]
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "m"
+              ]
+            }
+          },
+          "required": [
+            "eye",
+            "forward",
+            "up",
+            "coordinateSystem",
+            "unit"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "context",
+        "viewUniqueId",
+        "elementUniqueIds"
+      ],
+      "additionalProperties": false
+    },
+    "pageAnchor": {
+      "type": "object",
+      "properties": {
+        "documentRevisionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "pageIndex": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "coordinateSpace": {
+          "type": "string",
+          "enum": [
+            "UNROTATED_CROP_NORMALIZED_TOP_LEFT"
+          ]
+        },
+        "point": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "y": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "documentRevisionId",
+        "pageIndex",
+        "coordinateSpace",
+        "point"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "id",
+    "imageRevisionId",
+    "imageSha256",
+    "capturedAt",
+    "sourceKind"
+  ],
+  "additionalProperties": false
+}

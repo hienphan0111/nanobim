@@ -1,0 +1,37 @@
+[
+  {
+    "role": "UI baseline",
+    "filename": "mach-bim-document-review.html",
+    "version": "6",
+    "bytes": 624987,
+    "sha256": "4d2e9653cad4579b57c96f9e86ce001e25237cddd9566b8421ad6140c0d04a5c"
+  },
+  {
+    "role": "Spec previous",
+    "filename": "mep-bim-ai-spec-v1.1.zip",
+    "version": "1.1",
+    "bytes": 167386,
+    "sha256": "39ec75e6db35d8fa8d5ece9b51bc38cd45a6ad1ff4e5517d99996d7fcaf036b3"
+  },
+  {
+    "role": "Review v2.0",
+    "filename": "yeu_cau_chinh_sua_mach_bim_spec_v2_0.md",
+    "version": "uploaded2026-10-14",
+    "bytes": 15357,
+    "sha256": "6ce631f36bcc70921a4ade3008dc21468c02a2e2a2a16157471932ebf36ea83d"
+  },
+  {
+    "role": "Authoritative previous spec used for Electron migration",
+    "filename": "mach-bim-spec-v2.1.zip",
+    "version": "2.1",
+    "bytes": 1194835,
+    "sha256": "fec5575dfbea438cf5d0f54d64c8cf91e199dd1632f16ac95095a4d376e3fbb6"
+  },
+  {
+    "role": "Authoritative previous spec used for Electron migration",
+    "filename": "mach-bim-spec-v2.1.html",
+    "version": "2.1",
+    "bytes": 2461442,
+    "sha256": "aed523918ca6176607dec36a35ae63ff6bd24ef0ce52f29d67b5d596fce90550"
+  }
+]

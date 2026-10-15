@@ -1,0 +1,8 @@
+flowchart TB
+  Context["Project và source revision"] --> Sources["Panel nguồn và connection"]
+  Context --> Chat["Panel chatbot scoped"]
+  Sources --> Results["Tab kết quả và coverage"]
+  Chat -->|Đề xuất có evidence| Results
+  Results --> List["Danh sách findings hoặc issues"]
+  Results --> Viewer["Viewer đúng revision và vị trí"]
+  Viewer -->|Target hợp lệ| Focus["Mở vị trí Revit"]

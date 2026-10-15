@@ -1,0 +1,11 @@
+flowchart TD
+    UI["Electron renderer · React/TypeScript"] --> Main["Electron main/preload"]
+    Main -->|"HTTPS"| API["FastAPI · Python"]
+    Main -->|"Named pipe"| Agent["C# local agent · SQLite"]
+    Agent -->|"Sync có ACL"| API
+    Agent --> Addin["C# Revit add-in"]
+    Addin -->|"ExternalEvent"| Revit["Revit model"]
+    API --> Jobs["Python jobs"]
+    API --> Data["PostgreSQL · object store"]
+    Jobs --> Data
+    Web["Next.js · W1 deferred"] -.-> API

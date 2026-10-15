@@ -1,0 +1,112 @@
+[
+  {
+    "phase": "P0",
+    "requirements": 3,
+    "tasks": 21,
+    "testDesigns": 10,
+    "effortLow": 38,
+    "effortHigh": 74,
+    "smeOnlyLow": 0,
+    "smeOnlyHigh": 0,
+    "deliveryScope": "DESKTOP_BACKEND_REVIT"
+  },
+  {
+    "phase": "P1",
+    "requirements": 16,
+    "tasks": 56,
+    "testDesigns": 38,
+    "effortLow": 96,
+    "effortHigh": 197,
+    "smeOnlyLow": 0,
+    "smeOnlyHigh": 0,
+    "deliveryScope": "DESKTOP_BACKEND_REVIT"
+  },
+  {
+    "phase": "P2",
+    "requirements": 23,
+    "tasks": 70,
+    "testDesigns": 49,
+    "effortLow": 93,
+    "effortHigh": 190,
+    "smeOnlyLow": 0,
+    "smeOnlyHigh": 0,
+    "deliveryScope": "DESKTOP_BACKEND_REVIT"
+  },
+  {
+    "phase": "P3",
+    "requirements": 20,
+    "tasks": 62,
+    "testDesigns": 43,
+    "effortLow": 101,
+    "effortHigh": 212,
+    "smeOnlyLow": 2,
+    "smeOnlyHigh": 4,
+    "deliveryScope": "DESKTOP_BACKEND_REVIT"
+  },
+  {
+    "phase": "P4",
+    "requirements": 13,
+    "tasks": 44,
+    "testDesigns": 29,
+    "effortLow": 77,
+    "effortHigh": 159,
+    "smeOnlyLow": 10,
+    "smeOnlyHigh": 18,
+    "deliveryScope": "DESKTOP_BACKEND_REVIT"
+  },
+  {
+    "phase": "P5",
+    "requirements": 15,
+    "tasks": 64,
+    "testDesigns": 34,
+    "effortLow": 134,
+    "effortHigh": 264,
+    "smeOnlyLow": 14,
+    "smeOnlyHigh": 25,
+    "deliveryScope": "DESKTOP_BACKEND_REVIT"
+  },
+  {
+    "phase": "P6",
+    "requirements": 10,
+    "tasks": 51,
+    "testDesigns": 22,
+    "effortLow": 108,
+    "effortHigh": 207,
+    "smeOnlyLow": 7,
+    "smeOnlyHigh": 13,
+    "deliveryScope": "DESKTOP_BACKEND_REVIT"
+  },
+  {
+    "phase": "P7",
+    "requirements": 5,
+    "tasks": 16,
+    "testDesigns": 12,
+    "effortLow": 21,
+    "effortHigh": 44,
+    "smeOnlyLow": 0,
+    "smeOnlyHigh": 0,
+    "deliveryScope": "DESKTOP_BACKEND_REVIT"
+  },
+  {
+    "phase": "W1",
+    "requirements": 2,
+    "tasks": 7,
+    "testDesigns": 4,
+    "effortLow": 9,
+    "effortHigh": 22,
+    "smeOnlyLow": 0,
+    "smeOnlyHigh": 0,
+    "deliveryScope": "DEFERRED_WEB"
+  },
+  {
+    "phase": "E1",
+    "requirements": 3,
+    "tasks": 13,
+    "testDesigns": 6,
+    "effortLow": 27,
+    "effortHigh": 55,
+    "smeOnlyLow": 8,
+    "smeOnlyHigh": 14,
+    "deliveryScope": "OPTIONAL_EXTENSION"
+  }
+]

@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scopeHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "policyHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "KNOWN",
+        "UNKNOWN",
+        "OVER_BUDGET"
+      ]
+    },
+    "elementCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "solidCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "connectorCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "unknownCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "estimatedMemoryBytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "scopeHash",
+    "epoch",
+    "policyHash",
+    "status",
+    "elementCount",
+    "solidCount",
+    "connectorCount",
+    "unknownCount",
+    "estimatedMemoryBytes",
+    "expiresAt"
+  ],
+  "additionalProperties": false
+}

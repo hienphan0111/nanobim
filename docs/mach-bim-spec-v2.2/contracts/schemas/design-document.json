@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "projectId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "code": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "DRAWING",
+        "PDF",
+        "STATIC_REPORT",
+        "CALCULATION_REPORT"
+      ]
+    },
+    "sourceRevisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "calcRunId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "pageCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ownerId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "PROCESSING",
+        "READY",
+        "REJECTED"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "projectId",
+    "code",
+    "name",
+    "kind",
+    "sourceRevisionId",
+    "calcRunId",
+    "ownerId",
+    "revision",
+    "state"
+  ],
+  "additionalProperties": false
+}

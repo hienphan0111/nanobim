@@ -1,0 +1,51 @@
+{
+  "manifestVersion": 1,
+  "releaseId": "00000000-0000-4000-8000-000000000101",
+  "channel": "DEV",
+  "issuedAt": "2026-10-15T04:01:04Z",
+  "bridgeVersion": 1,
+  "revitWireVersion": "2.1",
+  "electronVersion": "SYNTHETIC_PIN_REQUIRED",
+  "chromiumVersion": "SYNTHETIC_PIN_REQUIRED",
+  "nodeVersion": "SYNTHETIC_PIN_REQUIRED",
+  "agentChannelVersion": 1,
+  "dbCompatibility": {
+    "minimumSchema": 1,
+    "maximumSchema": 1,
+    "rollbackSafe": true
+  },
+  "artifacts": [
+    {
+      "role": "DESKTOP",
+      "version": "0.0.0-synthetic",
+      "runtime": "ELECTRON",
+      "runtimeVersion": "PIN_REQUIRED",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "downloadUrl": "https://example.invalid/releases/desktop",
+      "expectedPublisher": "SYNTHETIC_TEST_SIGNER",
+      "revitMajor": null
+    },
+    {
+      "role": "AGENT",
+      "version": "0.0.0-synthetic",
+      "runtime": "DOTNET",
+      "runtimeVersion": "10",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "downloadUrl": "https://example.invalid/releases/agent",
+      "expectedPublisher": "SYNTHETIC_TEST_SIGNER",
+      "revitMajor": null
+    },
+    {
+      "role": "ADDIN",
+      "version": "0.0.0-synthetic",
+      "runtime": "DOTNET",
+      "runtimeVersion": "8",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "downloadUrl": "https://example.invalid/releases/addin",
+      "expectedPublisher": "SYNTHETIC_TEST_SIGNER",
+      "revitMajor": 2025
+    }
+  ],
+  "signatureKeyId": "SYNTHETIC_NOT_A_REAL_SIGNATURE",
+  "detachedSignatureUrl": "https://example.invalid/releases/manifest.sig"
+}

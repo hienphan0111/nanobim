@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "fileName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "mimeType": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sizeBytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "purpose": {
+      "type": "string",
+      "enum": [
+        "PROJECT_REFERENCE",
+        "DESIGN_DOCUMENT",
+        "ISSUE_EVIDENCE",
+        "KNOWLEDGE",
+        "FAMILY",
+        "CAD"
+      ]
+    }
+  },
+  "required": [
+    "fileName",
+    "mimeType",
+    "sizeBytes",
+    "sha256",
+    "purpose"
+  ],
+  "additionalProperties": false
+}

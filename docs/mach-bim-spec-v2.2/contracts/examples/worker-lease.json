@@ -1,0 +1,11 @@
+{
+  "jobId": "00000000-0000-4000-8000-000000000101",
+  "leaseOwner": "00000000-0000-4000-8000-000000000101",
+  "leaseUntil": "2026-10-15T04:02:04Z",
+  "heartbeatAt": "2026-10-15T04:01:34Z",
+  "attempt": 1,
+  "fencingToken": 1,
+  "maxAttempts": 3,
+  "retryClass": "IDEMPOTENT_READ",
+  "authorizationCheckedAt": "2026-10-15T04:01:04Z"
+}

@@ -1,0 +1,8 @@
+{
+  "uploadId": "00000000-0000-4000-8000-000000000101",
+  "uploadUrl": "https://example.invalid/fixture",
+  "method": "PUT",
+  "expiresAt": "2026-10-14T14:00:00Z",
+  "requiredHeaders": {},
+  "maxSizeBytes": 1
+}

@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MachBimOperationReceiptV1",
+  "description": "Application schema GUID6b9c4ef0-7a31-4a6e-9df5-2c70b381d946; fields mapped to Revit Entity. Domain limits and transaction semantics in docs06.",
+  "type": "object",
+  "properties": {
+    "SchemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "OperationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ChangeSetId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ActorId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "BindingId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "SessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "DocumentKeyHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "PlanHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "ScopeHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "PolicyHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "BeforeDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "AfterDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "JournalRecordHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "AdapterBuildHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "EpochBefore": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    },
+    "PreparedAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "SchemaVersion",
+    "OperationId",
+    "ChangeSetId",
+    "ActorId",
+    "BindingId",
+    "SessionId",
+    "DocumentKeyHash",
+    "PlanHash",
+    "ScopeHash",
+    "PolicyHash",
+    "BeforeDigest",
+    "AfterDigest",
+    "JournalRecordHash",
+    "AdapterBuildHash",
+    "EpochBefore",
+    "PreparedAtUtc"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "documentKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "identityKind": {
+      "type": "string",
+      "enum": [
+        "STANDALONE",
+        "CENTRAL",
+        "CLOUD",
+        "SESSION_ONLY"
+      ]
+    },
+    "deviceSessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "discipline": {
+      "type": "string"
+    },
+    "lineageDecisionId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "documentKey",
+    "identityKind",
+    "deviceSessionId",
+    "displayName"
+  ],
+  "additionalProperties": false
+}

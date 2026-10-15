@@ -1,0 +1,12 @@
+{
+  "id": "00000000-0000-4000-8000-000000000101",
+  "projectId": "00000000-0000-4000-8000-000000000101",
+  "code": "xxxxxxx",
+  "name": "xxxxxxx",
+  "kind": "STATIC_REPORT",
+  "sourceRevisionId": "00000000-0000-4000-8000-000000000101",
+  "calcRunId": null,
+  "ownerId": "00000000-0000-4000-8000-000000000101",
+  "revision": 1,
+  "state": "PROCESSING"
+}

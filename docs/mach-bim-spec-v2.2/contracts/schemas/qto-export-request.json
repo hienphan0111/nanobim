@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "runId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "selection": {
+      "type": "string",
+      "enum": [
+        "FILTERED_ROWS",
+        "WHOLE_RUN"
+      ]
+    },
+    "filterHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "rowIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      }
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "CSV",
+        "HTML_MANIFEST"
+      ]
+    }
+  },
+  "required": [
+    "runId",
+    "selection",
+    "rowIds",
+    "format"
+  ],
+  "additionalProperties": false
+}

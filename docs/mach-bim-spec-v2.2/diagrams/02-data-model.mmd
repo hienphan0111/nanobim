@@ -1,0 +1,11 @@
+erDiagram
+  Project ||--o{ ModelBinding : owns
+  Project ||--o{ Issue : owns
+  Project ||--o{ DocumentRevision : owns
+  ModelBinding ||--o{ ModelSnapshot : observes
+  ModelSnapshot ||--o{ ReviewRun : checks
+  ReviewRun ||--o{ Finding : produces
+  Issue }o--o| Viewpoint : evidence
+  Issue }o--o| DocumentRevision : references
+  Viewpoint }o--|| SourceRevision : image
+  DocumentRevision }o--|| SourceRevision : content

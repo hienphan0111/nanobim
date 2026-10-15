@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "uploadId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "uploadUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "PUT"
+      ]
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "requiredHeaders": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "maxSizeBytes": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "uploadId",
+    "uploadUrl",
+    "method",
+    "expiresAt",
+    "requiredHeaders",
+    "maxSizeBytes"
+  ],
+  "additionalProperties": false
+}

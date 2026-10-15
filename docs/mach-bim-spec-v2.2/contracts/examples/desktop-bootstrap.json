@@ -1,0 +1,12 @@
+{
+  "bridgeVersion": 1,
+  "specVersion": "2.2",
+  "rendererSessionId": "00000000-0000-4000-8000-000000000101",
+  "authState": "SIGNED_OUT",
+  "userId": null,
+  "agentState": "OFFLINE",
+  "enabledMethods": [
+    "desktop.bootstrap",
+    "auth.signIn"
+  ]
+}

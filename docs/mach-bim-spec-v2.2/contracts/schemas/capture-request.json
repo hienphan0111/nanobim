@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "expectedContext": {
+      "$ref": "common.json#/$defs/context"
+    },
+    "viewUniqueId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "$ref": "common.json#/$defs/scope"
+    }
+  },
+  "required": [
+    "expectedContext",
+    "viewUniqueId",
+    "scope"
+  ],
+  "additionalProperties": false
+}

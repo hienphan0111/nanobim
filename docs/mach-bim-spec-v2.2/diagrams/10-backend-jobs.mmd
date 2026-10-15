@@ -1,0 +1,11 @@
+flowchart TD
+    API["FastAPI request"] --> DB["PostgreSQL · job + outbox commit"]
+    DB -->|"202 + jobId"| UI["Desktop main / UI"]
+    DB --> Claim["Worker claim · lease + token"]
+    Claim --> Work["Python processing"]
+    Work --> Stage["Staging object"]
+    Stage --> Gate{"Fencing token còn đúng?"}
+    Gate -->|"Có"| Publish["Publish result + outbox"]
+    Gate -->|"Không"| Reject["Reject stale worker"]
+    Publish -->|"SSE / dedup"| UI
+    Claim -->|"Lease hết hạn"| Recover["Retry idempotent / reconcile effect"]

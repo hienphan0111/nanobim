@@ -1,0 +1,15 @@
+{
+  "requirements": 110,
+  "tasks": 404,
+  "tests": 247,
+  "splitParents": 9,
+  "implementationSubtasks": 45,
+  "smeTasks": 17,
+  "p0ReadinessTasks": 9,
+  "newElectronRequirements": 11,
+  "newTasks": 36,
+  "newTestDesigns": 27,
+  "activeTasks": 384,
+  "deferredWebTasks": 7,
+  "optionalExtensionTasks": 13
+}

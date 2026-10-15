@@ -1,0 +1,15 @@
+{
+  "snapshotId": "00000000-0000-4000-8000-000000000101",
+  "state": "READING",
+  "epochStart": 1,
+  "epochEnd": 1,
+  "scopeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "nextCursor": "xxxxxxx",
+  "elements": [],
+  "coverage": {
+    "expected": 1,
+    "read": 1,
+    "unsupported": 1,
+    "failed": 1
+  }
+}

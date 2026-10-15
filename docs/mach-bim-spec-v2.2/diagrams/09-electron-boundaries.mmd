@@ -1,0 +1,9 @@
+flowchart TD
+    UI["Workspace renderer"] -->|"Typed DTO"| Pre["Preload · contextBridge"]
+    Doc["PDF / HTML không tin cậy"] -->|"Data only"| UI
+    Pre --> Main["Main · sender/frame/schema gates"]
+    Main -->|"HTTPS và token"| API["FastAPI authority"]
+    Main -->|"Peer-verified pipe"| Agent["C# agent"]
+    Main --> Vault["OS vault / file handles"]
+    Agent --> Addin["Add-in · API context"]
+    Main -->|"Events theo session"| UI

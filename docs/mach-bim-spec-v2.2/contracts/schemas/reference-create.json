@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sourceRevisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "code": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "standard",
+        "bim",
+        "guide",
+        "other"
+      ]
+    },
+    "discipline": {
+      "type": "string"
+    },
+    "ownerId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "effectiveDate": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "required": [
+    "sourceRevisionId",
+    "code",
+    "title",
+    "category",
+    "ownerId"
+  ],
+  "additionalProperties": false
+}

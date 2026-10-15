@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "viewpointId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "expectedContext": {
+      "$ref": "common.json#/$defs/context"
+    },
+    "reconciliationToken": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "viewpointId",
+    "expectedContext"
+  ],
+  "additionalProperties": false
+}

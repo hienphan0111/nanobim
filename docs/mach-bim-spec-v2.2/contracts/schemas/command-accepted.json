@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "commandId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "ACCEPTED"
+      ]
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "commandId",
+    "state",
+    "correlationId"
+  ],
+  "additionalProperties": false
+}

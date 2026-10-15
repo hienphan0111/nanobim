@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "desktop-event",
+  "type": "object",
+  "properties": {
+    "bridgeVersion": {
+      "const": 1
+    },
+    "rendererSessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "subscriptionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "event": {
+      "$ref": "event-envelope.json"
+    }
+  },
+  "required": [
+    "bridgeVersion",
+    "rendererSessionId",
+    "subscriptionId",
+    "sequence",
+    "event"
+  ],
+  "additionalProperties": false
+}

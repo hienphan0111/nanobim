@@ -1,0 +1,18 @@
+{
+  "expectedContext": {
+    "bindingId": "00000000-0000-4000-8000-000000000101",
+    "sessionId": "00000000-0000-4000-8000-000000000101",
+    "documentKey": "xxxxxxx",
+    "epoch": 1,
+    "revitBuild": "xxxxxxx"
+  },
+  "scope": {
+    "kind": "SELECTED_ELEMENTS",
+    "elementRefs": [],
+    "includeLinks": false,
+    "scopeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "fields": [
+    "xxxxxxx"
+  ]
+}

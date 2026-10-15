@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "changeSetId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "planHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "scopeHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "policyHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "expectedContext": {
+      "$ref": "common.json#/$defs/context"
+    },
+    "note": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "changeSetId",
+    "planHash",
+    "scopeHash",
+    "policyHash",
+    "expectedContext",
+    "note"
+  ],
+  "additionalProperties": false
+}

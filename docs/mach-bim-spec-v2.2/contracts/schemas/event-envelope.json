@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "issue.created",
+        "issue.assigned",
+        "issue.transitioned",
+        "source.ready",
+        "source.revoked",
+        "job.progressed",
+        "job.completed",
+        "model.context.changed",
+        "operation.reconciled",
+        "dependency.stale"
+      ]
+    },
+    "schemaVersion": {
+      "type": "string",
+      "enum": [
+        "2.1"
+      ]
+    },
+    "aggregateId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "aggregateRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "projectId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "causationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "issueId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "jobId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sourceRevisionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "eventId",
+    "type",
+    "schemaVersion",
+    "aggregateId",
+    "aggregateRevision",
+    "projectId",
+    "occurredAt",
+    "correlationId",
+    "causationId",
+    "payload"
+  ],
+  "additionalProperties": false
+}

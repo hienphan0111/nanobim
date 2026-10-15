@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "DRAWING",
+        "PDF",
+        "STATIC_REPORT",
+        "CALCULATION_REPORT"
+      ]
+    },
+    "sourceRevisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "calcRunId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "ownerId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "code",
+    "name",
+    "kind",
+    "sourceRevisionId",
+    "calcRunId",
+    "ownerId"
+  ],
+  "additionalProperties": false
+}

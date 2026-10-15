@@ -1,0 +1,25 @@
+{
+  "contractVersion": "2.1",
+  "deviceId": "00000000-0000-4000-8000-000000000011",
+  "state": "READY",
+  "contexts": [
+    {
+      "bindingId": "00000000-0000-4000-8000-000000000001",
+      "sessionId": "00000000-0000-4000-8000-000000000002",
+      "documentKey": "synthetic:host-01",
+      "epoch": 12,
+      "revitBuild": "2025-reference-fixture"
+    }
+  ],
+  "capabilities": [
+    "model.context",
+    "view.capture",
+    "view.focus"
+  ],
+  "checkedAt": "2026-10-14T10:00:00Z",
+  "workerBuildHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "expectedAdapterBuildHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "adapterBuildHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "adapterContractVersion": "2.1",
+  "processId": 1234
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "configHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "profileId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "MCP",
+        "LOCAL_WORKER",
+        "PROVIDER"
+      ]
+    },
+    "syntheticOnly": {
+      "type": "string",
+      "enum": [
+        "REQUIRED"
+      ]
+    }
+  },
+  "required": [
+    "configHash",
+    "profileId",
+    "kind",
+    "syntheticOnly"
+  ],
+  "additionalProperties": false
+}

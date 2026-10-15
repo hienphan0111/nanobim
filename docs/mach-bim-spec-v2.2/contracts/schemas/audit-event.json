@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "projectId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "actorId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "action": {
+      "type": "string"
+    },
+    "entityId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "entityRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "outcome": {
+      "type": "string"
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "projectId",
+    "actorId",
+    "action",
+    "entityId",
+    "entityRevision",
+    "outcome",
+    "correlationId",
+    "occurredAt"
+  ],
+  "additionalProperties": false
+}

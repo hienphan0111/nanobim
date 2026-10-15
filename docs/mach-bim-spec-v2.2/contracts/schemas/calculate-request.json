@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "worksheetId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "draftRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "inputHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "methodVersionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "basisVersionId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "worksheetId",
+    "draftRevision",
+    "inputHash",
+    "methodVersionId",
+    "basisVersionId"
+  ],
+  "additionalProperties": false
+}

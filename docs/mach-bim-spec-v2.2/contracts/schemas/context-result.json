@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contractVersion": {
+      "type": "string",
+      "enum": [
+        "2.1"
+      ]
+    },
+    "deviceId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "READY",
+        "NO_REVIT",
+        "BUSY",
+        "UNSUPPORTED",
+        "RESTART_REVIT_REQUIRED"
+      ]
+    },
+    "contexts": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/context"
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "checkedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "workerBuildHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "expectedAdapterBuildHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "adapterBuildHash": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "adapterContractVersion": {
+      "type": "string"
+    },
+    "processId": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    }
+  },
+  "required": [
+    "contractVersion",
+    "deviceId",
+    "state",
+    "contexts",
+    "capabilities",
+    "checkedAt",
+    "workerBuildHash",
+    "expectedAdapterBuildHash",
+    "adapterBuildHash",
+    "adapterContractVersion",
+    "processId"
+  ],
+  "additionalProperties": false
+}

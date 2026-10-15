@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "expectedContext": {
+      "$ref": "common.json#/$defs/context"
+    },
+    "scope": {
+      "$ref": "common.json#/$defs/scope"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 100
+    }
+  },
+  "required": [
+    "expectedContext",
+    "scope",
+    "fields"
+  ],
+  "additionalProperties": false
+}

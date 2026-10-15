@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "operationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "APPLIED"
+      ]
+    },
+    "actualContext": {
+      "$ref": "common.json#/$defs/context"
+    },
+    "actualViewUniqueId": {
+      "type": "string"
+    },
+    "selectedUniqueIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "operationId",
+    "state",
+    "actualContext",
+    "actualViewUniqueId",
+    "selectedUniqueIds",
+    "warnings"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "inputHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "methodVersionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "basisVersionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/quantity"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "inputHash",
+    "methodVersionId",
+    "basisVersionId",
+    "outputs",
+    "warnings",
+    "createdAt"
+  ],
+  "additionalProperties": false
+}

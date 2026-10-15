@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "projectId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "documentKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "identityKind": {
+      "type": "string",
+      "enum": [
+        "STANDALONE",
+        "CENTRAL",
+        "CLOUD",
+        "SESSION_ONLY"
+      ]
+    },
+    "lineageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "displayName": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "UNBOUND",
+        "CLOSED",
+        "MATCHED",
+        "MISMATCH",
+        "AMBIGUOUS",
+        "STALE"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "id",
+    "projectId",
+    "documentKey",
+    "identityKind",
+    "displayName",
+    "state",
+    "revision"
+  ],
+  "additionalProperties": false
+}

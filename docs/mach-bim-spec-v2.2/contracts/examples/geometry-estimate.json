@@ -1,0 +1,13 @@
+{
+  "id": "00000000-0000-4000-8000-000000000101",
+  "scopeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "epoch": 1,
+  "policyHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "status": "KNOWN",
+  "elementCount": 1,
+  "solidCount": 1,
+  "connectorCount": 1,
+  "unknownCount": 1,
+  "estimatedMemoryBytes": 1,
+  "expiresAt": "2026-10-14T14:00:00Z"
+}

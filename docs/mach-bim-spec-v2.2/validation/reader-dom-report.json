@@ -1,0 +1,231 @@
+{
+  "passed": true,
+  "scope": "Reader DOM/events, embedded downloads and print selection/content/CSS only; not a browser print rendering or live product test",
+  "checks": [
+    {
+      "name": "initial chapter",
+      "passed": true
+    },
+    {
+      "name": "unique HTML IDs",
+      "passed": true
+    },
+    {
+      "name": "route #c00",
+      "passed": true
+    },
+    {
+      "name": "route #c01",
+      "passed": true
+    },
+    {
+      "name": "route #c02",
+      "passed": true
+    },
+    {
+      "name": "route #c03",
+      "passed": true
+    },
+    {
+      "name": "route #c04",
+      "passed": true
+    },
+    {
+      "name": "route #c05",
+      "passed": true
+    },
+    {
+      "name": "route #c06",
+      "passed": true
+    },
+    {
+      "name": "route #c07",
+      "passed": true
+    },
+    {
+      "name": "route #c08",
+      "passed": true
+    },
+    {
+      "name": "route #c09",
+      "passed": true
+    },
+    {
+      "name": "route #c10",
+      "passed": true
+    },
+    {
+      "name": "route #c11",
+      "passed": true
+    },
+    {
+      "name": "route #c12",
+      "passed": true
+    },
+    {
+      "name": "route #c13",
+      "passed": true
+    },
+    {
+      "name": "route #c14",
+      "passed": true
+    },
+    {
+      "name": "route #c15",
+      "passed": true
+    },
+    {
+      "name": "route #c16",
+      "passed": true
+    },
+    {
+      "name": "route #c17",
+      "passed": true
+    },
+    {
+      "name": "route #c18",
+      "passed": true
+    },
+    {
+      "name": "route #c19",
+      "passed": true
+    },
+    {
+      "name": "route #c20",
+      "passed": true
+    },
+    {
+      "name": "route #c21",
+      "passed": true
+    },
+    {
+      "name": "route #c22",
+      "passed": true
+    },
+    {
+      "name": "route #c23",
+      "passed": true
+    },
+    {
+      "name": "route #planning",
+      "passed": true
+    },
+    {
+      "name": "route #files",
+      "passed": true
+    },
+    {
+      "name": "route #review",
+      "passed": true
+    },
+    {
+      "name": "search finds technical chapter",
+      "passed": true
+    },
+    {
+      "name": "empty state visible",
+      "passed": true
+    },
+    {
+      "name": "WBS page30",
+      "passed": true
+    },
+    {
+      "name": "P0 now21 tasks",
+      "passed": true
+    },
+    {
+      "name": "report task P5 depends worksheet",
+      "passed": true
+    },
+    {
+      "name": "worksharing integration search",
+      "passed": true
+    },
+    {
+      "name": "deferred W1 has7tasks",
+      "passed": true
+    },
+    {
+      "name": "deferred W1 has4testdesigns",
+      "passed": true
+    },
+    {
+      "name": "desktop scope384tasks",
+      "passed": true
+    },
+    {
+      "name": "optional E1 scope13tasks",
+      "passed": true
+    },
+    {
+      "name": "print full WBS404 independent of screen filter",
+      "passed": true
+    },
+    {
+      "name": "print full tests247",
+      "passed": true
+    },
+    {
+      "name": "print mode chapters",
+      "passed": true
+    },
+    {
+      "name": "print mode summary",
+      "passed": true
+    },
+    {
+      "name": "print mode catalog",
+      "passed": true
+    },
+    {
+      "name": "print invoked3times",
+      "passed": true
+    },
+    {
+      "name": "print CSS scopes appendix",
+      "passed": true
+    },
+    {
+      "name": "18 attachments",
+      "passed": true
+    },
+    {
+      "name": "offline download openapi.bundled.yaml",
+      "passed": true
+    },
+    {
+      "name": "offline download local-openapi.bundled.yaml",
+      "passed": true
+    },
+    {
+      "name": "offline download mcp-tools.bundled.json",
+      "passed": true
+    },
+    {
+      "name": "offline download contracts-complete.zip",
+      "passed": true
+    },
+    {
+      "name": "offline download desktop-bridge.json",
+      "passed": true
+    },
+    {
+      "name": "offline download desktop-bridge.bundled.json",
+      "passed": true
+    },
+    {
+      "name": "10 embedded diagrams",
+      "passed": true
+    },
+    {
+      "name": "no runtime network dependencies",
+      "passed": true
+    },
+    {
+      "name": "no JS runtime errors",
+      "passed": true
+    }
+  ],
+  "errors": []
+}

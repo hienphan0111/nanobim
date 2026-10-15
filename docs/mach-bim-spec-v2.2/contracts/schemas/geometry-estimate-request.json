@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "expectedContext": {
+      "$ref": "common.json#/$defs/context"
+    },
+    "scope": {
+      "$ref": "common.json#/$defs/scope"
+    },
+    "policyHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "expectedContext",
+    "scope",
+    "policyHash"
+  ],
+  "additionalProperties": false
+}

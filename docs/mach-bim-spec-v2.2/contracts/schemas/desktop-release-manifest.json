@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "desktop-release-manifest",
+  "type": "object",
+  "properties": {
+    "manifestVersion": {
+      "const": 1
+    },
+    "releaseId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "channel": {
+      "enum": [
+        "DEV",
+        "PILOT",
+        "STABLE"
+      ]
+    },
+    "issuedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "bridgeVersion": {
+      "const": 1
+    },
+    "revitWireVersion": {
+      "const": "2.1"
+    },
+    "electronVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "chromiumVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "nodeVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "agentChannelVersion": {
+      "const": 1
+    },
+    "dbCompatibility": {
+      "type": "object",
+      "properties": {
+        "minimumSchema": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maximumSchema": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rollbackSafe": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "minimumSchema",
+        "maximumSchema",
+        "rollbackSafe"
+      ],
+      "additionalProperties": false
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "enum": [
+              "DESKTOP",
+              "AGENT",
+              "ADDIN"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "runtime": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "runtimeVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "downloadUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expectedPublisher": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "revitMajor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 2025
+          }
+        },
+        "required": [
+          "role",
+          "version",
+          "runtime",
+          "runtimeVersion",
+          "sha256",
+          "downloadUrl",
+          "expectedPublisher",
+          "revitMajor"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "signatureKeyId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "detachedSignatureUrl": {
+      "type": "string",
+      "format": "uri"
+    }
+  },
+  "required": [
+    "manifestVersion",
+    "releaseId",
+    "channel",
+    "issuedAt",
+    "bridgeVersion",
+    "revitWireVersion",
+    "electronVersion",
+    "chromiumVersion",
+    "nodeVersion",
+    "agentChannelVersion",
+    "dbCompatibility",
+    "artifacts",
+    "signatureKeyId",
+    "detachedSignatureUrl"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "operationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "ACCEPTED",
+        "RUNNING",
+        "SUCCEEDED",
+        "FAILED_ROLLED_BACK",
+        "UNKNOWN",
+        "RECONCILIATION_REQUIRED",
+        "REVERTED_BY_USER",
+        "CANCELLED"
+      ]
+    },
+    "receiptHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "savedState": {
+      "type": "string",
+      "enum": [
+        "UNSAVED",
+        "SAVED",
+        "CENTRAL_SYNCED",
+        "UNKNOWN"
+      ]
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "operationId",
+    "state",
+    "savedState",
+    "correlationId"
+  ],
+  "additionalProperties": false
+}

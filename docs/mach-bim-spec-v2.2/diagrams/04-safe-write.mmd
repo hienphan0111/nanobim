@@ -1,0 +1,10 @@
+flowchart TB
+  Preview["Preview và hash"] --> Approval["Human approval"]
+  Approval --> Validate["Revalidate context và quyền"]
+  Validate -->|Không đạt| Reject["REJECTED"]
+  Validate -->|Đạt| Commit["Transaction và DataStorage receipt"]
+  Commit -->|ACK và verify| Success["SUCCEEDED"]
+  Commit -->|Mất ACK| Unknown["UNKNOWN"]
+  Unknown --> Reconcile["Đối chiếu receipt và postconditions"]
+  Reconcile -->|Commit xác minh| Success
+  Reconcile -->|Không chắc hoặc đã Undo| Manual["Manual review hoặc REVERTED_BY_USER"]

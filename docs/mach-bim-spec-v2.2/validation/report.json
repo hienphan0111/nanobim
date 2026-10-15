@@ -1,0 +1,225 @@
+{
+  "version": "2.2",
+  "passed": true,
+  "scope": "Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN",
+  "counts": {
+    "requirements": 110,
+    "tasks": 404,
+    "testDesigns": 247,
+    "priorityApis": 47,
+    "schemas": 85,
+    "desktopMethods": 62
+  },
+  "checks": [
+    {
+      "name": "unique counts",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "report phase and dependency",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "P2 static document only",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "110 traceability rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "75 legacy mappings",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "task/test refs valid",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "phase-monotonic dependencies",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "DAG acyclic",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "110 distinct acceptances C",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "110 distinct acceptances V",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "bounded ROM and honest states",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "owner/reviewer correction",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "17 separately estimated SME tasks",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "9 parents replaced by45 subtasks",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "early/write tests have explicit inputs numbered steps",
+      "passed": true,
+      "detail": "94 targeted test designs"
+    },
+    {
+      "name": "wbs JSON CSV consistency",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "test-cases JSON CSV consistency",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "OpenAPI3.1 bundled validation",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "all47 P1-P3 APIs complete",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "catalog69 unique operations",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "bundled refs internal only",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "85 Draft2020-12 schemas and84 examples",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "raw MCP refs resolve after unzip",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "MCP bundle has no external schema refs",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "14 malformed payloads rejected",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "24 chapters internal references",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "chapter19 requirement phases",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "UI reference unchanged",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "receipt/worksharing/version/geometry specified",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "62 unique bridge methods,54 API bindings,8 native",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "API to desktop bridge bijection",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "bundled bridge refs resolved",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "IPC request/result session-bound",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "native auth available for P1 foundation",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "IPC malformed shapes rejected",
+      "passed": true,
+      "detail": "[]"
+    },
+    {
+      "name": "scope field consistent for all rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "desktop does not depend on deferred web/extensions",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "scope counts384/7/13",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "110 requirements each positive and negative test",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "Revit wire2.1 preserved",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "10 Mermaid sources and10 SVG renderings",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "accepted stack across key chapters",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "desktop-bootstrap",
+  "type": "object",
+  "properties": {
+    "bridgeVersion": {
+      "const": 1
+    },
+    "specVersion": {
+      "const": "2.2"
+    },
+    "rendererSessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "authState": {
+      "enum": [
+        "SIGNED_OUT",
+        "AUTHENTICATING",
+        "SIGNED_IN",
+        "EXPIRED"
+      ]
+    },
+    "userId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "agentState": {
+      "enum": [
+        "STARTING",
+        "READY",
+        "OFFLINE",
+        "INCOMPATIBLE"
+      ]
+    },
+    "enabledMethods": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 256,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    }
+  },
+  "required": [
+    "bridgeVersion",
+    "specVersion",
+    "rendererSessionId",
+    "authState",
+    "userId",
+    "agentState",
+    "enabledMethods"
+  ],
+  "additionalProperties": false
+}

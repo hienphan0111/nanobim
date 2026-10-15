@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "bindingId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "documentKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "revitBuild": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "bindingId",
+        "sessionId",
+        "documentKey",
+        "epoch",
+        "revitBuild"
+      ],
+      "additionalProperties": false
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "SELECTED_ELEMENTS",
+            "ACTIVE_VIEW",
+            "EXPLICIT_IDS",
+            "ALL_MODEL",
+            "LEVEL",
+            "SYSTEM"
+          ]
+        },
+        "elementRefs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 10000
+        },
+        "viewUniqueId": {
+          "type": "string"
+        },
+        "includeLinks": {
+          "type": "boolean"
+        },
+        "scopeHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "levelUniqueId": {
+          "type": "string"
+        },
+        "systemUniqueId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "elementRefs",
+        "includeLinks",
+        "scopeHash"
+      ],
+      "additionalProperties": false
+    },
+    "quantity": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "quantityKind": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "AUTO",
+            "MANUAL",
+            "INFERRED"
+          ]
+        },
+        "reviewStatus": {
+          "type": "string",
+          "enum": [
+            "UNREVIEWED",
+            "APPROVED",
+            "REJECTED"
+          ]
+        },
+        "sourceRevisionId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "value",
+        "quantityKind",
+        "unit",
+        "origin",
+        "reviewStatus"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "correlationId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "fieldErrors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "details": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "correlationId",
+        "retryable"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

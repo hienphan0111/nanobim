@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "assetId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sourceRevisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "QUARANTINED",
+        "PROCESSING",
+        "READY",
+        "REJECTED"
+      ]
+    },
+    "jobId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "assetId",
+    "sourceRevisionId",
+    "sha256",
+    "state",
+    "jobId"
+  ],
+  "additionalProperties": false
+}

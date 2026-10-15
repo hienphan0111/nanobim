@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "userId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "PROJECT_MANAGER",
+          "REVIEWER",
+          "ENGINEER",
+          "VIEWER"
+        ]
+      }
+    },
+    "active": {
+      "type": "boolean"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "userId",
+    "roles",
+    "active",
+    "revision"
+  ],
+  "additionalProperties": false
+}

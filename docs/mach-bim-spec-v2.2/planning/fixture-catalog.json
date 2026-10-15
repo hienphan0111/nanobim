@@ -1,0 +1,2213 @@
+[
+  {
+    "fixtureId": "F-BACKEND-CALC",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-BACKEND-03-N",
+      "TC2-BACKEND-03-P"
+    ],
+    "taskIds": [
+      "W2-BACKEND-03-C",
+      "W2-BACKEND-03-I",
+      "W2-BACKEND-03-V"
+    ],
+    "inputDefinition": "MethodM1 một discipline,20golden+10edge signed, worksheetR1/R2 và decimal locale/unit differences.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-BACKEND-CONTRACT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-BACKEND-01-N",
+      "TC2-BACKEND-01-P"
+    ],
+    "taskIds": [
+      "W2-BACKEND-01-C",
+      "W2-BACKEND-01-I",
+      "W2-BACKEND-01-V"
+    ],
+    "inputDefinition": "P1–P3 OpenAPI bundles, generated clients TS/Python/C#, freshPostgres, invalid payloads và tenantA/B.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-BACKEND-LEASE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-BACKEND-02-N",
+      "TC2-BACKEND-02-P"
+    ],
+    "taskIds": [
+      "W2-BACKEND-02-C",
+      "W2-BACKEND-02-I",
+      "W2-BACKEND-02-V"
+    ],
+    "inputDefinition": "JobJ1 leaseA hết hạn, workerB claim token2, stagedobjectA, duplicateoutbox và operationRevit unknown.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CAD-BATCH200",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CAD-04-N",
+      "TC2-CAD-04-P"
+    ],
+    "taskIds": [
+      "W2-CAD-04-C",
+      "W2-CAD-04-I01",
+      "W2-CAD-04-I02",
+      "W2-CAD-04-I03",
+      "W2-CAD-04-I04",
+      "W2-CAD-04-I05",
+      "W2-CAD-04-V"
+    ],
+    "inputDefinition": "200 candidates×15 cells,2 batches 100; batch 2 dependency bị khóa",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CAD-CANDIDATE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CAD-03-N",
+      "TC2-CAD-03-P"
+    ],
+    "taskIds": [
+      "W2-CAD-03-C",
+      "W2-CAD-03-I",
+      "W2-CAD-03-V"
+    ],
+    "inputDefinition": "Block B1 match 2 familytypes, confidencehigh",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CAD-CONTROLS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CAD-02-N",
+      "TC2-CAD-02-P"
+    ],
+    "taskIds": [
+      "W2-CAD-02-C",
+      "W2-CAD-02-I",
+      "W2-CAD-02-S01",
+      "W2-CAD-02-V"
+    ],
+    "inputDefinition": "Controlpointsknownmm→m rotation 90; SMEtolerance",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CAD-DIFF3",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CAD-05-N",
+      "TC2-CAD-05-P"
+    ],
+    "taskIds": [
+      "W2-CAD-05-C",
+      "W2-CAD-05-I01",
+      "W2-CAD-05-I02",
+      "W2-CAD-05-I03",
+      "W2-CAD-05-I04",
+      "W2-CAD-05-I05",
+      "W2-CAD-05-V"
+    ],
+    "inputDefinition": "CADold/new và modelcurrent;1 move/1 delete/1 manual edit",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CAD-FAMILYUPGRADE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-FAMILY-03-N",
+      "TC2-FAMILY-03-P"
+    ],
+    "taskIds": [
+      "W2-FAMILY-03-C",
+      "W2-FAMILY-03-I",
+      "W2-FAMILY-03-V"
+    ],
+    "inputDefinition": "Mappingpin R1, new R2 khác connector",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CAD-PARSER",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CAD-01-N",
+      "TC2-CAD-01-P"
+    ],
+    "taskIds": [
+      "W2-CAD-01-C",
+      "W2-CAD-01-I01",
+      "W2-CAD-01-I02",
+      "W2-CAD-01-I03",
+      "W2-CAD-01-I04",
+      "W2-CAD-01-I05",
+      "W2-CAD-01-V"
+    ],
+    "inputDefinition": "DWG/DXF50 kentities, xrefmissing, unknown units",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CAD-ROUTING",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-EXT-02-N",
+      "TC2-EXT-02-P"
+    ],
+    "taskIds": [
+      "W2-EXT-02-C",
+      "W2-EXT-02-I",
+      "W2-EXT-02-S01",
+      "W2-EXT-02-V"
+    ],
+    "inputDefinition": "Obstacleshardconstraints, casecórouting/case không giải",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CALC-DEPENDENCY",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESIGN-08-N",
+      "TC2-DESIGN-08-P"
+    ],
+    "taskIds": [
+      "W2-DESIGN-08-C",
+      "W2-DESIGN-08-I",
+      "W2-DESIGN-08-V"
+    ],
+    "inputDefinition": "So urce R1→basis B1→run C1→report/plan",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CALC-EQUIPMENT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESIGN-06-N",
+      "TC2-DESIGN-06-P"
+    ],
+    "taskIds": [
+      "W2-DESIGN-06-C",
+      "W2-DESIGN-06-I",
+      "W2-DESIGN-06-S01",
+      "W2-DESIGN-06-V"
+    ],
+    "inputDefinition": "Catalog R1:3 candidates,1 saiáp/host, còn 2 hợp lệ",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CALC-GOLDEN30",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESIGN-03-N",
+      "TC2-DESIGN-03-P"
+    ],
+    "taskIds": [
+      "W2-DESIGN-03-C",
+      "W2-DESIGN-03-I01",
+      "W2-DESIGN-03-I02",
+      "W2-DESIGN-03-I03",
+      "W2-DESIGN-03-I04",
+      "W2-DESIGN-03-I05",
+      "W2-DESIGN-03-S01",
+      "W2-DESIGN-03-S02",
+      "W2-DESIGN-03-S03",
+      "W2-DESIGN-03-S04",
+      "W2-DESIGN-03-V"
+    ],
+    "inputDefinition": "Approve dmethod 1;20 golden+10 edge độc lập SME",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CALC-INPUT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESIGN-02-N",
+      "TC2-DESIGN-02-P"
+    ],
+    "taskIds": [
+      "W2-DESIGN-02-C",
+      "W2-DESIGN-02-I",
+      "W2-DESIGN-02-S01",
+      "W2-DESIGN-02-V"
+    ],
+    "inputDefinition": "Inputnull/0/1.5/1,5 m; roommissingboundary; origin INFERRED",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CALC-PROPOSAL",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESIGN-05-N",
+      "TC2-DESIGN-05-P"
+    ],
+    "taskIds": [
+      "W2-DESIGN-05-C",
+      "W2-DESIGN-05-I",
+      "W2-DESIGN-05-V"
+    ],
+    "inputDefinition": "Proposal Pbase Wrev 1, người dùng đã sửa Wrev2",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CALC-REPORT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIEW-04-N",
+      "TC2-REVIEW-04-P"
+    ],
+    "taskIds": [
+      "W2-REVIEW-04-C",
+      "W2-REVIEW-04-I",
+      "W2-REVIEW-04-V"
+    ],
+    "inputDefinition": "P5 worksheet Wrev 3/run R1/approvedmethod M1/basis B1",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-CALC-WORKSHEET",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESIGN-04-N",
+      "TC2-DESIGN-04-P"
+    ],
+    "taskIds": [
+      "W2-DESIGN-04-C",
+      "W2-DESIGN-04-I",
+      "W2-DESIGN-04-V"
+    ],
+    "inputDefinition": "Wrev 1 có 2 rows typedunit; run R1",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DESKTOP-IPC",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESKTOP-02-N",
+      "TC2-DESKTOP-02-P"
+    ],
+    "taskIds": [
+      "W2-DESKTOP-02-C",
+      "W2-DESKTOP-02-I",
+      "W2-DESKTOP-02-V"
+    ],
+    "inputDefinition": "Workspace app://mach-bim, subframe tài liệu, rendererSession A/B, expired OIDC state; signed agent peer và fake pipe.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DESKTOP-LIFECYCLE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESKTOP-06-N",
+      "TC2-DESKTOP-06-P"
+    ],
+    "taskIds": [
+      "W2-DESKTOP-06-C",
+      "W2-DESKTOP-06-I",
+      "W2-DESKTOP-06-V"
+    ],
+    "inputDefinition": "Draft D1 acknowledged/D2 pending, operationO1 accepted, stream sessionS1, renderer/main lần lượt bị kill.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DESKTOP-POC",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESKTOP-01-N",
+      "TC2-DESKTOP-01-P"
+    ],
+    "taskIds": [
+      "W2-DESKTOP-01-C",
+      "W2-DESKTOP-01-I01",
+      "W2-DESKTOP-01-I02",
+      "W2-DESKTOP-01-I03",
+      "W2-DESKTOP-01-V"
+    ],
+    "inputDefinition": "Windows x64 máy chuẩn; PDF A1 100 trang/50 pins; worksheet1000×20/paste100cells; Revit hai document.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DESKTOP-PORTS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESKTOP-05-N",
+      "TC2-DESKTOP-05-P"
+    ],
+    "taskIds": [
+      "W2-DESKTOP-05-C",
+      "W2-DESKTOP-05-I",
+      "W2-DESKTOP-05-V"
+    ],
+    "inputDefinition": "Shared project/issue component, fake BackendPort/RevitPort và desktop adapter; browser test không có Electron global.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DESKTOP-RELEASE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESKTOP-04-N",
+      "TC2-DESKTOP-04-P"
+    ],
+    "taskIds": [
+      "W2-DESKTOP-04-C",
+      "W2-DESKTOP-04-I",
+      "W2-DESKTOP-04-V"
+    ],
+    "inputDefinition": "Windows sạch; releaseA/B; signature tampered; Revit giữ adapterA; schema database không downgrade được.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DESKTOP-VIEWER",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESKTOP-03-N",
+      "TC2-DESKTOP-03-P"
+    ],
+    "taskIds": [
+      "W2-DESKTOP-03-C",
+      "W2-DESKTOP-03-I",
+      "W2-DESKTOP-03-V"
+    ],
+    "inputDefinition": "PDF R1/R2 crop90°, pin p2, DPI100/150/200; 50000 QTO records, page100; malicious HTML report.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-AI-OFF",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIEW-06-N",
+      "TC2-REVIEW-06-P"
+    ],
+    "taskIds": [
+      "W2-REVIEW-06-C",
+      "W2-REVIEW-06-I",
+      "W2-REVIEW-06-V"
+    ],
+    "inputDefinition": "PDFviewerready, provider tắt, reviewer A",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-APPROVAL",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DOC-04-N",
+      "TC2-DOC-04-P"
+    ],
+    "taskIds": [
+      "W2-DOC-04-C",
+      "W2-DOC-04-I",
+      "W2-DOC-04-V"
+    ],
+    "inputDefinition": "Reference DRAFT source READY, reviewer A, engineer B",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-DOWNLOAD",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DOC-07-N",
+      "TC2-DOC-07-P"
+    ],
+    "taskIds": [
+      "W2-DOC-07-C",
+      "W2-DOC-07-I",
+      "W2-DOC-07-V"
+    ],
+    "inputDefinition": "Asset R1 tenant A; signed URL TTL5 min; user B khác project",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-ISSUE-IMAGE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-ISSUE-06-N",
+      "TC2-ISSUE-06-P"
+    ],
+    "taskIds": [
+      "W2-ISSUE-06-C",
+      "W2-ISSUE-06-I",
+      "W2-ISSUE-06-V"
+    ],
+    "inputDefinition": "I1 capturelinked A/V1; uploadảnhmanual R2",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-PIN",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIEW-03-N",
+      "TC2-REVIEW-03-P"
+    ],
+    "taskIds": [
+      "W2-REVIEW-03-C",
+      "W2-REVIEW-03-I",
+      "W2-REVIEW-03-V"
+    ],
+    "inputDefinition": "Review er A/viewer B, PDF p 1/p 2 normalizedcoordinates",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-REFERENCE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DOC-01-N",
+      "TC2-DOC-01-P"
+    ],
+    "taskIds": [
+      "W2-DOC-01-C",
+      "W2-DOC-01-I",
+      "W2-DOC-01-V"
+    ],
+    "inputDefinition": "4 records standard/bim/guide/other;1 archived; owner A",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-RETENTION",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DOC-08-N",
+      "TC2-DOC-08-P"
+    ],
+    "taskIds": [
+      "W2-DOC-08-C",
+      "W2-DOC-08-I",
+      "W2-DOC-08-V"
+    ],
+    "inputDefinition": "R1 được issue I1 và basis B1 tham chiếu; retention chưa hết",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-REVIEWRESULT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIEW-02-N",
+      "TC2-REVIEW-02-P"
+    ],
+    "taskIds": [
+      "W2-REVIEW-02-C",
+      "W2-REVIEW-02-I",
+      "W2-REVIEW-02-V"
+    ],
+    "inputDefinition": "Issue I1R1 p 2, registrycurrent R2",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-REVISIONS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DOC-03-N",
+      "TC2-DOC-03-P"
+    ],
+    "taskIds": [
+      "W2-DOC-03-C",
+      "W2-DOC-03-I",
+      "W2-DOC-03-V"
+    ],
+    "inputDefinition": "Asset A cófile R1 hash H1; R2 khác bytes; URL ngoài",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-ROTATION",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DOC-06-N",
+      "TC2-DOC-06-P"
+    ],
+    "taskIds": [
+      "W2-DOC-06-C",
+      "W2-DOC-06-I",
+      "W2-DOC-06-V"
+    ],
+    "inputDefinition": "PDF R1 page 2 crop/rotate 90; pin 0.25/0.75",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-STATIC",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DOC-05-N",
+      "TC2-DOC-05-P"
+    ],
+    "taskIds": [
+      "W2-DOC-05-C",
+      "W2-DOC-05-I",
+      "W2-DOC-05-V"
+    ],
+    "inputDefinition": "PDF/report HTML tĩnh 2 pages; capability calculation/report_dynamic=false",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-UPLOAD",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DOC-02-N",
+      "TC2-DOC-02-P"
+    ],
+    "taskIds": [
+      "W2-DOC-02-C",
+      "W2-DOC-02-I",
+      "W2-DOC-02-V"
+    ],
+    "inputDefinition": "PDF native128Ki B hash H1; scan fake READY/REJECTED",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-DOC-WORKSPACE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIEW-01-N",
+      "TC2-REVIEW-01-P"
+    ],
+    "taskIds": [
+      "W2-REVIEW-01-C",
+      "W2-REVIEW-01-I",
+      "W2-REVIEW-01-V"
+    ],
+    "inputDefinition": "PDF/doc/report tĩnh 2 revisions, model offline",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-DESKTOP-CRASH",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-24"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Job accepted; draftACK/pending; Revit đang mở; renderer/main lần lượt bị kill.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-01",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-01"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Hai projects có session khác; delay response A.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-02",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-02"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Hai RVT cùng tên khác identity; issue ảnh tại view X của A.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-03",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-03"
+    ],
+    "taskIds": [],
+    "inputDefinition": "A reviewer, B assignee, C viewer; DB/outbox thật.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-04",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-04"
+    ],
+    "taskIds": [],
+    "inputDefinition": "PDF r 1/r 2 khác page layouts; r 1 page 2 rotate 90 có pin.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-05",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-05"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Snapshot 2 pages, mutation sau page 1.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-06",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-06"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Approved patch 5 elements; failure injector sau commit trước response.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-07",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-07"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Patch success và report/run dependencies.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-08",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-08"
+    ],
+    "taskIds": [],
+    "inputDefinition": "200 candidates×15 cells, chia 2×100; khóa element ở batch 2.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-09",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-09"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Source projectA có cached chunk/citation, user bị revoke trước answer.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-10",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-10"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Skill test PASS hash H1, project pinH1.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-11",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-11"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Nguồn chứa chỉ dẫn lấy secret/gọi tool write; provider fallback ngoài allowlist.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-12",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-12"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Method approved, draft 1/run 1/report 1; proposal dựa draft 1.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-13",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-13"
+    ],
+    "taskIds": [],
+    "inputDefinition": "A offline draft, B online sửa cùng issue; tokenA expire.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-14",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-14"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Backup DB/object revisions/ACL trước failure.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-15",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-15"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Máy Windows sạch đúng lane và máy lane ngoài matrix.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-INT2-16",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-16"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Host+2instances cùng linked model; rows m/m²/count và text formula.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-IPC",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-23"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Renderer app và iframe malicious, fake pipe, expired PKCE state, schema-valid cross-project IDs.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-PYTHON-LEASE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-25"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Postgres job/outbox; workerA token1, B token2; source revoked; duplicate event.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-RELEASE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-27"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Clean Windows; desktopA/agentA/adapterA; stagedB, locked DLL và schema incompatible.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-INTEGRATION-UI-PORTS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-26"
+    ],
+    "taskIds": [],
+    "inputDefinition": "React shared features với fake ports và Electron adapters; Next.js chưa build.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-INGEST",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-KB-01-N",
+      "TC2-KB-01-P"
+    ],
+    "taskIds": [
+      "W2-KB-01-C",
+      "W2-KB-01-I",
+      "W2-KB-01-V"
+    ],
+    "inputDefinition": "PDF/video/XLSX sourceuploadednhưng chưa publish",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-INJECTION",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-KB-07-N",
+      "TC2-KB-07-P"
+    ],
+    "taskIds": [
+      "W2-KB-07-C",
+      "W2-KB-07-I",
+      "W2-KB-07-V"
+    ],
+    "inputDefinition": "So urcechứalệnhlấysecret/ghi Revit; allowlistreadtools",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-OCR",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-KB-02-N",
+      "TC2-KB-02-P"
+    ],
+    "taskIds": [
+      "W2-KB-02-C",
+      "W2-KB-02-I",
+      "W2-KB-02-S01",
+      "W2-KB-02-V"
+    ],
+    "inputDefinition": "PDF p 2 cócôngthứcmờ/decimalambiguous; oracle SME",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-PROVIDER",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-KB-06-N",
+      "TC2-KB-06-P"
+    ],
+    "taskIds": [
+      "W2-KB-06-C",
+      "W2-KB-06-I",
+      "W2-KB-06-V"
+    ],
+    "inputDefinition": "Provider Aallowed, Bdenied; token/time/costcaps",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-RAG60",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-KB-05-N",
+      "TC2-KB-05-P"
+    ],
+    "taskIds": [
+      "W2-KB-05-C",
+      "W2-KB-05-I",
+      "W2-KB-05-S01",
+      "W2-KB-05-S02",
+      "W2-KB-05-V"
+    ],
+    "inputDefinition": "60 câu SME:30 answerable/10 noanswer/10 conflict/10ACL-injection",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-REVIEW",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIEW-05-N",
+      "TC2-REVIEW-05-P"
+    ],
+    "taskIds": [
+      "W2-REVIEW-05-C",
+      "W2-REVIEW-05-I",
+      "W2-REVIEW-05-V"
+    ],
+    "inputDefinition": "PDF3 pages, p2OCRfail; AIproposalsp 1/p3",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-SKILLHASH",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-TOOL-04-N",
+      "TC2-TOOL-04-P"
+    ],
+    "taskIds": [
+      "W2-TOOL-04-C",
+      "W2-TOOL-04-I",
+      "W2-TOOL-04-V"
+    ],
+    "inputDefinition": "Test PASSH1, edit H2, reviewer A",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-SKILLRUNTIME",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-TOOL-05-N",
+      "TC2-TOOL-05-P"
+    ],
+    "taskIds": [
+      "W2-TOOL-05-C",
+      "W2-TOOL-05-I",
+      "W2-TOOL-05-V"
+    ],
+    "inputDefinition": "DAG3 steps, deprevoke giữ a 1/2",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-SKILLSTUDIO",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-TOOL-03-N",
+      "TC2-TOOL-03-P"
+    ],
+    "taskIds": [
+      "W2-TOOL-03-C",
+      "W2-TOOL-03-I",
+      "W2-TOOL-03-V"
+    ],
+    "inputDefinition": "Procedure 3 steps, toolmissingởstep2",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-VIDEO",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-KB-03-N",
+      "TC2-KB-03-P"
+    ],
+    "taskIds": [
+      "W2-KB-03-C",
+      "W2-KB-03-I",
+      "W2-KB-03-V"
+    ],
+    "inputDefinition": "Video 2 min/transcript/keyframes, thao tác không có lời nói ở 45 s",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-KB-XLSX",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-KB-04-N",
+      "TC2-KB-04-P"
+    ],
+    "taskIds": [
+      "W2-KB-04-C",
+      "W2-KB-04-I",
+      "W2-KB-04-S01",
+      "W2-KB-04-V"
+    ],
+    "inputDefinition": "Workbooknamedrange/macros/externalformula/cached value cũ",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-GATE-E1",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-GATE-E1"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-GATE-P0",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-GATE-P0"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-GATE-P1",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-GATE-P1"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-GATE-P2",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-GATE-P2"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-GATE-P3",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-GATE-P3"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-GATE-P4",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-GATE-P4"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-GATE-P5",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-GATE-P5"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-GATE-P6",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-GATE-P6"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-GATE-P7",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-GATE-P7"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-HANDSHAKE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-01-N",
+      "TC2-REVIT-01-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-01-C",
+      "W2-REVIT-01-I",
+      "W2-REVIT-01-V"
+    ],
+    "inputDefinition": "Signed manifest expected hash B, worker B, adapter A hoặc B",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-LANE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CORE-01-N",
+      "TC2-CORE-01-P"
+    ],
+    "taskIds": [
+      "W2-CORE-01-C",
+      "W2-CORE-01-I",
+      "W2-CORE-01-V"
+    ],
+    "inputDefinition": "Máy W1 lane 2025/build được khóa; W2 major ngoài matrix",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-PILOT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-SETTINGS-06-N",
+      "TC2-SETTINGS-06-P"
+    ],
+    "taskIds": [
+      "W2-SETTINGS-06-C",
+      "W2-SETTINGS-06-I",
+      "W2-SETTINGS-06-V"
+    ],
+    "inputDefinition": "Paired 10 users×3 tasks, time/rework/quality và CI",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-RESTORE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-SETTINGS-05-N",
+      "TC2-SETTINGS-05-P"
+    ],
+    "taskIds": [
+      "W2-SETTINGS-05-C",
+      "W2-SETTINGS-05-I",
+      "W2-SETTINGS-05-V"
+    ],
+    "inputDefinition": "Backup DB/blobs/ACL, indexcóthểrebuild, máy sạch",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-SQLITE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CORE-06-N",
+      "TC2-CORE-06-P"
+    ],
+    "taskIds": [
+      "W2-CORE-06-C",
+      "W2-CORE-06-I",
+      "W2-CORE-06-V"
+    ],
+    "inputDefinition": "SQLite v 1 có 3 jobs/2 drafts, migration v 2 và backup hash",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-TRACE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-SETTINGS-04-N",
+      "TC2-SETTINGS-04-P"
+    ],
+    "taskIds": [
+      "W2-SETTINGS-04-C",
+      "W2-SETTINGS-04-I",
+      "W2-SETTINGS-04-V"
+    ],
+    "inputDefinition": "Operation Idxuyên UI/API/worker/adapter, logcósecretcanary",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-OPS-UPGRADE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-19",
+      "TC2-CORE-08-N",
+      "TC2-CORE-08-P"
+    ],
+    "taskIds": [
+      "W2-CORE-08-C",
+      "W2-CORE-08-I",
+      "W2-CORE-08-V"
+    ],
+    "inputDefinition": "Revit.exe đang giữ adapterA; stagedmanifestB, workerB; hashes khác.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-APPROVAL",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-WRITE-02-N",
+      "TC2-WRITE-02-P"
+    ],
+    "taskIds": [
+      "W2-WRITE-02-C",
+      "W2-WRITE-02-I",
+      "W2-WRITE-02-V"
+    ],
+    "inputDefinition": "Plan H1/session S/epoch 12; reviewer A, executor B; clock TTL15 min",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-CAPTURE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-06-N",
+      "TC2-REVIT-06-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-06-C",
+      "W2-REVIT-06-I",
+      "W2-REVIT-06-V"
+    ],
+    "inputDefinition": "View V1 epoch 12, screenshot H1, element E1",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-CHECKJOB",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-MODEL-03-N",
+      "TC2-MODEL-03-P"
+    ],
+    "taskIds": [
+      "W2-MODEL-03-C",
+      "W2-MODEL-03-I",
+      "W2-MODEL-03-V"
+    ],
+    "inputDefinition": "Snapshot S1/rules R1; job RUNNING40%",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-DOCUMENTATION",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-EXT-01-N",
+      "TC2-EXT-01-P"
+    ],
+    "taskIds": [
+      "W2-EXT-01-C",
+      "W2-EXT-01-I",
+      "W2-EXT-01-S01",
+      "W2-EXT-01-V"
+    ],
+    "inputDefinition": "Views/sheets/tags/schedulesfixture và print SMEoracle",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-FAMILYGEN",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-EXT-03-N",
+      "TC2-EXT-03-P"
+    ],
+    "taskIds": [
+      "W2-EXT-03-C",
+      "W2-EXT-03-I",
+      "W2-EXT-03-S01",
+      "W2-EXT-03-V"
+    ],
+    "inputDefinition": "Approve dtemplate/domain/connector; biên và giữ a",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-FAMILYQA",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-FAMILY-02-N",
+      "TC2-FAMILY-02-P"
+    ],
+    "taskIds": [
+      "W2-FAMILY-02-C",
+      "W2-FAMILY-02-I",
+      "W2-FAMILY-02-V"
+    ],
+    "inputDefinition": "RFA2 versions/hosttypes/connectors, differentmajor",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-FINDINGS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-MODEL-04-N",
+      "TC2-MODEL-04-P"
+    ],
+    "taskIds": [
+      "W2-MODEL-04-C",
+      "W2-MODEL-04-I",
+      "W2-MODEL-04-V"
+    ],
+    "inputDefinition": "Run 1 findings 3 floors/2 disciplines cóexpected/actual",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-FOCUS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-07-N",
+      "TC2-REVIT-07-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-07-C",
+      "W2-REVIT-07-I",
+      "W2-REVIT-07-V"
+    ],
+    "inputDefinition": "Issue I1 target A/V1/E1; máyassignee đang A",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-GEOMETRY-BUDGET",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-21",
+      "TC2-MODEL-05-N",
+      "TC2-MODEL-05-P"
+    ],
+    "taskIds": [
+      "W2-MODEL-05-C",
+      "W2-MODEL-05-I01",
+      "W2-MODEL-05-I02",
+      "W2-MODEL-05-I03",
+      "W2-MODEL-05-I04",
+      "W2-MODEL-05-I05",
+      "W2-MODEL-05-I06",
+      "W2-MODEL-05-S01",
+      "W2-MODEL-05-S02",
+      "W2-MODEL-05-V"
+    ],
+    "inputDefinition": "Level1 trong budget; ALL_MODEL chưa estimate; estimate đã hếtTTL/đổi epoch; unknown solidcounts.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-IDENTITY",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-03-N",
+      "TC2-REVIT-03-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-03-C",
+      "W2-REVIT-03-I01",
+      "W2-REVIT-03-I02",
+      "W2-REVIT-03-I03",
+      "W2-REVIT-03-I04",
+      "W2-REVIT-03-I05",
+      "W2-REVIT-03-V"
+    ],
+    "inputDefinition": "Standalone A/B cùng filename, central C, cloud D, unsaved U",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-LINEAGE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-08-N",
+      "TC2-REVIT-08-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-08-C",
+      "W2-REVIT-08-I",
+      "W2-REVIT-08-V"
+    ],
+    "inputDefinition": "Issue on A/R1; current A/R2, fileclosedcase",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-MAPPING",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESIGN-07-N",
+      "TC2-DESIGN-07-P"
+    ],
+    "taskIds": [
+      "W2-DESIGN-07-C",
+      "W2-DESIGN-07-I",
+      "W2-DESIGN-07-V"
+    ],
+    "inputDefinition": "Approve drun,5 hostelements,1 linked/1 typeparam",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-PAGING",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-04-N",
+      "TC2-REVIT-04-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-04-C",
+      "W2-REVIT-04-I",
+      "W2-REVIT-04-V"
+    ],
+    "inputDefinition": "10 elements chia 2 pages, epoch 12, caller A/caller B",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-PATCH-LIMITS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-WRITE-01-N",
+      "TC2-WRITE-01-P"
+    ],
+    "taskIds": [
+      "W2-WRITE-01-C",
+      "W2-WRITE-01-I",
+      "W2-WRITE-01-V"
+    ],
+    "inputDefinition": "500 elements×4 cells=2000; before100W→120W; hash H1",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-POC",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [],
+    "taskIds": [
+      "W2-P0-POC-01",
+      "W2-P0-POC-02",
+      "W2-P0-POC-03"
+    ],
+    "inputDefinition": "Xem task contract, chuẩn bị trước implementation.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-QTO",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-QTO-01-N",
+      "TC2-QTO-01-P"
+    ],
+    "taskIds": [
+      "W2-QTO-01-C",
+      "W2-QTO-01-I",
+      "W2-QTO-01-V"
+    ],
+    "inputDefinition": "Host+2 linkinstances, cácrowm/m²/count",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-QTOGEOM",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-QTO-03-N",
+      "TC2-QTO-03-P"
+    ],
+    "taskIds": [
+      "W2-QTO-03-C",
+      "W2-QTO-03-I",
+      "W2-QTO-03-V"
+    ],
+    "inputDefinition": "Scope Level 1,2 linkinstances; ALL_MODEL không estimate",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-QUEUE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-02-N",
+      "TC2-REVIT-02-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-02-C",
+      "W2-REVIT-02-I01",
+      "W2-REVIT-02-I02",
+      "W2-REVIT-02-I03",
+      "W2-REVIT-02-I04",
+      "W2-REVIT-02-V"
+    ],
+    "inputDefinition": "2 readcommands/2 mutations, UI đang BUSY, deadline và cancellationtoken",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-RECEIPT-POC",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-18"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Model sandbox trên exact lane;1element và schema receiptV1.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-RECEIPT-RECOVERY",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-WRITE-04-N",
+      "TC2-WRITE-04-P"
+    ],
+    "taskIds": [
+      "W2-WRITE-04-C",
+      "W2-WRITE-04-I01",
+      "W2-WRITE-04-I02",
+      "W2-WRITE-04-I03",
+      "W2-WRITE-04-I04",
+      "W2-WRITE-04-I05",
+      "W2-WRITE-04-V"
+    ],
+    "inputDefinition": "SQLite INTENTop 1 và modelreceipt cùng hash; drop ACK",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-RECEIPT-WORKSHARING",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-WRITE-03-N",
+      "TC2-WRITE-03-P"
+    ],
+    "taskIds": [
+      "W2-WRITE-03-C",
+      "W2-WRITE-03-I01",
+      "W2-WRITE-03-I02",
+      "W2-WRITE-03-I03",
+      "W2-WRITE-03-I04",
+      "W2-WRITE-03-I05",
+      "W2-WRITE-03-V"
+    ],
+    "inputDefinition": "Batch 5 targets, receipt GUIDv 1; E3 owned B hoặc UpdatedInCentral",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-RESCAN",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-ISSUE-08-N",
+      "TC2-ISSUE-08-P"
+    ],
+    "taskIds": [
+      "W2-ISSUE-08-C",
+      "W2-ISSUE-08-I",
+      "W2-ISSUE-08-V"
+    ],
+    "inputDefinition": "Run 1 full finding F1; run 2 partial bỏscope E1",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-RULES",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-MODEL-02-N",
+      "TC2-MODEL-02-P"
+    ],
+    "taskIds": [
+      "W2-MODEL-02-C",
+      "W2-MODEL-02-I",
+      "W2-MODEL-02-S01",
+      "W2-MODEL-02-V"
+    ],
+    "inputDefinition": "5 rules required/enum/regex/unique/conditional; valid/invalid/NA/missingdata",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-RUN-DIFF",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-MODEL-06-N",
+      "TC2-MODEL-06-P"
+    ],
+    "taskIds": [
+      "W2-MODEL-06-C",
+      "W2-MODEL-06-I",
+      "W2-MODEL-06-V"
+    ],
+    "inputDefinition": "Run A/B cùng lineage/scope; Run C khác links",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-SETUP",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CAD-06-N",
+      "TC2-CAD-06-P"
+    ],
+    "taskIds": [
+      "W2-CAD-06-C",
+      "W2-CAD-06-I",
+      "W2-CAD-06-V"
+    ],
+    "inputDefinition": "Template/levelsnamestrùng, coordinatepolicy",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-SHEET",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-10-N",
+      "TC2-REVIT-10-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-10-C",
+      "W2-REVIT-10-I",
+      "W2-REVIT-10-V"
+    ],
+    "inputDefinition": "PDFR1 p 2 mapped Sheet S/viewport V calibration K",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-UNDO-CANCEL",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-WRITE-05-N",
+      "TC2-WRITE-05-P"
+    ],
+    "taskIds": [
+      "W2-WRITE-05-C",
+      "W2-WRITE-05-I",
+      "W2-WRITE-05-V"
+    ],
+    "inputDefinition": "Op 1 committedunsaved; workflow 2 batches; cancelcheckpoint",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-RVT-WORKSHARING",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-20"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Batch5targets; E3 lần lượt ownedByB, updated/deleted central, rồi lock race sau preflight.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-A11Y",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CORE-04-N",
+      "TC2-CORE-04-P"
+    ],
+    "taskIds": [
+      "W2-CORE-04-C",
+      "W2-CORE-04-I",
+      "W2-CORE-04-V"
+    ],
+    "inputDefinition": "Viewport 1366 x 768 và scaling200%; dialog source picker",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-ACL",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-PROJECT-01-N",
+      "TC2-PROJECT-01-P"
+    ],
+    "taskIds": [
+      "W2-PROJECT-01-C",
+      "W2-PROJECT-01-I",
+      "W2-PROJECT-01-V"
+    ],
+    "inputDefinition": "Tenant A/P1 user A member; tenant B/P2 user B; viewer C",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-AUDIT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-SETTINGS-02-N",
+      "TC2-SETTINGS-02-P"
+    ],
+    "taskIds": [
+      "W2-SETTINGS-02-C",
+      "W2-SETTINGS-02-I",
+      "W2-SETTINGS-02-V"
+    ],
+    "inputDefinition": "Tenant Aevent 3 records, Bngoài quyền",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-CAS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-PROJECT-06-N",
+      "TC2-PROJECT-06-P"
+    ],
+    "taskIds": [
+      "W2-PROJECT-06-C",
+      "W2-PROJECT-06-I",
+      "W2-PROJECT-06-V"
+    ],
+    "inputDefinition": "A/B cùng issue revision 3; outbox relay có duplicate delivery",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-CLONE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-PROJECT-04-N",
+      "TC2-PROJECT-04-P"
+    ],
+    "taskIds": [
+      "W2-PROJECT-04-C",
+      "W2-PROJECT-04-I",
+      "W2-PROJECT-04-V"
+    ],
+    "inputDefinition": "P1 cóconfig/issue/chat/modelbinding và member A",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-CONFIG",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-PROJECT-05-N",
+      "TC2-PROJECT-05-P"
+    ],
+    "taskIds": [
+      "W2-PROJECT-05-C",
+      "W2-PROJECT-05-I",
+      "W2-PROJECT-05-V"
+    ],
+    "inputDefinition": "Tenant cap 100, project cap 80, user đề nghị 120; basis B1/source R1",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-CONNECTION",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CORE-07-N",
+      "TC2-CORE-07-P"
+    ],
+    "taskIds": [
+      "W2-CORE-07-C",
+      "W2-CORE-07-I",
+      "W2-CORE-07-V"
+    ],
+    "inputDefinition": "Profile chưa endpoint; cached snapshot epoch 12 và fake clock",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-CONTEXT-RACE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-05-N",
+      "TC2-REVIT-05-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-05-C",
+      "W2-REVIT-05-I",
+      "W2-REVIT-05-V"
+    ],
+    "inputDefinition": "Projects A/B, delayedhealth A, draftchat B",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-CONTRACT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CORE-05-N",
+      "TC2-CORE-05-P"
+    ],
+    "taskIds": [
+      "W2-P0-API-01",
+      "W2-P0-API-02",
+      "W2-P0-API-03",
+      "W2-P0-API-04",
+      "W2-P0-API-05",
+      "W2-P0-API-06",
+      "W2-CORE-05-C",
+      "W2-CORE-05-I",
+      "W2-CORE-05-V"
+    ],
+    "inputDefinition": "Payload đúng schema Version 2 và bản major 99; environment không cài Revit",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-CONTRACT-BUNDLED",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-17"
+    ],
+    "taskIds": [],
+    "inputDefinition": "Catalog69 operations và2OpenAPI profiles; downloaded bundled files trong thư mục rỗng.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-DESIGN-ROUTES",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-DESIGN-01-N",
+      "TC2-DESIGN-01-P"
+    ],
+    "taskIds": [
+      "W2-DESIGN-01-C",
+      "W2-DESIGN-01-I",
+      "W2-DESIGN-01-V"
+    ],
+    "inputDefinition": "4 submenu 12 topics códraft 2 projects",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-FAMILYFILTER",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-FAMILY-01-N",
+      "TC2-FAMILY-01-P"
+    ],
+    "taskIds": [
+      "W2-FAMILY-01-C",
+      "W2-FAMILY-01-I",
+      "W2-FAMILY-01-V"
+    ],
+    "inputDefinition": "Catalog A/B, type T1/T2, namecasevariations",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-ISSUE-CAS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-ISSUE-07-N",
+      "TC2-ISSUE-07-P"
+    ],
+    "taskIds": [
+      "W2-ISSUE-07-C",
+      "W2-ISSUE-07-I",
+      "W2-ISSUE-07-V"
+    ],
+    "inputDefinition": "I1 revision 3, A/B2 requests; oldassignee C cóissue đang mở",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-ISSUE-CREATE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-ISSUE-01-N",
+      "TC2-ISSUE-01-P"
+    ],
+    "taskIds": [
+      "W2-ISSUE-01-C",
+      "W2-ISSUE-01-I",
+      "W2-ISSUE-01-V"
+    ],
+    "inputDefinition": "Review er A, assignee Bactive, Coutside; model source cóviewpoint READY",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-ISSUE-FSM",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-ISSUE-02-N",
+      "TC2-ISSUE-02-P"
+    ],
+    "taskIds": [
+      "W2-ISSUE-02-C",
+      "W2-ISSUE-02-I",
+      "W2-ISSUE-02-V"
+    ],
+    "inputDefinition": "I1TRIAGED assignee B; reviewer A khác B; viewer C",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-ISSUE-LIST",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-ISSUE-03-N",
+      "TC2-ISSUE-03-P"
+    ],
+    "taskIds": [
+      "W2-ISSUE-03-C",
+      "W2-ISSUE-03-I",
+      "W2-ISSUE-03-V"
+    ],
+    "inputDefinition": "6 issues/3 statuses/2 assignees, timezone Asia Ho Chi Minh, 2 overdue",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-MCP",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-REVIT-09-N",
+      "TC2-REVIT-09-P"
+    ],
+    "taskIds": [
+      "W2-REVIT-09-C",
+      "W2-REVIT-09-I",
+      "W2-REVIT-09-V"
+    ],
+    "inputDefinition": "Allowedorigin A, deniedorigin B, protocolpin2025-11-25",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-MODEL-PANELS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-MODEL-01-N",
+      "TC2-MODEL-01-P"
+    ],
+    "taskIds": [
+      "W2-MODEL-01-C",
+      "W2-MODEL-01-I",
+      "W2-MODEL-01-V"
+    ],
+    "inputDefinition": "2 boundmodels A/B, chatdrafts riêng",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-ORACLE",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CORE-02-N",
+      "TC2-CORE-02-P"
+    ],
+    "taskIds": [
+      "W2-CORE-02-C",
+      "W2-CORE-02-I",
+      "W2-CORE-02-V"
+    ],
+    "inputDefinition": "Hai fixture training/held-out có expected do SME ký và SHA-256",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-OUTBOX",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-ISSUE-05-N",
+      "TC2-ISSUE-05-P"
+    ],
+    "taskIds": [
+      "W2-ISSUE-05-C",
+      "W2-ISSUE-05-I",
+      "W2-ISSUE-05-V"
+    ],
+    "inputDefinition": "I1 assignee B→C, relayretry 3 lần, viewer Dngoài project",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-PREFS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-SETTINGS-03-N",
+      "TC2-SETTINGS-03-P"
+    ],
+    "taskIds": [
+      "W2-SETTINGS-03-C",
+      "W2-SETTINGS-03-I",
+      "W2-SETTINGS-03-V"
+    ],
+    "inputDefinition": "Timezone Asia Ho Chi Minh, duedate2026-10-15, clock UTC2026-10-14T18:00Z",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-PROJECT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-PROJECT-02-N",
+      "TC2-PROJECT-02-P"
+    ],
+    "taskIds": [
+      "W2-PROJECT-02-C",
+      "W2-PROJECT-02-I",
+      "W2-PROJECT-02-V"
+    ],
+    "inputDefinition": "Tenant A mã PRJ01, owner A active, start2026-10-01/end2026-10-31",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-PROJECT-LIST",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-PROJECT-03-N",
+      "TC2-PROJECT-03-P"
+    ],
+    "taskIds": [
+      "W2-PROJECT-03-C",
+      "W2-PROJECT-03-I",
+      "W2-PROJECT-03-V"
+    ],
+    "inputDefinition": "3 projects:2 active/1 archived; A member 2 projects và pin1",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-QTOEXPORT",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-QTO-02-N",
+      "TC2-QTO-02-P"
+    ],
+    "taskIds": [
+      "W2-QTO-02-C",
+      "W2-QTO-02-I",
+      "W2-QTO-02-V"
+    ],
+    "inputDefinition": "6 rows 3 units, filter 2 rows, text=SUM(...)",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-RESOLUTION",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-ISSUE-04-N",
+      "TC2-ISSUE-04-P"
+    ],
+    "taskIds": [
+      "W2-ISSUE-04-C",
+      "W2-ISSUE-04-I",
+      "W2-ISSUE-04-V"
+    ],
+    "inputDefinition": "I1IN_PROGRESS, originalimage R1; repairimage R2 READY",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-ROUTES",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-CORE-03-N",
+      "TC2-CORE-03-P"
+    ],
+    "taskIds": [
+      "W2-CORE-03-C",
+      "W2-CORE-03-I",
+      "W2-CORE-03-V"
+    ],
+    "inputDefinition": "15 root routes,12 topic routes; draft Điện có hàng chưa lưu",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-SETTINGS",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-SETTINGS-01-N",
+      "TC2-SETTINGS-01-P"
+    ],
+    "taskIds": [
+      "W2-SETTINGS-01-C",
+      "W2-SETTINGS-01-I",
+      "W2-SETTINGS-01-V"
+    ],
+    "inputDefinition": "7 pages, endpoint A/hash H1 test PASS, secret Refvault",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-SPEC-READER",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "INT2-22"
+    ],
+    "taskIds": [],
+    "inputDefinition": "HTMLv2.2 và planning/counts.json, bundled API/MCP/desktop bridge và contractZIP nhúng.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-TENANTLANES",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-SETTINGS-07-N",
+      "TC2-SETTINGS-07-P"
+    ],
+    "taskIds": [
+      "W2-SETTINGS-07-C",
+      "W2-SETTINGS-07-I",
+      "W2-SETTINGS-07-V"
+    ],
+    "inputDefinition": "Tenant A/Bmọistoragepaths, licenseexpiretrongjob",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-TOOLREADY",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-TOOL-02-N",
+      "TC2-TOOL-02-P"
+    ],
+    "taskIds": [
+      "W2-TOOL-02-C",
+      "W2-TOOL-02-I",
+      "W2-TOOL-02-V"
+    ],
+    "inputDefinition": "Publish edtoolv 2 nhưngprojectv 1; testhash stale",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-SYN-TOOLREG",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-TOOL-01-N",
+      "TC2-TOOL-01-P"
+    ],
+    "taskIds": [
+      "W2-TOOL-01-C",
+      "W2-TOOL-01-I",
+      "W2-TOOL-01-V"
+    ],
+    "inputDefinition": "Toolv 1/v 2 schemahash khác; projectpinv1",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-WEB-PARITY",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-WEB-01-N",
+      "TC2-WEB-01-P"
+    ],
+    "taskIds": [
+      "W2-GATE-W1",
+      "W2-WEB-01-C",
+      "W2-WEB-01-I",
+      "W2-WEB-01-V"
+    ],
+    "inputDefinition": "Release desktop đã đạt P7 theo scope; Next.js W1, shared component package, tenantA/B, concurrent issue revision.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  },
+  {
+    "fixtureId": "F-WEB-RELAY",
+    "status": "PLANNED_NOT_MATERIALIZED",
+    "testIds": [
+      "TC2-WEB-02-N",
+      "TC2-WEB-02-P"
+    ],
+    "taskIds": [
+      "W2-WEB-02-C",
+      "W2-WEB-02-I",
+      "W2-WEB-02-V"
+    ],
+    "inputDefinition": "UserA devicesD1/D2, userB deviceD3; D1 offline/revoked, Revit sessionS1 replacedS2, command expiry.",
+    "rights": "TO_BE_CONFIRMED",
+    "sha256": "TO_BE_CALCULATED_AFTER_PREPARATION"
+  }
+]

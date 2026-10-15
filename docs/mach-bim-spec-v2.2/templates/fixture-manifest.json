@@ -1,0 +1,17 @@
+{
+  "fixtureId": "F-EXAMPLE",
+  "version": "0.1.0",
+  "status": "DRAFT",
+  "sha256": "TO_BE_CALCULATED",
+  "owner": "TO_BE_ASSIGNED",
+  "rights": "TO_BE_CONFIRMED",
+  "environment": {
+    "revitMajor": null,
+    "revitBuild": null,
+    "os": null
+  },
+  "resetSteps": [],
+  "expectedOutputs": [],
+  "independentOracleReviewer": null,
+  "heldOut": false
+}

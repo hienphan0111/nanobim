@@ -1,0 +1,14 @@
+stateDiagram-v2
+  [*] --> OPEN
+  OPEN --> TRIAGED: triage
+  OPEN --> TRIAGED: reassign
+  TRIAGED --> TRIAGED: reassign
+  TRIAGED --> IN_PROGRESS: assignee start
+  IN_PROGRESS --> RESOLVED_PENDING_CHECK: submit evidence
+  RESOLVED_PENDING_CHECK --> CLOSED: reviewer verify
+  RESOLVED_PENDING_CHECK --> REOPENED: reviewer reason
+  CLOSED --> REOPENED: reviewer reason
+  REOPENED --> IN_PROGRESS: assignee start
+  IN_PROGRESS --> TRIAGED: reassign
+  RESOLVED_PENDING_CHECK --> TRIAGED: reassign
+  REOPENED --> TRIAGED: reassign

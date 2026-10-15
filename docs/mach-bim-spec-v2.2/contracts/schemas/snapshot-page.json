@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "READING",
+        "COMPLETE",
+        "PARTIAL",
+        "STALE",
+        "FAILED"
+      ]
+    },
+    "epochStart": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "epochEnd": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "scopeHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "nextCursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "uniqueId": {
+            "type": "string"
+          },
+          "documentKey": {
+            "type": "string"
+          },
+          "linkInstancePath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "parameterIdentity": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "unit": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "parameterIdentity",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "uniqueId",
+          "documentKey",
+          "linkInstancePath",
+          "parameters"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "expected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "read": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unsupported": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "expected",
+        "read",
+        "unsupported",
+        "failed"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "snapshotId",
+    "state",
+    "epochStart",
+    "epochEnd",
+    "scopeHash",
+    "nextCursor",
+    "elements",
+    "coverage"
+  ],
+  "additionalProperties": false
+}

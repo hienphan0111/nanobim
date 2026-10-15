@@ -1,0 +1,3265 @@
+{
+  "bridgeVersion": 1,
+  "specVersion": "2.2",
+  "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+  "maximumFrameBytes": 1048576,
+  "transport": {
+    "rendererToMain": "Electron contextBridge typed wrappers; validate frame/origin/session",
+    "mainToAgent": "Windows named pipe ACL + verified peer + challenge",
+    "agentToAddin": "Windows named pipe; original Revit wire2.1 unchanged"
+  },
+  "entries": [
+    {
+      "method": "shared.createIssue",
+      "target": "shared",
+      "operationId": "createIssue",
+      "route": "POST /projects/{projectId}/issues",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "issue-create.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.listIssues",
+      "target": "shared",
+      "operationId": "listIssues",
+      "route": "GET /projects/{projectId}/issues",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              },
+              "assigneeId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "LOW",
+                  "MEDIUM",
+                  "HIGH",
+                  "CRITICAL"
+                ]
+              },
+              "overdue": {
+                "type": "boolean"
+              },
+              "sourceRevisionId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getIssue",
+      "target": "shared",
+      "operationId": "getIssue",
+      "route": "GET /projects/{projectId}/issues/{issueId}",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "issueId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "issueId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.transitionIssue",
+      "target": "shared",
+      "operationId": "transitionIssue",
+      "route": "POST /projects/{projectId}/issues/{issueId}/transitions",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "issueId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "issueId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "issue-transition.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.createDocumentRevision",
+      "target": "shared",
+      "operationId": "createDocumentRevision",
+      "route": "POST /projects/{projectId}/document-revisions",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "document-revision-create.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "document-revision.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.startCheck",
+      "target": "shared",
+      "operationId": "startCheck",
+      "route": "POST /projects/{projectId}/checks",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "check-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "job.json"
+      },
+      "successStatus": 202
+    },
+    {
+      "method": "shared.getJob",
+      "target": "shared",
+      "operationId": "getJob",
+      "route": "GET /projects/{projectId}/jobs/{jobId}",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "jobId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "jobId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "job.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.calculate",
+      "target": "shared",
+      "operationId": "calculate",
+      "route": "POST /projects/{projectId}/calculations",
+      "phase": "P5",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "calculate-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "calculation-run.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.approveChange",
+      "target": "shared",
+      "operationId": "approveChange",
+      "route": "POST /projects/{projectId}/approvals",
+      "phase": "P5",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "approval-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "approval.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.executeChange",
+      "target": "shared",
+      "operationId": "executeChange",
+      "route": "POST /projects/{projectId}/operations",
+      "phase": "P5",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "execute-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "operation.json"
+      },
+      "successStatus": 202
+    },
+    {
+      "method": "shared.getOperation",
+      "target": "shared",
+      "operationId": "getOperation",
+      "route": "GET /projects/{projectId}/operations/{operationId}",
+      "phase": "P5",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "operationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "operationId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "operation.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.sendChatMessage",
+      "target": "shared",
+      "operationId": "sendChatMessage",
+      "route": "POST /projects/{projectId}/chat/messages",
+      "phase": "P4",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "chat-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "job.json"
+      },
+      "successStatus": 202
+    },
+    {
+      "method": "shared.listProjects",
+      "target": "shared",
+      "operationId": "listProjects",
+      "route": "GET /projects",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string"
+              },
+              "memberOnly": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "project-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.createProject",
+      "target": "shared",
+      "operationId": "createProject",
+      "route": "POST /projects",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "project-create.json"
+          }
+        },
+        "required": [
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "project.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.updateProject",
+      "target": "shared",
+      "operationId": "updateProject",
+      "route": "PATCH /projects/{projectId}",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "project-update.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "project.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.archiveProject",
+      "target": "shared",
+      "operationId": "archiveProject",
+      "route": "POST /projects/{projectId}/archive",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "archive-command.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "project.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.cloneProject",
+      "target": "shared",
+      "operationId": "cloneProject",
+      "route": "POST /projects/{projectId}/clone",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "project-clone.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "project.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.manageMembers",
+      "target": "shared",
+      "operationId": "manageMembers",
+      "route": "PATCH /projects/{projectId}/members",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "membership-update.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "memberships-result.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.publishProjectConfig",
+      "target": "shared",
+      "operationId": "publishProjectConfig",
+      "route": "POST /projects/{projectId}/config-versions",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "config-publish.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "config-version.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.approveBasis",
+      "target": "shared",
+      "operationId": "approveBasis",
+      "route": "POST /projects/{projectId}/basis-versions/{versionId}/approvals",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "versionId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "versionId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "approval-decision.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "approval-record.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.listModels",
+      "target": "shared",
+      "operationId": "listModels",
+      "route": "GET /projects/{projectId}/models",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "model-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.bindModel",
+      "target": "shared",
+      "operationId": "bindModel",
+      "route": "POST /projects/{projectId}/models",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "model-bind.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "model-binding.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.addIssueComment",
+      "target": "shared",
+      "operationId": "addIssueComment",
+      "route": "POST /projects/{projectId}/issues/{issueId}/comments",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "issueId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "issueId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "issue-comment-create.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue-comment.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.createUploadIntent",
+      "target": "shared",
+      "operationId": "createUploadIntent",
+      "route": "POST /projects/{projectId}/uploads",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "upload-intent.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "upload-grant.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.finalizeUpload",
+      "target": "shared",
+      "operationId": "finalizeUpload",
+      "route": "POST /projects/{projectId}/uploads/{uploadId}/finalize",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "uploadId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "uploadId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "upload-finalize.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "uploaded-asset.json"
+      },
+      "successStatus": 202
+    },
+    {
+      "method": "shared.listReferences",
+      "target": "shared",
+      "operationId": "listReferences",
+      "route": "GET /projects/{projectId}/references",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "reference-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.createReference",
+      "target": "shared",
+      "operationId": "createReference",
+      "route": "POST /projects/{projectId}/references",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "reference-create.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "project-reference.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.approveReference",
+      "target": "shared",
+      "operationId": "approveReference",
+      "route": "POST /projects/{projectId}/references/{referenceId}/approvals",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "referenceId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "referenceId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "approval-decision.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "approval-record.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.listDocuments",
+      "target": "shared",
+      "operationId": "listDocuments",
+      "route": "GET /projects/{projectId}/documents",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "document-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.createDocument",
+      "target": "shared",
+      "operationId": "createDocument",
+      "route": "POST /projects/{projectId}/documents",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "document-create.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "design-document.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.listFindings",
+      "target": "shared",
+      "operationId": "listFindings",
+      "route": "GET /projects/{projectId}/checks/{runId}/findings",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "runId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "finding-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.cancelJob",
+      "target": "shared",
+      "operationId": "cancelJob",
+      "route": "POST /projects/{projectId}/jobs/{jobId}/cancel",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "jobId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "jobId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "job-cancel.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "job.json"
+      },
+      "successStatus": 202
+    },
+    {
+      "method": "shared.getEvents",
+      "target": "shared",
+      "operationId": "getEvents",
+      "route": "GET /projects/{projectId}/events",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "afterEventId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Last-Event-ID": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "subscriptionId",
+          "cursor"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listFamilies",
+      "target": "shared",
+      "operationId": "listFamilies",
+      "route": "GET /families",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              },
+              "catalogId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "typeId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "family-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.startQto",
+      "target": "shared",
+      "operationId": "startQto",
+      "route": "POST /projects/{projectId}/qto-runs",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "qto-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "job.json"
+      },
+      "successStatus": 202
+    },
+    {
+      "method": "shared.exportQto",
+      "target": "shared",
+      "operationId": "exportQto",
+      "route": "POST /projects/{projectId}/qto-runs/{runId}/exports",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "runId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "qto-export-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "job.json"
+      },
+      "successStatus": 202
+    },
+    {
+      "method": "shared.saveSettings",
+      "target": "shared",
+      "operationId": "saveSettings",
+      "route": "PATCH /settings/{scopeId}",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "scopeId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "scopeId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "settings-update.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "settings.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getSettings",
+      "target": "shared",
+      "operationId": "getSettings",
+      "route": "GET /settings/{scopeId}",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "scopeId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "scopeId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "settings.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.testConnection",
+      "target": "shared",
+      "operationId": "testConnection",
+      "route": "POST /settings/{scopeId}/connection-tests",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "scopeId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "scopeId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "connection-test-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "connection-test-result.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.readAudit",
+      "target": "shared",
+      "operationId": "readAudit",
+      "route": "GET /projects/{projectId}/audit",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "audit-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getNotifications",
+      "target": "shared",
+      "operationId": "getNotifications",
+      "route": "GET /me/notifications",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "notification-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.ackNotification",
+      "target": "shared",
+      "operationId": "ackNotification",
+      "route": "POST /me/notifications/{notificationId}/read",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "notificationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "notificationId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path",
+          "header"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "notification.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.archiveReference",
+      "target": "shared",
+      "operationId": "archiveReference",
+      "route": "POST /projects/{projectId}/references/{referenceId}/archive",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "referenceId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "referenceId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "archive-command.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "project-reference.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getDocument",
+      "target": "shared",
+      "operationId": "getDocument",
+      "route": "GET /projects/{projectId}/documents/{documentId}",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "documentId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "documentId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "design-document.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getDocumentPages",
+      "target": "shared",
+      "operationId": "getDocumentPages",
+      "route": "GET /projects/{projectId}/document-revisions/{revisionId}/pages",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revisionId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "revisionId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "page-manifest.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getSourceDownload",
+      "target": "shared",
+      "operationId": "getSourceDownload",
+      "route": "GET /projects/{projectId}/source-revisions/{revisionId}/download",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "revisionId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "revisionId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "download-grant.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "local.localHandshake",
+      "target": "local",
+      "operationId": "localHandshake",
+      "route": "POST /bridge/handshake",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "bridge-handshake-request.json"
+          }
+        },
+        "required": [
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "context-result.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "local.localContext",
+      "target": "local",
+      "operationId": "localContext",
+      "route": "POST /projects/{projectId}/context",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "context-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "context-result.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "local.startSnapshot",
+      "target": "local",
+      "operationId": "startSnapshot",
+      "route": "POST /projects/{projectId}/snapshots",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "snapshot-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "snapshot-page.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "local.getSnapshotPage",
+      "target": "local",
+      "operationId": "getSnapshotPage",
+      "route": "GET /projects/{projectId}/snapshots/{snapshotId}",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "snapshotId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "snapshot-page.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "local.captureViewpoint",
+      "target": "local",
+      "operationId": "captureViewpoint",
+      "route": "POST /projects/{projectId}/viewpoints",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "capture-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "viewpoint.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "local.focusViewpoint",
+      "target": "local",
+      "operationId": "focusViewpoint",
+      "route": "POST /projects/{projectId}/viewpoint-focus",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "focus-request.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "focus-result.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "local.listModels",
+      "target": "local",
+      "operationId": "listModels",
+      "route": "GET /projects/{projectId}/models",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "model-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "local.bindModel",
+      "target": "local",
+      "operationId": "bindModel",
+      "route": "POST /projects/{projectId}/models",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "model-bind.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "model-binding.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "desktop.bootstrap",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "desktop-bootstrap.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "auth.signIn",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "desktop-bootstrap.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "auth.signOut",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "desktop-bootstrap.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "assets.pick",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purpose": {
+            "enum": [
+              "DOCUMENT",
+              "ISSUE_EVIDENCE",
+              "REFERENCE"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "purpose"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "handleId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "handleId",
+                  "name",
+                  "mimeType",
+                  "sizeBytes"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "cancelled",
+          "file"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "assets.export",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assetRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "projectId",
+          "assetRevisionId"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancelled",
+          "saved"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "links.openExternal",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "opened"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "drafts.save",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "localDraftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "enum": [
+              "ISSUE",
+              "WORKSHEET"
+            ]
+          },
+          "baseRevision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "draftSchemaId": {
+            "enum": [
+              "issue-draft-v1",
+              "worksheet-draft-v1"
+            ]
+          },
+          "content": {
+            "type": "object",
+            "maxProperties": 64
+          },
+          "payloadHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "localDraftId",
+          "projectId",
+          "kind",
+          "baseRevision",
+          "draftSchemaId",
+          "content",
+          "payloadHash"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "localDraftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payloadHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "localDraftId",
+          "payloadHash",
+          "savedAt"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "drafts.get",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "localDraftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "localDraftId",
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "localDraftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "enum": [
+              "ISSUE",
+              "WORKSHEET"
+            ]
+          },
+          "baseRevision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "draftSchemaId": {
+            "enum": [
+              "issue-draft-v1",
+              "worksheet-draft-v1"
+            ]
+          },
+          "content": {
+            "type": "object",
+            "maxProperties": 64
+          },
+          "payloadHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "localDraftId",
+          "projectId",
+          "kind",
+          "baseRevision",
+          "draftSchemaId",
+          "content",
+          "payloadHash"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    }
+  ],
+  "domainRules": [
+    "Method allowlist is not authorization; main and resource owner check scope/capabilities.",
+    "Revit mutation remains phase-gated with preview/approval/receipt; no unvalidated command forwarding.",
+    "Native links HTTPS/approved protocols only; no arbitrary file/UNC/shell.",
+    "Draft content is untrusted data validated against draftSchemaId before use; not an executable object.",
+    "worker-lease is internal schema; never expose lease credentials through getJob.",
+    "Release manifest requires cryptographic signature/publisher/feed verification, role uniqueness and DB min<=max checks.",
+    "Idempotency intent bound to actor/method/payload and preserved across retry; UI requestId is not mutation identity."
+  ]
+}

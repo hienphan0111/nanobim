@@ -1,0 +1,12 @@
+{
+  "version": "2.2",
+  "method": "SVG rendered to PNG and inspected",
+  "diagrams": [
+    "01-architecture",
+    "08-roadmap",
+    "09-electron-boundaries",
+    "10-backend-jobs"
+  ],
+  "passed": true,
+  "scope": "Readable labels, no clipping, arrow direction and phase boundaries; not live app screenshots"
+}

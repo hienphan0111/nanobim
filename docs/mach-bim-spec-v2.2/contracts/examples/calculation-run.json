@@ -1,0 +1,19 @@
+{
+  "id": "00000000-0000-4000-8000-000000000020",
+  "inputHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "methodVersionId": "00000000-0000-4000-8000-000000000018",
+  "basisVersionId": "00000000-0000-4000-8000-000000000019",
+  "outputs": [
+    {
+      "value": 120,
+      "quantityKind": "power",
+      "unit": "W",
+      "origin": "MANUAL",
+      "reviewStatus": "APPROVED"
+    }
+  ],
+  "warnings": [
+    "SYNTHETIC_EXAMPLE"
+  ],
+  "createdAt": "2026-10-14T10:00:00Z"
+}

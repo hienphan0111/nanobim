@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "scopeId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "effectiveHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "values": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "origin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "origin"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "credentialRefs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "scopeId",
+    "revision",
+    "effectiveHash",
+    "values",
+    "credentialRefs"
+  ],
+  "additionalProperties": false
+}

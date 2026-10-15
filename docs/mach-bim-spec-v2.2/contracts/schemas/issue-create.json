@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 10000
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ]
+    },
+    "assigneeId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "dueDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "MODEL",
+            "DOCUMENT",
+            "GENERAL"
+          ]
+        },
+        "snapshotId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "bindingId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "documentRevisionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "pageIndex": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "viewpointId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "findingId": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "title",
+    "description",
+    "severity",
+    "assigneeId",
+    "source"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,58 @@
+{
+  "protocolProfile": "2025-11-25",
+  "applicationContractVersion": "2.1",
+  "note": "Registry blueprint v2.1. Relative refs resolve from this file; use mcp-tools.bundled.json standalone. Handshake requires exact adapterBuildHash from release manifest.",
+  "tools": [
+    {
+      "name": "mach_revit_context",
+      "description": "Application-specific v2 bridge tool; not an MCP-standard tool name.",
+      "inputSchema": {
+        "$ref": "./schemas/context-request.json"
+      },
+      "outputSchema": {
+        "$ref": "./schemas/context-result.json"
+      },
+      "risk": "READ",
+      "domainGuards": [
+        "current actor/project/session",
+        "supported capability",
+        "schema+context validation",
+        "applied ACK for focus"
+      ]
+    },
+    {
+      "name": "mach_revit_capture_view",
+      "description": "Application-specific v2 bridge tool; not an MCP-standard tool name.",
+      "inputSchema": {
+        "$ref": "./schemas/capture-request.json"
+      },
+      "outputSchema": {
+        "$ref": "./schemas/viewpoint.json"
+      },
+      "risk": "READ",
+      "domainGuards": [
+        "current actor/project/session",
+        "supported capability",
+        "schema+context validation",
+        "applied ACK for focus"
+      ]
+    },
+    {
+      "name": "mach_revit_focus_issue",
+      "description": "Application-specific v2 bridge tool; not an MCP-standard tool name.",
+      "inputSchema": {
+        "$ref": "./schemas/focus-request.json"
+      },
+      "outputSchema": {
+        "$ref": "./schemas/focus-result.json"
+      },
+      "risk": "NAVIGATE",
+      "domainGuards": [
+        "current actor/project/session",
+        "supported capability",
+        "schema+context validation",
+        "applied ACK for focus"
+      ]
+    }
+  ]
+}
