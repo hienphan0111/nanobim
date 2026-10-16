@@ -1,6 +1,6 @@
 import { Output, run, StructuredOutputError } from "@ai-hero/sandcastle";
-import { existsSync } from "node:fs";
-import { relative, resolve, sep } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { log } from "../log.mts";
 import { emptyUsage, usageOf } from "../report.mts";
@@ -32,10 +32,21 @@ export async function runIntake(ctx: FactoryContext, prdPath: string): Promise<b
     log.error(`PRD not found: ${absolute}`);
     return false;
   }
-  const inRepo = relative(process.cwd(), absolute).split(sep).join("/");
+  let inRepo = relative(process.cwd(), absolute).split(sep).join("/");
   if (inRepo.startsWith("..")) {
     log.error("The PRD must live inside the repository so the sandbox can read it.");
     return false;
+  }
+
+  if (statSync(absolute).isDirectory()) {
+    const readme = join(absolute, "README.md");
+    if (existsSync(readme)) {
+      log.info(`PRD "${inRepo}" is a directory; using "${inRepo}/README.md"`);
+      inRepo = `${inRepo}/README.md`;
+    } else {
+      log.error(`PRD "${inRepo}" is a directory and contains no README.md. Please specify a markdown file.`);
+      return false;
+    }
   }
 
   try {

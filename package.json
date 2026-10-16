@@ -8,6 +8,7 @@
     "zod": "^4.6.7"
   },
   "scripts": {
+    "typecheck": "tsc -p .sandcastle/tsconfig.json",
     "factory": "tsx .sandcastle/main.mts",
     "factory:doctor": "tsx .sandcastle/main.mts doctor",
     "factory:intake": "tsx .sandcastle/main.mts intake",
