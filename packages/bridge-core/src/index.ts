@@ -9,3 +9,4 @@ export * from "./file-intent-store.js";
 export * from "./dispatch.js";
 export * from "./session-registry.js";
 export * from "./backend-request.js";
+export * from "./bootstrap.js";
