@@ -148,6 +148,23 @@ npm run factory:build -- --issue 42 --title "Add rate limiting"   # khi host kh�
 npm run factory:release
 ```
 
+### 4.6 Gọi từ Claude Code (`/factory`)
+
+Skill `.claude/skills/factory/SKILL.md` gom các lệnh trên vào một slash command. Skill chỉ chạy khi bạn tự gõ `/factory`; Claude không tự kích hoạt vì factory tốn token và có thể merge code.
+
+| Lệnh | Tương đương |
+| --- | --- |
+| `/factory doctor` | `npm run factory:doctor` |
+| `/factory image` | `npm run factory:image` |
+| `/factory intake docs/prd/x.md` | `npm run factory:intake -- --prd docs/prd/x.md` |
+| `/factory plan` | `npm run factory:plan` |
+| `/factory build 42 [--merge] [--title "..."]` | `npm run factory:build -- --issue 42 ...` |
+| `/factory run [cờ]` | `npm run factory -- --rounds 1 --max-parallel 1 --merge-mode pr [cờ]` |
+| `/factory release` | `npm run factory:release` |
+| `/factory report` | tóm tắt report mới nhất trong `.sandcastle/reports/` |
+
+`run` mặc định chạy một round ở chế độ `pr` để bạn quan sát an toàn. Cờ bạn truyền vào luôn thắng mặc định (ví dụ `/factory run --rounds 10 --merge-mode local`). Nếu chọn `local` khi đang ở `main`/`master` hoặc working tree bẩn, skill dừng lại hỏi xác nhận trước. Các lệnh dài chạy nền; xong thì skill đọc report và tóm tắt.
+
 ---
 
 ## 5. Vòng đời một issue
