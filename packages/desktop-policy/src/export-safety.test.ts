@@ -29,6 +29,10 @@ describe("sanitizeFilename", () => {
     expect(sanitizeFilename("abcdefghij.csv", { maxLength: 8 })).toBe("abcd.csv");
   });
 
+  it("does not split a surrogate pair when truncating", () => {
+    expect(sanitizeFilename("ab\u{1F600}.csv", { maxLength: 7 })).toBe("ab.csv");
+  });
+
   it("keeps the limit when a reserved prefix is added", () => {
     const out = sanitizeFilename(`con.${"x".repeat(300)}`, { maxLength: 10 });
     expect(out.length).toBeLessThanOrEqual(10);
@@ -70,5 +74,10 @@ describe("isMacroBearingFile", () => {
     expect(isMacroBearingFile("b.docm")).toBe(true);
     expect(isMacroBearingFile("a.xlsx")).toBe(false);
     expect(isMacroBearingFile("xlsm")).toBe(false);
+  });
+
+  it("detects macro extensions hidden behind trailing dots or spaces", () => {
+    expect(isMacroBearingFile("evil.xlsm.")).toBe(true);
+    expect(isMacroBearingFile("evil.docm . ")).toBe(true);
   });
 });
