@@ -4,3 +4,4 @@ export * from "./event-sequencer.js";
 export * from "./limits.js";
 export * from "./idempotency.js";
 export * from "./capabilities.js";
+export * from "./file-intent-store.js";
