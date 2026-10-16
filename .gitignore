@@ -47,7 +47,6 @@ _ReSharper*/
 
 # NuGet Packages & Cache
 *.nupkg
-packages/
 project.lock.json
 project.assets.json
 *.nuget.props

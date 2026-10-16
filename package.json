@@ -5,10 +5,11 @@
     "@types/node": "^24.19.2",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
+    "vitest": "^5.0.5",
     "zod": "^4.6.7"
   },
   "scripts": {
-    "typecheck": "tsc -p .sandcastle/tsconfig.json",
+    "typecheck": "tsc -p .sandcastle/tsconfig.json && npm run typecheck --workspaces --if-present",
     "factory": "tsx .sandcastle/main.mts",
     "factory:doctor": "tsx .sandcastle/main.mts doctor",
     "factory:intake": "tsx .sandcastle/main.mts intake",
@@ -16,6 +17,11 @@
     "factory:build": "tsx .sandcastle/main.mts build",
     "factory:release": "tsx .sandcastle/main.mts release",
     "factory:typecheck": "tsc -p .sandcastle/tsconfig.json",
-    "factory:image": "sandcastle docker build-image"
-  }
+    "factory:image": "sandcastle docker build-image",
+    "test": "vitest run"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ]
 }

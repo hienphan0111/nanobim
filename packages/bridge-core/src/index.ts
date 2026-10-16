@@ -1,0 +1,1 @@
+export const BRIDGE_CORE_NAME = "@mach-bim/bridge-core";
