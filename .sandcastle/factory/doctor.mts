@@ -20,6 +20,25 @@ interface Check {
 const ok = (detail: string): CheckResult => ({ ok: true, detail });
 const fail = (detail: string, hint?: string): CheckResult => ({ ok: false, detail, hint });
 
+/**
+ * `npm run x --if-present` exits 0 when `x` does not exist, so a gate list can
+ * look healthy while verifying nothing. Return only the gates that really run.
+ */
+const effectiveGates = (gates: readonly string[]): string[] => {
+  let scripts: Record<string, unknown>;
+  try {
+    scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts ?? {};
+  } catch {
+    return [...gates]; // no package.json to judge by; assume they all run
+  }
+  return gates.filter((gate) => {
+    // `npm run x` and the `npm test` shorthand both honour --if-present.
+    const script = /^npm (?:run\s+)?([\w:.-]+)/.exec(gate.trim())?.[1];
+    if (script === undefined) return true; // not an npm script; assume it runs
+    return !gate.includes("--if-present") || script in scripts;
+  });
+};
+
 export const PROMPT_FILES = [
   "intake-prompt.md",
   "plan-prompt.md",
@@ -192,6 +211,36 @@ export async function runDoctor(cfg: FactoryConfig): Promise<boolean> {
               "missing",
               `gh label create ${cfg.tracker.label} --color 0E8A16 --description "Picked up by the software factory"`,
             );
+      },
+    },
+    {
+      name: "Quality gate",
+      // A silent gate in `local` mode puts unverified code on the branch.
+      critical: cfg.merge.mode === "local",
+      run: async () => {
+        if (cfg.gates.length === 0)
+          return fail("no gates configured", "Set FACTORY_GATES, or the factory verifies nothing.");
+        const live = effectiveGates(cfg.gates);
+        return live.length > 0
+          ? ok(`${live.length}/${cfg.gates.length} gate(s) actually run`)
+          : fail(
+              "every gate is a no-op (`--if-present`, no such script)",
+              "Add a real typecheck/lint/test script to package.json or set FACTORY_GATES. Until then the gate passes without checking anything.",
+            );
+      },
+    },
+    {
+      name: "Merge target",
+      critical: false,
+      run: async () => {
+        if (cfg.merge.mode === "pr") return ok("pr mode - a human reviews each branch");
+        const branch = await currentBranch();
+        return branch === "main" || branch === "master"
+          ? fail(
+              `local mode merges straight into \`${branch}\``,
+              "Use `--merge-mode pr`, or run the factory from a dedicated integration branch.",
+            )
+          : ok(`local mode merges into \`${branch}\``);
       },
     },
     {

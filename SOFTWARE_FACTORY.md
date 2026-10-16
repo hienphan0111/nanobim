@@ -47,7 +47,7 @@ Bảy vai trò agent và model mặc định:
 | planner | Dựng đồ thị phụ thuộc, chọn issue không bị chặn để làm song song | `claude-opus-5-5` (effort high) |
 | implementer | Cài đặt test-first, commit theo Conventional Commits | `claude-sonnet-5-5` |
 | fixer | Sửa khi quality gate đỏ, chỉ được chạm vào root cause | `claude-sonnet-5-5` |
-| reviewer | Review diff, tự sửa lỗi nhỏ hoặc reject, trả verdict JSON | `claude-opus-5-5` (effort high) |
+| reviewer | Review diff, tự sửa lỗi nhỏ hoặc reject, trả verdict JSON | **Codex** `gpt-6-astra` (effort high) |
 | merger | Merge các branch xanh, giải quyết conflict, chạy gate, đóng issue | `claude-sonnet-5-5` |
 | release | Cập nhật CHANGELOG, bump version, commit (không push/tag) | `claude-sonnet-5-5` |
 
@@ -56,10 +56,10 @@ Bảy vai trò agent và model mặc định:
 ## 2. Yêu cầu
 
 - **Git repo có remote GitHub.** Sandcastle làm việc bằng branch + worktree, `gh` cần remote `origin` để biết repo nào.
-  > Thư mục `D:\olympic` hiện **chưa phải git repo**. Có hai cách: (a) `git init`, commit, `git remote add origin ...` ngay tại đây; hoặc (b) copy `.sandcastle/`, `package.json` scripts và các devDependencies vào repo dự án thật của bạn. Factory được thiết kế để sống trong repo của dự án mà nó phục vụ.
 - Docker Desktop đang chạy.
 - Node.js >= 22, npm.
 - Claude Code đã đăng nhập trên máy (để lấy token bằng `claude setup-token`), hoặc một Anthropic API key.
+- **Codex CLI đã đăng nhập ChatGPT trên máy** (`codex login`), vì vai trò `reviewer` chạy trên Codex chứ không phải Claude. Factory tự copy `~/.codex/auth.json` sang `.sandcastle/codex-home/` mỗi lần khởi động, nên **không cần** `OPENAI_API_KEY`. Muốn reviewer quay về Claude: `FACTORY_PROVIDER_REVIEWER=claude`.
 - GitHub fine-grained PAT: **Issues** read/write, **Metadata** read. Chế độ `pr` cần thêm **Contents** và **Pull requests** read/write.
 - `gh` trên máy host là tuỳ chọn (sandbox có `gh` riêng), nhưng có thì `doctor` kiểm tra được label và lệnh `build --issue N` tự lấy tiêu đề.
 
@@ -75,19 +75,25 @@ npm install
 cp .sandcastle/.env.example .sandcastle/.env
 #    điền CLAUDE_CODE_OAUTH_TOKEN (chạy `claude setup-token`) hoặc ANTHROPIC_API_KEY, và GH_TOKEN
 
-# 3. Build image sandbox (chạy lại mỗi khi sửa Dockerfile)
+# 3. Đăng nhập Codex bằng tài khoản ChatGPT (cho vai trò reviewer)
+codex login
+#    Kiểm tra: codex login status  ->  "Logged in using ChatGPT"
+
+# 4. Build image sandbox (chạy lại mỗi khi sửa Dockerfile)
 npm run factory:image
 
-# 4. Label trên GitHub cho các issue factory được phép làm
+# 5. Label trên GitHub cho các issue factory được phép làm
 gh label create Sandcastle --color 0E8A16 --description "Picked up by the software factory"
 
-# 5. Kiểm tra toàn bộ tiền điều kiện
+# 6. Kiểm tra toàn bộ tiền điều kiện
 npm run factory:doctor
 ```
 
 `doctor` phải không còn dòng `FAIL`. `WARN` là cảnh báo, không chặn chạy.
 
-Dự án của bạn nên có scripts `typecheck`, `lint`, `test` trong `package.json`. Gate mặc định gọi chúng với `--if-present`, nên thiếu script nào thì gate đó bỏ qua, nhưng **không có test thì factory không có gì để chặn code sai**.
+Dự án của bạn **phải** có ít nhất một trong các scripts `typecheck`, `lint`, `test` trong `package.json`. Gate mặc định gọi chúng với `--if-present`, nghĩa là script không tồn tại thì lệnh đó **exit 0 trong im lặng** — gate báo "passed" mà chẳng kiểm tra gì.
+
+Vì vậy `doctor` có check **Quality gate**: nếu mọi gate đều là no-op, nó `FAIL` khi `merge-mode = local` (code chưa kiểm tra sẽ vào thẳng nhánh tích hợp) và chỉ `WARN` ở `pr` mode (còn người review PR). Thêm một script thật, hoặc đặt `FACTORY_GATES`, để qua check này.
 
 ---
 
@@ -191,6 +197,8 @@ Sửa trực tiếp `.sandcastle/factory.config.mts`, hoặc đặt biến môi 
 | --- | --- | --- |
 | `FACTORY_LABEL` | `Sandcastle` | Label của issue factory được phép làm |
 | `FACTORY_MODEL_INTAKE` / `_PLANNER` / `_IMPLEMENTER` / `_FIXER` / `_REVIEWER` / `_MERGER` / `_RELEASE` | xem bảng vai trò | Model cho từng vai trò |
+| `FACTORY_PROVIDER_REVIEWER` | `codex` | Backend cho reviewer: `codex` hoặc `claude` |
+| `FACTORY_CODEX_HOME` | `.sandcastle/codex-home` | Thư mục mount làm `~/.codex` của sandbox; tự seed từ `~/.codex/auth.json` |
 | `FACTORY_ROUNDS` | 10 | Số vòng plan → build → merge |
 | `FACTORY_ISSUES_PER_ROUND` | 4 | Số issue lấy từ planner mỗi vòng |
 | `FACTORY_MAX_PARALLEL` | 2 | Số sandbox chạy đồng thời (mỗi cái là một container + copy `node_modules`) |
@@ -259,6 +267,9 @@ FACTORY_COPY_TO_WORKTREE=.venv
 | Planner trả `invalid <plan>` | Model không tuân format | Đã có 1 lần retry tự động; nếu vẫn lỗi, đọc log và siết lại `plan-prompt.md` |
 | Nhiều issue `no_changes` | Issue quá mơ hồ, hoặc tất cả bị chặn | Viết acceptance criteria rõ hơn, kiểm tra "Depends on" |
 | Nhiều `gate_failed` | Gate đỏ ngay trên base branch | Chạy gate tay trên base branch trước; factory không sửa lỗi có sẵn |
+| `doctor`: `Quality gate: every gate is a no-op` | `package.json` không có `typecheck`/`lint`/`test` | Thêm script thật, hoặc `FACTORY_GATES=...`, hoặc tạm dùng `--merge-mode pr` |
+| Reviewer chết với `workspace routing discovery unauthorized (401)` | Token Codex trong `codex-home` đã hết hạn / bị rotate | Chạy lại lệnh factory (tự seed lại token). Vẫn lỗi thì `codex login` trên host |
+| Reviewer báo `Model metadata for ... not found` | Model chưa có trong catalog của CLI trong image | Nâng `@openai/codex` trong `Dockerfile` rồi `npm run factory:image` |
 | `AgentIdleTimeoutError` | Agent treo (hỏi xác nhận, chờ mạng) | Tăng `FACTORY_IDLE_TIMEOUT`; xem log file để biết dừng ở đâu |
 | Merge thất bại | Conflict phức tạp hoặc gate đỏ sau merge | Kiểm tra branch hiện tại (`git status`), merge tay các branch còn lại |
 | Worktree "đang dở" chặn chạy lại | Thay đổi chưa commit từ lần trước | `git -C .sandcastle/worktrees/<tên> status`, commit hoặc xoá worktree |
@@ -270,8 +281,10 @@ FACTORY_COPY_TO_WORKTREE=.venv
 
 - [ ] Repo có `origin`, nhánh hiện tại là nhánh tích hợp, working tree sạch.
 - [ ] `npm run factory:doctor` không còn `FAIL`.
-- [ ] `package.json` của dự án có `typecheck` / `lint` / `test` và chúng đang xanh trên nhánh hiện tại.
+- [ ] `package.json` của dự án có `typecheck` / `lint` / `test` **thật** (doctor check `Quality gate` phải xanh) và chúng đang xanh trên nhánh hiện tại.
 - [ ] `CODING_STANDARDS.md` đã thay bằng chuẩn thật của dự án.
 - [ ] Có ít nhất 2 issue nhỏ, label `Sandcastle`, acceptance criteria rõ.
+- [ ] `codex login status` trả về "Logged in using ChatGPT" (reviewer cần nó).
+- [ ] Nhánh hiện tại **không phải** `main`/`master`, hoặc dùng `--merge-mode pr`.
 - [ ] Chạy `npm run factory:plan` và đồng ý với lựa chọn của planner.
-- [ ] Chạy `npm run factory -- --rounds 1 --max-parallel 1` để quan sát một vòng đầy đủ, đọc report, rồi mới mở rộng.
+- [ ] Chạy `npm run factory -- --rounds 1 --max-parallel 1 --merge-mode pr` để quan sát một vòng đầy đủ, đọc report, rồi mới mở rộng.
