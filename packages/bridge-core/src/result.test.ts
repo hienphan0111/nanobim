@@ -1,9 +1,12 @@
-import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { validate } from "@mach-bim/contracts";
 import { ResponseGate, buildError, buildSuccess, stripCredentialHeaders } from "./result.js";
 
-const ids = () => ({ requestId: randomUUID(), rendererSessionId: randomUUID() });
+const ids = () => ({
+  requestId: "00000000-0000-4000-8000-000000000008",
+  rendererSessionId: "00000000-0000-4000-8000-000000000009",
+});
+const nextSessionId = "00000000-0000-4000-8000-000000000010";
 const issue = {
   id: "00000000-0000-4000-8000-000000000006",
   projectId: "00000000-0000-4000-8000-000000000007",
@@ -40,7 +43,7 @@ describe("result frames", () => {
   });
 
   it("keeps a supplied correlation id", () => {
-    const correlationId = randomUUID();
+    const correlationId = "00000000-0000-4000-8000-000000000011";
     const frame = buildError({
       ...ids(),
       method: "shared.getIssue",
@@ -95,10 +98,34 @@ describe("ResponseGate", () => {
     const { requestId, rendererSessionId } = ids();
     const gate = new ResponseGate(rendererSessionId);
     gate.expect(requestId);
-    gate.reset(randomUUID());
+    gate.reset(nextSessionId);
     expect(gate.accept(frameFor(requestId, rendererSessionId))).toEqual({
       deliver: false,
       reason: "stale-session",
     });
+  });
+
+  it("clears pending requests when the session resets", () => {
+    const { requestId, rendererSessionId } = ids();
+    const gate = new ResponseGate(rendererSessionId);
+    gate.expect(requestId);
+    gate.reset(nextSessionId);
+    expect(gate.accept(frameFor(requestId, nextSessionId))).toEqual({
+      deliver: false,
+      reason: "unknown-request",
+    });
+  });
+
+  it("keeps a current pending request after dropping a stale response with the same id", () => {
+    const { requestId, rendererSessionId } = ids();
+    const gate = new ResponseGate(rendererSessionId);
+    gate.reset(nextSessionId);
+    gate.expect(requestId);
+    expect(gate.accept(frameFor(requestId, rendererSessionId))).toEqual({
+      deliver: false,
+      reason: "stale-session",
+    });
+    const currentFrame = frameFor(requestId, nextSessionId);
+    expect(gate.accept(currentFrame)).toEqual({ deliver: true, result: currentFrame });
   });
 });
