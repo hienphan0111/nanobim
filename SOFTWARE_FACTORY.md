@@ -163,6 +163,8 @@ Skill `.claude/skills/factory/SKILL.md` gom các lệnh trên vào một slash c
 | `/factory release` | `npm run factory:release` |
 | `/factory report` | tóm tắt report mới nhất trong `.sandcastle/reports/` |
 
+**`/factory auto`: tự động theo tính năng.** Mỗi tính năng là các issue mang chung label `f<N>-<slug>`, ví dụ `f2-bridge-core`. Lệnh này chọn tính năng có `N` nhỏ nhất còn issue mở, tạo nhánh `feature/<slug>` từ `main`, rồi chạy factory ở chế độ `local` trên nhánh đó. Issue nào lỗi được chạy lại một lần. Xong, nó push nhánh, mở PR lên `main` và dừng chờ bạn review. Khi còn PR `feature/*` chưa merge, `auto` không bắt đầu tính năng mới. Duyệt và merge PR xong thì gõ `/factory auto` để làm tính năng tiếp theo.
+
 `run` mặc định chạy một round ở chế độ `pr` để bạn quan sát an toàn. Cờ bạn truyền vào luôn thắng mặc định (ví dụ `/factory run --rounds 10 --merge-mode local`). Nếu chọn `local` khi đang ở `main`/`master` hoặc working tree bẩn, skill dừng lại hỏi xác nhận trước. Các lệnh dài chạy nền; xong thì skill đọc report và tóm tắt.
 
 ---

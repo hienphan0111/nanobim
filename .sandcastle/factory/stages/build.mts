@@ -144,10 +144,16 @@ export async function buildIssue(ctx: FactoryContext, issue: IssueRef): Promise<
       }),
     );
     if (implemented.commits.length === 0) {
-      log.warn(`${tag} implementer produced no commits`);
-      return finish("no_changes", { note: "implementer made no commits" });
+      // A rerun resumes the branch: commits from an earlier run still need gate + review.
+      const ahead = await sandbox.exec(`git rev-list --count ${shq(ctx.baseBranch)}..HEAD`);
+      if (!(Number(ahead.stdout.trim()) > 0)) {
+        log.warn(`${tag} implementer produced no commits`);
+        return finish("no_changes", { note: "implementer made no commits" });
+      }
+      log.info(`${tag} resuming ${ahead.stdout.trim()} commit(s) from an earlier run`);
+    } else {
+      log.info(`${tag} implementer made ${implemented.commits.length} commit(s)`);
     }
-    log.info(`${tag} implementer made ${implemented.commits.length} commit(s)`);
 
     // 2. Quality gate with a bounded fix loop
     let gate = await runGates(sandbox, cfg.gates);
