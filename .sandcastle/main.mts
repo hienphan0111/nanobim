@@ -19,7 +19,7 @@ import { loadDotEnv } from "./factory/env.mts";
 import { log } from "./factory/log.mts";
 import { buildMany, printBuildTable, runFactory } from "./factory/pipeline.mts";
 import { RunReport } from "./factory/report.mts";
-import { describeError, type FactoryContext } from "./factory/runtime.mts";
+import { describeError, syncCodexAuth, type FactoryContext } from "./factory/runtime.mts";
 import { sh } from "./factory/shell.mts";
 import { runIntake } from "./factory/stages/intake.mts";
 import { runMerge } from "./factory/stages/merge.mts";
@@ -113,6 +113,7 @@ function applyFlags(cfg: FactoryConfig): FactoryConfig {
 
 async function main(): Promise<number> {
   const cfg = applyFlags(loadConfig());
+  syncCodexAuth(cfg);
 
   const abort = new AbortController();
   process.once("SIGINT", () => {

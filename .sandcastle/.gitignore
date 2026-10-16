@@ -1,4 +1,5 @@
 .env
+codex-home/
 logs/
 worktrees/
 reports/

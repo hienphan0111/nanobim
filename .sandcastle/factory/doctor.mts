@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { log } from "./log.mts";
+import { usesCodex } from "./runtime.mts";
 import { sh } from "./shell.mts";
 import type { FactoryConfig } from "./types.mts";
 
@@ -123,6 +124,39 @@ export async function runDoctor(cfg: FactoryConfig): Promise<boolean> {
                 "missing",
                 "Put CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY in .sandcastle/.env",
               ),
+    },
+    {
+      name: "Codex credentials",
+      critical: usesCodex(cfg),
+      run: async () => {
+        if (!usesCodex(cfg)) return ok("no role uses codex");
+        const auth = join(cfg.sandbox.codexHome, "auth.json");
+        return existsSync(auth)
+          ? ok(auth)
+          : fail(
+              `${auth} missing`,
+              `Log in once on the host with \`codex login\`, then seed the factory's Codex home:\n        mkdir ${cfg.sandbox.codexHome}; copy $HOME\\.codex\\auth.json ${cfg.sandbox.codexHome}\\`,
+            );
+      },
+    },
+    {
+      // The sandbox has no OS keyring, so Codex must read the token from a file.
+      // Default behaviour varies by version; setting it explicitly is reliable.
+      name: "Codex credentials store",
+      critical: false,
+      run: async () => {
+        if (!usesCodex(cfg)) return ok("not applicable");
+        const file = join(cfg.sandbox.codexHome, "config.toml");
+        const setToFile =
+          existsSync(file) &&
+          /^\s*cli_auth_credentials_store\s*=\s*"file"/m.test(readFileSync(file, "utf8"));
+        return setToFile
+          ? ok(`file store set in ${file}`)
+          : fail(
+              `${file} does not set cli_auth_credentials_store = "file"`,
+              `Codex in the sandbox cannot reach an OS keyring. Add the line:\n        'cli_auth_credentials_store = "file"' | Out-File -Encoding utf8 ${file}`,
+            );
+      },
     },
     {
       name: "GitHub token",

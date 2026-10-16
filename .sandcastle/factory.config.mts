@@ -20,9 +20,15 @@ export function loadConfig(): FactoryConfig {
       planner: envOr("FACTORY_MODEL_PLANNER", "claude-opus-5-5"),
       implementer: envOr("FACTORY_MODEL_IMPLEMENTER", "claude-sonnet-5-5"),
       fixer: envOr("FACTORY_MODEL_FIXER", "claude-sonnet-5-5"),
-      reviewer: envOr("FACTORY_MODEL_REVIEWER", "claude-opus-5-5"),
+      // Needs Codex CLI >= 0.153.0 (pinned in the Dockerfile).
+      reviewer: envOr("FACTORY_MODEL_REVIEWER", "gpt-6-astra"),
       merger: envOr("FACTORY_MODEL_MERGER", "claude-sonnet-5-5"),
       release: envOr("FACTORY_MODEL_RELEASE", "claude-sonnet-5-5"),
+    },
+
+    // Reviewer runs on Codex; every other role defaults to Claude Code.
+    providers: {
+      reviewer: oneOf("FACTORY_PROVIDER_REVIEWER", ["claude", "codex"] as const, "codex"),
     },
 
     effort: {
@@ -67,6 +73,8 @@ export function loadConfig(): FactoryConfig {
       setup: envList("FACTORY_SETUP", ["npm install"]),
       setupTimeoutMs: envInt("FACTORY_SETUP_TIMEOUT_MS", 300_000),
       copyToWorktree: envList("FACTORY_COPY_TO_WORKTREE", ["node_modules"]),
+      // Seed it once from your ChatGPT login — see `npm run factory:doctor`.
+      codexHome: envOr("FACTORY_CODEX_HOME", ".sandcastle/codex-home"),
     },
 
     branchPrefix: envOr("FACTORY_BRANCH_PREFIX", "factory/issue-"),

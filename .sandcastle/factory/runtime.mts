@@ -1,7 +1,9 @@
-import { claudeCode, type LoggingOption, type SandboxHooks } from "@ai-hero/sandcastle";
+import { claudeCode, codex, type LoggingOption, type SandboxHooks } from "@ai-hero/sandcastle";
 import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
-import { existsSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { log } from "./log.mts";
 import type { RunReport } from "./report.mts";
 import type { FactoryConfig, Role } from "./types.mts";
 
@@ -17,8 +19,19 @@ export interface FactoryContext {
   baseBranch: string;
 }
 
+/** Codex needs its auth file mounted; Claude-only runs must not require it. */
+export const usesCodex = (cfg: FactoryConfig): boolean =>
+  Object.values(cfg.providers).includes("codex");
+
 export const makeProvider = (cfg: FactoryConfig) =>
-  cfg.sandbox.imageName ? docker({ imageName: cfg.sandbox.imageName }) : docker();
+  docker({
+    ...(cfg.sandbox.imageName ? { imageName: cfg.sandbox.imageName } : {}),
+    // Codex authenticates from a file rather than an env token, so the sandbox
+    // gets its own CODEX_HOME. Writable: Codex refreshes the OAuth token there.
+    ...(usesCodex(cfg)
+      ? { mounts: [{ hostPath: cfg.sandbox.codexHome, sandboxPath: "~/.codex" }] }
+      : {}),
+  });
 
 export const makeHooks = (cfg: FactoryConfig): SandboxHooks | undefined =>
   cfg.sandbox.setup.length === 0
@@ -42,7 +55,35 @@ export const copyList = (cfg: FactoryConfig): string[] | undefined => {
 
 export const agentFor = (cfg: FactoryConfig, role: Role) => {
   const effort = cfg.effort[role];
+  if (cfg.providers[role] === "codex") {
+    if (effort === "max")
+      throw new Error(`Codex does not support effort "max" (role ${role})`);
+    // No stage resumes a session, and capture would write rollout files into
+    // the mounted CODEX_HOME on every run.
+    return codex(cfg.models[role], { captureSessions: false, ...(effort ? { effort } : {}) });
+  }
   return claudeCode(cfg.models[role], effort ? { effort } : {});
+};
+
+/**
+ * Codex authenticates from a file and refreshes that token on the host, which
+ * leaves a copy behind: the sandbox then dies mid-run with a 401. Re-seed from
+ * the host's Codex home on every start, so the host stays the one source of
+ * truth. Also writes the credentials-store setting the sandbox needs, since a
+ * container has no OS keyring to fall back on.
+ */
+export const syncCodexAuth = (cfg: FactoryConfig): void => {
+  if (!usesCodex(cfg)) return;
+  const source = join(homedir(), ".codex", "auth.json");
+  if (!existsSync(source)) return; // doctor reports this with a usable hint
+
+  mkdirSync(cfg.sandbox.codexHome, { recursive: true });
+  copyFileSync(source, join(cfg.sandbox.codexHome, "auth.json"));
+
+  const config = join(cfg.sandbox.codexHome, "config.toml");
+  if (!existsSync(config)) writeFileSync(config, 'cli_auth_credentials_store = "file"');
+
+  log.info(`Codex credentials synced into ${cfg.sandbox.codexHome}/`);
 };
 
 export const promptPath = (cfg: FactoryConfig, file: string): string =>

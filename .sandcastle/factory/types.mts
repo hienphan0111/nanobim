@@ -12,6 +12,9 @@ export type Role =
   | "merger"
   | "release";
 
+/** Agent backend per role. `claude`: Claude Code. `codex`: OpenAI Codex. */
+export type AgentProviderName = "claude" | "codex";
+
 /** `local`: merge green branches into the current branch. `pr`: push and open a PR per branch. */
 export type MergeMode = "local" | "pr";
 export type Bump = "none" | "patch" | "minor";
@@ -19,8 +22,10 @@ export type Bump = "none" | "patch" | "minor";
 export interface FactoryConfig {
   /** GitHub label that marks issues the factory may pick up. */
   tracker: { label: string };
-  /** Claude model id per role. */
+  /** Model id per role (interpreted by that role's provider). */
   models: Record<Role, string>;
+  /** Agent backend per role; roles left out default to `claude`. */
+  providers: Partial<Record<Role, AgentProviderName>>;
   /** Optional reasoning effort per role. */
   effort: Partial<Record<Role, Effort>>;
   limits: {
@@ -56,6 +61,13 @@ export interface FactoryConfig {
     setupTimeoutMs: number;
     /** Host paths copied into each worktree (skipped when absent). */
     copyToWorktree: string[];
+    /**
+     * Host directory bind-mounted as the sandbox's `~/.codex`, holding the
+     * `auth.json` Codex authenticates from. Only mounted when a role uses the
+     * `codex` provider. Kept separate from the developer's real `~/.codex` so
+     * the agent cannot write to their sessions, memories or global state.
+     */
+    codexHome: string;
   };
   /** Branch name = prefix + issue number. Deterministic so progress survives re-runs. */
   branchPrefix: string;
