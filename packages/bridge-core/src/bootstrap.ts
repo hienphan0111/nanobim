@@ -1,18 +1,10 @@
 import { validate } from "@mach-bim/contracts";
+import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import { computeEnabledMethods } from "./capabilities.js";
-import type { AuthState, CapabilityPolicy } from "./capabilities.js";
+import type { CapabilityPolicy } from "./capabilities.js";
 
-export type AgentState = "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
-
-export interface DesktopBootstrap {
-  bridgeVersion: 1;
-  specVersion: "2.2";
-  rendererSessionId: string;
-  authState: AuthState;
-  userId: string | null;
-  agentState: AgentState;
-  enabledMethods: string[];
-}
+export type DesktopBootstrap = BridgeResult<"desktop.bootstrap">;
+export type AgentState = DesktopBootstrap["agentState"];
 
 export interface BuildBootstrapInput {
   rendererSessionId: string;
