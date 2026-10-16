@@ -34,8 +34,34 @@ describe("buildBackendRequest", () => {
     );
     expect(r.method).toBe("POST");
     expect(r.url).toBe("https://api.example/v2/projects/p1/issues");
-    expect(r.headers).toEqual({ Authorization: "Bearer tok", "Idempotency-Key": "main-key", "If-Match": "etag" });
+    expect(r.headers).toEqual({
+      Authorization: "Bearer tok",
+      "Idempotency-Key": "main-key",
+      "If-Match": "etag",
+      "Content-Type": "application/json",
+    });
     expect(r.body).toBe('{"title":"t"}');
+  });
+
+  it("declares JSON bodies with a main-owned content type", async () => {
+    const built = buildBackendRequest(
+      cmd("shared.createIssue", {
+        path: { projectId: "p" },
+        header: { "content-type": "text/plain", "X-Untrusted": "renderer" },
+        body: { title: "t" },
+      }),
+      opts,
+    );
+    const request = new Request(built.url, built);
+    expect(request.headers.get("Content-Type")).toBe("application/json");
+    expect(request.headers.has("X-Untrusted")).toBe(false);
+    expect(await request.text()).toBe('{"title":"t"}');
+  });
+
+  it("omits the body and content type for requests without a body", () => {
+    const built = buildBackendRequest(cmd("shared.listProjects"), opts);
+    expect(built.body).toBeUndefined();
+    expect(new Request(built.url, built).headers.has("Content-Type")).toBe(false);
   });
 
   it("never forwards a renderer idempotency key when main supplies none or method is a read", () => {

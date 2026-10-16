@@ -130,10 +130,13 @@ export function buildBackendRequest(command: BridgeCommand, opts: BackendRequest
   if (url.origin !== base.origin) throw invalid("resolved URL origin differs from baseUrl");
 
   const body = payload["body"];
+  const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+  const headers = buildHeaders(payload["header"], opts, entry.mutation);
+  if (serializedBody !== undefined) headers["Content-Type"] = "application/json";
   return {
     method,
     url: url.toString(),
-    headers: buildHeaders(payload["header"], opts, entry.mutation),
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers,
+    body: serializedBody,
   };
 }
