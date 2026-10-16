@@ -12,6 +12,6 @@
     "@mach-bim/contracts": "*"
   },
   "devDependencies": {
-    "json-schema-to-typescript": "^16.0.0"
+    "json-schema-to-typescript": "16.0.0"
   }
 }
