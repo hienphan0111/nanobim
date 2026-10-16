@@ -94,29 +94,30 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
     // Take the slot before any store write so overflow leaves no trace.
     const slot = inFlight.tryAcquire(command.rendererSessionId, command.requestId);
     if (!slot.ok) {
-      return fail(slot.statusCode, slot.code, "Too many requests", slot.statusCode === 429);
+      return slot.code === "IPC_LIMIT_EXCEEDED"
+        ? fail(slot.statusCode, slot.code, "Too many requests", true)
+        : fail(slot.statusCode, slot.code, "Request is already in flight");
     }
     try {
-      let ready = command;
-      if (isMutation && command.intentId !== undefined) {
-        // The key is a pure function of actor + intent, so the payload can be validated
-        // before the intent is persisted; an invalid command never claims an intent.
-        const key = deriveIdempotencyKey(namespace ?? APP_IDEMPOTENCY_NAMESPACE, actorId, command.intentId);
-        ready = withKey(command, key);
-        const checked = validateCommandPayload(ready);
-        if (!checked.ok) return fail(400, "VALIDATION_FAILED", "Command failed validation", false, checked.errors);
+      const intentId = isMutation ? command.intentId : undefined;
+      // The key is a pure function of actor + intent, so the payload can be validated
+      // before the intent is persisted; an invalid command never claims an intent.
+      let ready =
+        intentId === undefined
+          ? command
+          : withKey(command, deriveIdempotencyKey(namespace ?? APP_IDEMPOTENCY_NAMESPACE, actorId, intentId));
+      const checked = validateCommandPayload(ready);
+      if (!checked.ok) return fail(400, "VALIDATION_FAILED", "Command failed validation", false, checked.errors);
+      if (intentId !== undefined) {
         const intent = await resolveIntent(intentStore, {
           actorId,
-          intentId: command.intentId,
+          intentId,
           method: command.method,
           payload: command.payload,
           ...(namespace !== undefined ? { namespace } : {}),
         });
         if (!intent.ok) return fail(intent.statusCode, intent.code, "Intent conflicts with an earlier request");
         ready = withKey(command, intent.idempotencyKey);
-      } else {
-        const checked = validateCommandPayload(ready);
-        if (!checked.ok) return fail(400, "VALIDATION_FAILED", "Command failed validation", false, checked.errors);
       }
 
       const deadlineMs = effectiveDeadline(ready.timeoutMs, isMutation);

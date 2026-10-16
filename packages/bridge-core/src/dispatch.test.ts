@@ -165,6 +165,20 @@ describe("dispatch", () => {
     await first;
   });
 
+  it("answers 409 IPC_DUPLICATE_REQUEST for a requestId already in flight", async () => {
+    let finish: () => void = () => undefined;
+    const slow: BridgeHandler = () => new Promise((r) => (finish = () => r({ statusCode: 200, result: issue })));
+    const handler = vi.fn(slow);
+    const { dispatcher } = setup({ handlers: { "shared.getIssue": handler } });
+    const first = dispatcher.dispatch(getIssue(), ctx);
+    await vi.waitFor(() => expect(handler).toHaveBeenCalled());
+    const res = await dispatcher.dispatch(getIssue(), ctx);
+    expect(res).toMatchObject({ ok: false, statusCode: 409, error: { code: "IPC_DUPLICATE_REQUEST", retryable: false } });
+    expect(handler).toHaveBeenCalledOnce();
+    finish();
+    await first;
+  });
+
   it("times out a slow handler and releases the slot", async () => {
     let fire: () => void = () => undefined;
     const clock: DeadlineClock = {
