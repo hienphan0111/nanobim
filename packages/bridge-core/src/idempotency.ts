@@ -48,9 +48,14 @@ export function deriveIdempotencyKey(namespace: string, actorId: string, intentI
 }
 
 // Serialises without ever assigning into an object, so own keys such as "__proto__" are kept.
+// Honours toJSON like JSON.stringify, so the hash follows what is sent (a Date hashes as its ISO string).
 function canonicalJson(value: unknown): string {
+  if (value !== null && typeof value === "object" && "toJSON" in value && typeof value.toJSON === "function") {
+    const json: unknown = value.toJSON();
+    return canonicalJson(json);
+  }
   if (Array.isArray(value)) {
-    return `[${value.map((v) => canonicalJson(v) ?? "null").join(",")}]`;
+    return `[${value.map((v) => canonicalJson(v)).join(",")}]`;
   }
   if (value !== null && typeof value === "object") {
     const obj = value as Record<string, unknown>;

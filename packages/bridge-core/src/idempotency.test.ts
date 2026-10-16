@@ -28,9 +28,15 @@ describe("deriveIdempotencyKey", () => {
     expect(deriveIdempotencyKey(NS, "actor-2", "intent-1")).not.toBe(k);
   });
 
-  it("matches the RFC 4122 v5 algorithm for the DNS namespace", () => {
-    // uuidv5("a", DNS) over name bytes; actor/intent are encoded as a JSON tuple.
-    expect(deriveIdempotencyKey("6ba7b810-9dad-11d1-80b4-00c04fd430c8", "a", "b")).toMatch(V5);
+  it("matches an independent RFC 4122 v5 oracle over the JSON tuple name", () => {
+    // Oracle: Python uuid.uuid5(uuid.NAMESPACE_DNS, '["a","b"]').
+    expect(deriveIdempotencyKey("6ba7b810-9dad-11d1-80b4-00c04fd430c8", "a", "b")).toBe(
+      "bd4c1fe6-dea7-51ca-b3f3-2a90b4817ead",
+    );
+  });
+
+  it("rejects a namespace that is not a UUID", () => {
+    expect(() => deriveIdempotencyKey("not-a-uuid", "a", "b")).toThrow();
   });
 
   it("does not collide on concatenation ambiguity", () => {
@@ -55,16 +61,22 @@ describe("hashPayload", () => {
     expect(hashPayload(a)).not.toBe(hashPayload(b));
     expect(hashPayload(a)).not.toBe(hashPayload(none));
   });
+
+  it("hashes values with toJSON as they serialise, so different dates differ", () => {
+    expect(hashPayload({ at: new Date(0) })).not.toBe(hashPayload({ at: new Date(1) }));
+    expect(hashPayload({ at: new Date(0) })).toBe(hashPayload({ at: new Date(0).toISOString() }));
+  });
 });
 
 describe("resolveIntent", () => {
   it("returns the same key on retry and differs per actor", async () => {
     const store = new InMemoryIntentStore();
     const first = await resolveIntent(store, req());
-    const retry = await resolveIntent(store, req({ payload: { title: "a" } }));
-    expect(first.ok && retry.ok && first.idempotencyKey === retry.idempotencyKey).toBe(true);
+    expect(first.ok).toBe(true);
+    expect(await resolveIntent(store, req({ payload: { title: "a" } }))).toEqual(first);
     const other = await resolveIntent(store, req({ actorId: "actor-2" }));
-    expect(other.ok && first.ok && other.idempotencyKey !== first.idempotencyKey).toBe(true);
+    expect(other.ok).toBe(true);
+    expect(other).not.toEqual(first);
   });
 
   it("rejects a different payload or method with 409", async () => {
