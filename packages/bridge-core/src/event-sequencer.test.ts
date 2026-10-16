@@ -41,6 +41,38 @@ describe("EventSequencer", () => {
     const s = new EventSequencer(session);
     s.accept(frame(1));
     expect(s.accept(frame(2, {}, 1001))).toEqual({ kind: "duplicate" });
+    expect(s.accept(frame(3)).kind).toBe("deliver");
+  });
+
+  it("advances each subscription when an eventId is shared", () => {
+    const s = new EventSequencer(session);
+    s.accept(frame(1));
+    expect(s.accept(frame(1, { subscriptionId: uuid(9) }))).toEqual({ kind: "duplicate" });
+    expect(s.accept(frame(2, { subscriptionId: uuid(9) })).kind).toBe("deliver");
+  });
+
+  it("detects a gap even when the eventId was already delivered", () => {
+    const s = new EventSequencer(session);
+    s.accept(frame(1));
+    expect(s.accept(frame(3, {}, 1001))).toEqual({ kind: "gap", expected: 2, received: 3 });
+    expect(s.accept(frame(2))).toEqual({ kind: "gap", expected: 2, received: 2 });
+    s.resync(sub, 3);
+    expect(s.accept(frame(3, {}, 1001))).toEqual({ kind: "duplicate" });
+    expect(s.accept(frame(4)).kind).toBe("deliver");
+  });
+
+  it("keeps returning gap for known eventIds until resync", () => {
+    const s = new EventSequencer(session);
+    s.accept(frame(1));
+    s.accept(frame(3));
+    expect(s.accept(frame(2, {}, 1001))).toEqual({ kind: "gap", expected: 2, received: 2 });
+  });
+
+  it("does not advance the sequence when an old frame is repeated", () => {
+    const s = new EventSequencer(session);
+    s.accept(frame(1));
+    expect(s.accept(frame(1))).toEqual({ kind: "duplicate" });
+    expect(s.accept(frame(2)).kind).toBe("deliver");
   });
 
   it("reports a gap and blocks until resync", () => {

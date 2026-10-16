@@ -36,21 +36,22 @@ export class EventSequencer {
 
     const { subscriptionId, sequence } = frame;
     const eventId = frame.event.eventId;
-    if (this.seen.has(eventId)) {
-      this.touch(eventId);
-      return { kind: "duplicate" };
-    }
-
     const expected = this.expected.get(subscriptionId) ?? 1;
     if (this.awaitingResync.has(subscriptionId)) return { kind: "gap", expected, received: sequence };
-    if (sequence < expected) return { kind: "duplicate" };
+    if (sequence < expected) {
+      if (this.seen.has(eventId)) this.touch(eventId);
+      return { kind: "duplicate" };
+    }
     if (sequence > expected) {
       this.awaitingResync.add(subscriptionId);
       return { kind: "gap", expected, received: sequence };
     }
 
+    // A duplicate event still consumes its position in this subscription's stream.
     this.expected.set(subscriptionId, sequence + 1);
+    const duplicate = this.seen.has(eventId);
     this.touch(eventId);
+    if (duplicate) return { kind: "duplicate" };
     return { kind: "deliver", event: frame };
   }
 
