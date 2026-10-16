@@ -25,6 +25,11 @@ describe("buildCsp", () => {
     expect(prod).not.toMatch(/\bwss?:/);
   });
 
+  it("allows inline styles only in development", () => {
+    expect(directive(prod, "style-src")).toBe("style-src 'self'");
+    expect(directive(buildCsp({ mode: "development" }), "style-src")).toContain("'unsafe-inline'");
+  });
+
   it("ignores devServerOrigin in production", () => {
     expect(buildCsp({ mode: "production", devServerOrigin: "http://localhost:5173" })).toBe(prod);
   });
