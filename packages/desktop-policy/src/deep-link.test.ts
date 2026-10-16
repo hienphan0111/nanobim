@@ -13,6 +13,13 @@ describe("parseDeepLink", () => {
     });
   });
 
+  it("accepts any case and normalizes IDs to lowercase", () => {
+    expect(parseDeepLink(`MACH-BIM://Projects/${P.toUpperCase()}/ISSUES/${I.toUpperCase()}`)).toEqual({
+      ok: true,
+      target: { kind: "issue", projectId: P, issueId: I },
+    });
+  });
+
   it.each([
     `mach-bim://projects/${P}?token=abc`,
     `mach-bim://projects/${P}#x`,
