@@ -1,0 +1,195 @@
+import { describe, expect, it, vi } from "vitest";
+import { validate } from "@mach-bim/contracts";
+import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+import { RELEASE_PHASES } from "./capabilities.js";
+import type { CapabilityPolicy } from "./capabilities.js";
+import { createDispatcher } from "./dispatch.js";
+import type { BridgeHandler } from "./dispatch.js";
+import type { FrameContext } from "./envelope.js";
+import { InMemoryIntentStore } from "./idempotency.js";
+import type { IntentStore } from "./idempotency.js";
+import { InFlightTracker } from "./limits.js";
+import type { DeadlineClock } from "./limits.js";
+
+const SESSION = "00000000-0000-4000-8000-000000000101";
+const ID = "00000000-0000-4000-8000-0000000000aa";
+const ctx: FrameContext = {
+  expectedSessionId: SESSION,
+  sender: { webContentsId: 3, frameId: 1, isMainFrame: true, origin: "app://mach-bim" },
+  boundWebContentsId: 3,
+  boundFrameId: 1,
+};
+const policy = (over: Partial<CapabilityPolicy> = {}): CapabilityPolicy => ({
+  enabledPhases: new Set(RELEASE_PHASES),
+  authState: "SIGNED_IN",
+  userCapabilities: new Set(),
+  ...over,
+});
+const issue = {
+  id: ID,
+  projectId: ID,
+  revision: 1,
+  status: "OPEN",
+  title: "Issue fixture",
+  assigneeId: ID,
+  source: { kind: "MODEL", snapshotId: ID, bindingId: ID },
+  createdAt: "2026-10-14T10:00:00Z",
+};
+const getIssue = (over: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    bridgeVersion: 1,
+    requestId: "00000000-0000-4000-8000-000000000102",
+    rendererSessionId: SESSION,
+    method: "shared.getIssue",
+    timeoutMs: 1000,
+    payload: { path: { projectId: ID, issueId: ID } },
+    ...over,
+  });
+const transition = (over: Record<string, unknown> = {}, body: Record<string, unknown> = {}) =>
+  getIssue({
+    method: "shared.transitionIssue",
+    intentId: "00000000-0000-4000-8000-0000000000bb",
+    payload: {
+      path: { projectId: ID, issueId: ID },
+      header: { "If-Match": '"1"' },
+      body: { action: "START", note: "n", evidenceRevisionIds: [], ...body },
+    },
+    ...over,
+  });
+const ok: BridgeHandler = async () => ({ statusCode: 200, result: issue });
+
+function setup(opts: { handlers?: Partial<Record<BridgeMethod, BridgeHandler>>; policy?: CapabilityPolicy; store?: IntentStore; max?: number; clock?: DeadlineClock } = {}) {
+  const store = opts.store ?? new InMemoryIntentStore();
+  const inFlight = new InFlightTracker(opts.max);
+  const claim = vi.spyOn(store, "claim");
+  const dispatcher = createDispatcher({
+    policy: opts.policy ?? policy(),
+    intentStore: store,
+    inFlight,
+    clock: opts.clock ?? { setTimeout: () => 0, clearTimeout: () => undefined },
+    actorId: "actor-1",
+    handlers: opts.handlers ?? {},
+  });
+  return { dispatcher, inFlight, claim };
+}
+
+describe("dispatch", () => {
+  it("routes a valid read to its handler and returns a desktop-result frame", async () => {
+    const handler = vi.fn(ok);
+    const { dispatcher } = setup({ handlers: { "shared.getIssue": handler } });
+    const res = await dispatcher.dispatch(getIssue(), ctx);
+    expect(handler).toHaveBeenCalledOnce();
+    expect(res).toMatchObject({ ok: true, statusCode: 200 });
+    expect(validate("desktop-result", res)).toEqual({ ok: true });
+  });
+
+  it("returns null only for dropped frames", async () => {
+    const { dispatcher } = setup();
+    expect(await dispatcher.dispatch("garbage", ctx)).toBeNull();
+  });
+
+  it("maps frame rejections to error frames without calling handlers", async () => {
+    const handler = vi.fn(ok);
+    const { dispatcher } = setup({ handlers: { "shared.getIssue": handler } });
+    const res = await dispatcher.dispatch(getIssue({ rendererSessionId: "00000000-0000-4000-8000-000000000999" }), ctx);
+    expect(res).toMatchObject({ ok: false, statusCode: 403, rendererSessionId: SESSION, error: { code: "IPC_SESSION_MISMATCH" } });
+    expect(validate("desktop-result", res)).toEqual({ ok: true });
+    const big = await dispatcher.dispatch("x".repeat(2_000_000), ctx);
+    expect(big).toMatchObject({ ok: false, statusCode: 413 });
+    expect(validate("desktop-result", big)).toEqual({ ok: true });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("answers CAPABILITY_NOT_ENABLED for disabled methods and missing handlers, writing nothing", async () => {
+    const handler = vi.fn(ok);
+    const disabled = setup({
+      handlers: { "shared.transitionIssue": handler },
+      policy: policy({ disabledMethods: new Set<BridgeMethod>(["shared.transitionIssue"]) }),
+    });
+    expect(await disabled.dispatcher.dispatch(transition(), ctx)).toMatchObject({ statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    const missing = setup({ handlers: {} });
+    expect(await missing.dispatcher.dispatch(transition(), ctx)).toMatchObject({ statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    expect(handler).not.toHaveBeenCalled();
+    expect(disabled.claim).not.toHaveBeenCalled();
+    expect(missing.claim).not.toHaveBeenCalled();
+  });
+
+  it("rejects a mutation without intentId", async () => {
+    const handler = vi.fn(ok);
+    const { dispatcher, claim } = setup({ handlers: { "shared.transitionIssue": handler } });
+    const res = await dispatcher.dispatch(transition({ intentId: undefined }), ctx);
+    expect(res).toMatchObject({ ok: false, statusCode: 400, error: { code: "VALIDATION_FAILED" } });
+    expect(handler).not.toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it("does not persist an intent for an invalid payload", async () => {
+    const handler = vi.fn(ok);
+    const { dispatcher, claim } = setup({ handlers: { "shared.transitionIssue": handler } });
+    const res = await dispatcher.dispatch(transition({}, { action: "NOPE" }), ctx);
+    expect(res).toMatchObject({ ok: false, statusCode: 400, error: { code: "VALIDATION_FAILED" } });
+    expect(handler).not.toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it("passes the same Idempotency-Key for a repeated intent and conflicts on a different payload", async () => {
+    const handler = vi.fn(ok);
+    const { dispatcher } = setup({ handlers: { "shared.transitionIssue": handler } });
+    await dispatcher.dispatch(transition(), ctx);
+    await dispatcher.dispatch(transition({ requestId: "00000000-0000-4000-8000-000000000103" }), ctx);
+    const keys = handler.mock.calls.map(([c]) => (c.payload.header as Record<string, string>)["Idempotency-Key"]);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+
+    const res = await dispatcher.dispatch(
+      transition({ requestId: "00000000-0000-4000-8000-000000000104" }, { note: "changed" }),
+      ctx,
+    );
+    expect(res).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+    expect(validate("desktop-result", res)).toEqual({ ok: true });
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers 429 on capacity overflow without calling the handler or writing the store", async () => {
+    let finish: () => void = () => undefined;
+    const slow: BridgeHandler = () => new Promise((r) => (finish = () => r({ statusCode: 200, result: issue })));
+    const handler = vi.fn(slow);
+    const { dispatcher, claim } = setup({ handlers: { "shared.transitionIssue": handler }, max: 1 });
+    const first = dispatcher.dispatch(transition(), ctx);
+    await vi.waitFor(() => expect(handler).toHaveBeenCalled());
+    const res = await dispatcher.dispatch(transition({ requestId: "00000000-0000-4000-8000-000000000105", intentId: "00000000-0000-4000-8000-0000000000cc" }), ctx);
+    expect(res).toMatchObject({ ok: false, statusCode: 429, error: { code: "IPC_LIMIT_EXCEEDED", retryable: true } });
+    expect(handler).toHaveBeenCalledOnce();
+    expect(claim).toHaveBeenCalledOnce();
+    finish();
+    await first;
+  });
+
+  it("times out a slow handler and releases the slot", async () => {
+    let fire: () => void = () => undefined;
+    const clock: DeadlineClock = {
+      setTimeout: (fn) => ((fire = fn), 1),
+      clearTimeout: () => undefined,
+    };
+    const never: BridgeHandler = () => new Promise(() => undefined);
+    const { dispatcher, inFlight } = setup({ handlers: { "shared.getIssue": never }, clock });
+    const pending = dispatcher.dispatch(getIssue(), ctx);
+    await vi.waitFor(() => expect(inFlight.inFlightCount(SESSION)).toBe(1));
+    fire();
+    const res = await pending;
+    expect(res).toMatchObject({ ok: false, statusCode: 504, error: { code: "DEADLINE_EXCEEDED" } });
+    expect(validate("desktop-result", res)).toEqual({ ok: true });
+    expect(inFlight.inFlightCount(SESSION)).toBe(0);
+  });
+
+  it("maps thrown handler errors to INTERNAL without leaking the message", async () => {
+    const boom: BridgeHandler = async () => {
+      throw new Error("secret db password");
+    };
+    const { dispatcher, inFlight } = setup({ handlers: { "shared.getIssue": boom } });
+    const res = await dispatcher.dispatch(getIssue(), ctx);
+    expect(res).toMatchObject({ ok: false, statusCode: 500, error: { code: "INTERNAL" } });
+    expect(JSON.stringify(res)).not.toContain("secret");
+    expect(inFlight.inFlightCount(SESSION)).toBe(0);
+  });
+});
