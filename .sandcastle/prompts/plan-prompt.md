@@ -31,7 +31,9 @@ Build a dependency graph. Issue B is **blocked by** issue A when:
 
 An issue is **unblocked** when it has no blocking dependency on another *open* issue. Progress comments on an issue mean a previous attempt was interrupted; such an issue is still eligible.
 
-Select up to {{MAX_SELECT}} unblocked issues, ordered by value and lowest risk first. Prefer issues that unblock the most other work. If every remaining issue is blocked, select the single best candidate (fewest/weakest dependencies) so the factory can make progress.
+Select up to {{MAX_SELECT}} unblocked issues, ordered by value and lowest risk first. Prefer issues that unblock the most other work.
+
+An already-attempted issue that is still open failed in this run, so every issue depending on it stays blocked: never select those, and list them under `blocked`. Only when every remaining issue is blocked solely by other *unattempted* open issues (for example a dependency cycle), select the single best candidate (fewest/weakest dependencies) so the factory can make progress. Otherwise selecting nothing is correct.
 
 # OUTPUT (mandatory)
 

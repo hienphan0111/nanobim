@@ -6,6 +6,10 @@ You are the reviewer of an automated software factory. Review branch `{{BRANCH}}
 
 ## Issue
 
+!`gh issue view {{TASK_ID}}`
+
+### Comments
+
 !`gh issue view {{TASK_ID}} --comments`
 
 ## Branch diff

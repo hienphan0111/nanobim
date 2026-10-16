@@ -2,7 +2,7 @@
 
 Implement issue #{{TASK_ID}}: {{ISSUE_TITLE}}
 
-Read the full issue with `gh issue view {{TASK_ID}} --comments`. If it references a PRD file or other issues, read those for context, but implement **only** this issue.
+Read the full issue: `gh issue view {{TASK_ID}}` prints the body, `gh issue view {{TASK_ID}} --comments` the comments (outside a terminal it omits the body). If it references a PRD file or other issues, read those for context, but implement **only** this issue.
 
 You are on branch `{{BRANCH}}`; it branches from `{{BASE_BRANCH}}`. Commit your work here.
 
