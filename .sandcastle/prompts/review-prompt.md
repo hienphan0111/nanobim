@@ -18,7 +18,7 @@ You are the reviewer of an automated software factory. Review branch `{{BRANCH}}
 
 ## Project standards
 
-@.sandcastle/CODING_STANDARDS.md
+!`cat .sandcastle/CODING_STANDARDS.md`
 
 # REVIEW CHECKLIST
 
