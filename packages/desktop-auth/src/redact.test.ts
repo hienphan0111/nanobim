@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createPkce } from "./pkce.js";
 import { redactAuthSecrets } from "./redact.js";
 
 describe("redactAuthSecrets", () => {
@@ -19,6 +20,16 @@ describe("redactAuthSecrets", () => {
       code_verifier: "[REDACTED]",
       client_secret: "[REDACTED]",
     });
+  });
+
+  it("redacts the verifier returned by createPkce, including nested PKCE objects", () => {
+    const pkce = createPkce();
+    const result = redactAuthSecrets({ attempts: [pkce] });
+    expect(result).toEqual({
+      attempts: [{ verifier: "[REDACTED]", challenge: pkce.challenge, method: "S256" }],
+    });
+    expect(JSON.stringify(result)).not.toContain(pkce.verifier);
+    expect(pkce.verifier).not.toBe("[REDACTED]");
   });
 
   it("does not mutate the input", () => {

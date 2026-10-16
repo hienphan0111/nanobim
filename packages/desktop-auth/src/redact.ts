@@ -1,5 +1,6 @@
 const SECRET_KEYS = new Set([
   "code_verifier",
+  "verifier", // createPkce uses this name before token exchange.
   "access_token",
   "refresh_token",
   "id_token",
@@ -9,15 +10,11 @@ const SECRET_KEYS = new Set([
 
 export const REDACTED = "[REDACTED]";
 
-export function redactAuthSecrets<T>(value: T): T {
-  return redact(value) as T;
-}
-
-function redact(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redact);
+export function redactAuthSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactAuthSecrets);
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [k, SECRET_KEYS.has(k) ? REDACTED : redact(v)]),
+      Object.entries(value).map(([k, v]) => [k, SECRET_KEYS.has(k) ? REDACTED : redactAuthSecrets(v)]),
     );
   }
   return value;
