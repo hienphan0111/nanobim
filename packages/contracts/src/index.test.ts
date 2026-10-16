@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CONTRACTS_DIR, getValidator, listSchemaNames, validate } from "./index.js";
 
 const examplesDir = join(CONTRACTS_DIR, "examples");
@@ -11,9 +11,15 @@ const pairs = readdirSync(examplesDir)
   .filter((n) => schemaNames.has(n));
 
 describe("contracts", () => {
-  it("compiles every schema", () => {
-    expect(schemaNames.size).toBeGreaterThan(0);
-    for (const name of schemaNames) expect(() => getValidator(name)).not.toThrow();
+  it("compiles every schema without strict-mode warnings", () => {
+    const warn = vi.spyOn(console, "warn");
+    try {
+      expect(schemaNames.size).toBeGreaterThan(0);
+      for (const name of schemaNames) expect(() => getValidator(name)).not.toThrow();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("finds example/schema pairs", () => {

@@ -22,8 +22,10 @@ export const SCHEMAS_DIR = join(CONTRACTS_DIR, "schemas");
 let ajv: Ajv2020 | undefined;
 
 function createAjv(): Ajv2020 {
-  // Strict mode stays on: all PRD schemas compile without relaxations.
-  const instance = new Ajv2020({ allErrors: true });
+  // PRD schemas (e.g. config-publish and finding) use scalar type arrays.
+  // Allow those unions while keeping every other strict check enabled;
+  // this changes schema compilation policy, not accepted payload types.
+  const instance = new Ajv2020({ strict: true, allowUnionTypes: true, allErrors: true });
   addFormats(instance);
   const files = readdirSync(SCHEMAS_DIR).filter((f) => f.endsWith(".json"));
   for (const file of files) {
