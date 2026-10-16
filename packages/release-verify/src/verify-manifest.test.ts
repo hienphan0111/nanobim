@@ -1,18 +1,23 @@
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { verifyManifest } from "./index.js";
 
-const EXAMPLE = JSON.parse(
-  readFileSync(new URL("../../../docs/prd/contracts/examples/desktop-release-manifest.json", import.meta.url), "utf8"),
-) as Record<string, any>; // eslint-disable-line -- test-only mutation of fixture JSON
+import EXAMPLE from "../../../docs/prd/contracts/examples/desktop-release-manifest.json";
+
+type FixtureManifest = typeof EXAMPLE;
+
+function artifact(m: FixtureManifest, role: string): FixtureManifest["artifacts"][number] {
+  const found = m.artifacts.find((a) => a.role === role);
+  if (!found) throw new Error(`Fixture is missing ${role}`);
+  return found;
+}
 
 const HOST = "updates.example.test";
 const KEY_ID = "release-2026";
 const pair = generateKeyPairSync("ed25519");
 const other = generateKeyPairSync("ed25519");
 
-function manifest(edit: (m: Record<string, any>) => void = () => {}): Record<string, any> {
+function manifest(edit: (m: FixtureManifest) => void = () => {}): FixtureManifest {
   const m = structuredClone(EXAMPLE);
   m.signatureKeyId = KEY_ID;
   for (const a of m.artifacts) a.downloadUrl = `https://${HOST}/releases/${a.role.toLowerCase()}`;
@@ -29,7 +34,7 @@ function run(m: Record<string, unknown>, signer: KeyObject = pair.privateKey, pi
 describe("verifyManifest", () => {
   it("verifies a correctly signed manifest", () => {
     const r = run(manifest());
-    expect(r.ok).toBe(true);
+    expect(r).toEqual({ ok: true, manifest: manifest() });
   });
 
   it("accepts a PEM pinned key", () => {
@@ -65,19 +70,43 @@ describe("verifyManifest", () => {
   });
 
   it("rejects a signed manifest that fails the schema", () => {
-    expect(run(manifest((m) => delete m.channel))).toMatchObject({ code: "SCHEMA_INVALID" });
+    const { channel, ...missingChannel } = manifest();
+    expect(channel).toBe("DEV");
+    expect(run(missingChannel)).toMatchObject({ code: "SCHEMA_INVALID" });
   });
 
-  it("rejects duplicate DESKTOP role", () => {
-    expect(run(manifest((m) => m.artifacts.push({ ...m.artifacts[0] })))).toMatchObject({ code: "ROLE_NOT_UNIQUE" });
+  it("checks the signature before schema or domain validation", () => {
+    expect(run({ ...manifest(), channel: "UNKNOWN" }, other.privateKey)).toMatchObject({ code: "SIGNATURE_INVALID" });
+    expect(run(manifest((m) => (m.dbCompatibility.minimumSchema = 3)), other.privateKey)).toMatchObject({ code: "SIGNATURE_INVALID" });
+  });
+
+  it("rejects malformed pinned PEM keys without throwing", () => {
+    expect(run(manifest(), pair.privateKey, { [KEY_ID]: "not a PEM key" })).toMatchObject({ code: "SIGNATURE_INVALID" });
+  });
+
+  it("rejects a valid signature made with a non-Ed25519 pinned key", () => {
+    const ec = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    expect(run(manifest(), ec.privateKey, { [KEY_ID]: ec.publicKey })).toMatchObject({ code: "SIGNATURE_INVALID" });
+  });
+
+  it.each(["DESKTOP", "AGENT"])("rejects duplicate %s role", (role) => {
+    expect(run(manifest((m) => m.artifacts.push({ ...artifact(m, role) })))).toMatchObject({ code: "ROLE_NOT_UNIQUE" });
+  });
+
+  it.each(["DESKTOP", "AGENT"])("rejects missing %s role even with enough artifacts", (role) => {
+    expect(run(manifest((m) => {
+      const a = artifact(m, role);
+      a.role = "ADDIN";
+      a.revitMajor = 2026;
+    }))).toMatchObject({ code: "ROLE_NOT_UNIQUE" });
   });
 
   it("rejects duplicate ADDIN revitMajor", () => {
-    expect(run(manifest((m) => m.artifacts.push({ ...m.artifacts[2] })))).toMatchObject({ code: "ADDIN_REVIT_MAJOR_DUPLICATE" });
+    expect(run(manifest((m) => m.artifacts.push({ ...artifact(m, "ADDIN") })))).toMatchObject({ code: "ADDIN_REVIT_MAJOR_DUPLICATE" });
   });
 
   it("allows ADDINs for different revitMajor", () => {
-    expect(run(manifest((m) => m.artifacts.push({ ...m.artifacts[2], revitMajor: 2026 }))).ok).toBe(true);
+    expect(run(manifest((m) => m.artifacts.push({ ...artifact(m, "ADDIN"), revitMajor: 2026 }))).ok).toBe(true);
   });
 
   it("rejects min > max schema", () => {
@@ -85,14 +114,14 @@ describe("verifyManifest", () => {
   });
 
   it("rejects http URLs", () => {
-    expect(run(manifest((m) => (m.artifacts[0].downloadUrl = `http://${HOST}/x`)))).toMatchObject({ code: "URL_NOT_HTTPS" });
+    expect(run(manifest((m) => (artifact(m, "DESKTOP").downloadUrl = `http://${HOST}/x`)))).toMatchObject({ code: "URL_NOT_HTTPS" });
     expect(run(manifest((m) => (m.detachedSignatureUrl = `http://${HOST}/x`)))).toMatchObject({ code: "URL_NOT_HTTPS" });
   });
 
   it("rejects untrusted hosts, including lookalikes and userinfo tricks", () => {
-    expect(run(manifest((m) => (m.artifacts[1].downloadUrl = "https://evil.test/x")))).toMatchObject({ code: "URL_HOST_UNTRUSTED" });
+    expect(run(manifest((m) => (artifact(m, "AGENT").downloadUrl = "https://evil.test/x")))).toMatchObject({ code: "URL_HOST_UNTRUSTED" });
     expect(run(manifest((m) => (m.detachedSignatureUrl = `https://${HOST}.evil.test/x`)))).toMatchObject({ code: "URL_HOST_UNTRUSTED" });
-    expect(run(manifest((m) => (m.artifacts[1].downloadUrl = `https://${HOST}@evil.test/x`)))).toMatchObject({ code: "URL_NOT_HTTPS" });
-    expect(run(manifest((m) => (m.artifacts[1].downloadUrl = `https://evil.test@${HOST}/x`)))).toMatchObject({ code: "URL_NOT_HTTPS" });
+    expect(run(manifest((m) => (artifact(m, "AGENT").downloadUrl = `https://${HOST}@evil.test/x`)))).toMatchObject({ code: "URL_NOT_HTTPS" });
+    expect(run(manifest((m) => (artifact(m, "AGENT").downloadUrl = `https://evil.test@${HOST}/x`)))).toMatchObject({ code: "URL_NOT_HTTPS" });
   });
 });

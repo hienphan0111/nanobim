@@ -1,33 +1,10 @@
 import { createPublicKey, verify, type KeyObject } from "node:crypto";
 import { validate } from "@mach-bim/contracts";
 
-export interface ReleaseArtifact {
-  role: "DESKTOP" | "AGENT" | "ADDIN";
-  version: string;
-  runtime: string;
-  runtimeVersion: string;
-  sha256: string;
-  downloadUrl: string;
-  expectedPublisher: string;
-  revitMajor: number | null;
-}
+import type { DesktopReleaseManifest } from "./generated/release-manifest.js";
 
-export interface ReleaseManifest {
-  manifestVersion: 1;
-  releaseId: string;
-  channel: "DEV" | "PILOT" | "STABLE";
-  issuedAt: string;
-  bridgeVersion: 1;
-  revitWireVersion: "2.1";
-  electronVersion: string;
-  chromiumVersion: string;
-  nodeVersion: string;
-  agentChannelVersion: 1;
-  dbCompatibility: { minimumSchema: number; maximumSchema: number; rollbackSafe: boolean };
-  artifacts: ReleaseArtifact[];
-  signatureKeyId: string;
-  detachedSignatureUrl: string;
-}
+export type ReleaseManifest = DesktopReleaseManifest;
+export type ReleaseArtifact = ReleaseManifest["artifacts"][number];
 
 export type VerifyFailureCode =
   | "MANIFEST_MALFORMED"
