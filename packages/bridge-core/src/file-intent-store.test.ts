@@ -77,6 +77,15 @@ describe("FileIntentStore", () => {
     expect(() => new FileIntentStore(path)).toThrow(IntentStoreCorruptError);
   });
 
+  it("keeps the file path out of error messages", async () => {
+    const path = join(dir, "a.json");
+    open(path);
+    expect(() => new FileIntentStore(path)).toThrow(expect.objectContaining({ path }));
+    expect(() => new FileIntentStore(path)).not.toThrow(dir);
+    await writeFile(join(dir, "b.json"), "{not json");
+    expect(() => new FileIntentStore(join(dir, "b.json"))).not.toThrow(dir);
+  });
+
   it("prunes only entries older than the threshold", async () => {
     const path = join(dir, "a.json");
     let t = 1000;
@@ -98,12 +107,14 @@ describe("FileIntentStore", () => {
         ...[1, 2, 3].map((i) => store.claim("same", rec(i))),
         ...[4, 5].map((i) => store.claim(`own${i}`, rec(i))),
       ]);
-      expect(results.filter((r) => r.claimed)).toHaveLength(3);
+      const sameWinners = [1, 2, 3].filter((_, idx) => results[idx]?.claimed);
+      expect(sameWinners).toHaveLength(1);
+      expect(results.slice(3).every((r) => r.claimed)).toBe(true);
       await store.close();
       const reopened = open(join(dir, `c${trial}.json`));
       expect(await reopened.get("own4")).toEqual(rec(4));
       expect(await reopened.get("own5")).toEqual(rec(5));
-      expect(await reopened.get("same")).toBeDefined();
+      expect(await reopened.get("same")).toEqual(rec(sameWinners[0]!));
     }
   });
 

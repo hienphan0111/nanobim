@@ -1,11 +1,12 @@
 import { closeSync, existsSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
-import { rename, unlink, writeFile } from "node:fs/promises";
+import { open, rename, unlink } from "node:fs/promises";
 import type { ClaimResult, IntentRecord, IntentStore } from "./idempotency.js";
 
 export class IntentStoreCorruptError extends Error {
   readonly code = "INTENT_STORE_CORRUPT";
+  // The path stays off the message so logging the error cannot leak it (SEC-10).
   constructor(readonly path: string, reason: string) {
-    super(`Intent store file is corrupt (${path}): ${reason}`);
+    super(`Intent store file is corrupt: ${reason}`);
     this.name = "IntentStoreCorruptError";
   }
 }
@@ -13,7 +14,7 @@ export class IntentStoreCorruptError extends Error {
 export class IntentStoreLockedError extends Error {
   readonly code = "INTENT_STORE_LOCKED";
   constructor(readonly path: string) {
-    super(`Intent store is already open: ${path}`);
+    super("Intent store is already open by another instance");
     this.name = "IntentStoreLockedError";
   }
 }
@@ -173,7 +174,14 @@ export class FileIntentStore implements IntentStore {
   private async persist(next: Map<string, StoredEntry>): Promise<void> {
     const tmp = `${this.path}.${process.pid}.${this.tmpCounter++}.tmp`;
     try {
-      await writeFile(tmp, JSON.stringify([...next]), "utf8");
+      // Flush before rename so an acknowledged claim survives an OS crash, not just a process crash.
+      const handle = await open(tmp, "w");
+      try {
+        await handle.writeFile(JSON.stringify([...next]), "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       await rename(tmp, this.path);
     } catch (err) {
       await unlink(tmp).catch(() => undefined);
