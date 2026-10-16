@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { generateBridgeRegistry, REGISTRY_FILE } from "../scripts/generate-bridge-registry.js";
 import { BRIDGE_REGISTRY, isBridgeMethod } from "./generated/bridge-registry.js";
 import type { BridgeCommandPayload, BridgeResult } from "./generated/bridge-registry.js";
@@ -32,6 +32,23 @@ describe("bridge registry", () => {
     const result: BridgeResult<"links.openExternal"> = { opened: true };
     expect(payload.url).toBe("https://example.com");
     expect(result.opened).toBe(true);
+  });
+
+  it("preserves open object fields as dictionaries of unknown values", () => {
+    expectTypeOf<BridgeCommandPayload<"drafts.save">["content"]>()
+      .toEqualTypeOf<Record<string, unknown>>();
+    expectTypeOf<BridgeResult<"drafts.get">["content"]>()
+      .toEqualTypeOf<Record<string, unknown>>();
+    expectTypeOf<NonNullable<BridgeResult<"shared.getJob">["error"]>["details"]>()
+      .toEqualTypeOf<Record<string, unknown> | undefined>();
+  });
+
+  it("rejects primitives and extra properties in empty command payloads", () => {
+    type EmptyPayload = BridgeCommandPayload<"desktop.bootstrap" | "auth.signIn" | "auth.signOut">;
+    expectTypeOf<{}>().toMatchTypeOf<EmptyPayload>();
+    expectTypeOf<number>().not.toMatchTypeOf<EmptyPayload>();
+    expectTypeOf<string>().not.toMatchTypeOf<EmptyPayload>();
+    expectTypeOf<{ unexpected: boolean }>().not.toMatchTypeOf<EmptyPayload>();
   });
 
   it("matches the committed generated file (no drift from desktop-bridge.json)", async () => {
