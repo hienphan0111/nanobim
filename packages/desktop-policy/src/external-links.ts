@@ -47,5 +47,8 @@ export function checkExternalLink(url: string, options: ExternalLinkOptions): Ex
     }
   }
 
+  // Normalization percent-encodes non-ASCII characters, so the returned URL can outgrow the input.
+  if (parsed.href.length > MAX_URL_LENGTH) return deny(`url exceeds ${MAX_URL_LENGTH} characters`);
+
   return { ok: true, url: parsed.href };
 }

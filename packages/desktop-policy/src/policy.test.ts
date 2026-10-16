@@ -60,6 +60,12 @@ describe("checkExternalLink", () => {
     expect(checkExternalLink("https://a.com/" + "a".repeat(2000), gesture).ok).toBe(true);
   });
 
+  it("rejects URLs whose normalized form exceeds 2048 chars", () => {
+    const expands = "https://a.com/" + "é".repeat(1000);
+    expect(expands.length).toBeLessThanOrEqual(2048);
+    expect(checkExternalLink(expands, gesture).ok).toBe(false);
+  });
+
   it("accepts https and mailto", () => {
     expect(checkExternalLink("https://docs.example.com/a", gesture)).toEqual({
       ok: true,
@@ -80,12 +86,18 @@ describe("checkExternalLink", () => {
 
 describe("decideWindowOpen", () => {
   it("always denies, exposing allowed external links", () => {
-    expect(decideWindowOpen("https://docs.example.com/a")).toEqual({
+    expect(decideWindowOpen("https://docs.example.com/a", gesture)).toEqual({
       action: "deny",
       openExternal: "https://docs.example.com/a",
     });
-    expect(decideWindowOpen("javascript:alert(1)")).toEqual({ action: "deny" });
-    expect(decideWindowOpen("app://mach-bim/x")).toEqual({ action: "deny" });
-    expect(decideWindowOpen("https://evil.com", ["docs.example.com"])).toEqual({ action: "deny" });
+    expect(decideWindowOpen("javascript:alert(1)", gesture)).toEqual({ action: "deny" });
+    expect(decideWindowOpen("app://mach-bim/x", gesture)).toEqual({ action: "deny" });
+    expect(
+      decideWindowOpen("https://evil.com", { userGesture: true, allowedHosts: ["docs.example.com"] }),
+    ).toEqual({ action: "deny" });
+  });
+
+  it("does not expose an external link for a script-driven open", () => {
+    expect(decideWindowOpen("https://docs.example.com/a", { userGesture: false })).toEqual({ action: "deny" });
   });
 });
