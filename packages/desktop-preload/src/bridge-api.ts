@@ -1,4 +1,6 @@
 import { BRIDGE_REGISTRY } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+import type { ErrorFrame, SuccessFrame } from "@mach-bim/bridge-core";
+import { preloadMessages } from "./messages.js";
 import type {
   BridgeCommandPayload,
   BridgeMethod,
@@ -37,12 +39,17 @@ type MethodsOf<G extends string> = Extract<BridgeMethod, `${G}.${string}`>;
 type GroupOf<M extends string> = M extends `${infer G}.${string}` ? G : never;
 type NameOf<M extends string, G extends string> = M extends `${G}.${infer N}` ? N : never;
 
+/** Preserve the wire envelope so callers can distinguish success from failure. */
+export type BridgeResponse<M extends BridgeMethod> =
+  | (Omit<SuccessFrame, "method" | "result"> & { method: M; result: BridgeResult<M> })
+  | ErrorFrame;
+
 export type BridgeApi = {
   readonly [G in GroupOf<BridgeMethod>]: {
     readonly [M in MethodsOf<G> as NameOf<M, G>]: (
       payload: RendererPayload<BridgeCommandPayload<M>>,
       options?: BridgeCallOptions,
-    ) => Promise<BridgeResult<M>>;
+    ) => Promise<BridgeResponse<M>>;
   };
 };
 
@@ -69,7 +76,7 @@ export function createBridgeApi(transport: BridgeTransport, opts: BridgeApiOptio
     const name = method.slice(dot + 1);
     const call = async (payload: unknown, options: BridgeCallOptions = {}): Promise<unknown> => {
       if (entry.mutation && !options.intentId) {
-        throw new Error(`${method} is a mutation and requires an intentId`);
+        throw new Error(preloadMessages.intentIdRequired);
       }
       const envelope = {
         bridgeVersion: BRIDGE_VERSION,

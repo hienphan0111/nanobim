@@ -8,6 +8,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@mach-bim/bridge-core": "*",
     "@mach-bim/contracts": "*"
   }
 }

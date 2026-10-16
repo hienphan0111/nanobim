@@ -4,5 +4,6 @@ export type {
   BridgeApiOptions,
   BridgeCallOptions,
   BridgeTransport,
+  BridgeResponse,
   RendererPayload,
 } from "./bridge-api.js";
