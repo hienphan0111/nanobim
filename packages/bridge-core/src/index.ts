@@ -10,3 +10,4 @@ export * from "./dispatch.js";
 export * from "./session-registry.js";
 export * from "./backend-request.js";
 export * from "./bootstrap.js";
+export * from "./file-handles.js";
