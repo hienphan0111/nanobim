@@ -63,8 +63,12 @@ export class FileHandleRegistry {
 
   register(input: FileHandleRegistration): FileHandleInfo {
     const ttlMs = input.ttlMs ?? DEFAULT_FILE_HANDLE_TTL_MS;
-    const handleId = this.newId();
     const expiresAt = this.now() + ttlMs;
+    // Non-finite deadlines can bypass both lookup expiry and sweeping.
+    if (!Number.isFinite(ttlMs) || !Number.isFinite(expiresAt)) {
+      throw new RangeError("File handle TTL and expiry must be finite");
+    }
+    const handleId = this.newId();
     this.entries.set(handleId, {
       absolutePath: input.absolutePath,
       rendererSessionId: input.rendererSessionId,

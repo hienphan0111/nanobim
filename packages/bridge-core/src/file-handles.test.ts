@@ -53,6 +53,38 @@ describe("FileHandleRegistry", () => {
     expect(codeOf(() => registry.resolve(handleId, "s1"))).toBe("HANDLE_EXPIRED");
   });
 
+  it.each([NaN, Infinity, -Infinity])("rejects non-finite TTL %s before registering a handle", (ttlMs) => {
+    const { registry, register } = setup();
+    expect(() => register("s1", { ttlMs })).toThrow(RangeError);
+    expect(codeOf(() => registry.resolve("handle-1", "s1"))).toBe("HANDLE_UNKNOWN");
+  });
+
+  it("rejects an overflowing expiry before registering a handle", () => {
+    const registry = new FileHandleRegistry(() => Number.MAX_VALUE, () => "overflow");
+    expect(() =>
+      registry.register({
+        absolutePath: "/secret/dir/plan.pdf",
+        filename: "plan.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 42,
+        rendererSessionId: "s1",
+        ttlMs: Number.MAX_VALUE,
+      }),
+    ).toThrow(RangeError);
+    expect(codeOf(() => registry.resolve("overflow", "s1"))).toBe("HANDLE_UNKNOWN");
+  });
+
+  it("rejects upload resolution when a bound handle expires", () => {
+    const { registry, register, advance } = setup();
+    const { handleId } = register("s1", { ttlMs: 100 });
+    const scope = { projectId: "p1", revisionId: "r1" };
+    registry.bindGrant(handleId, scope);
+    advance(99);
+    expect(registry.resolveForUpload(handleId, "s1", scope)).toBe("/secret/dir/plan.pdf");
+    advance(1);
+    expect(codeOf(() => registry.resolveForUpload(handleId, "s1", scope))).toBe("HANDLE_EXPIRED");
+  });
+
   it("rejects unknown handles and other sessions", () => {
     const { registry, register } = setup();
     const { handleId } = register("s1");
