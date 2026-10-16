@@ -47,7 +47,7 @@ export async function verifyArtifact(
 }
 
 interface Semver {
-  core: [number, number, number];
+  core: [bigint, bigint, bigint];
   pre: string[];
 }
 
@@ -56,12 +56,19 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.
 function parseSemver(version: string): Semver | undefined {
   const m = SEMVER.exec(version);
   if (!m) return undefined;
-  return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split(".") : [] };
+  const [, major, minor, patch, prerelease] = m;
+  if (major === undefined || minor === undefined || patch === undefined) return undefined;
+  const pre = prerelease ? prerelease.split(".") : [];
+  if (pre.some((identifier) => /^0\d+$/.test(identifier))) return undefined;
+  // Semver numeric identifiers can exceed Number's exact integer range.
+  return { core: [BigInt(major), BigInt(minor), BigInt(patch)], pre };
 }
 
 function comparePre(a: string[], b: string[]): number {
   // A release outranks any of its prereleases.
-  if (a.length === 0 || b.length === 0) return a.length === b.length ? 0 : a.length === 0 ? 1 : -1;
+  if (a.length === 0 && b.length === 0) return 0;
+  if (a.length === 0) return 1;
+  if (b.length === 0) return -1;
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const x = a[i];
     const y = b[i];
@@ -70,7 +77,9 @@ function comparePre(a: string[], b: string[]): number {
     const xn = /^\d+$/.test(x);
     const yn = /^\d+$/.test(y);
     if (xn && yn) {
-      if (Number(x) !== Number(y)) return Number(x) < Number(y) ? -1 : 1;
+      const xValue = BigInt(x);
+      const yValue = BigInt(y);
+      if (xValue !== yValue) return xValue < yValue ? -1 : 1;
     } else if (xn !== yn) {
       return xn ? -1 : 1;
     } else if (x !== y) {
@@ -81,9 +90,9 @@ function comparePre(a: string[], b: string[]): number {
 }
 
 function compareSemver(a: Semver, b: Semver): number {
-  for (let i = 0; i < 3; i++) {
-    const x = a.core[i] as number;
-    const y = b.core[i] as number;
+  for (const i of [0, 1, 2] as const) {
+    const x = a.core[i];
+    const y = b.core[i];
     if (x !== y) return x < y ? -1 : 1;
   }
   return comparePre(a.pre, b.pre);

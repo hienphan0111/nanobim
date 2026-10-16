@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { checkUpgrade, hashStream, verifyArtifact } from "./index.js";
@@ -17,7 +17,7 @@ const installed = { desktopVersion: "1.4.0", bridgeVersion: 1, dbSchema: 4 };
 
 describe("hashStream", () => {
   it("matches crypto.createHash for a multi-chunk stream", async () => {
-    const chunks = [randomBytes(70_000), randomBytes(1), randomBytes(12_345)];
+    const chunks = [Buffer.alloc(70_000, 0x12), Buffer.from([0xff]), Buffer.alloc(12_345, 0xab)];
     const expected = createHash("sha256").update(Buffer.concat(chunks)).digest("hex");
     expect(await hashStream(Readable.from(chunks))).toBe(expected);
   });
@@ -76,6 +76,25 @@ describe("checkUpgrade", () => {
 
   it("returns upToDate for equal versions", () => {
     expect(checkUpgrade({ installed, manifest: manifest("1.4.0") })).toEqual({ ok: true, upToDate: true });
+  });
+
+  it.each([
+    ["9007199254740993.0.0", "9007199254740992.0.0"],
+    ["1.9007199254740993.0", "1.9007199254740992.0"],
+    ["1.4.9007199254740993", "1.4.9007199254740992"],
+    ["1.4.0-9007199254740993", "1.4.0-9007199254740992"],
+  ])("rejects a downgrade from %s to %s without rounding", (current, next) => {
+    expect(checkUpgrade({ installed: { ...installed, desktopVersion: current }, manifest: manifest(next) })).toMatchObject({ code: "DOWNGRADE_REJECTED" });
+    expect(checkUpgrade({ installed: { ...installed, desktopVersion: next }, manifest: manifest(current) })).toEqual({ ok: true, upToDate: false });
+  });
+
+  it.each(["1.4.0-01", "1.4.0-rc.01", "1.4.0\n"])("rejects malformed semver %j on either side", (version) => {
+    expect(checkUpgrade({ installed, manifest: manifest(version) })).toMatchObject({ code: "VERSION_INVALID" });
+    expect(checkUpgrade({ installed: { ...installed, desktopVersion: version }, manifest: manifest() })).toMatchObject({ code: "VERSION_INVALID" });
+  });
+
+  it("ignores build metadata and accepts leading zeroes in nonnumeric identifiers", () => {
+    expect(checkUpgrade({ installed: { ...installed, desktopVersion: "1.4.0-01a+001" }, manifest: manifest("1.4.0-01a+002") })).toEqual({ ok: true, upToDate: true });
   });
 
   it("rejects a bridge version mismatch", () => {
