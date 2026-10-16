@@ -5,11 +5,9 @@ export const BRIDGE_LIMITS = {
   maxFrameBytes: 1_048_576,
 } as const;
 
-export interface LimitError {
-  ok: false;
-  code: "IPC_LIMIT_EXCEEDED" | "IPC_DUPLICATE_REQUEST";
-  statusCode: 429 | 409;
-}
+export type LimitError =
+  | { ok: false; code: "IPC_LIMIT_EXCEEDED"; statusCode: 429 }
+  | { ok: false; code: "IPC_DUPLICATE_REQUEST"; statusCode: 409 };
 
 export interface AcquireOk {
   ok: true;
@@ -22,12 +20,14 @@ export type AcquireResult = AcquireOk | LimitError;
 export class InFlightTracker {
   private readonly windows = new Map<string, Map<string, symbol>>();
 
+  constructor(private readonly maxInFlight: number = BRIDGE_LIMITS.maxInFlightPerWindow) {}
+
   tryAcquire(windowId: string, requestId: string): AcquireResult {
     let active = this.windows.get(windowId);
     if (active?.has(requestId)) {
       return { ok: false, code: "IPC_DUPLICATE_REQUEST", statusCode: 409 };
     }
-    if ((active?.size ?? 0) >= BRIDGE_LIMITS.maxInFlightPerWindow) {
+    if ((active?.size ?? 0) >= this.maxInFlight) {
       return { ok: false, code: "IPC_LIMIT_EXCEEDED", statusCode: 429 };
     }
     if (!active) {

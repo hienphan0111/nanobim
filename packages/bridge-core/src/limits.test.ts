@@ -29,6 +29,12 @@ describe("InFlightTracker", () => {
     expect(t.tryAcquire("w2", "extra").ok).toBe(true);
   });
 
+  it("enforces a configured cap instead of the default", () => {
+    const t = new InFlightTracker(2);
+    fill(t, "w1", 2);
+    expect(t.tryAcquire("w1", "extra")).toEqual({ ok: false, code: "IPC_LIMIT_EXCEEDED", statusCode: 429 });
+  });
+
   it("allows acquire after release; double release is harmless", () => {
     const t = new InFlightTracker();
     const releases = fill(t, "w1", 32);
