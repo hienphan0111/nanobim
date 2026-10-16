@@ -1,0 +1,17 @@
+{
+  "name": "@mach-bim/agent-channel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "typecheck": "npm run generate && tsc -p tsconfig.json",
+    "generate": "node scripts/generate-types.mjs"
+  },
+  "dependencies": {
+    "@mach-bim/contracts": "*"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "16.0.0"
+  }
+}
