@@ -1,0 +1,14 @@
+{
+  "name": "@mach-bim/desktop-preload",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@mach-bim/bridge-core": "*",
+    "@mach-bim/contracts": "*"
+  }
+}
