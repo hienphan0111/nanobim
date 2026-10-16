@@ -23,15 +23,31 @@ export interface FactoryContext {
 export const usesCodex = (cfg: FactoryConfig): boolean =>
   Object.values(cfg.providers).includes("codex");
 
-export const makeProvider = (cfg: FactoryConfig) =>
-  docker({
-    ...(cfg.sandbox.imageName ? { imageName: cfg.sandbox.imageName } : {}),
+type Mount = { hostPath: string; sandboxPath: string };
+
+export const makeProvider = (cfg: FactoryConfig, extraMounts: Mount[] = []) => {
+  const mounts: Mount[] = [
     // Codex authenticates from a file rather than an env token, so the sandbox
     // gets its own CODEX_HOME. Writable: Codex refreshes the OAuth token there.
-    ...(usesCodex(cfg)
-      ? { mounts: [{ hostPath: cfg.sandbox.codexHome, sandboxPath: "~/.codex" }] }
-      : {}),
+    ...(usesCodex(cfg) ? [{ hostPath: cfg.sandbox.codexHome, sandboxPath: "~/.codex" }] : []),
+    ...extraMounts,
+  ];
+  return docker({
+    ...(cfg.sandbox.imageName ? { imageName: cfg.sandbox.imageName } : {}),
+    ...(mounts.length > 0 ? { mounts } : {}),
   });
+};
+
+/**
+ * Mount for agents that run against the host checkout (the merger): their
+ * in-container `npm install` lands in a separate directory instead of
+ * replacing the host's node_modules with Linux-only links.
+ */
+export const hostSafeNodeModules = (): Mount[] => {
+  const hostPath = join(process.cwd(), ".sandcastle", "merger-node_modules");
+  mkdirSync(hostPath, { recursive: true });
+  return [{ hostPath, sandboxPath: "/home/agent/workspace/node_modules" }];
+};
 
 export const makeHooks = (cfg: FactoryConfig): SandboxHooks | undefined =>
   cfg.sandbox.setup.length === 0

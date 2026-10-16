@@ -230,7 +230,7 @@ Sửa trực tiếp `.sandcastle/factory.config.mts`, hoặc đặt biến môi 
 | `FACTORY_RELEASE` / `FACTORY_RELEASE_BUMP` | `false` / `patch` | Bước release và kiểu bump (`none`, `patch`, `minor`) |
 | `FACTORY_IMAGE` | `sandcastle:<tên thư mục>` | Tên image Docker |
 | `FACTORY_SETUP` | `npm install` | Lệnh chạy trong sandbox mới, ngăn cách `;;` |
-| `FACTORY_COPY_TO_WORKTREE` | `node_modules` | Thư mục host copy vào worktree để khỏi cài lại từ đầu |
+| `FACTORY_COPY_TO_WORKTREE` | `node_modules` (Windows: rỗng) | Thư mục host copy vào worktree để khỏi cài lại từ đầu. Đặt rỗng để tắt |
 | `FACTORY_BRANCH_PREFIX` | `factory/issue-` | Tiền tố branch |
 | `FACTORY_INTAKE_MAX_ISSUES` | 15 | Số issue tối đa intake tạo từ một PRD |
 
@@ -293,6 +293,7 @@ FACTORY_COPY_TO_WORKTREE=.venv
 | Merge thất bại | Conflict phức tạp hoặc gate đỏ sau merge | Kiểm tra branch hiện tại (`git status`), merge tay các branch còn lại |
 | Worktree "đang dở" chặn chạy lại | Thay đổi chưa commit từ lần trước | `git -C .sandcastle/worktrees/<tên> status`, commit hoặc xoá worktree |
 | Chạy trên Windows chậm khi tạo sandbox | Copy `node_modules` vào worktree | Đặt `FACTORY_COPY_TO_WORKTREE=` rỗng và để `npm install` trong sandbox dùng cache |
+| `node_modules` trên host hỏng sau khi merge (`tsx is not recognized`) | Bản cũ để merger chạy `npm install` của Linux thẳng vào host | Đã sửa: merger, planner, intake và release dùng `.sandcastle/merger-node_modules`. Nếu vẫn gặp thì chạy `npm ci` |
 
 ---
 

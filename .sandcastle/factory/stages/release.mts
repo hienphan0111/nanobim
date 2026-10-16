@@ -7,6 +7,7 @@ import {
   gatesList,
   loggingFor,
   makeHooks,
+  hostSafeNodeModules,
   makeProvider,
   promptPath,
   type FactoryContext,
@@ -29,7 +30,7 @@ export async function runRelease(
   try {
     const result = await run({
       name: "release",
-      sandbox: makeProvider(cfg),
+      sandbox: makeProvider(cfg, hostSafeNodeModules()),
       agent: agentFor(cfg, "release"),
       maxIterations: 1,
       hooks: makeHooks(cfg),

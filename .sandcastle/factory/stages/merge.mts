@@ -5,6 +5,7 @@ import {
   agentFor,
   describeError,
   gatesList,
+  hostSafeNodeModules,
   loggingFor,
   makeHooks,
   makeProvider,
@@ -29,7 +30,7 @@ export async function runMerge(
   try {
     const result = await run({
       name: "merger",
-      sandbox: makeProvider(cfg),
+      sandbox: makeProvider(cfg, hostSafeNodeModules()),
       agent: agentFor(cfg, "merger"),
       maxIterations: 1,
       hooks: makeHooks(cfg),

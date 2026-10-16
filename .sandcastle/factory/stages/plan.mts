@@ -6,6 +6,7 @@ import {
   agentFor,
   describeError,
   loggingFor,
+  hostSafeNodeModules,
   makeProvider,
   promptPath,
   type FactoryContext,
@@ -51,7 +52,7 @@ export async function runPlan(
   try {
     const result = await run({
       name: "planner",
-      sandbox: makeProvider(cfg),
+      sandbox: makeProvider(cfg, hostSafeNodeModules()),
       agent: agentFor(cfg, "planner"),
       maxIterations: 1,
       promptFile: promptPath(cfg, "plan-prompt.md"),

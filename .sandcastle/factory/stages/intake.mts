@@ -8,6 +8,7 @@ import {
   agentFor,
   describeError,
   loggingFor,
+  hostSafeNodeModules,
   makeProvider,
   promptPath,
   type FactoryContext,
@@ -52,7 +53,7 @@ export async function runIntake(ctx: FactoryContext, prdPath: string): Promise<b
   try {
     const result = await run({
       name: "intake",
-      sandbox: makeProvider(cfg),
+      sandbox: makeProvider(cfg, hostSafeNodeModules()),
       agent: agentFor(cfg, "intake"),
       maxIterations: 1,
       promptFile: promptPath(cfg, "intake-prompt.md"),

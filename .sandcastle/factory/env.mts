@@ -48,7 +48,8 @@ export const envBool = (key: string, fallback: boolean): boolean => {
 /** List values are separated by `;;` so individual entries may contain spaces. */
 export const envList = (key: string, fallback: string[]): string[] => {
   const raw = process.env[key];
-  if (raw === undefined || raw.trim() === "") return fallback;
+  // Set but empty means an explicitly empty list, e.g. `FACTORY_COPY_TO_WORKTREE=`.
+  if (raw === undefined) return fallback;
   return raw
     .split(";;")
     .map((s) => s.trim())

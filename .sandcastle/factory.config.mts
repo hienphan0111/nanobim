@@ -72,7 +72,12 @@ export function loadConfig(): FactoryConfig {
       imageName: process.env.FACTORY_IMAGE?.trim() || undefined,
       setup: envList("FACTORY_SETUP", ["npm install"]),
       setupTimeoutMs: envInt("FACTORY_SETUP_TIMEOUT_MS", 300_000),
-      copyToWorktree: envList("FACTORY_COPY_TO_WORKTREE", ["node_modules"]),
+      // Not on Windows: its node_modules (junctions, .cmd shims, win32 binaries)
+      // fails to copy and is useless in the Linux sandbox; setup reinstalls anyway.
+      copyToWorktree: envList(
+        "FACTORY_COPY_TO_WORKTREE",
+        process.platform === "win32" ? [] : ["node_modules"],
+      ),
       // Seed it once from your ChatGPT login — see `npm run factory:doctor`.
       codexHome: envOr("FACTORY_CODEX_HOME", ".sandcastle/codex-home"),
     },

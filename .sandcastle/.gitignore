@@ -4,3 +4,4 @@ logs/
 worktrees/
 reports/
 patches/
+merger-node_modules/
