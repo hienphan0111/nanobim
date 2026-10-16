@@ -42,12 +42,19 @@ describe("isMethodEnabled", () => {
     expect(isMethodEnabled(m, policy({ disabledMethods: new Set([m]) })).ok).toBe(false);
   });
 
-  it("permits only the three bootstrap methods when not signed in", () => {
-    const p = policy({
-      authState: "SIGNED_OUT",
-      enabledPhases: new Set(["P1", "P2", "P3", "P4", "P5"]),
-    });
-    expect(computeEnabledMethods(p)).toEqual(["auth.signIn", "desktop.bootstrap", "links.openExternal"]);
+  it.each(["SIGNED_OUT", "AUTHENTICATING", "EXPIRED"] as const)(
+    "permits only the three bootstrap methods when %s",
+    (authState) => {
+      const p = policy({ authState, enabledPhases: new Set(["P1", "P2", "P3", "P4", "P5"]) });
+      expect(computeEnabledMethods(p)).toEqual(["auth.signIn", "desktop.bootstrap", "links.openExternal"]);
+      expect(isMethodEnabled("auth.signOut", p).ok).toBe(false);
+    },
+  );
+
+  it.each(["shared.unknown", "__proto__", "toString"])("denies the unregistered method %s", (name) => {
+    const all = policy({ enabledPhases: new Set(["P1", "P2", "P3", "P4", "P5"]) });
+    // Simulates an unchecked method name arriving over IPC.
+    expect(isMethodEnabled(name as BridgeMethod, all)).toMatchObject({ ok: false, code: "CAPABILITY_NOT_ENABLED" });
   });
 
   it("requires the user capability when one is mapped", () => {
@@ -65,14 +72,13 @@ describe("computeEnabledMethods", () => {
     expect(out.length).toBeGreaterThan(0);
     const frame = {
       bridgeVersion: 1,
+      specVersion: "2.2",
       rendererSessionId: "11111111-1111-4111-8111-111111111111",
       authState: "SIGNED_IN",
       userId: null,
       agentState: "READY",
       enabledMethods: out,
     };
-    const res = validate("desktop-bootstrap", frame);
-    const enabledErrors = res.ok ? [] : res.errors.filter((e) => e.path.includes("enabledMethods"));
-    expect(enabledErrors).toEqual([]);
+    expect(validate("desktop-bootstrap", frame)).toEqual({ ok: true });
   });
 });

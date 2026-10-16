@@ -1,7 +1,8 @@
 import { BRIDGE_REGISTRY } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 
-export type ReleasePhase = "P1" | "P2" | "P3" | "P4" | "P5";
+export const RELEASE_PHASES = ["P1", "P2", "P3", "P4", "P5"] as const;
+export type ReleasePhase = (typeof RELEASE_PHASES)[number];
 export type AuthState = "SIGNED_OUT" | "AUTHENTICATING" | "SIGNED_IN" | "EXPIRED";
 
 export const MAX_ENABLED_METHODS = 256;
@@ -29,6 +30,10 @@ export type MethodEnablement =
 
 const DENIED: MethodEnablement = { ok: false, code: "CAPABILITY_NOT_ENABLED", statusCode: 403 };
 
+function isReleasePhase(phase: string): phase is ReleasePhase {
+  return RELEASE_PHASES.some((p) => p === phase);
+}
+
 /**
  * A method is enabled only when all hold: its registry phase is enabled, it is in
  * `enabledMethods` (when given), it is not in `disabledMethods`, the auth-state rule
@@ -36,9 +41,10 @@ const DENIED: MethodEnablement = { ok: false, code: "CAPABILITY_NOT_ENABLED", st
  * authorization: backend and agent re-check.
  */
 export function isMethodEnabled(method: BridgeMethod, policy: CapabilityPolicy): MethodEnablement {
-  const entry = BRIDGE_REGISTRY[method];
-  if (!entry) return DENIED;
-  if (!(policy.enabledPhases as Set<string>).has(entry.phase)) return DENIED;
+  // Callers may pass an unchecked string from IPC; never resolve it through the prototype chain.
+  if (!Object.hasOwn(BRIDGE_REGISTRY, method)) return DENIED;
+  const { phase } = BRIDGE_REGISTRY[method];
+  if (!isReleasePhase(phase) || !policy.enabledPhases.has(phase)) return DENIED;
   if (policy.enabledMethods && !policy.enabledMethods.has(method)) return DENIED;
   if (policy.disabledMethods?.has(method)) return DENIED;
   if (policy.authState !== "SIGNED_IN" && !SIGNED_OUT_METHODS.has(method)) return DENIED;
