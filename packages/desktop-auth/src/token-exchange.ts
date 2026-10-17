@@ -1,16 +1,12 @@
-export type TokenErrorCode = "TOKEN_ENDPOINT_ERROR" | "INVALID_TOKEN_RESPONSE" | "ID_TOKEN_CLAIM_INVALID";
+import { authMessages } from "./messages.js";
 
-const tokenErrorMessages: Record<TokenErrorCode, string> = {
-  TOKEN_ENDPOINT_ERROR: "Token endpoint request failed",
-  INVALID_TOKEN_RESPONSE: "Token endpoint returned an invalid response",
-  ID_TOKEN_CLAIM_INVALID: "ID token claims are invalid",
-};
+export type TokenErrorCode = "TOKEN_ENDPOINT_ERROR" | "INVALID_TOKEN_RESPONSE" | "ID_TOKEN_CLAIM_INVALID";
 
 // Messages are fixed text: they must never embed codes, verifiers or tokens.
 export class TokenExchangeError extends Error {
   readonly code: TokenErrorCode;
-  constructor(code: TokenErrorCode, detail?: string) {
-    super(detail === undefined ? tokenErrorMessages[code] : `${tokenErrorMessages[code]}: ${detail}`);
+  constructor(code: TokenErrorCode) {
+    super(authMessages[code]);
     this.name = "TokenExchangeError";
     this.code = code;
   }
@@ -36,10 +32,10 @@ export function buildTokenRequest(params: TokenRequestParams): TokenRequest {
   try {
     endpoint = new URL(params.tokenEndpoint);
   } catch {
-    throw new Error("tokenEndpoint is not a valid URL");
+    throw new TokenExchangeError("TOKEN_ENDPOINT_ERROR");
   }
   if (endpoint.protocol !== "https:") {
-    throw new Error("tokenEndpoint must use https:");
+    throw new TokenExchangeError("TOKEN_ENDPOINT_ERROR");
   }
   const body = new URLSearchParams({
     grant_type: "authorization_code",
@@ -72,7 +68,7 @@ export interface TokenResponse {
 
 export type TokenFetch = (
   url: string,
-  init: { method: "POST"; headers: Record<string, string>; body: string },
+  init: { method: "POST"; headers: Record<string, string>; body: string; redirect: "error" },
 ) => Promise<TokenResponse>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -91,13 +87,14 @@ export async function exchangeCode(
   let res: TokenResponse;
   let text: string;
   try {
-    res = await fetchFn(req.url, { method: req.method, headers: req.headers, body: req.body });
+    // A redirect must never forward the authorization code and verifier to another endpoint.
+    res = await fetchFn(req.url, { method: req.method, headers: req.headers, body: req.body, redirect: "error" });
     text = await res.text();
   } catch {
     throw new TokenExchangeError("TOKEN_ENDPOINT_ERROR");
   }
   if (!res.ok) {
-    throw new TokenExchangeError("TOKEN_ENDPOINT_ERROR", `status ${res.status}`);
+    throw new TokenExchangeError("TOKEN_ENDPOINT_ERROR");
   }
 
   let json: unknown;
@@ -122,12 +119,15 @@ export async function exchangeCode(
     throw new TokenExchangeError("INVALID_TOKEN_RESPONSE");
   }
 
+  const expiresAt = now() + expires_in * 1000;
+  if (!Number.isFinite(expiresAt)) throw new TokenExchangeError("INVALID_TOKEN_RESPONSE");
+
   return {
     accessToken: access_token,
     ...(refresh_token === undefined ? {} : { refreshToken: refresh_token }),
     idToken: id_token,
     tokenType: "Bearer",
-    expiresAt: now() + expires_in * 1000,
+    expiresAt,
   };
 }
 
@@ -150,21 +150,21 @@ export interface IdTokenClaims {
   [claim: string]: unknown;
 }
 
-function invalid(detail: string): TokenExchangeError {
-  return new TokenExchangeError("ID_TOKEN_CLAIM_INVALID", detail);
+function invalid(): TokenExchangeError {
+  return new TokenExchangeError("ID_TOKEN_CLAIM_INVALID");
 }
 
 function decodePayload(idToken: string): Record<string, unknown> {
   const parts = idToken.split(".");
   if (parts.length !== 3 || parts[1] === "" || !/^[A-Za-z0-9_-]+$/.test(parts[1] ?? "")) {
-    throw invalid("malformed token");
+    throw invalid();
   }
   try {
     const parsed: unknown = JSON.parse(Buffer.from(parts[1] ?? "", "base64url").toString("utf8"));
     if (!isRecord(parsed)) throw new Error();
     return parsed;
   } catch {
-    throw invalid("malformed payload");
+    throw invalid();
   }
 }
 
@@ -174,17 +174,20 @@ export function checkIdTokenClaims(idToken: string, expected: IdTokenExpectation
   const skewSec = expected.skewSec ?? 60;
   const nowSec = expected.now / 1000;
 
-  if (claims.iss !== expected.issuer) throw invalid("iss mismatch");
-  const aud = claims.aud;
-  const audOk = typeof aud === "string" ? aud === expected.clientId : Array.isArray(aud) && aud.includes(expected.clientId);
-  if (!audOk) throw invalid("aud mismatch");
-  if (claims.nonce !== expected.nonce) throw invalid("nonce mismatch");
+  if (!Number.isFinite(nowSec) || !Number.isFinite(skewSec) || skewSec < 0) throw invalid();
 
-  const { exp, iat } = claims;
-  if (typeof exp !== "number" || !Number.isFinite(exp)) throw invalid("exp missing");
-  if (typeof iat !== "number" || !Number.isFinite(iat)) throw invalid("iat missing");
-  if (exp + skewSec <= nowSec) throw invalid("token expired");
-  if (iat - skewSec > nowSec) throw invalid("iat in the future");
+  const { iss, aud, nonce, exp, iat, sub } = claims;
+  if (typeof iss !== "string" || iss !== expected.issuer) throw invalid();
+  if (typeof aud !== "string" && !(Array.isArray(aud) && aud.every((value: unknown) => typeof value === "string"))) {
+    throw invalid();
+  }
+  if (typeof aud === "string" ? aud !== expected.clientId : !aud.includes(expected.clientId)) throw invalid();
+  if (typeof nonce !== "string" || nonce !== expected.nonce) throw invalid();
+  if (sub !== undefined && typeof sub !== "string") throw invalid();
+  if (typeof exp !== "number" || !Number.isFinite(exp)) throw invalid();
+  if (typeof iat !== "number" || !Number.isFinite(iat)) throw invalid();
+  if (exp + skewSec <= nowSec) throw invalid();
+  if (iat - skewSec > nowSec) throw invalid();
 
-  return claims as IdTokenClaims;
+  return { ...claims, iss, aud, nonce, exp, iat, ...(sub === undefined ? {} : { sub }) };
 }

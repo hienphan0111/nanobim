@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { authMessages } from "./messages.js";
 import {
   buildTokenRequest,
   checkIdTokenClaims,
@@ -24,9 +25,9 @@ const reply = (status: number, body: string): TokenFetch => async () => ({
 });
 
 const goodBody = {
-  access_token: "at",
-  refresh_token: "rt",
-  id_token: "a.b.c",
+  access_token: "access-token-SECRET",
+  refresh_token: "refresh-token-SECRET",
+  id_token: "id-token-SECRET",
   expires_in: 3600,
   token_type: "bearer",
 };
@@ -46,8 +47,9 @@ describe("buildTokenRequest", () => {
   });
 
   it("rejects an http or invalid token endpoint", () => {
-    expect(() => buildTokenRequest({ ...params, tokenEndpoint: "http://idp.example.com/token" })).toThrow();
-    expect(() => buildTokenRequest({ ...params, tokenEndpoint: "nope" })).toThrow();
+    for (const tokenEndpoint of ["http://idp.example.com/token", "nope"]) {
+      expect(() => buildTokenRequest({ ...params, tokenEndpoint })).toThrow(TokenExchangeError);
+    }
   });
 });
 
@@ -57,12 +59,27 @@ describe("exchangeCode", () => {
   it("returns a typed TokenSet with expiresAt from the injected clock", async () => {
     const set = await exchangeCode(req, reply(200, JSON.stringify(goodBody)), () => 1_000);
     expect(set).toEqual({
-      accessToken: "at",
-      refreshToken: "rt",
-      idToken: "a.b.c",
+      accessToken: goodBody.access_token,
+      refreshToken: goodBody.refresh_token,
+      idToken: goodBody.id_token,
       tokenType: "Bearer",
       expiresAt: 1_000 + 3_600_000,
     });
+  });
+
+  it("forwards the request with redirects disabled to protect the code and verifier", async () => {
+    const fetchFn: TokenFetch = async (url, init) => {
+      expect(url).toBe(req.url);
+      expect(init).toEqual({ method: req.method, headers: req.headers, body: req.body, redirect: "error" });
+      return reply(200, JSON.stringify(goodBody))(url, init);
+    };
+    await exchangeCode(req, fetchFn, () => 0);
+  });
+
+  it("uses the shared default-locale error catalog", () => {
+    for (const code of ["TOKEN_ENDPOINT_ERROR", "INVALID_TOKEN_RESPONSE", "ID_TOKEN_CLAIM_INVALID"] as const) {
+      expect(new TokenExchangeError(code).message).toBe(authMessages[code]);
+    }
   });
 
   it("allows a missing refresh_token", async () => {
@@ -72,7 +89,7 @@ describe("exchangeCode", () => {
   });
 
   it.each([
-    ["non-2xx", reply(400, JSON.stringify({ error: "invalid_grant", detail: SECRET_CODE })), "TOKEN_ENDPOINT_ERROR"],
+    ["non-2xx", reply(400, JSON.stringify({ ...goodBody, detail: SECRET_CODE })), "TOKEN_ENDPOINT_ERROR"],
     [
       "network failure",
       async () => {
@@ -84,13 +101,14 @@ describe("exchangeCode", () => {
     ["non-bearer", reply(200, JSON.stringify({ ...goodBody, token_type: "mac" })), "INVALID_TOKEN_RESPONSE"],
     ["missing id_token", reply(200, JSON.stringify({ ...goodBody, id_token: undefined })), "INVALID_TOKEN_RESPONSE"],
     ["bad expires_in", reply(200, JSON.stringify({ ...goodBody, expires_in: "soon" })), "INVALID_TOKEN_RESPONSE"],
+    ["overflowing expires_in", reply(200, JSON.stringify({ ...goodBody, expires_in: Number.MAX_VALUE })), "INVALID_TOKEN_RESPONSE"],
   ])("%s -> typed error without secrets", async (_n, fetchFn, code) => {
     const err = await exchangeCode(req, fetchFn, () => 0).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(TokenExchangeError);
     expect((err as TokenExchangeError).code).toBe(code);
     const text = `${(err as Error).message}\n${(err as Error).stack ?? ""}`;
-    for (const secret of [SECRET_CODE, SECRET_VERIFIER, "at", "rt"]) {
-      if (secret.length > 2) expect(text).not.toContain(secret);
+    for (const secret of [SECRET_CODE, SECRET_VERIFIER, goodBody.access_token, goodBody.refresh_token, goodBody.id_token]) {
+      expect(text).not.toContain(secret);
     }
   });
 });
@@ -119,12 +137,25 @@ describe("checkIdTokenClaims", () => {
     ["nonce", { nonce: "other" }],
     ["aud", { aud: "other" }],
     ["aud array", { aud: ["a", "b"] }],
+    ["mixed aud array", { aud: ["client", 123] }],
+    ["invalid sub type", { sub: 123 }],
     ["iss", { iss: "https://evil.example.com" }],
     ["expired", { exp: nowSec - 61 }],
     ["future iat", { iat: nowSec + 61 }],
     ["missing exp", { exp: undefined }],
+    ["missing iat", { iat: undefined }],
   ])("rejects bad %s", (_n, patch) => {
     expect(codeOf(() => checkIdTokenClaims(token({ ...claims, ...patch }), expected))).toBe("ID_TOKEN_CLAIM_INVALID");
+  });
+
+  it.each([
+    { now: NaN },
+    { now: Infinity },
+    { skewSec: NaN },
+    { skewSec: Infinity },
+    { skewSec: -1 },
+  ])("rejects invalid time expectations %j", (patch) => {
+    expect(codeOf(() => checkIdTokenClaims(token(claims), { ...expected, ...patch }))).toBe("ID_TOKEN_CLAIM_INVALID");
   });
 
   it("tolerates expiry within skew and honours custom skew", () => {
