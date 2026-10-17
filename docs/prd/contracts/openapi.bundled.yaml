@@ -3835,6 +3835,172 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/qto-export-request'
+  /projects/{projectId}/qto-runs/{runId}/rows:
+    get:
+      operationId: listQtoRows
+      summary: listQtoRows
+      x-phase: P3
+      description: 'Membership/capability checks at current resource boundary. Keyset-paged
+        QTO rows (limit 1-100) with server-side sort (allowlisted field + direction)
+        and filters (category, unit, completeness). Ordering is deterministic: the
+        sort field, then rowId as the final tie-breaker. The cursor is opaque and
+        bound to caller, project, run, snapshotToken, sort field, direction and filters;
+        changing sort, direction or any filter invalidates it. A cursor used with
+        a different binding, or a malformed cursor, returns 422 CURSOR_INVALID; restart
+        from the first page. MISSING and EXCLUDED rows return null rawQuantity/roundedQuantity,
+        never 0; when sorting by roundedQuantity, null values sort after every number
+        in both directions, then by rowId.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - rowId
+          - category
+          - quantityKind
+          - unit
+          - roundedQuantity
+          default: rowId
+      - name: direction
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - ASC
+          - DESC
+          default: ASC
+      - name: category
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
+      - name: unit
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - m
+          - m2
+          - m3
+          - ea
+      - name: completeness
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - COMPLETE
+          - PARTIAL
+          - UNRESOLVED
+      responses:
+        '200':
+          description: Success; keyset cursor bound to caller/project/run/snapshotToken/sort/direction/filters;
+            max 100 rows, ordering by sort field then rowId.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/qto-row-list'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: 'Invalid cursor (CURSOR_INVALID): malformed, or bound to a
+            different caller/project/run/snapshot/sort/direction/filter. Other validation
+            errors use the structured error.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+              examples:
+                cursorInvalid:
+                  summary: CURSOR_INVALID
+                  value:
+                    code: CURSOR_INVALID
+                    message: Cursor is malformed or does not match the request binding.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /settings/{scopeId}:
     patch:
       operationId: saveSettings
@@ -13527,6 +13693,196 @@ components:
       - scope
       - profileVersionId
       additionalProperties: false
+    qto-row-list:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/qto-row'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+        snapshotToken:
+          type: string
+          minLength: 1
+      required:
+      - items
+      - nextCursor
+      - snapshotToken
+      additionalProperties: false
+    qto-row:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        rowId:
+          type: string
+          format: uuid
+        runId:
+          type: string
+          format: uuid
+        category:
+          type: string
+          minLength: 1
+        quantityKind:
+          type: string
+          enum:
+          - LENGTH
+          - AREA
+          - VOLUME
+          - COUNT
+        quantityStatus:
+          type: string
+          enum:
+          - OK
+          - MISSING
+          - EXCLUDED
+          description: MISSING/EXCLUDED rows carry null quantities, never 0; unknown
+            stays unknown.
+        unit:
+          type: string
+          enum:
+          - m
+          - m2
+          - m3
+          - ea
+          description: Single unit shared by rawQuantity and roundedQuantity; units
+            are never mixed within a row.
+        rawQuantity:
+          type:
+          - number
+          - 'null'
+        roundedQuantity:
+          type:
+          - number
+          - 'null'
+        completeness:
+          type: string
+          enum:
+          - COMPLETE
+          - PARTIAL
+          - UNRESOLVED
+        excluded:
+          type: boolean
+        exclusionReason:
+          type: string
+        occurrenceRefs:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            properties:
+              hostDocumentId:
+                type: string
+                minLength: 1
+              linkInstancePath:
+                type: array
+                items:
+                  type: string
+                  minLength: 1
+                maxItems: 16
+                description: Link instance uniqueIds from the host down to the linked
+                  document; empty for host elements.
+              uniqueId:
+                type: string
+                minLength: 1
+            required:
+            - hostDocumentId
+            - linkInstancePath
+            - uniqueId
+            additionalProperties: false
+      required:
+      - rowId
+      - runId
+      - category
+      - quantityKind
+      - quantityStatus
+      - unit
+      - rawQuantity
+      - roundedQuantity
+      - completeness
+      - excluded
+      - occurrenceRefs
+      additionalProperties: false
+      allOf:
+      - if:
+          properties:
+            quantityStatus:
+              const: OK
+          required:
+          - quantityStatus
+        then:
+          properties:
+            rawQuantity:
+              type: number
+              minimum: 0
+            roundedQuantity:
+              type: number
+              minimum: 0
+        else:
+          properties:
+            rawQuantity:
+              type: 'null'
+            roundedQuantity:
+              type: 'null'
+      - if:
+          properties:
+            quantityStatus:
+              const: EXCLUDED
+          required:
+          - quantityStatus
+        then:
+          properties:
+            excluded:
+              const: true
+        else:
+          properties:
+            excluded:
+              const: false
+      - if:
+          properties:
+            quantityKind:
+              const: LENGTH
+          required:
+          - quantityKind
+        then:
+          properties:
+            unit:
+              const: m
+      - if:
+          properties:
+            quantityKind:
+              const: AREA
+          required:
+          - quantityKind
+        then:
+          properties:
+            unit:
+              const: m2
+      - if:
+          properties:
+            quantityKind:
+              const: VOLUME
+          required:
+          - quantityKind
+        then:
+          properties:
+            unit:
+              const: m3
+      - if:
+          properties:
+            quantityKind:
+              const: COUNT
+          required:
+          - quantityKind
+        then:
+          properties:
+            unit:
+              const: ea
     reference-create:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object

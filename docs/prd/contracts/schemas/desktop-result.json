@@ -1402,6 +1402,44 @@
           "format": "uuid"
         },
         "method": {
+          "const": "shared.listQtoRows"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "qto-row-list.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "const": "shared.saveSettings"
         },
         "ok": {
@@ -2715,6 +2753,7 @@
             "shared.listFamilies",
             "shared.startQto",
             "shared.exportQto",
+            "shared.listQtoRows",
             "shared.saveSettings",
             "shared.getSettings",
             "shared.testConnection",

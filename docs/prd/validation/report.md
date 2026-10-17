@@ -22,10 +22,10 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | wbs JSON CSV consistency | PASS |  |
 | test-cases JSON CSV consistency | PASS |  |
 | OpenAPI3.1 bundled validation | PASS | [] |
-| all52 P1-P3 APIs complete | PASS | [] |
-| catalog74 unique operations | PASS |  |
+| all53 P1-P3 APIs complete | PASS | [] |
+| catalog75 unique operations | PASS |  |
 | bundled refs internal only | PASS |  |
-| 93 Draft2020-12 schemas and92 examples | PASS | [] |
+| 95 Draft2020-12 schemas and94 examples | PASS | [] |
 | raw MCP refs resolve after unzip | PASS |  |
 | MCP bundle has no external schema refs | PASS | [] |
 | 14 malformed payloads rejected | PASS | [] |
@@ -33,7 +33,7 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | chapter19 requirement phases | PASS |  |
 | UI reference unchanged | PASS |  |
 | receipt/worksharing/version/geometry specified | PASS |  |
-| 67 unique bridge methods,59 API bindings,8 native | PASS |  |
+| 68 unique bridge methods,60 API bindings,8 native | PASS |  |
 | API to desktop bridge bijection | PASS |  |
 | bundled bridge refs resolved | PASS |  |
 | IPC request/result session-bound | PASS |  |
