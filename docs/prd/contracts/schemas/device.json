@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Device enrolled for the local agent (PRD 22, DEC2-20). Carries no credential material.",
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "userId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "EXPIRED",
+        "REVOKED"
+      ],
+      "description": "REVOKED is terminal: a revoked deviceId is never re-enrolled (re-enrollment mints a new UUID). EXPIRED requires re-enrollment, not another rotation."
+    },
+    "lastSeen": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "hostname": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "osBuild": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "agentBuildHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "deviceId",
+    "userId",
+    "tenantId",
+    "status",
+    "lastSeen",
+    "hostname",
+    "osBuild",
+    "agentBuildHash"
+  ],
+  "additionalProperties": false
+}

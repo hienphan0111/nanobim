@@ -1,0 +1,9 @@
+{
+  "deviceId": "00000000-0000-4000-8000-0000000000d1",
+  "hostname": "synthetic-host-01",
+  "osBuild": "synthetic-os-build",
+  "agentBuildHash": "0000000000000000000000000000000000000000000000000000000000000001",
+  "adapterLanes": [
+    "synthetic-lane"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Renderer-facing result of enrollDevice/rotateDeviceCredential: Device plus credential metadata only. Never contains the credential; main stores it in the vault (PRD 22:32).",
+  "properties": {
+    "device": {
+      "$ref": "device.json"
+    },
+    "credentialMetadata": {
+      "$ref": "device-credential-metadata.json"
+    }
+  },
+  "required": [
+    "device",
+    "credentialMetadata"
+  ],
+  "additionalProperties": false
+}

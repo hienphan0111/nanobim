@@ -4653,6 +4653,382 @@ paths:
             application/json:
               schema:
                 $ref: ./schemas/error.json
+  /devices:
+    post:
+      operationId: enrollDevice
+      summary: enrollDevice
+      x-phase: P1
+      description: 'Enroll the local agent device after the first OIDC sign-in (PRD
+        22:29-30). Returns the Device plus device credential metadata (audience mach-agent,
+        scope device:<deviceId>, capability model.read) and the opaque credential.
+        The credential is HTTP-only for the main process vault; the renderer-facing
+        bridge result carries metadata only. Decisions: logout keeps the enrollment
+        but the agent pauses sync until next login; a REVOKED deviceId is never re-enrolled
+        (re-enrollment mints a new UUID). Membership/capability checks at current
+        resource boundary; schema-valid is not authorization.'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '201':
+          description: Success; the device credential in the body is opaque and secret.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/device-credential.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/device-enroll-request.json
+    get:
+      operationId: listDevices
+      summary: listDevices
+      x-phase: P1
+      description: List devices for the MCP/Runtime settings page (PRD 22:34). Membership/capability
+        checks at current resource boundary; schema-valid is not authorization.
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - EXPIRED
+          - REVOKED
+      - name: userId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success. Keyset cursor bound to caller/filter; max 100 rows,
+            stable ordering.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/device-list.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+  /devices/{deviceId}/credential-rotations:
+    post:
+      operationId: rotateDeviceCredential
+      summary: rotateDeviceCredential
+      x-phase: P1
+      description: 'Exchange the current device credential for a new one (PRD 22:33);
+        same response shape as enrollDevice. Failure to rotate leaves the device EXPIRED.
+        Decision: EXPIRED requires re-enrollment (new enrollDevice), not another rotation.
+        Membership/capability checks at current resource boundary; schema-valid is
+        not authorization.'
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; the device credential in the body is opaque and secret.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/device-credential.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+  /devices/{deviceId}/revocations:
+    post:
+      operationId: revokeDevice
+      summary: revokeDevice
+      x-phase: P1
+      description: 'Set the device to REVOKED (PRD 22:34): backend rejects its credential,
+        main deletes the vault entry, the agent stops sync and keeps its encrypted
+        drafts. Revoking an already REVOKED device is idempotent. A REVOKED deviceId
+        is never re-enrolled. Membership/capability checks at current resource boundary;
+        schema-valid is not authorization.'
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; the device credential in the body is opaque and secret.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/device.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
 components:
   securitySchemes:
     bearerAuth:

@@ -34,7 +34,7 @@ Main giữ access token trong memory, refresh credential trong Windows credentia
 4. Thu hồi: logout chỉ revoke session, không hủy enrollment. `revokeDevice` (user với máy của mình, hoặc `org.admin`) đặt REVOKED: backend từ chối credential, main xóa vault entry, agent dừng sync và giữ draft mã hóa. `listDevices` phục vụ trang MCP/Runtime settings. Một user có nhiều device; một device thuộc một Windows SID.
 5. Backend kiểm cả device ACTIVE và membership còn hiệu lực tại mỗi request dùng `model.read` scope device. Fixture F-DESKTOP-IPC thêm ca: credential sai audience, device REVOKED, SID khác, token user bị dùng thay credential agent.
 
-Bốn operation trên chưa có trong operation-catalog (DESIGN_CATALOG_ONLY); task C của R2-DESKTOP-02 khóa schema trước implement P1.
+Bốn operation `enrollDevice`, `rotateDeviceCredential`, `revokeDevice`, `listDevices` đã khóa ở operation-catalog (SCHEMA_BASELINE, P1) cùng schema `device*`. Response HTTP (`device-credential.json`) chứa credential opaque và chỉ main nhận; kết quả bridge (`device-enrollment-result.json`) chỉ có Device và metadata credential. Quyết định: logout giữ enrollment nhưng agent tạm dừng sync đến lần đăng nhập kế tiếp; `deviceId` đã REVOKED không bao giờ enroll lại (enroll lại tạo UUID mới); EXPIRED cần enroll lại, không rotate tiếp.
 
 ## Renderer → main bridge v1
 

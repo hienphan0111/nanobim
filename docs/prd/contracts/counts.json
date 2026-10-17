@@ -1,13 +1,13 @@
 {
-  "total": 69,
-  "priority": 47,
-  "schemaBaseline": 52,
-  "schemas": 85,
-  "sharedOperations": 46,
+  "total": 73,
+  "priority": 51,
+  "schemaBaseline": 56,
+  "schemas": 91,
+  "sharedOperations": 50,
   "localOperations": 8,
-  "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs69, definitions54 across two profiles",
-  "examples": 84,
-  "desktopBridgeMethods": 62,
+  "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs73, definitions58 across two profiles",
+  "examples": 90,
+  "desktopBridgeMethods": 66,
   "desktopNativeMethods": 8,
-  "desktopApiBindings": 54
+  "desktopApiBindings": 58
 }
