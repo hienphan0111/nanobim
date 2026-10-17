@@ -2,16 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
-import type { ErrorObject, ValidateFunction } from "ajv/dist/2020.js";
+import type { ValidateFunction } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
+import { toFieldError } from "./result.js";
+import type { ValidationResult } from "./result.js";
 
-export interface FieldError {
-  path: string;
-  code: string;
-  message: string;
-}
-
-export type ValidationResult = { ok: true } | { ok: false; errors: FieldError[] };
+export type { FieldError, ValidationResult } from "./result.js";
 
 export const CONTRACTS_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -49,22 +45,6 @@ export function getValidator(schemaName: string): ValidateFunction {
   const validator = ajv.getSchema(file);
   if (!validator) throw new Error(`Unknown contract schema: ${schemaName}`);
   return validator;
-}
-
-function toFieldError(e: ErrorObject): FieldError {
-  const params = e.params as Record<string, unknown>;
-  let path = e.instancePath;
-  // Point at the offending property for required / additionalProperties errors.
-  if (e.keyword === "required" && typeof params.missingProperty === "string") {
-    path = `${path}/${escapePointer(params.missingProperty)}`;
-  } else if (e.keyword === "additionalProperties" && typeof params.additionalProperty === "string") {
-    path = `${path}/${escapePointer(params.additionalProperty)}`;
-  }
-  return { path, code: e.keyword, message: e.message ?? "invalid" };
-}
-
-function escapePointer(s: string): string {
-  return s.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
 export function validate(schemaName: string, data: unknown): ValidationResult {
