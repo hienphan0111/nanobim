@@ -93,6 +93,13 @@ export class AuthSession {
     return this.state() === "SIGNED_IN" ? this.#accessToken : undefined;
   }
 
+  /** Reads the refresh token from the vault; it is never held in memory. */
+  async getRefreshToken(): Promise<string | undefined> {
+    await this.#pending;
+    if (this.#vaultUserId === undefined) return undefined;
+    return this.#vault.get(refreshTokenKey(this.#vaultUserId));
+  }
+
   state(): AuthState {
     if (this.#accessToken === undefined) return "SIGNED_OUT";
     return this.#now() < this.#expiresAt ? "SIGNED_IN" : "EXPIRED";
