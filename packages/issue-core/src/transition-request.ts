@@ -1,4 +1,4 @@
-import { validate } from "@mach-bim/contracts";
+import { validate } from "@mach-bim/contracts/browser";
 
 // The server owns the transition rules; this only checks the request shape
 // against issue-transition.json so the UI can show field errors early.

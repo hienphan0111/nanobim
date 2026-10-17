@@ -1,0 +1,80 @@
+import type { BridgeCommandPayload } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+
+export type IssueView = "ALL" | "MINE" | "CREATED" | "AWAITING_MY_REVIEW";
+
+export type IssueStatus = string;
+
+export type IssueFilters = Readonly<Pick<
+  NonNullable<BridgeCommandPayload<"shared.listIssues">["query"]>,
+  "q" | "status" | "discipline" | "assigneeId" | "severity" | "overdue" | "sourceRevisionId"
+>>;
+
+/** Parameters accepted by the `listIssues` contract. */
+export type ListIssuesParams = IssueFilters;
+
+export const MAX_SEARCH_LENGTH = 200;
+
+export type IssueQueryResult =
+  | { readonly ok: true; readonly query: ListIssuesParams }
+  | { readonly ok: false; readonly code: "VIEW_NOT_SUPPORTED" | "SEARCH_TOO_LONG" | "VIEW_CONFLICT" };
+
+/**
+ * Builds the single query used by both list and board. Only views that map to
+ * existing server parameters are supported; the view's base constraint always
+ * wins over user-supplied filters.
+ */
+export function buildIssueQuery(
+  view: IssueView,
+  filters: IssueFilters,
+  ctx: { readonly userId: string },
+): IssueQueryResult {
+  if (view === "CREATED" || view === "AWAITING_MY_REVIEW") {
+    return { ok: false, code: "VIEW_NOT_SUPPORTED" };
+  }
+  const query: { -readonly [K in keyof ListIssuesParams]: ListIssuesParams[K] } = {};
+  if (filters.q !== undefined) {
+    const q = filters.q.trim();
+    if (q.length > MAX_SEARCH_LENGTH) return { ok: false, code: "SEARCH_TOO_LONG" };
+    if (q.length > 0) query.q = q;
+  }
+  if (filters.status !== undefined) query.status = filters.status;
+  if (filters.discipline !== undefined) query.discipline = filters.discipline;
+  if (filters.severity !== undefined) query.severity = filters.severity;
+  if (filters.overdue !== undefined) query.overdue = filters.overdue;
+  if (filters.sourceRevisionId !== undefined) query.sourceRevisionId = filters.sourceRevisionId;
+  if (view === "MINE") {
+    if (filters.assigneeId !== undefined && filters.assigneeId !== ctx.userId) {
+      return { ok: false, code: "VIEW_CONFLICT" };
+    }
+    query.assigneeId = ctx.userId;
+  } else if (filters.assigneeId !== undefined) {
+    query.assigneeId = filters.assigneeId;
+  }
+  return { ok: true, query };
+}
+
+export interface OverdueIssue {
+  readonly status: IssueStatus;
+  /** Date-only deadline, `YYYY-MM-DD`. */
+  readonly dueDate: string | null | undefined;
+}
+
+/** Display-only. Compares the date-only deadline with today's date in the project's IANA timezone. */
+export function isOverdue(issue: OverdueIssue, now: Date, projectTimeZone: string): boolean {
+  if (issue.status === "CLOSED" || !issue.dueDate) return false;
+  const due = /^\d{4}-\d{2}-\d{2}/.exec(issue.dueDate)?.[0];
+  if (!due) return false;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: projectTimeZone,
+    calendar: "gregory",
+    numberingSystem: "latn",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  // Locale date order and separators can vary with the runtime's ICU data.
+  const today = ["year", "month", "day"]
+    .map((type) => parts.find((part) => part.type === type)?.value)
+    .join("-");
+  return due < today;
+}

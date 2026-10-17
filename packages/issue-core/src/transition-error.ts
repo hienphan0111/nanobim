@@ -1,4 +1,4 @@
-import type { FieldError } from "@mach-bim/contracts";
+import type { FieldError } from "@mach-bim/contracts/browser";
 
 export type TransitionErrorMessageKey =
   | "issue.transition.forbidden"

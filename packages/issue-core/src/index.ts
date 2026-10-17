@@ -1,2 +1,3 @@
+export * from "./views.js";
 export * from "./transition-request.js";
 export * from "./transition-error.js";

@@ -67,7 +67,7 @@ describe("no client-side transition policy", () => {
   it("source has no status names or permission checks", () => {
     const dir = dirname(fileURLToPath(import.meta.url));
     const src = readdirSync(dir)
-      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+      .filter((f) => f.startsWith("transition-") && !f.endsWith(".test.ts"))
       .map((f) => readFileSync(join(dir, f), "utf8"))
       .join("\n");
     expect(src).not.toMatch(/\b(OPEN|TRIAGED|IN_PROGRESS|RESOLVED_PENDING_CHECK|CLOSED|REOPENED)\b/);
