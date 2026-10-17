@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   buildRoute,
   DESIGN_TOPICS,
@@ -8,24 +8,64 @@ import {
   type Route,
 } from "./routes.js";
 
-const allRoutes: Route[] = [];
-for (const id of ROUTE_IDS) {
-  if (id === "design") {
-    for (const d of DISCIPLINES) {
-      for (const topic of DESIGN_TOPICS[d]) allRoutes.push({ id, discipline: d, topic });
-    }
-  } else if (id === "tools-skills") {
-    allRoutes.push({ id }, { id, sub: "tools" }, { id, sub: "skills" });
-  } else {
-    allRoutes.push({ id });
-  }
-}
+// Independent baseline values from PRD 01 and baseline-ui.html's designCatalog.
+const simpleIds = [
+  "project", "overview", "model-check", "design-review", "issues", "cad-bim",
+  "qto", "knowledge", "families", "history", "project-management",
+  "project-settings", "app-settings",
+] as const;
+const designRoutes = [
+  { id: "design", discipline: "electrical", topic: "lighting" },
+  { id: "design", discipline: "electrical", topic: "power" },
+  { id: "design", discipline: "electrical", topic: "voltage-drop" },
+  { id: "design", discipline: "hvac", topic: "cooling" },
+  { id: "design", discipline: "hvac", topic: "ventilation" },
+  { id: "design", discipline: "hvac", topic: "duct" },
+  { id: "design", discipline: "plumbing", topic: "water" },
+  { id: "design", discipline: "plumbing", topic: "drainage" },
+  { id: "design", discipline: "plumbing", topic: "pumps" },
+  { id: "design", discipline: "fire", topic: "sprinkler" },
+  { id: "design", discipline: "fire", topic: "hydrants" },
+  { id: "design", discipline: "fire", topic: "reserve" },
+] as const satisfies readonly Route[];
+const allRoutes: Route[] = [
+  ...simpleIds.map((id) => ({ id })),
+  ...designRoutes,
+  { id: "tools-skills" },
+  { id: "tools-skills", sub: "tools" },
+  { id: "tools-skills", sub: "skills" },
+];
 
 describe("route table", () => {
   it("has 15 routes, 4 disciplines and 12 topics", () => {
     expect(ROUTE_IDS).toHaveLength(15);
     expect(DISCIPLINES).toHaveLength(4);
     expect(DISCIPLINES.flatMap((d) => DESIGN_TOPICS[d])).toHaveLength(12);
+  });
+
+  it("matches the baseline route ids and discipline/topic pairs", () => {
+    expect([...ROUTE_IDS].sort()).toEqual([...simpleIds, "design", "tools-skills"].sort());
+    expect(DISCIPLINES).toEqual(["electrical", "hvac", "plumbing", "fire"]);
+    for (const discipline of DISCIPLINES) {
+      expect(DESIGN_TOPICS[discipline]).toEqual(
+        designRoutes.filter((r) => r.discipline === discipline).map((r) => r.topic),
+      );
+    }
+  });
+
+  it("excludes mismatched discipline/topic pairs from the Route type", () => {
+    expectTypeOf<{ id: "design"; discipline: "electrical"; topic: "duct" }>()
+      .not.toMatchTypeOf<Route>();
+  });
+
+  it("rejects every topic belonging to another discipline", () => {
+    for (const discipline of DISCIPLINES) {
+      for (const route of designRoutes) {
+        if (route.discipline !== discipline) {
+          expect(parseRoute(`design/${discipline}/${route.topic}`)).toBeNull();
+        }
+      }
+    }
   });
 
   it("round-trips every route", () => {
@@ -50,6 +90,14 @@ describe("route table", () => {
     "design/electrical",
     "../issues",
     "issues%2F..",
+    "design%2felectrical%2flighting",
+    "design/electrical/../lighting",
+    "design/electrical/lighting/extra",
+    "issues?x=1",
+    "issues#fragment",
+    "issues\\extra",
+    "issues\n",
+    "issues\0",
     "javascript:alert(1)",
     "https://x.com/issues",
     "issues/extra",

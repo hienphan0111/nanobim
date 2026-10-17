@@ -35,22 +35,30 @@ export const DESIGN_TOPICS = {
 export type Discipline = keyof typeof DESIGN_TOPICS;
 export type DesignTopic = (typeof DESIGN_TOPICS)[Discipline][number];
 
-export const DISCIPLINES = Object.keys(DESIGN_TOPICS) as Discipline[];
+export const DISCIPLINES = Object.keys(DESIGN_TOPICS) as readonly Discipline[];
 
 export const TOOLS_SKILLS_SUBROUTES = ["tools", "skills"] as const;
 export type ToolsSkillsSub = (typeof TOOLS_SKILLS_SUBROUTES)[number];
 
 export type SimpleRouteId = Exclude<RouteId, "design" | "tools-skills">;
 
+type DesignRoute = {
+  [D in Discipline]: { id: "design"; discipline: D; topic: (typeof DESIGN_TOPICS)[D][number] };
+}[Discipline];
+
 export type Route =
   | { id: SimpleRouteId }
-  | { id: "design"; discipline: Discipline; topic: DesignTopic }
+  | DesignRoute
   | { id: "tools-skills"; sub?: ToolsSkillsSub };
 
 const SEGMENT = /^[a-z0-9-]+$/;
 
 function includes<T extends string>(list: readonly T[], value: string): value is T {
-  return (list as readonly string[]).includes(value);
+  return list.some((item) => item === value);
+}
+
+function isDesignRoute(route: { id: "design"; discipline: Discipline; topic: string }): route is DesignRoute {
+  return includes(DESIGN_TOPICS[route.discipline], route.topic);
 }
 
 /** Parses a route path such as `issues` or `design/hvac/duct`; returns null if invalid. */
@@ -66,9 +74,8 @@ export function parseRoute(path: unknown): Route | null {
       return b === undefined ? defaultDesign() : null;
     }
     if (b === undefined || !includes(DISCIPLINES, a)) return null;
-    const topics: readonly string[] = DESIGN_TOPICS[a];
-    if (!includes(topics, b)) return null;
-    return { id, discipline: a, topic: b as DesignTopic };
+    const route = { id, discipline: a, topic: b } as const;
+    return isDesignRoute(route) ? route : null;
   }
   if (id === "tools-skills") {
     if (a === undefined) return { id };
@@ -80,7 +87,7 @@ export function parseRoute(path: unknown): Route | null {
 }
 
 function defaultDesign(): Route {
-  const discipline = DISCIPLINES[0] as Discipline;
+  const discipline = "electrical";
   return { id: "design", discipline, topic: DESIGN_TOPICS[discipline][0] };
 }
 
