@@ -70,7 +70,15 @@ export class AgentChannelClient {
     return this.#pending.size;
   }
 
-  request(message: object, timeoutMs: number): Promise<ChannelReply> {
+  /** Number of requests waiting for the writer to drain. */
+  get queuedCount(): number {
+    return this.#queue.length;
+  }
+
+  request<T extends object>(
+    message: T & { requestId?: never },
+    timeoutMs: number,
+  ): Promise<ChannelReply> {
     if (this.#closed) {
       return Promise.reject(new AgentChannelError("CHANNEL_CLOSED", "channel is closed"));
     }
@@ -88,7 +96,12 @@ export class AgentChannelClient {
     const requestId = this.#nextId++;
     let frame: Buffer;
     try {
-      frame = encodeFrame({ ...message, requestId });
+      const wireMessage = { ...message, requestId };
+      // JSON.stringify invokes this hook before encoding the assigned id.
+      if ("toJSON" in wireMessage && typeof wireMessage.toJSON === "function") {
+        throw new TypeError("message must not define a toJSON serialization hook");
+      }
+      frame = encodeFrame(wireMessage);
     } catch (err) {
       return Promise.reject(err);
     }
@@ -164,6 +177,8 @@ export class AgentChannelClient {
     const entry = this.#pending.get(id);
     if (entry === undefined) return; // late reply to a settled request
     this.#pending.delete(id);
+    const at = this.#queue.indexOf(id);
+    if (at >= 0) this.#queue.splice(at, 1);
     this.#clock.clearTimeout(entry.timer);
     entry.resolve({ requestId: id, reply: message });
   }

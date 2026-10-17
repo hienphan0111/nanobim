@@ -1,5 +1,5 @@
 import { Duplex, PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   AgentChannelClient,
   AgentChannelError,
@@ -112,14 +112,16 @@ describe("AgentChannelClient", () => {
     for (const p of ps) expect(await codeOf(p)).toBe("CHANNEL_CLOSED");
   });
 
-  it("destroys the stream and rejects all pending on a malformed frame", async () => {
+  it.each([
+    ["oversize", Buffer.from([0x80, 0x84, 0x1e, 0])],
+    ["invalid JSON", Buffer.from([1, 0, 0, 0, 0x7b])],
+    ["invalid UTF-8", Buffer.from([1, 0, 0, 0, 0xff])],
+  ])("destroys the stream and rejects all pending on an %s frame", async (_label, frame) => {
     const { stream, fromAgent } = makePair();
     const client = new AgentChannelClient(stream, new FakeClock());
     const a = client.request({}, 1000);
     const b = client.request({}, 1000);
-    const header = Buffer.alloc(4);
-    header.writeUInt32LE(2_000_000, 0);
-    fromAgent.write(header);
+    fromAgent.write(frame);
     expect(await codeOf(a)).toBe("CHANNEL_CLOSED");
     expect(await codeOf(b)).toBe("CHANNEL_CLOSED");
     expect(stream.destroyed).toBe(true);
@@ -178,6 +180,7 @@ describe("AgentChannelClient", () => {
     const ps2 = Array.from({ length: 8 }, () => client.request({}, 100));
     clock.advance(100);
     for (const p of ps2) expect(await codeOf(p)).toBe("DEADLINE_EXCEEDED");
+    expect(client.queuedCount).toBe(0);
     drainCb?.();
     await tick();
     await tick();
@@ -204,6 +207,56 @@ describe("AgentChannelClient", () => {
     expect(written.length).toBeGreaterThanOrEqual(2);
   });
 
+  it("removes settled requests from the queue while the writer is stalled", async () => {
+    const written: Buffer[] = [];
+    const stream = new Duplex({
+      read() {},
+      write(chunk: Buffer, _enc, _cb) {
+        written.push(chunk);
+      },
+      highWaterMark: 1,
+    });
+    const clock = new FakeClock();
+    const client = new AgentChannelClient(stream, clock);
+    const first = codeOf(client.request({}, 1000));
+    for (let id = 2; id <= 2001; id++) {
+      const pending = client.request({}, 1000);
+      expect(client.queuedCount).toBe(1);
+      stream.emit("data", encodeFrame({ requestId: id }));
+      expect((await pending).requestId).toBe(id);
+      expect(client.queuedCount).toBe(0);
+    }
+    expect(client.pendingCount).toBe(1);
+    expect(clock.timers.size).toBe(1);
+    expect(written).toHaveLength(1);
+    client.close();
+    expect(await first).toBe("CHANNEL_CLOSED");
+    stream.destroy();
+  });
+
+  it("rejects serialization hooks that could replace the assigned wire id", async () => {
+    const { stream, received, reply } = makePair();
+    const clock = new FakeClock();
+    const client = new AgentChannelClient(stream, clock);
+    const live = client.request({}, 1000);
+    const rejection = expect(client.request({ toJSON: () => ({ requestId: 999 }) }, 100))
+      .rejects.toThrow(TypeError);
+    clock.advance(100);
+    await rejection;
+    await tick();
+    expect(received).toHaveLength(1);
+    expect(client.pendingCount).toBe(1);
+    reply({ requestId: received[0]?.requestId });
+    expect((await live).requestId).toBe(1);
+    client.close();
+  });
+
+  it("excludes caller-supplied request ids from the request type", () => {
+    type Message = Parameters<AgentChannelClient["request"]>[0];
+    expectTypeOf<{ requestId: number }>().not.toMatchTypeOf<Message>();
+    expectTypeOf<{ requestId: string }>().not.toMatchTypeOf<Message>();
+  });
+
   it("keeps tracked state O(pending) and drops replies for 2000 timed-out ids", async () => {
     const { stream, received, reply } = makePair();
     const clock = new FakeClock();
@@ -214,6 +267,7 @@ describe("AgentChannelClient", () => {
       expect(await codeOf(p)).toBe("DEADLINE_EXCEEDED");
     }
     expect(client.pendingCount).toBe(0);
+    expect(client.queuedCount).toBe(0);
     const live = client.request({}, 1000);
     await tick();
     for (const m of received.slice(0, 2000)) reply({ requestId: m.requestId });
@@ -233,6 +287,7 @@ describe("AgentChannelClient", () => {
     }
     await tick();
     const ids = received.map((m) => m.requestId as number);
+    expect(ids).toHaveLength(10_000);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids[0]).toBe(1);
     for (let i = 1; i < ids.length; i++) expect(ids[i]).toBeGreaterThan(ids[i - 1] as number);
