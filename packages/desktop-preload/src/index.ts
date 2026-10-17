@@ -7,3 +7,13 @@ export type {
   BridgeResponse,
   RendererPayload,
 } from "./bridge-api.js";
+export { EVENT_CANCEL_CHANNEL, EVENT_CHANNEL, createEventApi } from "./events.js";
+export type {
+  EventApi,
+  EventApiOptions,
+  EventHandler,
+  EventTransport,
+  GapInfo,
+  SubscribeOptions,
+  Unsubscribe,
+} from "./events.js";
