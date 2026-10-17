@@ -6,14 +6,11 @@ export const DEVICE_CREDENTIAL_KEY = "mach-bim/device-credential";
 export const DEVICE_CREDENTIAL_AUDIENCE = "mach-agent";
 
 export interface DeviceCredentialPolicy {
-  /** Credential lifetime requested from the backend. */
-  ttlMs: number;
   /** Rotate once the agent has been online this long since the last rotation. */
   rotateAfterOnlineMs: number;
 }
 
 export const DEFAULT_DEVICE_CREDENTIAL_POLICY: DeviceCredentialPolicy = {
-  ttlMs: 30 * 24 * 60 * 60 * 1000,
   rotateAfterOnlineMs: 24 * 60 * 60 * 1000,
 };
 
@@ -88,6 +85,7 @@ export interface RotationInput {
   lastRotatedAt: number;
   /** Epoch milliseconds the agent has been online since; undefined when offline. */
   agentOnlineSince: number | undefined;
+  /** Epoch milliseconds from the backend's credentialMetadata.expiresAt; the client never computes a TTL. */
   expiresAt: number;
   mainRequested: boolean;
 }
@@ -97,7 +95,8 @@ export function rotationDecision(
   input: RotationInput,
   policy: DeviceCredentialPolicy = DEFAULT_DEVICE_CREDENTIAL_POLICY,
 ): RotationDecision {
-  if (input.now >= input.expiresAt) return "CREDENTIAL_EXPIRED";
+  // Fail closed: an unparseable expiry must not read as "never expires".
+  if (!Number.isFinite(input.expiresAt) || input.now >= input.expiresAt) return "CREDENTIAL_EXPIRED";
   if (input.mainRequested) return "ROTATE";
   if (input.agentOnlineSince === undefined) return "NONE";
   const onlineSince = Math.max(input.agentOnlineSince, input.lastRotatedAt);

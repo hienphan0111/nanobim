@@ -76,8 +76,11 @@ describe("rotationDecision", () => {
     expect(rotationDecision({ ...base, now: 1000 * H })).toBe("CREDENTIAL_EXPIRED");
     expect(rotationDecision({ ...base, now: 1001 * H, mainRequested: true })).toBe("CREDENTIAL_EXPIRED");
   });
+  it("CREDENTIAL_EXPIRED when expiresAt is unparseable", () => {
+    expect(rotationDecision({ ...base, expiresAt: Date.parse("not-a-date") })).toBe("CREDENTIAL_EXPIRED");
+  });
   it("honours a custom policy", () => {
-    const policy = { ttlMs: 1, rotateAfterOnlineMs: 1000 };
+    const policy = { rotateAfterOnlineMs: 1000 };
     expect(rotationDecision({ ...base, now: 1001 }, policy)).toBe("ROTATE");
   });
 });
