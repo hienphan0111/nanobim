@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEVICE_CREDENTIAL_KEY, DEVICE_ID_KEY } from "./device-credential.js";
 import { LogoutCoordinator } from "./logout.js";
 import { AuthSession, InMemoryCredentialVault } from "./session-store.js";
 
@@ -110,6 +111,17 @@ describe("LogoutCoordinator", () => {
     await coordinator.logout();
     expect(await vault.get("mach-bim/device/x")).toBe("DEVICE");
     expect(await vault.get("mach-bim/refresh/u1")).toBeUndefined();
+  });
+
+  it("leaves device credential and deviceId untouched and pauses sync", async () => {
+    const pauseAgentSync = vi.fn();
+    const { coordinator, vault } = await setup({ pauseAgentSync });
+    await vault.set(DEVICE_ID_KEY, "ID");
+    await vault.set(DEVICE_CREDENTIAL_KEY, "CRED");
+    await coordinator.logout();
+    expect(await vault.get(DEVICE_ID_KEY)).toBe("ID");
+    expect(await vault.get(DEVICE_CREDENTIAL_KEY)).toBe("CRED");
+    expect(pauseAgentSync).toHaveBeenCalledTimes(1);
   });
 
   it("is idempotent", async () => {

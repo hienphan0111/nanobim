@@ -6,6 +6,8 @@ const SECRET_KEYS = new Set([
   "id_token",
   "code",
   "client_secret",
+  "credential", // device credential value or wrapper object.
+  "token",
 ]);
 
 export const REDACTED = "[REDACTED]";
