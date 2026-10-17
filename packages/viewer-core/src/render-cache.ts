@@ -118,13 +118,18 @@ export class RenderScheduler<T> {
   ) {}
 
   request(key: string, render: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
+    const { slot, pageIndex } = parseKey(key);
+    const current = this.inFlight.get(slot);
+    if (current && current.key !== key) {
+      // A cached scale still supersedes pending work; allow an immediate retry of the old scale.
+      this.inFlight.delete(slot);
+      current.controller.abort();
+    }
+
     const cached = this.cache.get(key);
     if (cached !== undefined) return Promise.resolve(cached);
 
-    const { slot, pageIndex } = parseKey(key);
-    const current = this.inFlight.get(slot);
     if (current?.key === key) return current.promise;
-    current?.controller.abort();
 
     const controller = new AbortController();
     const entry: InFlight<T> = {

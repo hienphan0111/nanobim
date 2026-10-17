@@ -82,6 +82,61 @@ describe("RenderScheduler", () => {
     expect(await Promise.all(ps)).toEqual([undefined, "x", undefined]);
   });
 
+  it("aborts an in-flight scale on a cache hit and can restart it before it settles", async () => {
+    const { cache, scheduler } = setup();
+    const cachedKey = renderKey("rev1", 0, 1);
+    const pendingKey = renderKey("rev1", 0, 2);
+    cache.set(cachedKey, "cached", 6);
+    const old = deferred();
+    let signal!: AbortSignal;
+    const stale = scheduler.request(pendingKey, (s) => ((signal = s), old.promise));
+    const unusedRender = vi.fn(async () => "unused");
+
+    expect(await scheduler.request(cachedKey, unusedRender)).toBe("cached");
+    expect(unusedRender).not.toHaveBeenCalled();
+    expect(signal.aborted).toBe(true);
+
+    const next = deferred();
+    const render = vi.fn(() => next.promise);
+    const restarted = scheduler.request(pendingKey, render);
+    expect(render).toHaveBeenCalledTimes(1);
+    old.resolve("stale");
+    expect(await stale).toBeUndefined();
+    expect(cache.get(pendingKey)).toBeUndefined();
+    expect(scheduler.request(pendingKey, render)).toBe(restarted);
+    expect(render).toHaveBeenCalledTimes(1);
+    next.resolve("fresh");
+    expect(await restarted).toBe("fresh");
+    expect(cache.get(pendingKey)).toBe("fresh");
+  });
+
+  it("suppresses abort rejections without removing the replacement render", async () => {
+    const { cache, scheduler } = setup();
+    const stale = scheduler.request("rev1:0:1", (signal) => new Promise<string>((_, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    }));
+    const next = deferred();
+    const render = vi.fn(() => next.promise);
+    const live = scheduler.request("rev1:0:2", render);
+    expect(await stale).toBeUndefined();
+    expect(scheduler.request("rev1:0:2", render)).toBe(live);
+    expect(render).toHaveBeenCalledTimes(1);
+    next.resolve("fresh");
+    expect(await live).toBe("fresh");
+    expect(cache.get("rev1:0:1")).toBeUndefined();
+  });
+
+  it("keeps renders for different document revisions independent", async () => {
+    const { scheduler } = setup();
+    const first = deferred();
+    let signal!: AbortSignal;
+    const p1 = scheduler.request(renderKey("doc:rev1", 0, 1), (s) => ((signal = s), first.promise));
+    expect(await scheduler.request(renderKey("doc:rev2", 0, 2), async () => "second")).toBe("second");
+    expect(signal.aborted).toBe(false);
+    first.resolve("first");
+    expect(await p1).toBe("first");
+  });
+
   it("serves cache hits and propagates errors from live renders", async () => {
     const { cache, scheduler } = setup();
     cache.set("rev1:0:1", "cached", 6);
