@@ -5,6 +5,8 @@ export interface LogoutCoordinatorOptions {
   revokeRemote?: (refreshToken: string) => Promise<void>;
   /** Tear down renderer sessions and event subscriptions. */
   disposers: Array<() => void | Promise<void>>;
+  /** Pause agent sync until next login. Logout never deletes the device credential or deviceId. */
+  pauseAgentSync?: () => void | Promise<void>;
 }
 
 export interface LogoutOptions {
@@ -23,6 +25,7 @@ export class LogoutCoordinator {
   readonly #session: AuthSession;
   readonly #revokeRemote: ((refreshToken: string) => Promise<void>) | undefined;
   readonly #disposers: Array<() => void | Promise<void>>;
+  readonly #pauseAgentSync: (() => void | Promise<void>) | undefined;
   readonly #commits = new Map<string, Promise<void>>();
   #logoutPromise: Promise<LogoutResult> | undefined;
   #commitSeq = 0;
@@ -31,6 +34,7 @@ export class LogoutCoordinator {
     this.#session = options.session;
     this.#revokeRemote = options.revokeRemote;
     this.#disposers = [...options.disposers];
+    this.#pauseAgentSync = options.pauseAgentSync;
   }
 
   registerCommit(id: string): { done(): void } {
@@ -75,6 +79,12 @@ export class LogoutCoordinator {
       } catch {
         disposerErrors += 1;
       }
+    }
+
+    try {
+      await this.#pauseAgentSync?.();
+    } catch {
+      // Logout proceeds even if the agent cannot be paused.
     }
 
     const pendingCommits = await this.#awaitCommits(timeoutMs);
