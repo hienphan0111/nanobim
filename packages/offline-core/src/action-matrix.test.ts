@@ -21,7 +21,8 @@ const table: [string, OfflineAction, OfflineState, ReturnType<typeof evaluateAct
   ["DRAFT offline valid unacked", "SAVE_DRAFT", { ...offlineValid, draftAcked: false }, { allowed: true, draftLabel: "DIRTY" }],
   ["DRAFT offline expired", "SAVE_DRAFT", offlineExpired, { allowed: true, banner: "SIGN_IN_REQUIRED" }],
   ["MUTATION online", "ISSUE_MUTATION", base, { allowed: true }],
-  ["MUTATION offline valid", "ISSUE_MUTATION", offlineValid, { allowed: false, queueToOutbox: true }],
+  ["MUTATION offline valid acked", "ISSUE_MUTATION", offlineValid, { allowed: false, queueToOutbox: true, draftLabel: "UNSENT" }],
+  ["MUTATION offline valid unacked", "ISSUE_MUTATION", { ...offlineValid, draftAcked: false }, { allowed: false, queueToOutbox: true, draftLabel: "DIRTY" }],
   ["MUTATION offline expired", "ISSUE_MUTATION", offlineExpired, { allowed: false, banner: "SIGN_IN_REQUIRED", queueToOutbox: false }],
   ["CAPTURE online", "REVIT_CAPTURE_FOCUS", base, { allowed: true }],
   ["CAPTURE offline valid", "REVIT_CAPTURE_FOCUS", offlineValid, { allowed: true }],
@@ -49,9 +50,15 @@ describe("evaluateAction matrix", () => {
     expect(evaluateAction("VIEW_CACHE", { ...offlineExpired, policyAllowsCache: false }).allowed).toBe(false);
   });
 
-  it("online with an expired token requires sign-in", () => {
-    const d = evaluateAction("ISSUE_MUTATION", { ...base, tokenValid: false });
-    expect(d).toEqual({ allowed: false, banner: "SIGN_IN_REQUIRED", queueToOutbox: false });
+  it.each<[OfflineAction, ReturnType<typeof evaluateAction>]>([
+    ["VIEW_CACHE", { allowed: true, banner: "SIGN_IN_REQUIRED" }],
+    ["SAVE_DRAFT", { allowed: true, banner: "SIGN_IN_REQUIRED" }],
+    ["ISSUE_MUTATION", { allowed: false, banner: "SIGN_IN_REQUIRED", queueToOutbox: false }],
+    ["REVIT_CAPTURE_FOCUS", { allowed: false, banner: "SIGN_IN_REQUIRED" }],
+    ["DOWNLOAD_NEW_BYTES", { allowed: false, banner: "SIGN_IN_REQUIRED" }],
+    ["LOGOUT", { allowed: true, banner: "SIGN_IN_REQUIRED" }],
+  ])("online with an expired token requires sign-in for %s", (action, expected) => {
+    expect(evaluateAction(action, { ...base, tokenValid: false })).toEqual(expected);
   });
 
   it("offline mutations are never allowed and queue only with a valid token", () => {

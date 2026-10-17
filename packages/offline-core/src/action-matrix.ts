@@ -33,7 +33,8 @@ export interface ActionDecision {
 
 export function evaluateAction(action: OfflineAction, state: OfflineState): ActionDecision {
   if (action === "LOGOUT") {
-    return state.online ? { allowed: true } : { allowed: true, revokeDeferred: true };
+    if (!state.online) return { allowed: true, revokeDeferred: true };
+    return state.tokenValid ? { allowed: true } : { allowed: true, banner: "SIGN_IN_REQUIRED" };
   }
 
   const cacheReadable = state.cacheWithinTtl && state.policyAllowsCache;
@@ -66,7 +67,7 @@ export function evaluateAction(action: OfflineAction, state: OfflineState): Acti
     case "SAVE_DRAFT":
       return { allowed: true, draftLabel: state.draftAcked ? "UNSENT" : "DIRTY" };
     case "ISSUE_MUTATION":
-      return { allowed: false, queueToOutbox: true };
+      return { allowed: false, queueToOutbox: true, draftLabel: state.draftAcked ? "UNSENT" : "DIRTY" };
     case "REVIT_CAPTURE_FOCUS":
       return { allowed: state.localSessionValid && cacheReadable };
     case "DOWNLOAD_NEW_BYTES":
