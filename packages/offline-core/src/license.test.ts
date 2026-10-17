@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateEntitlement, type EntitlementPolicyInput } from "./license.js";
+import { MODULE_NOT_LICENSED, evaluateEntitlement, type EntitlementPolicyInput } from "./license.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const checked = new Date("2026-10-01T00:00:00Z");
@@ -64,6 +64,18 @@ describe("evaluateEntitlement", () => {
     expect(r.allows.readEvidence && r.allows.export && r.allows.reconcile).toBe(true);
   });
 
+  it("server-reported EXPIRED stays EXPIRED inside the grace window", () => {
+    const r = evaluateEntitlement({ ...policy, state: "EXPIRED" }, at(0.5));
+    expect(r.state).toBe("EXPIRED");
+    expect(r.allows.mutations).toBe(false);
+  });
+
+  it("server-reported GRACE is not upgraded to ACTIVE right after a check", () => {
+    const r = evaluateEntitlement({ ...policy, state: "GRACE" }, at(0.5));
+    expect(r.state).toBe("GRACE");
+    expect(r.allows.mutations).toBe(true);
+  });
+
   it("recheckDue turns true only after more than 24h", () => {
     expect(evaluateEntitlement(policy, at(1)).recheckDue).toBe(false);
     expect(evaluateEntitlement(policy, new Date(at(1).getTime() + 1)).recheckDue).toBe(true);
@@ -79,7 +91,6 @@ describe("evaluateEntitlement", () => {
     const r = evaluateEntitlement(policy, at(1), { knownModules: ["qto", "worksheet"] });
     expect(r.modules["qto"]).toEqual({ enabled: true });
     expect(r.modules["issues"]).toEqual({ enabled: false, reason: "PLAN_LIMIT" });
-    expect(r.modules["worksheet"]?.enabled).toBe(false);
-    expect(r.modules["worksheet"]?.reason).not.toBe("");
+    expect(r.modules["worksheet"]).toEqual({ enabled: false, reason: MODULE_NOT_LICENSED });
   });
 });

@@ -101,5 +101,7 @@ export function evaluateEntitlement(
   if (policy.state === "EXPIRED" || nowMs >= expMs || elapsed > graceMs) {
     return result("EXPIRED", recheckDue);
   }
-  return result(recheckDue ? "GRACE" : "ACTIVE", recheckDue);
+  // Offline past the recheck cadence is GRACE; a server-reported GRACE is never upgraded.
+  const inGrace = recheckDue || policy.state === "GRACE";
+  return result(inGrace ? "GRACE" : "ACTIVE", recheckDue);
 }
