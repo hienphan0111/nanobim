@@ -68,6 +68,7 @@ export type BridgeMethod =
   | "links.openExternal"
   | "drafts.save"
   | "drafts.get"
+  | "shared.getEntitlements"
 ;
 
 export interface BridgeRegistryEntry {
@@ -146,6 +147,7 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "links.openExternal": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
   "drafts.save": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
   "drafts.get": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
+  "shared.getEntitlements": { target: "shared", operationId: "getEntitlements", route: "GET /me/entitlements", phase: "P2", successStatus: 200, mutation: false },
 };
 
 const BRIDGE_METHODS: ReadonlySet<string> = new Set(Object.keys(BRIDGE_REGISTRY));
@@ -221,6 +223,7 @@ interface BridgePayloads {
   "links.openExternal": Payload63;
   "drafts.save": Payload64;
   "drafts.get": Payload65;
+  "shared.getEntitlements": Payload66;
 }
 
 interface BridgeResults {
@@ -290,6 +293,7 @@ interface BridgeResults {
   "links.openExternal": Result63;
   "drafts.save": Result64;
   "drafts.get": Result65;
+  "shared.getEntitlements": Result66;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -2194,4 +2198,29 @@ export interface Result65 {
     [k: string]: unknown;
   };
   payloadHash: string;
+}
+export type Payload66 = Record<string, never>;
+/**
+ * Renderer-facing bridge result of getEntitlements (EntitlementSummary): the EntitlementPolicy without licenseToken. INTERIM (pending DEC2-18; PRD 14:44, 19:765-771): product-owner defaults, replaced when DEC2-18 closes. Online entitlement check at sign-in and at least every 24 hours. Offline grace is 14 days from the last successful check, bounded by the signed token exp; the client never judges entitlement from its own clock alone. On EXPIRED or NO_SEAT, block new jobs and mutations but allow reading evidence, exporting permitted data and reconciling open operations. Module rights are claims (14:44).
+ */
+export interface Result66 {
+  tenantId: string;
+  state: "ACTIVE" | "GRACE" | "EXPIRED" | "NO_SEAT";
+  modules: {
+    moduleId: string;
+    enabled: boolean;
+    reasonCode?: string;
+  }[];
+  /**
+   * Expiry of the signed license token; offline grace is judged against this value.
+   */
+  exp: string;
+  /**
+   * Time of the last successful online entitlement check.
+   */
+  checkedAt: string;
+  /**
+   * Interim values pending DEC2-18.
+   */
+  interim: true;
 }

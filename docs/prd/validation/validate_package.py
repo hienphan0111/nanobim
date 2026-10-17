@@ -67,7 +67,7 @@ cat=csvread(C/'operation-catalog.csv');prior=[x for x in cat if x['phase'] in ['
 for row in prior:
  if row['contractStatus']!='SCHEMA_BASELINE' or row['operationId'] not in opmap:err.append(row['operationId']);continue
  if not any(path==row['path'] and method.upper()==row['method'] for _,path,method,_ in opmap[row['operationId']]):err.append('route '+row['operationId'])
-ck('all51 P1-P3 APIs complete',len(prior)==51 and not err,str(err));ck('catalog73 unique operations',len(cat)==73 and len({x['operationId'] for x in cat})==73)
+ck('all52 P1-P3 APIs complete',len(prior)==52 and not err,str(err));ck('catalog74 unique operations',len(cat)==74 and len({x['operationId'] for x in cat})==74)
 ck('bundled refs internal only',all(ref.startswith('#/') for x in [api,loc] for ref in refs(x)))
 errors=[];examples=j(C/'examples/index.json')
 for p in (C/'schemas').glob('*.json'):
@@ -77,7 +77,7 @@ for ex in examples:
  p=(C/'examples'/ex['schema']).resolve();s=j(p)
  try:Draft202012Validator(s,resolver=RefResolver(p.as_uri(),s),format_checker=FormatChecker()).validate(j(C/'examples'/ex['example']))
  except Exception as e:errors.append(ex['example']+': '+str(e)[:500])
-ck('91 Draft2020-12 schemas and90 examples',len(list((C/'schemas').glob('*.json')))==91 and len(examples)==90 and not errors,str(errors))
+ck('93 Draft2020-12 schemas and92 examples',len(list((C/'schemas').glob('*.json')))==93 and len(examples)==92 and not errors,str(errors))
 ck('raw MCP refs resolve after unzip',all((C/ref.split('#')[0]).resolve().exists() for ref in refs(j(C/'mcp-tools.json'))))
 mcp=j(C/'mcp-tools.bundled.json');merrs=[]
 for t in mcp['tools']:
@@ -103,8 +103,8 @@ manifest=j(R/'source-manifest.json');ck('UI reference unchanged',hashlib.sha256(
 ck('receipt/worksharing/version/geometry specified',all(term in next((R/'docs').glob('06_*')).read_text(encoding='utf-8') for term in ['6b9c4ef0-7a31-4a6e-9df5-2c70b381d946','1.000','2MiB','OwnedByOtherUser','UpdatedInCentral','RESTART_REVIT_REQUIRED']) and 'GEOMETRY_ESTIMATE_REQUIRED' in next((R/'docs').glob('09_*')).read_text(encoding='utf-8'))
 # Electron migration and durable backend boundary design checks.
 bridge=j(C/'desktop-bridge.json');bundle=j(C/'desktop-bridge.bundled.json');entries=bridge['entries'];methods={x['method'] for x in entries}
-ck('66 unique bridge methods,58 API bindings,8 native',len(entries)==len(methods)==66 and sum(x['target']!='desktop' for x in entries)==58 and sum(x['target']=='desktop' for x in entries)==8)
-ck('API to desktop bridge bijection',len({(x['target'],x['operationId']) for x in entries if x['target']!='desktop'})==58 and all(any(e['target']==target and e['operationId']==opid and e['route']==method.upper()+' '+path for e in entries) for opid,items in opmap.items() for target,path,method,op in items))
+ck('67 unique bridge methods,59 API bindings,8 native',len(entries)==len(methods)==67 and sum(x['target']!='desktop' for x in entries)==59 and sum(x['target']=='desktop' for x in entries)==8)
+ck('API to desktop bridge bijection',len({(x['target'],x['operationId']) for x in entries if x['target']!='desktop'})==59 and all(any(e['target']==target and e['operationId']==opid and e['route']==method.upper()+' '+path for e in entries) for opid,items in opmap.items() for target,path,method,op in items))
 ck('bundled bridge refs resolved',not list(refs(bundle)))
 for entry in bundle['entries']:
  for key in ['payloadSchema','resultSchema']:Draft202012Validator.check_schema(entry[key])
@@ -126,6 +126,6 @@ ck('110 requirements each positive and negative test',all({'TC2-'+r['id'][3:]+'-
 ck('Revit wire2.1 preserved',j(C/'examples/context-result.json')['contractVersion']=='2.1' and j(C/'examples/desktop-release-manifest.json')['revitWireVersion']=='2.1')
 ck('10 Mermaid sources and10 SVG renderings',len(list((R/'diagrams').glob('*.mmd')))==10 and len(list((R/'diagrams').glob('*.svg')))==10)
 ck('accepted stack across key chapters',all(term in next((R/'docs').glob('03_*')).read_text(encoding='utf-8') for term in ['Electron','FastAPI','C#','W1']) and all(term in next((R/'docs').glob('22_*')).read_text(encoding='utf-8') for term in ['contextIsolation','nodeIntegration','sandbox','rendererSessionId']) and all(term in next((R/'docs').glob('23_*')).read_text(encoding='utf-8') for term in ['fencing','outbox','Python']))
-res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':51,'schemas':91,'desktopMethods':66},'checks':checks}
+res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':52,'schemas':93,'desktopMethods':67},'checks':checks}
 (R/'validation/report.json').write_text(json.dumps(res,ensure_ascii=False,indent=2),encoding='utf-8',newline='\n');(R/'validation/report.md').write_text('# Kiểm tra v2.2\n\n'+('PASS' if res['passed'] else 'FAIL')+' — consistency/schema only; không nghiệm thu phần mềm.\n\n| Check | Result | Details |\n|---|---|---|\n'+'\n'.join('| '+x['name']+' | '+('PASS' if x['passed'] else 'FAIL')+' | '+x['detail'].replace('|','/').replace('\n',' ')+' |' for x in checks),encoding='utf-8',newline='\n')
 print(json.dumps(res,ensure_ascii=False,indent=2));sys.exit(0 if res['passed'] else 1)

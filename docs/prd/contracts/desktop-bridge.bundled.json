@@ -9182,6 +9182,108 @@
         "additionalProperties": false
       },
       "successStatus": 200
+    },
+    {
+      "method": "shared.getEntitlements",
+      "target": "shared",
+      "operationId": "getEntitlements",
+      "route": "GET /me/entitlements",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "description": "Renderer-facing bridge result of getEntitlements (EntitlementSummary): the EntitlementPolicy without licenseToken. INTERIM (pending DEC2-18; PRD 14:44, 19:765-771): product-owner defaults, replaced when DEC2-18 closes. Online entitlement check at sign-in and at least every 24 hours. Offline grace is 14 days from the last successful check, bounded by the signed token exp; the client never judges entitlement from its own clock alone. On EXPIRED or NO_SEAT, block new jobs and mutations but allow reading evidence, exporting permitted data and reconciling open operations. Module rights are claims (14:44).",
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "enum": [
+              "ACTIVE",
+              "GRACE",
+              "EXPIRED",
+              "NO_SEAT"
+            ]
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "moduleId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "reasonCode": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]*$",
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "moduleId",
+                "enabled"
+              ],
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "then": {
+                "required": [
+                  "reasonCode"
+                ],
+                "properties": {
+                  "reasonCode": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "exp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Expiry of the signed license token; offline grace is judged against this value."
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Time of the last successful online entitlement check."
+          },
+          "interim": {
+            "const": true,
+            "description": "Interim values pending DEC2-18."
+          }
+        },
+        "required": [
+          "tenantId",
+          "state",
+          "modules",
+          "exp",
+          "checkedAt",
+          "interim"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
     }
   ],
   "domainRules": [
