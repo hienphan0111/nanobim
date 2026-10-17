@@ -54,6 +54,9 @@ export class AuthSession {
   #expiresAt = 0;
   #userId: string | undefined;
   #capabilities: string[] = [];
+  #vaultUserId: string | undefined;
+  #generation = 0;
+  #pending: Promise<void> = Promise.resolve();
 
   constructor(options: AuthSessionOptions) {
     this.#vault = options.vault;
@@ -61,20 +64,29 @@ export class AuthSession {
   }
 
   async signIn(tokenSet: TokenSet): Promise<void> {
-    const previousUserId = this.#userId;
-    if (previousUserId !== undefined && previousUserId !== tokenSet.userId) {
-      await this.#vault.delete(refreshTokenKey(previousUserId));
-    }
-    const key = refreshTokenKey(tokenSet.userId);
-    if (tokenSet.refreshToken !== undefined) {
-      await this.#vault.set(key, tokenSet.refreshToken);
-    } else {
-      await this.#vault.delete(key);
-    }
-    this.#accessToken = tokenSet.accessToken;
-    this.#expiresAt = tokenSet.expiresAt;
-    this.#userId = tokenSet.userId;
-    this.#capabilities = [...tokenSet.capabilities];
+    const { accessToken, refreshToken, expiresAt, userId } = tokenSet;
+    const capabilities = [...tokenSet.capabilities];
+    const generation = this.#generation;
+    await this.#enqueue(async () => {
+      if (generation !== this.#generation) return;
+      if (this.#vaultUserId !== undefined && this.#vaultUserId !== userId) {
+        await this.#vault.delete(refreshTokenKey(this.#vaultUserId));
+      }
+      // Retain the cleanup key even when the vault operation fails.
+      this.#vaultUserId = userId;
+      const key = refreshTokenKey(userId);
+      if (refreshToken !== undefined) {
+        await this.#vault.set(key, refreshToken);
+      } else {
+        await this.#vault.delete(key);
+      }
+      // clear() revokes memory immediately, including pending sign-ins.
+      if (generation !== this.#generation) return;
+      this.#accessToken = accessToken;
+      this.#expiresAt = expiresAt;
+      this.#userId = userId;
+      this.#capabilities = capabilities;
+    });
   }
 
   getAccessToken(): string | undefined {
@@ -95,12 +107,24 @@ export class AuthSession {
   }
 
   async clear(): Promise<void> {
-    const userId = this.#userId;
+    this.#generation += 1;
     this.#accessToken = undefined;
     this.#expiresAt = 0;
     this.#userId = undefined;
     this.#capabilities = [];
-    if (userId !== undefined) await this.#vault.delete(refreshTokenKey(userId));
+    await this.#enqueue(async () => {
+      if (this.#vaultUserId !== undefined) {
+        await this.#vault.delete(refreshTokenKey(this.#vaultUserId));
+        this.#vaultUserId = undefined;
+      }
+    });
+  }
+
+  #enqueue(operation: () => Promise<void>): Promise<void> {
+    const result = this.#pending.then(operation);
+    // Report failure to the caller without blocking later cleanup or sign-in.
+    this.#pending = result.catch(() => {});
+    return result;
   }
 
   toJSON(): PrincipalSummary {

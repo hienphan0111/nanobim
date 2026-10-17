@@ -17,6 +17,12 @@ const setup = () => {
   return { vault, clock, session };
 };
 
+const deferred = () => {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+};
+
 describe("AuthSession", () => {
   it("starts signed out", () => {
     const { session } = setup();
@@ -92,5 +98,106 @@ describe("AuthSession", () => {
     await session.signIn({ ...tokens, userId: "u2", refreshToken: "R2" });
     expect(await vault.get("mach-bim/refresh/u1")).toBeUndefined();
     expect(await vault.get("mach-bim/refresh/u2")).toBe("R2");
+  });
+
+  it("clear invalidates an in-flight sign-in and removes its credential", async () => {
+    const vault = new InMemoryCredentialVault();
+    const entered = deferred();
+    const release = deferred();
+    const session = new AuthSession({
+      now: () => 0,
+      vault: {
+        get: (key) => vault.get(key),
+        delete: (key) => vault.delete(key),
+        set: async (key, value) => {
+          entered.resolve();
+          await release.promise;
+          await vault.set(key, value);
+        },
+      },
+    });
+    const signingIn = session.signIn(tokens);
+    await entered.promise;
+    const clearing = session.clear();
+    release.resolve();
+    await signingIn;
+    expect(session.getAccessToken()).toBeUndefined();
+    await clearing;
+    expect(session.state()).toBe("SIGNED_OUT");
+    expect(await vault.get("mach-bim/refresh/u1")).toBeUndefined();
+  });
+
+  it("serializes overlapping user switches without orphaning credentials", async () => {
+    const { session, vault } = setup();
+    await Promise.all([
+      session.signIn(tokens),
+      session.signIn({ ...tokens, userId: "u2", refreshToken: "R2" }),
+    ]);
+    expect(session.principalSummary().userId).toBe("u2");
+    expect(await vault.get("mach-bim/refresh/u1")).toBeUndefined();
+    expect(await vault.get("mach-bim/refresh/u2")).toBe("R2");
+  });
+
+  it("allows a new sign-in after pending clear finishes deleting the old credential", async () => {
+    const vault = new InMemoryCredentialVault();
+    const entered = deferred();
+    const release = deferred();
+    const session = new AuthSession({
+      now: () => 0,
+      vault: {
+        get: (key) => vault.get(key),
+        set: (key, value) => vault.set(key, value),
+        delete: async (key) => {
+          entered.resolve();
+          await release.promise;
+          await vault.delete(key);
+        },
+      },
+    });
+    await session.signIn(tokens);
+    const clearing = session.clear();
+    await entered.promise;
+    expect(session.getAccessToken()).toBeUndefined();
+    const signingIn = session.signIn({ ...tokens, refreshToken: "R2" });
+    release.resolve();
+    await Promise.all([clearing, signingIn]);
+    expect(session.state()).toBe("SIGNED_IN");
+    expect(await vault.get("mach-bim/refresh/u1")).toBe("R2");
+  });
+
+  it("removes a stale refresh credential when signing in without one", async () => {
+    const { session, vault } = setup();
+    await session.signIn(tokens);
+    await session.signIn({ ...tokens, refreshToken: undefined });
+    expect(session.state()).toBe("SIGNED_IN");
+    expect(await vault.get("mach-bim/refresh/u1")).toBeUndefined();
+  });
+
+  it("wipes memory immediately and retries a failed credential deletion", async () => {
+    const vault = new InMemoryCredentialVault();
+    let failDelete = true;
+    const session = new AuthSession({
+      now: () => 0,
+      vault: {
+        get: (key) => vault.get(key),
+        set: (key, value) => vault.set(key, value),
+        delete: async (key) => {
+          if (failDelete) throw new Error("vault unavailable");
+          await vault.delete(key);
+        },
+      },
+    });
+    await session.signIn(tokens);
+    const clearing = session.clear();
+    expect(session.principalSummary()).toEqual({
+      authState: "SIGNED_OUT", userId: undefined, capabilities: [],
+    });
+    expect(session.getAccessToken()).toBeUndefined();
+    await expect(clearing).rejects.toThrow("vault unavailable");
+    failDelete = false;
+    await session.clear();
+    expect(await vault.get("mach-bim/refresh/u1")).toBeUndefined();
+    await session.signIn(tokens);
+    expect(session.state()).toBe("SIGNED_IN");
   });
 });
