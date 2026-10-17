@@ -1782,6 +1782,44 @@
           "format": "uuid"
         },
         "method": {
+          "const": "shared.getEntitlements"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "entitlement-summary.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "const": "local.localHandshake"
         },
         "ok": {
@@ -2573,6 +2611,7 @@
             "shared.getDocument",
             "shared.getDocumentPages",
             "shared.getSourceDownload",
+            "shared.getEntitlements",
             "local.localHandshake",
             "local.localContext",
             "local.startSnapshot",

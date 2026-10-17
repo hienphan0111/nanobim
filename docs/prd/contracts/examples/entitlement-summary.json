@@ -1,0 +1,18 @@
+{
+  "tenantId": "00000000-0000-4000-8000-000000000101",
+  "state": "ACTIVE",
+  "modules": [
+    {
+      "moduleId": "core",
+      "enabled": true
+    },
+    {
+      "moduleId": "cad-to-bim",
+      "enabled": false,
+      "reasonCode": "MODULE_NOT_LICENSED"
+    }
+  ],
+  "exp": "2026-11-14T14:00:00Z",
+  "checkedAt": "2026-10-14T14:00:00Z",
+  "interim": true
+}

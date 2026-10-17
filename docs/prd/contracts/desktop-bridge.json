@@ -2475,6 +2475,24 @@
       "successStatus": 200
     },
     {
+      "method": "shared.getEntitlements",
+      "target": "shared",
+      "operationId": "getEntitlements",
+      "route": "GET /me/entitlements",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "entitlement-summary.json"
+      },
+      "successStatus": 200
+    },
+    {
       "method": "local.localHandshake",
       "target": "local",
       "operationId": "localHandshake",

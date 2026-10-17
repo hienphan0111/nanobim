@@ -971,3 +971,7 @@ components:
       $ref: ./schemas/viewpoint.json
     worker-lease:
       $ref: ./schemas/worker-lease.json
+    entitlement-policy:
+      $ref: ./schemas/entitlement-policy.json
+    entitlement-summary:
+      $ref: ./schemas/entitlement-summary.json

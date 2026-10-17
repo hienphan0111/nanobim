@@ -6,7 +6,7 @@ Mở `index.html` để đọc offline, tìm nội dung, xem 10 sơ đồ và l�
 
 - 24 chương, 110 yêu cầu, 404 task và 247 thiết kế kiểm thử.
 - 384 task desktop/backend/Revit; 7 task web W1 deferred; 13 task E1 optional.
-- 85 JSON schemas, 84 synthetic examples, 62 typed desktop bridge methods.
+- 87 JSON schemas, 86 synthetic examples, 63 typed desktop bridge methods.
 - WBS CSV/JSON, dependency DAG, owner/reviewer, ROM và traceability trong `planning/`.
 - 10 sơ đồ SVG offline và Mermaid có thể sửa trong `diagrams/`.
 - Chương22: Electron/IPC/auth/viewer/release; chương23: Python/backend/jobs/web deferred.

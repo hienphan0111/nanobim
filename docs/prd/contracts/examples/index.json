@@ -165,6 +165,16 @@
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
   },
   {
+    "schema": "../schemas/entitlement-policy.json",
+    "example": "entitlement-policy.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/entitlement-summary.json",
+    "example": "entitlement-summary.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
     "schema": "../schemas/error.json",
     "example": "error.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"

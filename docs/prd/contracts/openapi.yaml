@@ -4281,6 +4281,83 @@ paths:
             application/json:
               schema:
                 $ref: ./schemas/error.json
+  /me/entitlements:
+    get:
+      operationId: getEntitlements
+      summary: getEntitlements
+      x-phase: P2
+      description: Membership/capability checks at current resource boundary. Idempotency
+        payload conflicts409. ETag required on versioned mutation; schema-valid is
+        not authorization.
+      responses:
+        '200':
+          description: 'Success; interim EntitlementPolicy (pending DEC2-18). Contains
+            the signed licenseToken: consumed by main only, never forwarded to the
+            renderer.'
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/entitlement-policy.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /projects/{projectId}/references/{referenceId}/archive:
     post:
       operationId: archiveReference
@@ -4830,3 +4907,7 @@ components:
       $ref: ./schemas/viewpoint.json
     worker-lease:
       $ref: ./schemas/worker-lease.json
+    entitlement-policy:
+      $ref: ./schemas/entitlement-policy.json
+    entitlement-summary:
+      $ref: ./schemas/entitlement-summary.json
