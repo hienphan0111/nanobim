@@ -62,6 +62,29 @@ describe("computeGridWindow columns", () => {
     expect([w.colStart, w.colEnd]).toEqual([2, 3]);
   });
 
+  it("includes a column visible by less than one pixel after fractional scrolling", () => {
+    const w = computeGridWindow({ ...base, scrollLeft: 50.5 });
+    expect([w.colStart, w.colEnd]).toEqual([0, 4]);
+  });
+
+  it("includes a partially visible column with fractional widths", () => {
+    const w = computeGridWindow({
+      ...base,
+      columnWidths: [100.25, 50.25, 200],
+      viewportWidth: 151,
+    });
+    expect([w.colStart, w.colEnd]).toEqual([0, 3]);
+  });
+
+  it("excludes the column starting exactly at a fractional viewport edge", () => {
+    const w = computeGridWindow({
+      ...base,
+      columnWidths: [100.25, 50.25, 200],
+      viewportWidth: 150.5,
+    });
+    expect([w.colStart, w.colEnd]).toEqual([0, 2]);
+  });
+
   it("at the right edge", () => {
     const w = computeGridWindow({ ...base, scrollLeft: 250, viewportWidth: 300 });
     expect([w.colStart, w.colEnd]).toEqual([2, 5]);

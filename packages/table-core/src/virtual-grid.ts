@@ -1,4 +1,5 @@
 export interface GridWindowInput {
+  /** Local row count, or rowCountFor(loadedCount, hasMore) for a cursor-backed list. */
   rowCount: number;
   rowHeight: number;
   columnWidths: readonly number[];
@@ -36,7 +37,21 @@ function upperBound(offsets: readonly number[], target: number): number {
   let hi = offsets.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if ((offsets[mid] as number) <= target) lo = mid + 1;
+    const offset = offsets[mid];
+    if (offset !== undefined && offset <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Index of the first offset greater than or equal to `target`. */
+function lowerBound(offsets: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = offsets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const offset = offsets[mid];
+    if (offset !== undefined && offset < target) lo = mid + 1;
     else hi = mid;
   }
   return lo;
@@ -61,8 +76,11 @@ export function computeGridWindow(input: GridWindowInput): GridWindow {
 
   // offsets[i] is the left edge of column i; offsets[n] is the total width.
   const offsets: number[] = [0];
-  for (const width of columnWidths) offsets.push((offsets[offsets.length - 1] as number) + width);
-  const totalWidth = offsets[offsets.length - 1] as number;
+  let totalWidth = 0;
+  for (const width of columnWidths) {
+    totalWidth += width;
+    offsets.push(totalWidth);
+  }
   const colCount = columnWidths.length;
 
   let colStart = 0;
@@ -73,7 +91,7 @@ export function computeGridWindow(input: GridWindowInput): GridWindow {
     // Column containing x is (upperBound(x) - 1).
     const first = clamp(upperBound(offsets, left) - 1, 0, colCount - 1);
     // First column starting at or beyond `right` ends the visible span.
-    let last = right >= totalWidth ? colCount : upperBound(offsets, right - 1);
+    let last = lowerBound(offsets, right);
     last = clamp(Math.max(last, first + 1), 0, colCount);
     colStart = clamp(first - overscanCols, 0, colCount);
     colEnd = clamp(last + overscanCols, 0, colCount);
