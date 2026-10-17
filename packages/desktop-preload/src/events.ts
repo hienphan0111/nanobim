@@ -50,10 +50,6 @@ interface Entry {
   options: SubscribeOptions;
 }
 
-function isEventEnvelope(value: unknown): value is EventEnvelope {
-  return typeof value === "object" && value !== null && typeof (value as { eventId?: unknown }).eventId === "string";
-}
-
 export function createEventApi(transport: EventTransport, opts: EventApiOptions): EventApi {
   const { rendererSessionId } = opts;
   const sequencer = new EventSequencer(rendererSessionId);
@@ -76,16 +72,23 @@ export function createEventApi(transport: EventTransport, opts: EventApiOptions)
     const decision = sequencer.accept(frame);
     if (decision.kind === "gap") {
       for (const entry of [...entries]) {
-        entry.options.onGap?.({
-          subscriptionId: frame.subscriptionId,
-          expected: decision.expected,
-          received: decision.received,
-        });
+        if (disposed) return;
+        if (!entries.has(entry)) continue;
+        try {
+          entry.options.onGap?.({
+            subscriptionId: frame.subscriptionId,
+            expected: decision.expected,
+            received: decision.received,
+          });
+        } catch {
+          // Another subscriber may still be able to initiate resync.
+        }
       }
       return;
     }
     if (decision.kind !== "deliver") return;
     for (const entry of [...entries]) {
+      if (disposed) return;
       if (entry.options.type !== undefined && entry.options.type !== frame.event.type) continue;
       if (!entries.has(entry)) continue;
       try {

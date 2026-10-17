@@ -163,4 +163,47 @@ describe("createEventApi", () => {
     expect(api.subscribe.length).toBeLessThanOrEqual(3);
     expect(Object.isFrozen(api)).toBe(true);
   });
+
+  it.each(["event", "gap"])("stops pending %s callbacks when a callback disposes the API", (kind) => {
+    const { api, emit, listeners, invoke } = setup();
+    const dispose = vi.fn(() => api.disposeAll());
+    const remaining = vi.fn();
+    api.subscribe(SUB_A, kind === "event" ? dispose : vi.fn(), { onGap: dispose });
+    api.subscribe(SUB_A, kind === "event" ? remaining : vi.fn(), { onGap: remaining });
+
+    emit(frame(kind === "event" ? 1 : 2));
+
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(remaining).not.toHaveBeenCalled();
+    expect(listeners.size).toBe(0);
+    expect(invoke).toHaveBeenCalledOnce();
+  });
+
+  it("skips a gap callback unsubscribed by an earlier callback", () => {
+    const { api, emit } = setup();
+    const remaining = vi.fn();
+    api.subscribe(SUB_A, vi.fn(), { onGap: () => unsubscribe() });
+    const unsubscribe = api.subscribe(SUB_A, vi.fn(), { onGap: remaining });
+
+    emit(frame(2));
+
+    expect(remaining).not.toHaveBeenCalled();
+  });
+
+  it("lets another gap callback resync when an earlier callback throws", () => {
+    const { api, emit } = setup();
+    const handler = vi.fn();
+    api.subscribe(SUB_A, vi.fn(), {
+      onGap: () => {
+        throw new Error("callback failed");
+      },
+    });
+    const onGap = vi.fn(() => api.resync(SUB_A, 3));
+    api.subscribe(SUB_A, handler, { onGap });
+
+    expect(() => emit(frame(2))).not.toThrow();
+    expect(onGap).toHaveBeenCalledOnce();
+    emit(frame(3));
+    expect(handler).toHaveBeenCalledOnce();
+  });
 });
