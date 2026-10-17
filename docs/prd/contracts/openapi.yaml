@@ -3699,7 +3699,8 @@ paths:
         changing sort, direction or any filter invalidates it. A cursor used with
         a different binding, or a malformed cursor, returns 422 CURSOR_INVALID; restart
         from the first page. MISSING and EXCLUDED rows return null rawQuantity/roundedQuantity,
-        never 0.'
+        never 0; when sorting by roundedQuantity, null values sort after every number
+        in both directions, then by rowId.'
       parameters:
       - name: projectId
         in: path
