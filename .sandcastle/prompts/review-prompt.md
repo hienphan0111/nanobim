@@ -14,7 +14,11 @@ You are the reviewer of an automated software factory. Review branch `{{BRANCH}}
 
 ## Branch diff
 
-!`git diff {{BASE_BRANCH}}...{{BRANCH}}`
+!`git diff {{BASE_BRANCH}}...{{BRANCH}} -- . ':(exclude,glob)**/generated/**'`
+
+Generated files (checked by their drift tests, not shown above):
+
+!`git diff --stat {{BASE_BRANCH}}...{{BRANCH}} -- ':(glob)**/generated/**'`
 
 ## Commits on this branch
 
