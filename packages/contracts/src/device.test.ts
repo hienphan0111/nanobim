@@ -99,6 +99,11 @@ describe("device enrollment contracts", () => {
       expect(validate("device-enroll-request", req).ok).toBe(false);
     });
 
+    it("rejects duplicate adapter lanes", () => {
+      const req = { ...example("device-enroll-request"), adapterLanes: ["synthetic-lane", "synthetic-lane"] };
+      expect(validate("device-enroll-request", req).ok).toBe(false);
+    });
+
     it("rejects missing enrollment fields", () => {
       const { adapterLanes: _omitted, ...rest } = example("device-enroll-request");
       expect(validate("device-enroll-request", rest).ok).toBe(false);

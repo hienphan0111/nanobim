@@ -5147,7 +5147,7 @@ paths:
           format: uuid
       responses:
         '200':
-          description: Success; the device credential in the body is opaque and secret.
+          description: Success; returns the Device with status REVOKED.
           content:
             application/json:
               schema:
@@ -14137,6 +14137,7 @@ components:
         adapterLanes:
           type: array
           maxItems: 16
+          uniqueItems: true
           items:
             type: string
             pattern: ^[A-Za-z0-9._-]{1,64}$
