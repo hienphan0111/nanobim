@@ -93,7 +93,7 @@ export class AuthSession {
     return this.state() === "SIGNED_IN" ? this.#accessToken : undefined;
   }
 
-  /** Reads the refresh token from the vault; it is never held in memory. */
+  /** Reads the refresh token from the vault without caching it on the session. */
   async getRefreshToken(): Promise<string | undefined> {
     await this.#pending;
     if (this.#vaultUserId === undefined) return undefined;

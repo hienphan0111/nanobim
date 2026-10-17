@@ -41,6 +41,36 @@ describe("LogoutCoordinator", () => {
     expect(session.state()).toBe("SIGNED_OUT");
   });
 
+  it("blocks jobs and shares the logout promise inside a reentrant disposer", async () => {
+    let nested: Promise<unknown> | undefined;
+    const dispose = vi.fn(() => {
+      expect(coordinator.canStartJob()).toBe(false);
+      nested = coordinator.logout();
+    });
+    const { coordinator } = await setup({ disposers: [dispose] });
+    const result = coordinator.logout();
+    await result;
+    expect(nested).toBe(result);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("awaits commits registered during the checkpoint wait without resetting the deadline", async () => {
+    vi.useFakeTimers();
+    const { coordinator, session } = await setup();
+    const first = coordinator.registerCommit("first");
+    const result = coordinator.logout({ checkpointTimeoutMs: 5000 });
+    await vi.advanceTimersByTimeAsync(1000);
+    const late = coordinator.registerCommit("late");
+    first.done();
+    await vi.advanceTimersByTimeAsync(3999);
+    expect(session.state()).toBe("SIGNED_IN");
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await result).pendingCommits).toEqual(["late"]);
+    expect(session.state()).toBe("SIGNED_OUT");
+    // Reaching the timeout must leave the commit free to finish normally.
+    late.done();
+  });
+
   it("reports commits that never finish after the timeout", async () => {
     vi.useFakeTimers();
     const { coordinator, session } = await setup();

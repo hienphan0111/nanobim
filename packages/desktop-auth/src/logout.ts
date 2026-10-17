@@ -51,7 +51,9 @@ export class LogoutCoordinator {
   }
 
   logout(options: LogoutOptions = {}): Promise<LogoutResult> {
-    this.#logoutPromise ??= this.#run(options.checkpointTimeoutMs ?? 30_000);
+    const timeoutMs = options.checkpointTimeoutMs ?? 30_000;
+    // Store the promise before any disposer can reenter logout or start a job.
+    this.#logoutPromise ??= Promise.resolve().then(() => this.#run(timeoutMs));
     return this.#logoutPromise;
   }
 
@@ -97,14 +99,18 @@ export class LogoutCoordinator {
   }
 
   async #awaitCommits(timeoutMs: number): Promise<string[]> {
-    const inFlight = [...this.#commits.entries()];
-    if (inFlight.length === 0) return [];
+    if (this.#commits.size === 0) return [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
       timer = setTimeout(() => resolve("timeout"), timeoutMs);
     });
     try {
-      await Promise.race([Promise.all(inFlight.map(([, p]) => p)), timeout]);
+      // Already-started jobs may enter commit while earlier commits finish.
+      // Include them in the wait, keeping the original checkpoint deadline.
+      while (this.#commits.size > 0) {
+        const outcome = await Promise.race([Promise.all(this.#commits.values()), timeout]);
+        if (outcome === "timeout") break;
+      }
     } finally {
       clearTimeout(timer);
     }
