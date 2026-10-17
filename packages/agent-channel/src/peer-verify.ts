@@ -26,6 +26,8 @@ export type PeerRejectCode =
 export type PeerVerdict = { ok: true } | { ok: false; reasons: PeerRejectCode[] };
 
 const DRIVE_ABSOLUTE = /^[A-Za-z]:\\/;
+const SHA256_HEX_LENGTH = 64;
+const NON_LOWERCASE_HEX = /[^a-f0-9]/;
 
 /** Returns a lowercase backslash path, or null for UNC, device or relative paths. */
 function normalizeImagePath(path: string): string | null {
@@ -55,7 +57,13 @@ export function verifyAgentPeer(actual: PeerInfo, expected: ExpectedPeer): PeerV
     const allowed = expected.allowedSignerThumbprints.some((t) => t.toLowerCase() === thumbprint);
     if (!allowed) reasons.push("SIGNER_NOT_ALLOWED");
   }
-  if (actual.buildHash !== expected.expectedBuildHash) reasons.push("BUILD_HASH_MISMATCH");
+  if (
+    actual.buildHash.length !== SHA256_HEX_LENGTH ||
+    NON_LOWERCASE_HEX.test(actual.buildHash) ||
+    actual.buildHash !== expected.expectedBuildHash
+  ) {
+    reasons.push("BUILD_HASH_MISMATCH");
+  }
 
   return reasons.length === 0 ? { ok: true } : { ok: false, reasons };
 }

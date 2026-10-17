@@ -36,6 +36,30 @@ describe("verifyAgentPeer", () => {
     expect(verifyAgentPeer(peer, expected)).toEqual({ ok: true });
   });
 
+  it.each([
+    "",
+    "A".repeat(64),
+    "g".repeat(64),
+    "a".repeat(63),
+    "a".repeat(65),
+    `${"a".repeat(63)}\n`,
+    `${"a".repeat(64)}\n`,
+  ])("rejects malformed build hashes even when equal: %j", (buildHash) => {
+    expect(
+      verifyAgentPeer(
+        { ...actual, buildHash },
+        { ...expected, expectedBuildHash: buildHash },
+      ),
+    ).toEqual({ ok: false, reasons: ["BUILD_HASH_MISMATCH"] });
+  });
+
+  it("does not normalize build hash case", () => {
+    expect(verifyAgentPeer({ ...actual, buildHash: "A".repeat(64) }, expected)).toEqual({
+      ok: false,
+      reasons: ["BUILD_HASH_MISMATCH"],
+    });
+  });
+
   it("rejects UNC paths even when allowlisted", () => {
     const unc = "\\\\server\\share\\agent.exe";
     const result = verifyAgentPeer(
