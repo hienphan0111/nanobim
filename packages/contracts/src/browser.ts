@@ -14,7 +14,7 @@ export function listSchemaNames(): string[] {
 
 export function validate(schemaName: string, data: unknown): ValidationResult {
   const name = schemaName.endsWith(".json") ? schemaName.slice(0, -".json".length) : schemaName;
-  const validator = validators[name];
+  const validator = Object.hasOwn(validators, name) ? validators[name] : undefined;
   if (!validator) throw new Error(`Unknown contract schema: ${schemaName}`);
   if (validator(data)) return { ok: true };
   return { ok: false, errors: (validator.errors ?? []).map(toFieldError) };
