@@ -56,6 +56,24 @@ describe("planPaste", () => {
     expect(r).toEqual({ ok: false, errors: [{ row: -1, col: 0, code: "OUT_OF_BOUNDS" }] });
   });
 
+  it.each([NaN, Infinity, -Infinity, 0.5])("rejects invalid anchor coordinates (%s)", (coordinate) => {
+    for (const anchor of [{ row: coordinate, col: 0 }, { row: 0, col: coordinate }]) {
+      expect(planPaste(grid, anchor, [["invalid number"]], [{ kind: "number" }])).toEqual({
+        ok: false,
+        errors: [{ ...anchor, code: "OUT_OF_BOUNDS" }],
+      });
+    }
+  });
+
+  it.each([NaN, Infinity, -Infinity, 0.5, -1, 0])("rejects cells in invalid or empty grid dimensions (%s)", (size) => {
+    for (const dimensions of [{ rows: size, cols: 20 }, { rows: 1000, cols: size }]) {
+      expect(planPaste(dimensions, { row: 0, col: 0 }, [["a"]], [])).toEqual({
+        ok: false,
+        errors: [{ row: 0, col: 0, code: "OUT_OF_BOUNDS" }],
+      });
+    }
+  });
+
   it("rejects more than 20000 cells", () => {
     const cells = Array.from({ length: 1001 }, () => Array.from({ length: 20 }, () => "x"));
     const r = planPaste({ rows: 5000, cols: 20 }, { row: 0, col: 0 }, cells, []);

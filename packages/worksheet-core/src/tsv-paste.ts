@@ -118,11 +118,15 @@ export function planPaste(
 
   const errors: PasteError[] = [];
   const changes: PasteChange[] = [];
+  const validDimensions = Number.isInteger(grid.rows) && Number.isInteger(grid.cols);
   cells.forEach((line, r) => {
     line.forEach((value, c) => {
       const row = anchor.row + r;
       const col = anchor.col + c;
-      if (row < 0 || col < 0 || row >= grid.rows || col >= grid.cols) {
+      if (
+        !validDimensions || !Number.isInteger(row) || !Number.isInteger(col) ||
+        row < 0 || col < 0 || row >= grid.rows || col >= grid.cols
+      ) {
         errors.push({ row, col, code: "OUT_OF_BOUNDS" });
         return;
       }
