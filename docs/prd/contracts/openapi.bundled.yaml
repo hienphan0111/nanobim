@@ -3835,6 +3835,172 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/qto-export-request'
+  /projects/{projectId}/qto-runs/{runId}/rows:
+    get:
+      operationId: listQtoRows
+      summary: listQtoRows
+      x-phase: P3
+      description: 'Membership/capability checks at current resource boundary. Keyset-paged
+        QTO rows (limit 1-100) with server-side sort (allowlisted field + direction)
+        and filters (category, unit, completeness). Ordering is deterministic: the
+        sort field, then rowId as the final tie-breaker. The cursor is opaque and
+        bound to caller, project, run, snapshotToken, sort field, direction and filters;
+        changing sort, direction or any filter invalidates it. A cursor used with
+        a different binding, or a malformed cursor, returns 422 CURSOR_INVALID; restart
+        from the first page. MISSING and EXCLUDED rows return null rawQuantity/roundedQuantity,
+        never 0; when sorting by roundedQuantity, null values sort after every number
+        in both directions, then by rowId.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: runId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - rowId
+          - category
+          - quantityKind
+          - unit
+          - roundedQuantity
+          default: rowId
+      - name: direction
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - ASC
+          - DESC
+          default: ASC
+      - name: category
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
+      - name: unit
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - m
+          - m2
+          - m3
+          - ea
+      - name: completeness
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - COMPLETE
+          - PARTIAL
+          - UNRESOLVED
+      responses:
+        '200':
+          description: Success; keyset cursor bound to caller/project/run/snapshotToken/sort/direction/filters;
+            max 100 rows, ordering by sort field then rowId.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/qto-row-list'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: 'Invalid cursor (CURSOR_INVALID): malformed, or bound to a
+            different caller/project/run/snapshot/sort/direction/filter. Other validation
+            errors use the structured error.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+              examples:
+                cursorInvalid:
+                  summary: CURSOR_INVALID
+                  value:
+                    code: CURSOR_INVALID
+                    message: Cursor is malformed or does not match the request binding.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /settings/{scopeId}:
     patch:
       operationId: saveSettings
@@ -4446,6 +4612,83 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+  /me/entitlements:
+    get:
+      operationId: getEntitlements
+      summary: getEntitlements
+      x-phase: P2
+      description: Membership/capability checks at current resource boundary. Idempotency
+        payload conflicts409. ETag required on versioned mutation; schema-valid is
+        not authorization.
+      responses:
+        '200':
+          description: 'Success; interim EntitlementPolicy (pending DEC2-18). Contains
+            the signed licenseToken: consumed by main only, never forwarded to the
+            renderer.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/entitlement-policy'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /projects/{projectId}/references/{referenceId}/archive:
     post:
       operationId: archiveReference
@@ -4776,6 +5019,382 @@ paths:
               schema:
                 type: string
               description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+  /devices:
+    post:
+      operationId: enrollDevice
+      summary: enrollDevice
+      x-phase: P1
+      description: 'Enroll the local agent device after the first OIDC sign-in (PRD
+        22:29-30). Returns the Device plus device credential metadata (audience mach-agent,
+        scope device:<deviceId>, capability model.read) and the opaque credential.
+        The credential is HTTP-only for the main process vault; the renderer-facing
+        bridge result carries metadata only. Decisions: logout keeps the enrollment
+        but the agent pauses sync until next login; a REVOKED deviceId is never re-enrolled
+        (re-enrollment mints a new UUID). Membership/capability checks at current
+        resource boundary; schema-valid is not authorization.'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '201':
+          description: Success; the device credential in the body is opaque and secret.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/device-credential'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/device-enroll-request'
+    get:
+      operationId: listDevices
+      summary: listDevices
+      x-phase: P1
+      description: List devices for the MCP/Runtime settings page (PRD 22:34). Membership/capability
+        checks at current resource boundary; schema-valid is not authorization.
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - EXPIRED
+          - REVOKED
+      - name: userId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success. Keyset cursor bound to caller/filter; max 100 rows,
+            stable ordering.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/device-list'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+  /devices/{deviceId}/credential-rotations:
+    post:
+      operationId: rotateDeviceCredential
+      summary: rotateDeviceCredential
+      x-phase: P1
+      description: 'Exchange the current device credential for a new one (PRD 22:33);
+        same response shape as enrollDevice. Failure to rotate leaves the device EXPIRED.
+        Decision: EXPIRED requires re-enrollment (new enrollDevice), not another rotation.
+        Membership/capability checks at current resource boundary; schema-valid is
+        not authorization.'
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; the device credential in the body is opaque and secret.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/device-credential'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+  /devices/{deviceId}/revocations:
+    post:
+      operationId: revokeDevice
+      summary: revokeDevice
+      x-phase: P1
+      description: 'Set the device to REVOKED (PRD 22:34): backend rejects its credential,
+        main deletes the vault entry, the agent stops sync and keeps its encrypted
+        drafts. Revoking an already REVOKED device is idempotent. A REVOKED deviceId
+        is never re-enrolled. Membership/capability checks at current resource boundary;
+        schema-valid is not authorization.'
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; returns the Device with status REVOKED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/device'
         '400':
           description: Structured domain/auth/validation error
           content:
@@ -5795,6 +6414,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -5847,6 +6471,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -5920,6 +6549,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -5963,6 +6597,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6023,6 +6662,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6075,6 +6719,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6127,6 +6776,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6170,6 +6824,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6222,6 +6881,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6274,6 +6938,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6326,6 +6995,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6369,6 +7043,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6421,6 +7100,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6473,6 +7157,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6515,6 +7204,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6571,6 +7265,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6627,6 +7326,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6683,6 +7387,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6739,6 +7448,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6795,6 +7509,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6855,6 +7574,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6913,6 +7637,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -6965,6 +7694,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7025,6 +7759,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7077,6 +7816,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7133,6 +7877,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7191,6 +7940,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7243,6 +7997,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7303,6 +8062,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7361,6 +8125,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7413,6 +8182,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7475,6 +8249,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7535,6 +8314,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7590,6 +8374,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7644,6 +8433,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7696,6 +8490,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7752,6 +8551,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7808,6 +8612,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7847,6 +8656,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7899,6 +8713,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -7957,6 +8776,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8005,6 +8829,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8054,6 +8883,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8114,6 +8948,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8157,6 +8996,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8200,6 +9044,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8227,6 +9076,250 @@ components:
                 additionalProperties: false
             required:
             - path
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.enrollDevice
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              header:
+                type: object
+                properties:
+                  Idempotency-Key:
+                    type: string
+                    format: uuid
+                required:
+                - Idempotency-Key
+                additionalProperties: false
+              body:
+                $ref: '#/components/schemas/device-enroll-request'
+            required:
+            - header
+            - body
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.rotateDeviceCredential
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  deviceId:
+                    type: string
+                    format: uuid
+                required:
+                - deviceId
+                additionalProperties: false
+              header:
+                type: object
+                properties:
+                  Idempotency-Key:
+                    type: string
+                    format: uuid
+                required:
+                - Idempotency-Key
+                additionalProperties: false
+            required:
+            - path
+            - header
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.revokeDevice
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  deviceId:
+                    type: string
+                    format: uuid
+                required:
+                - deviceId
+                additionalProperties: false
+              header:
+                type: object
+                properties:
+                  Idempotency-Key:
+                    type: string
+                    format: uuid
+                required:
+                - Idempotency-Key
+                additionalProperties: false
+            required:
+            - path
+            - header
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.listDevices
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              query:
+                type: object
+                properties:
+                  cursor:
+                    type: string
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+                    default: 50
+                  status:
+                    type: string
+                    enum:
+                    - ACTIVE
+                    - EXPIRED
+                    - REVOKED
+                  userId:
+                    type: string
+                    format: uuid
+                required: []
+                additionalProperties: false
+            required: []
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getEntitlements
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties: {}
+            required: []
             additionalProperties: false
         required:
         - bridgeVersion
@@ -8285,6 +9378,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8337,6 +9435,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8389,6 +9492,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8439,6 +9547,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8491,6 +9604,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8543,6 +9661,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8601,6 +9724,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8653,6 +9781,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8682,6 +9815,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8711,6 +9849,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8740,6 +9883,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8779,6 +9927,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8816,6 +9969,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8850,6 +10008,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -8911,6 +10074,11 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
           rendererSessionId:
             type: string
             format: uuid
@@ -10359,6 +11527,141 @@ components:
             type: string
             format: uuid
           method:
+            const: shared.getEntitlements
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/entitlement-summary'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.enrollDevice
+          ok:
+            const: true
+          statusCode:
+            const: 201
+          result:
+            $ref: '#/components/schemas/device-enrollment-result'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.rotateDeviceCredential
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/device-enrollment-result'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.revokeDevice
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/device'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.listDevices
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/device-list'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
             const: local.localHandshake
           ok:
             const: true
@@ -10935,6 +12238,11 @@ components:
             - shared.getDocument
             - shared.getDocumentPages
             - shared.getSourceDownload
+            - shared.enrollDevice
+            - shared.rotateDeviceCredential
+            - shared.revokeDevice
+            - shared.listDevices
+            - shared.getEntitlements
             - local.localHandshake
             - local.localContext
             - local.startSnapshot
@@ -12385,6 +13693,196 @@ components:
       - scope
       - profileVersionId
       additionalProperties: false
+    qto-row-list:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/qto-row'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+        snapshotToken:
+          type: string
+          minLength: 1
+      required:
+      - items
+      - nextCursor
+      - snapshotToken
+      additionalProperties: false
+    qto-row:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        rowId:
+          type: string
+          format: uuid
+        runId:
+          type: string
+          format: uuid
+        category:
+          type: string
+          minLength: 1
+        quantityKind:
+          type: string
+          enum:
+          - LENGTH
+          - AREA
+          - VOLUME
+          - COUNT
+        quantityStatus:
+          type: string
+          enum:
+          - OK
+          - MISSING
+          - EXCLUDED
+          description: MISSING/EXCLUDED rows carry null quantities, never 0; unknown
+            stays unknown.
+        unit:
+          type: string
+          enum:
+          - m
+          - m2
+          - m3
+          - ea
+          description: Single unit shared by rawQuantity and roundedQuantity; units
+            are never mixed within a row.
+        rawQuantity:
+          type:
+          - number
+          - 'null'
+        roundedQuantity:
+          type:
+          - number
+          - 'null'
+        completeness:
+          type: string
+          enum:
+          - COMPLETE
+          - PARTIAL
+          - UNRESOLVED
+        excluded:
+          type: boolean
+        exclusionReason:
+          type: string
+        occurrenceRefs:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            properties:
+              hostDocumentId:
+                type: string
+                minLength: 1
+              linkInstancePath:
+                type: array
+                items:
+                  type: string
+                  minLength: 1
+                maxItems: 16
+                description: Link instance uniqueIds from the host down to the linked
+                  document; empty for host elements.
+              uniqueId:
+                type: string
+                minLength: 1
+            required:
+            - hostDocumentId
+            - linkInstancePath
+            - uniqueId
+            additionalProperties: false
+      required:
+      - rowId
+      - runId
+      - category
+      - quantityKind
+      - quantityStatus
+      - unit
+      - rawQuantity
+      - roundedQuantity
+      - completeness
+      - excluded
+      - occurrenceRefs
+      additionalProperties: false
+      allOf:
+      - if:
+          properties:
+            quantityStatus:
+              const: OK
+          required:
+          - quantityStatus
+        then:
+          properties:
+            rawQuantity:
+              type: number
+              minimum: 0
+            roundedQuantity:
+              type: number
+              minimum: 0
+        else:
+          properties:
+            rawQuantity:
+              type: 'null'
+            roundedQuantity:
+              type: 'null'
+      - if:
+          properties:
+            quantityStatus:
+              const: EXCLUDED
+          required:
+          - quantityStatus
+        then:
+          properties:
+            excluded:
+              const: true
+        else:
+          properties:
+            excluded:
+              const: false
+      - if:
+          properties:
+            quantityKind:
+              const: LENGTH
+          required:
+          - quantityKind
+        then:
+          properties:
+            unit:
+              const: m
+      - if:
+          properties:
+            quantityKind:
+              const: AREA
+          required:
+          - quantityKind
+        then:
+          properties:
+            unit:
+              const: m2
+      - if:
+          properties:
+            quantityKind:
+              const: VOLUME
+          required:
+          - quantityKind
+        then:
+          properties:
+            unit:
+              const: m3
+      - if:
+          properties:
+            quantityKind:
+              const: COUNT
+          required:
+          - quantityKind
+        then:
+          properties:
+            unit:
+              const: ea
     reference-create:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
@@ -12998,4 +14496,329 @@ components:
       - maxAttempts
       - retryClass
       - authorizationCheckedAt
+      additionalProperties: false
+    device:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: Device enrolled for the local agent (PRD 22, DEC2-20). Carries
+        no credential material.
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - EXPIRED
+          - REVOKED
+          description: 'REVOKED is terminal: a revoked deviceId is never re-enrolled
+            (re-enrollment mints a new UUID). EXPIRED requires re-enrollment, not
+            another rotation.'
+        lastSeen:
+          type: string
+          format: date-time
+        hostname:
+          type: string
+          minLength: 1
+          maxLength: 255
+        osBuild:
+          type: string
+          minLength: 1
+          maxLength: 128
+        agentBuildHash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+      required:
+      - deviceId
+      - userId
+      - tenantId
+      - status
+      - lastSeen
+      - hostname
+      - osBuild
+      - agentBuildHash
+      additionalProperties: false
+    device-credential:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: Full HTTP response of enrollDevice/rotateDeviceCredential, consumed
+        only by the main process.
+      properties:
+        device:
+          $ref: '#/components/schemas/device'
+        credentialMetadata:
+          $ref: '#/components/schemas/device-credential-metadata'
+        credential:
+          type: object
+          description: HTTP-only secret for main and the agent vault; the bridge result
+            is device-enrollment-result.json, which omits it.
+          properties:
+            token:
+              type: string
+              minLength: 1
+              maxLength: 4096
+              writeOnly: true
+              description: Opaque device credential. Clients must not parse, log,
+                persist outside the Windows credential vault, or expose it to the
+                renderer. Examples carry a placeholder only.
+          required:
+          - token
+          additionalProperties: false
+      required:
+      - device
+      - credentialMetadata
+      - credential
+      additionalProperties: false
+    device-credential-metadata:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: Non-secret description of a device credential. Safe for the renderer.
+      properties:
+        audience:
+          const: mach-agent
+        scope:
+          type: string
+          pattern: ^device:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+          description: device:<deviceId>
+        capabilities:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            const: model.read
+          description: Only model.read, evaluated against current membership on each
+            request.
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - audience
+      - scope
+      - capabilities
+      - expiresAt
+      additionalProperties: false
+    device-enroll-request:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+          description: Generated by main on first sign-in and stored in DPAPI per
+            user; never reused after REVOKED.
+        hostname:
+          type: string
+          minLength: 1
+          maxLength: 255
+        osBuild:
+          type: string
+          minLength: 1
+          maxLength: 128
+        agentBuildHash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        adapterLanes:
+          type: array
+          maxItems: 16
+          uniqueItems: true
+          items:
+            type: string
+            pattern: ^[A-Za-z0-9._-]{1,64}$
+          description: Installed adapter lanes; values are unique.
+      required:
+      - deviceId
+      - hostname
+      - osBuild
+      - agentBuildHash
+      - adapterLanes
+      additionalProperties: false
+    device-enrollment-result:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: 'Renderer-facing result of enrollDevice/rotateDeviceCredential:
+        Device plus credential metadata only. Never contains the credential; main
+        stores it in the vault (PRD 22:32).'
+      properties:
+        device:
+          $ref: '#/components/schemas/device'
+        credentialMetadata:
+          $ref: '#/components/schemas/device-credential-metadata'
+      required:
+      - device
+      - credentialMetadata
+      additionalProperties: false
+    device-list:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/device'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+      additionalProperties: false
+    entitlement-policy:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      description: 'HTTP response of getEntitlements (EntitlementPolicy), consumed
+        by main only. INTERIM (pending DEC2-18; PRD 14:44, 19:765-771): product-owner
+        defaults, replaced when DEC2-18 closes. Online entitlement check at sign-in
+        and at least every 24 hours. Offline grace is 14 days from the last successful
+        check, bounded by the signed token exp; the client never judges entitlement
+        from its own clock alone. On EXPIRED or NO_SEAT, block new jobs and mutations
+        but allow reading evidence, exporting permitted data and reconciling open
+        operations. Module rights are claims (14:44).'
+      type: object
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        state:
+          enum:
+          - ACTIVE
+          - GRACE
+          - EXPIRED
+          - NO_SEAT
+        modules:
+          type: array
+          items:
+            type: object
+            properties:
+              moduleId:
+                type: string
+                minLength: 1
+                maxLength: 100
+              enabled:
+                type: boolean
+              reasonCode:
+                type: string
+                pattern: ^[A-Z][A-Z0-9_]*$
+                maxLength: 100
+            required:
+            - moduleId
+            - enabled
+            if:
+              properties:
+                enabled:
+                  const: false
+              required:
+              - enabled
+            then:
+              required:
+              - reasonCode
+              properties:
+                reasonCode:
+                  type: string
+            additionalProperties: false
+        licenseToken:
+          type: string
+          minLength: 1
+          maxLength: 8192
+          description: Opaque license token signed by the backend. Consumed only by
+            main, which verifies it and stores it in the vault; never part of a bridge
+            result (PRD 14:44, 22:32).
+        exp:
+          type: string
+          format: date-time
+          description: Expiry of the signed license token; offline grace is judged
+            against this value.
+        checkedAt:
+          type: string
+          format: date-time
+          description: Time of the last successful online entitlement check.
+        interim:
+          const: true
+          description: Interim values pending DEC2-18.
+      required:
+      - tenantId
+      - state
+      - modules
+      - licenseToken
+      - exp
+      - checkedAt
+      - interim
+      additionalProperties: false
+    entitlement-summary:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      description: 'Renderer-facing bridge result of getEntitlements (EntitlementSummary):
+        the EntitlementPolicy without licenseToken. INTERIM (pending DEC2-18; PRD
+        14:44, 19:765-771): product-owner defaults, replaced when DEC2-18 closes.
+        Online entitlement check at sign-in and at least every 24 hours. Offline grace
+        is 14 days from the last successful check, bounded by the signed token exp;
+        the client never judges entitlement from its own clock alone. On EXPIRED or
+        NO_SEAT, block new jobs and mutations but allow reading evidence, exporting
+        permitted data and reconciling open operations. Module rights are claims (14:44).'
+      type: object
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        state:
+          enum:
+          - ACTIVE
+          - GRACE
+          - EXPIRED
+          - NO_SEAT
+        modules:
+          type: array
+          items:
+            type: object
+            properties:
+              moduleId:
+                type: string
+                minLength: 1
+                maxLength: 100
+              enabled:
+                type: boolean
+              reasonCode:
+                type: string
+                pattern: ^[A-Z][A-Z0-9_]*$
+                maxLength: 100
+            required:
+            - moduleId
+            - enabled
+            if:
+              properties:
+                enabled:
+                  const: false
+              required:
+              - enabled
+            then:
+              required:
+              - reasonCode
+              properties:
+                reasonCode:
+                  type: string
+            additionalProperties: false
+        exp:
+          type: string
+          format: date-time
+          description: Expiry of the signed license token; offline grace is judged
+            against this value.
+        checkedAt:
+          type: string
+          format: date-time
+          description: Time of the last successful online entitlement check.
+        interim:
+          const: true
+          description: Interim values pending DEC2-18.
+      required:
+      - tenantId
+      - state
+      - modules
+      - exp
+      - checkedAt
+      - interim
       additionalProperties: false

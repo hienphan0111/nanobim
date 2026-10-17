@@ -1402,6 +1402,44 @@
           "format": "uuid"
         },
         "method": {
+          "const": "shared.listQtoRows"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "qto-row-list.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "const": "shared.saveSettings"
         },
         "ok": {
@@ -1754,6 +1792,158 @@
         },
         "result": {
           "$ref": "download-grant.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.enrollDevice"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 201
+        },
+        "result": {
+          "$ref": "device-enrollment-result.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.rotateDeviceCredential"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "device-enrollment-result.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.revokeDevice"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "device.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.listDevices"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "device-list.json"
         }
       },
       "required": [
@@ -2563,6 +2753,7 @@
             "shared.listFamilies",
             "shared.startQto",
             "shared.exportQto",
+            "shared.listQtoRows",
             "shared.saveSettings",
             "shared.getSettings",
             "shared.testConnection",
@@ -2573,6 +2764,11 @@
             "shared.getDocument",
             "shared.getDocumentPages",
             "shared.getSourceDownload",
+            "shared.enrollDevice",
+            "shared.rotateDeviceCredential",
+            "shared.revokeDevice",
+            "shared.listDevices",
+            "shared.getEntitlements",
             "local.localHandshake",
             "local.localContext",
             "local.startSnapshot",
@@ -2612,6 +2808,44 @@
         "ok",
         "statusCode",
         "error"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.getEntitlements"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "entitlement-summary.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
       ],
       "additionalProperties": false
     }

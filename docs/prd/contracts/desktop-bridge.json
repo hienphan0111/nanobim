@@ -2000,6 +2000,102 @@
       "successStatus": 202
     },
     {
+      "method": "shared.listQtoRows",
+      "target": "shared",
+      "operationId": "listQtoRows",
+      "route": "GET /projects/{projectId}/qto-runs/{runId}/rows",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "runId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "sort": {
+                "type": "string",
+                "enum": [
+                  "rowId",
+                  "category",
+                  "quantityKind",
+                  "unit",
+                  "roundedQuantity"
+                ],
+                "default": "rowId"
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "ASC",
+                  "DESC"
+                ],
+                "default": "ASC"
+              },
+              "category": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "m",
+                  "m2",
+                  "m3",
+                  "ea"
+                ]
+              },
+              "completeness": {
+                "type": "string",
+                "enum": [
+                  "COMPLETE",
+                  "PARTIAL",
+                  "UNRESOLVED"
+                ]
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "qto-row-list.json"
+      },
+      "successStatus": 200
+    },
+    {
       "method": "shared.saveSettings",
       "target": "shared",
       "operationId": "saveSettings",
@@ -2471,6 +2567,187 @@
       },
       "resultSchema": {
         "$ref": "download-grant.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.enrollDevice",
+      "target": "shared",
+      "operationId": "enrollDevice",
+      "route": "POST /devices",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "device-enroll-request.json"
+          }
+        },
+        "required": [
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "device-enrollment-result.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.rotateDeviceCredential",
+      "target": "shared",
+      "operationId": "rotateDeviceCredential",
+      "route": "POST /devices/{deviceId}/credential-rotations",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "deviceId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "deviceId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path",
+          "header"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "device-enrollment-result.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.revokeDevice",
+      "target": "shared",
+      "operationId": "revokeDevice",
+      "route": "POST /devices/{deviceId}/revocations",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "deviceId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "deviceId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path",
+          "header"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "device.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listDevices",
+      "target": "shared",
+      "operationId": "listDevices",
+      "route": "GET /devices",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ACTIVE",
+                  "EXPIRED",
+                  "REVOKED"
+                ]
+              },
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "device-list.json"
       },
       "successStatus": 200
     },
@@ -3249,6 +3526,24 @@
           "payloadHash"
         ],
         "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getEntitlements",
+      "target": "shared",
+      "operationId": "getEntitlements",
+      "route": "GET /me/entitlements",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "entitlement-summary.json"
       },
       "successStatus": 200
     }

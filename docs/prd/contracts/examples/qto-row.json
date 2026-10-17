@@ -1,0 +1,19 @@
+{
+  "rowId": "00000000-0000-4000-8000-000000000001",
+  "runId": "00000000-0000-4000-8000-000000000900",
+  "category": "Walls",
+  "quantityKind": "AREA",
+  "quantityStatus": "MISSING",
+  "unit": "m2",
+  "rawQuantity": null,
+  "roundedQuantity": null,
+  "completeness": "UNRESOLVED",
+  "excluded": false,
+  "occurrenceRefs": [
+    {
+      "hostDocumentId": "host-doc-1",
+      "linkInstancePath": [],
+      "uniqueId": "synthetic-unique-id-1"
+    }
+  ]
+}

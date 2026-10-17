@@ -1,0 +1,66 @@
+{
+  "items": [
+    {
+      "rowId": "00000000-0000-4000-8000-000000000001",
+      "runId": "00000000-0000-4000-8000-000000000900",
+      "category": "Walls",
+      "quantityKind": "AREA",
+      "quantityStatus": "OK",
+      "unit": "m2",
+      "rawQuantity": 12.3456,
+      "roundedQuantity": 12.35,
+      "completeness": "COMPLETE",
+      "excluded": false,
+      "occurrenceRefs": [
+        {
+          "hostDocumentId": "host-doc-1",
+          "linkInstancePath": [],
+          "uniqueId": "synthetic-unique-id-1"
+        }
+      ]
+    },
+    {
+      "rowId": "00000000-0000-4000-8000-000000000002",
+      "runId": "00000000-0000-4000-8000-000000000900",
+      "category": "Walls",
+      "quantityKind": "LENGTH",
+      "quantityStatus": "MISSING",
+      "unit": "m",
+      "rawQuantity": null,
+      "roundedQuantity": null,
+      "completeness": "UNRESOLVED",
+      "excluded": false,
+      "occurrenceRefs": [
+        {
+          "hostDocumentId": "host-doc-1",
+          "linkInstancePath": [
+            "link-instance-1"
+          ],
+          "uniqueId": "synthetic-unique-id-2"
+        }
+      ]
+    },
+    {
+      "rowId": "00000000-0000-4000-8000-000000000003",
+      "runId": "00000000-0000-4000-8000-000000000900",
+      "category": "Walls",
+      "quantityKind": "COUNT",
+      "quantityStatus": "EXCLUDED",
+      "unit": "ea",
+      "rawQuantity": null,
+      "roundedQuantity": null,
+      "completeness": "PARTIAL",
+      "excluded": true,
+      "exclusionReason": "Excluded by profile rule",
+      "occurrenceRefs": [
+        {
+          "hostDocumentId": "host-doc-1",
+          "linkInstancePath": [],
+          "uniqueId": "synthetic-unique-id-3"
+        }
+      ]
+    }
+  ],
+  "nextCursor": "c3ludGhldGljLWN1cnNvcg",
+  "snapshotToken": "synthetic-snapshot-token-1"
+}
