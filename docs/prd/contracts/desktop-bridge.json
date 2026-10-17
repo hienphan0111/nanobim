@@ -2000,6 +2000,102 @@
       "successStatus": 202
     },
     {
+      "method": "shared.listQtoRows",
+      "target": "shared",
+      "operationId": "listQtoRows",
+      "route": "GET /projects/{projectId}/qto-runs/{runId}/rows",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "runId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              },
+              "sort": {
+                "type": "string",
+                "enum": [
+                  "rowId",
+                  "category",
+                  "quantityKind",
+                  "unit",
+                  "roundedQuantity"
+                ],
+                "default": "rowId"
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "ASC",
+                  "DESC"
+                ],
+                "default": "ASC"
+              },
+              "category": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "m",
+                  "m2",
+                  "m3",
+                  "ea"
+                ]
+              },
+              "completeness": {
+                "type": "string",
+                "enum": [
+                  "COMPLETE",
+                  "PARTIAL",
+                  "UNRESOLVED"
+                ]
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "qto-row-list.json"
+      },
+      "successStatus": 200
+    },
+    {
       "method": "shared.saveSettings",
       "target": "shared",
       "operationId": "saveSettings",

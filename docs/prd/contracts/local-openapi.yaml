@@ -945,6 +945,10 @@ components:
       $ref: ./schemas/qto-export-request.json
     qto-request:
       $ref: ./schemas/qto-request.json
+    qto-row-list:
+      $ref: ./schemas/qto-row-list.json
+    qto-row:
+      $ref: ./schemas/qto-row.json
     reference-create:
       $ref: ./schemas/reference-create.json
     reference-list:
