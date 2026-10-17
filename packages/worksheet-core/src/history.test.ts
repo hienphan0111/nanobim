@@ -66,11 +66,48 @@ describe("WorksheetHistory", () => {
     expect(h.sheet[0]![0]).toBe("5");
   });
 
+  it.each([-1, 0.5, 201, NaN, Infinity])("rejects invalid history limit %s", (limit) => {
+    expect(() => new WorksheetHistory(makeSheet(1, 1), limit)).toThrow("INVALID_HISTORY_LIMIT");
+  });
+
+  it("supports a smaller history limit through undo and redo", () => {
+    const h = new WorksheetHistory(makeSheet(1, 1), 1);
+    h.apply([{ row: 0, col: 0, value: "a" }], "1");
+    h.apply([{ row: 0, col: 0, value: "b" }], "2");
+    expect(h.undo()[0]![0]).toBe("a");
+    expect(h.canUndo).toBe(false);
+    expect(h.redo()[0]![0]).toBe("b");
+    expect(h.undo()[0]![0]).toBe("a");
+    expect(h.canUndo).toBe(false);
+  });
+
+  it("allows edits without retaining history when the limit is zero", () => {
+    const h = new WorksheetHistory(makeSheet(1, 1), 0);
+    const edited = h.apply([{ row: 0, col: 0, value: "a" }], "edit");
+    expect(edited[0]![0]).toBe("a");
+    expect(h.canUndo).toBe(false);
+    expect(h.undo()).toBe(edited);
+  });
+
   it("rejects out-of-bounds changes atomically", () => {
     const h = new WorksheetHistory(makeSheet(1, 1));
     expect(() => h.apply([{ row: 0, col: 0, value: "a" }, { row: 3, col: 0, value: "b" }], "bad")).toThrow(RangeError);
     expect(h.sheet[0]![0]).toBe("0:0");
     expect(h.canUndo).toBe(false);
+  });
+
+  it("preserves the sheet and both history stacks after an invalid apply", () => {
+    const h = new WorksheetHistory(makeSheet(1, 1));
+    h.apply([{ row: 0, col: 0, value: "a" }], "1");
+    h.apply([{ row: 0, col: 0, value: "b" }], "2");
+    const before = h.undo();
+    expect(() => h.apply([{ row: 0, col: 0, value: "x" }, { row: 3, col: 0, value: "y" }], "bad")).toThrow(RangeError);
+    expect(h.sheet).toBe(before);
+    expect(h.canUndo).toBe(true);
+    expect(h.canRedo).toBe(true);
+    expect(h.redo()[0]![0]).toBe("b");
+    expect(h.undo()[0]![0]).toBe("a");
+    expect(h.undo()[0]![0]).toBe("0:0");
   });
 
   it("freezeRun snapshots are deep-frozen and unaffected by later edits", () => {

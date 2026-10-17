@@ -22,7 +22,7 @@ interface Step {
 /** Applies changes in order without mutating `sheet`; also returns the inverse changes. */
 function applyChanges(sheet: Sheet, changes: readonly CellChange[]): { sheet: Sheet; inverse: CellChange[] } {
   const rows = sheet.slice();
-  const copied = new Set<number>();
+  const copied = new Map<number, string[]>();
   const inverse: CellChange[] = [];
   for (const { row, col, value } of changes) {
     const current = rows[row];
@@ -30,11 +30,13 @@ function applyChanges(sheet: Sheet, changes: readonly CellChange[]): { sheet: Sh
       throw new RangeError(`Cell (${row}, ${col}) is outside the sheet`);
     }
     inverse.push({ row, col, value: current[col]! });
-    if (!copied.has(row)) {
-      rows[row] = current.slice();
-      copied.add(row);
+    let editable = copied.get(row);
+    if (editable === undefined) {
+      editable = current.slice();
+      rows[row] = editable;
+      copied.set(row, editable);
     }
-    (rows[row] as string[])[col] = value;
+    editable[col] = value;
   }
   return { sheet: rows, inverse: inverse.reverse() };
 }
@@ -50,6 +52,9 @@ export class WorksheetHistory {
   private redoStack: Step[] = [];
 
   constructor(initial: Sheet, private readonly maxSteps: number = MAX_HISTORY_STEPS) {
+    if (!Number.isInteger(maxSteps) || maxSteps < 0 || maxSteps > MAX_HISTORY_STEPS) {
+      throw new RangeError("INVALID_HISTORY_LIMIT");
+    }
     this.current = initial;
   }
 
