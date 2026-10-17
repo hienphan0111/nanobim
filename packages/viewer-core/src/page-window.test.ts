@@ -57,20 +57,43 @@ describe("computePageWindow", () => {
     const w = computePageWindow({ ...base, pageSizes: [], zoom: 1 });
     expect(w).toEqual({ visible: [], render: [], totalHeight: 0, offsets: [] });
   });
+
+  it.each([0, 3])("returns no pages for a viewport wholly in a gap with overscan %s", (overscan) => {
+    const w = computePageWindow({ ...base, pageSizes: uniform(5), zoom: 1, scrollTop: 100, viewportHeight: 10, overscan });
+    expect(w.visible).toEqual([]);
+    expect(w.render).toEqual([]);
+  });
+
+  it("preserves layout but returns no pages for a zero-height viewport", () => {
+    const w = computePageWindow({ ...base, pageSizes: uniform(2), zoom: 1, viewportHeight: 0, overscan: 2 });
+    expect(w).toEqual({ visible: [], render: [], totalHeight: 210, offsets: [0, 110] });
+  });
+
+  it("excludes a page starting at the viewport bottom at large scroll offsets", () => {
+    // Page 4001 starts at 4000 * 2400 * 2 = 19,200,000 CSS pixels.
+    const w = computePageWindow({
+      ...base, pageSizes: uniform(10_000, 2400), zoom: 2, gap: 0,
+      scrollTop: 19_199_900, viewportHeight: 100,
+    });
+    expect(w.visible).toEqual([4000]);
+    expect(w.render).toEqual([4000]);
+  });
 });
 
 describe("pageAtOffset", () => {
-  it("is correct at the boundaries for 10,000 pages", () => {
-    const offsets = Array.from({ length: 10_000 }, (_, i) => i * 110);
-    const start = performance.now();
-    expect(pageAtOffset(offsets, -5)).toBe(1);
-    expect(pageAtOffset(offsets, 0)).toBe(1);
-    expect(pageAtOffset(offsets, 109)).toBe(1);
-    expect(pageAtOffset(offsets, 110)).toBe(2);
-    expect(pageAtOffset(offsets, 9_999 * 110 - 1)).toBe(9_999);
-    expect(pageAtOffset(offsets, 9_999 * 110)).toBe(10_000);
-    expect(pageAtOffset(offsets, 1e12)).toBe(10_000);
-    expect(performance.now() - start).toBeLessThan(50);
+  it.each([
+    [-5, 1], [0, 1], [109, 1], [110, 2],
+    [9_999 * 110 - 1, 9_999], [9_999 * 110, 10_000], [1e12, 10_000],
+  ])("finds offset %s in 10,000 pages with logarithmic work", (y, expected) => {
+    let reads = 0;
+    const offsets = new Proxy(Array.from({ length: 10_000 }, (_, i) => i * 110), {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    expect(pageAtOffset(offsets, y)).toBe(expected);
+    expect(reads).toBeLessThanOrEqual(Math.ceil(Math.log2(offsets.length)));
   });
 
   it("returns 0 for no pages", () => {

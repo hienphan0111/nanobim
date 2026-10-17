@@ -20,7 +20,7 @@ export interface PageWindowInput {
 export interface PageWindow {
   /** 1-based indices of pages intersecting the viewport. */
   visible: number[];
-  /** `visible` extended by overscan, clamped to the document (1-based). */
+  /** `visible` extended by overscan, clamped to the document (1-based); empty if nothing is visible. */
   render: number[];
   /** Total scrollable height in CSS pixels. */
   totalHeight: number;
@@ -69,7 +69,7 @@ export function computePageWindow(input: PageWindowInput): PageWindow {
     y += h + (i < count - 1 ? gap : 0);
   }
   const totalHeight = y;
-  if (count === 0) return { visible: [], render: [], totalHeight, offsets };
+  if (count === 0 || viewportHeight <= 0) return { visible: [], render: [], totalHeight, offsets };
 
   const top = Math.min(Math.max(input.scrollTop, 0), Math.max(totalHeight - viewportHeight, 0));
   const bottom = top + viewportHeight;
@@ -77,8 +77,10 @@ export function computePageWindow(input: PageWindowInput): PageWindow {
   let first = pageAtOffset(offsets, top);
   // `top` may sit in the gap after a page; that page is not visible.
   if (first < count && offsets[first - 1]! + heights[first - 1]! <= top) first++;
-  let last = Math.max(first, pageAtOffset(offsets, bottom - 1e-9));
-  last = Math.min(last, count);
+  let last = pageAtOffset(offsets, bottom);
+  // The viewport's bottom is exclusive; compare directly to avoid scale-dependent epsilon rounding.
+  if (offsets[last - 1]! >= bottom) last--;
+  if (first > last) return { visible: [], render: [], totalHeight, offsets };
 
   const pad = Math.max(0, Math.floor(overscan));
   return {
