@@ -1,16 +1,13 @@
+import type { BridgeCommandPayload } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+
 export type IssueView = "ALL" | "MINE" | "CREATED" | "AWAITING_MY_REVIEW";
 
 export type IssueStatus = string;
 
-export interface IssueFilters {
-  readonly q?: string;
-  readonly status?: string;
-  readonly discipline?: string;
-  readonly assigneeId?: string;
-  readonly severity?: string;
-  readonly overdue?: boolean;
-  readonly sourceRevisionId?: string;
-}
+export type IssueFilters = Readonly<Pick<
+  NonNullable<BridgeCommandPayload<"shared.listIssues">["query"]>,
+  "q" | "status" | "discipline" | "assigneeId" | "severity" | "overdue" | "sourceRevisionId"
+>>;
 
 /** Parameters accepted by the `listIssues` contract. */
 export type ListIssuesParams = IssueFilters;
@@ -67,11 +64,17 @@ export function isOverdue(issue: OverdueIssue, now: Date, projectTimeZone: strin
   if (issue.status === "CLOSED" || !issue.dueDate) return false;
   const due = /^\d{4}-\d{2}-\d{2}/.exec(issue.dueDate)?.[0];
   if (!due) return false;
-  const today = new Intl.DateTimeFormat("en-CA", {
+  const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: projectTimeZone,
+    calendar: "gregory",
+    numberingSystem: "latn",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(now);
+  }).formatToParts(now);
+  // Locale date order and separators can vary with the runtime's ICU data.
+  const today = ["year", "month", "day"]
+    .map((type) => parts.find((part) => part.type === type)?.value)
+    .join("-");
   return due < today;
 }

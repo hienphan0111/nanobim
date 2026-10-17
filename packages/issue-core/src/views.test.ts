@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import type { BridgeCommandPayload } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import { buildIssueQuery, isOverdue } from "./views.js";
 
 const ctx = { userId: "u1" };
@@ -27,6 +28,17 @@ describe("buildIssueQuery", () => {
   it("passes q verbatim as data", () => {
     expect(buildIssueQuery("ALL", { q: ".*[a" }, ctx)).toEqual({ ok: true, query: { q: ".*[a" } });
   });
+  it("preserves combined server filters, including overdue=false, in MINE", () => {
+    const filters = {
+      q: "  wall  ", status: "OPEN", discipline: "ARC", severity: "HIGH",
+      overdue: false, sourceRevisionId: "source1", assigneeId: ctx.userId,
+    } as const;
+    const result = buildIssueQuery("MINE", filters, ctx);
+    expect(result).toEqual({ ok: true, query: { ...filters, q: "wall" } });
+    if (result.ok) {
+      expectTypeOf(result.query).toExtend<NonNullable<BridgeCommandPayload<"shared.listIssues">["query"]>>();
+    }
+  });
 });
 
 describe("isOverdue", () => {
@@ -45,5 +57,18 @@ describe("isOverdue", () => {
     const late = new Date("2027-01-01T00:00:00Z");
     expect(isOverdue({ status: "CLOSED", dueDate: "2026-10-17" }, late, hcm)).toBe(false);
     expect(isOverdue({ status: "OPEN", dueDate: null }, late, hcm)).toBe(false);
+  });
+  it("compares calendar dates even when Intl uses month-first formatting", () => {
+    const DateTimeFormat = Intl.DateTimeFormat;
+    const formatter = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (_locale, options) {
+      return new DateTimeFormat("en-US", options);
+    });
+    try {
+      expect(isOverdue(issue, new Date("2026-10-17T16:30:00Z"), hcm)).toBe(false);
+      expect(isOverdue(issue, new Date("2026-10-17T17:00:00Z"), hcm)).toBe(true);
+      expect(isOverdue({ status: "OPEN", dueDate: "2026-12-31" }, new Date("2026-12-31T17:00:00Z"), hcm)).toBe(true);
+    } finally {
+      formatter.mockRestore();
+    }
   });
 });
