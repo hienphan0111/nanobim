@@ -5,7 +5,14 @@ RUN apt-get update && apt-get install -y \
   git \
   curl \
   jq \
+  python3 \
+  python3-pip \
   && rm -rf /var/lib/apt/lists/*
+
+# Contract package validator (docs/prd/validation/validate_package.py); pins match
+# docs/prd/validation/requirements.txt so agents can run it inside the sandbox.
+RUN pip3 install --no-cache-dir --break-system-packages \
+  "jsonschema>=4.26,<5" "openapi-spec-validator>=0.8,<1" "PyYAML>=6,<7" "rfc3986-validator>=0.1.1,<1"
 
 # Install GitHub CLI
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
