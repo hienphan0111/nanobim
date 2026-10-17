@@ -73,6 +73,12 @@ describe("filters", () => {
     expect(s.filters).toEqual({ unit: "m3", category: "Walls" });
     expect(clearFilter(s, "unit").filters).toEqual({ category: "Walls" });
   });
+
+  it("an empty category clears the filter so the query stays valid", () => {
+    const s = setFilter(setFilter(initialTableState(), "category", "Walls"), "category", "");
+    expect(s.filters).toEqual({});
+    expect(valid(s)).toBe(true);
+  });
 });
 
 describe("setSort", () => {

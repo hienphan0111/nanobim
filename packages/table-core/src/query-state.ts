@@ -60,11 +60,13 @@ export function setSort(
   return { ...state, cursor: null, sort: { field, direction } };
 }
 
+/** An empty value clears the filter: the contract rejects an empty category (minLength 1). */
 export function setFilter<K extends keyof TableFilters>(
   state: TableQueryState,
   key: K,
   value: NonNullable<TableFilters[K]>,
 ): TableQueryState {
+  if (value === "") return clearFilter(state, key);
   return { ...state, cursor: null, filters: { ...state.filters, [key]: value } };
 }
 
