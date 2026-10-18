@@ -53,10 +53,7 @@ describe("RendererSessionRegistry", () => {
     const oldFrameContext = registry.contextFor(sender);
     const newFrameContext = registry.contextFor({ ...sender, frameId: 2 });
     if (!oldFrameContext || !newFrameContext) throw new Error("expected contexts");
-    expect(validateCommandFrame(frame(current), oldFrameContext)).toMatchObject({
-      kind: "reject",
-      code: "IPC_SENDER_REJECTED",
-    });
+    expect(validateCommandFrame(frame(current), oldFrameContext)).toMatchObject({ kind: "drop" });
     expect(validateCommandFrame(frame(current), newFrameContext).kind).toBe("accept");
   });
 
@@ -68,10 +65,7 @@ describe("RendererSessionRegistry", () => {
     const current = registry.open(3, 1);
     const ctx = registry.contextFor({ ...sender, ...overrides });
     if (!ctx) throw new Error("expected context");
-    expect(validateCommandFrame(frame(current), ctx)).toMatchObject({
-      kind: "reject",
-      code: "IPC_SENDER_REJECTED",
-    });
+    expect(validateCommandFrame(frame(current), ctx)).toMatchObject({ kind: "drop" });
   });
 
   it("isolates sessions across registered webContents when validating and closing", () => {

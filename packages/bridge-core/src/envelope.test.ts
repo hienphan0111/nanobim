@@ -63,8 +63,14 @@ describe("validateCommandFrame", () => {
     ["evil origin", { origin: "https://evil" }],
     ["other webContents", { webContentsId: 4 }],
     ["other frameId", { frameId: 999 }],
-  ])("rejects sender: %s", (_n, s) => {
-    expect(run(frame(), withSender(s))).toMatchObject({ kind: "reject", code: "IPC_SENDER_REJECTED" });
+  ])("drops sender: %s without parsing", (_n, s) => {
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      expect(run(frame(), withSender(s)).kind).toBe("drop");
+      expect(parse).not.toHaveBeenCalled();
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it("rejects a wrong session", () => {
@@ -78,7 +84,7 @@ describe("validateCommandFrame", () => {
     expect(JSON.stringify(r)).not.toContain("SECRET_METHOD");
   });
 
-  it("does not echo an unknown method on sender rejection", () => {
+  it("does not echo an unknown method on sender drop", () => {
     const r = run(frame({ method: "evil.SECRET_METHOD" }), withSender({ frameId: 9 }));
     expect(JSON.stringify(r)).not.toContain("SECRET_METHOD");
   });

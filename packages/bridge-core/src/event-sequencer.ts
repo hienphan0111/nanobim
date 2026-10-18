@@ -17,6 +17,7 @@ export type SequencerDecision<E extends EventEnvelope = EventEnvelope> =
   | { kind: "deliver"; event: DesktopEvent<E> }
   | { kind: "duplicate" }
   | { kind: "stale-session" }
+  | { kind: "malformed" }
   | { kind: "gap"; expected: number; received: number };
 
 /** Renderer-side ordering: session filter, eventId dedup and per-subscription gap detection. */
@@ -35,6 +36,7 @@ export class EventSequencer {
     if (this.disposed || frame.rendererSessionId !== this.sessionId) return { kind: "stale-session" };
 
     const { subscriptionId, sequence } = frame;
+    if (!Number.isInteger(sequence) || sequence < 0) return { kind: "malformed" };
     const eventId = frame.event.eventId;
     const expected = this.expected.get(subscriptionId) ?? 1;
     if (this.awaitingResync.has(subscriptionId)) return { kind: "gap", expected, received: sequence };

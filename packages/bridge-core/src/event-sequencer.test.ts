@@ -112,4 +112,13 @@ describe("EventSequencer", () => {
     s.resync(sub, 10);
     expect(s.accept(frame(10)).kind).toBe("duplicate");
   });
+
+  it.each([["NaN", Number.NaN], ["string", "5" as unknown as number], ["negative", -1], ["fraction", 1.5], ["Infinity", Infinity]])(
+    "rejects a %s sequence as malformed",
+    (_n, sequence) => {
+      const seq = new EventSequencer(session);
+      expect(seq.accept(frame(sequence))).toEqual({ kind: "malformed" });
+      expect(seq.accept(frame(1)).kind).toBe("deliver");
+    },
+  );
 });

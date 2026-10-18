@@ -117,6 +117,9 @@ function hasForbiddenHeader(header: Record<string, unknown>): boolean {
  * nothing is stripped or coerced. A caller-supplied method string is never echoed.
  */
 export function validateCommandFrame(raw: string | Uint8Array, ctx: FrameContext): FrameVerdict {
+  // Check the sender before any rejection can disclose the bound session in a reply.
+  if (!isBoundSender(ctx.sender, ctx)) return { kind: "drop", reason: "sender is not the bound frame" };
+
   const size = typeof raw === "string" ? Buffer.byteLength(raw, "utf8") : raw.byteLength;
   if (size > BRIDGE_LIMITS.maxFrameBytes) return reject("IPC_LIMIT_EXCEEDED", null, INVALID_METHOD);
 
@@ -128,7 +131,6 @@ export function validateCommandFrame(raw: string | Uint8Array, ctx: FrameContext
 
   const method = isBridgeMethod(frame.method) ? frame.method : INVALID_METHOD;
 
-  if (!isBoundSender(ctx.sender, ctx)) return reject("IPC_SENDER_REJECTED", requestId, method);
   if (frame.rendererSessionId !== ctx.expectedSessionId) {
     return reject("IPC_SESSION_MISMATCH", requestId, method);
   }
