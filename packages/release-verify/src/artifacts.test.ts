@@ -65,17 +65,17 @@ describe("checkUpgrade", () => {
   });
 
   it("compares numerically: 1.10.0 > 1.9.0", () => {
-    expect(checkUpgrade({ installed: { ...installed, desktopVersion: "1.9.0" }, manifest: manifest("1.10.0") })).toEqual({ ok: true, upToDate: false });
+    expect(checkUpgrade({ installed: { ...installed, desktopVersion: "1.9.0" }, manifest: manifest("1.10.0") })).toEqual({ ok: true, upToDate: false, rollbackSafe: false });
     expect(checkUpgrade({ installed: { ...installed, desktopVersion: "1.10.0" }, manifest: manifest("1.9.0") })).toMatchObject({ code: "DOWNGRADE_REJECTED" });
   });
 
   it("treats a prerelease as older than its release", () => {
     expect(checkUpgrade({ installed, manifest: manifest("1.4.0-rc.1") })).toMatchObject({ code: "DOWNGRADE_REJECTED" });
-    expect(checkUpgrade({ installed: { ...installed, desktopVersion: "1.4.0-rc.1" }, manifest: manifest("1.4.0") })).toEqual({ ok: true, upToDate: false });
+    expect(checkUpgrade({ installed: { ...installed, desktopVersion: "1.4.0-rc.1" }, manifest: manifest("1.4.0") })).toEqual({ ok: true, upToDate: false, rollbackSafe: false });
   });
 
   it("returns upToDate for equal versions", () => {
-    expect(checkUpgrade({ installed, manifest: manifest("1.4.0") })).toEqual({ ok: true, upToDate: true });
+    expect(checkUpgrade({ installed, manifest: manifest("1.4.0") })).toEqual({ ok: true, upToDate: true, rollbackSafe: false });
   });
 
   it.each([
@@ -85,7 +85,7 @@ describe("checkUpgrade", () => {
     ["1.4.0-9007199254740993", "1.4.0-9007199254740992"],
   ])("rejects a downgrade from %s to %s without rounding", (current, next) => {
     expect(checkUpgrade({ installed: { ...installed, desktopVersion: current }, manifest: manifest(next) })).toMatchObject({ code: "DOWNGRADE_REJECTED" });
-    expect(checkUpgrade({ installed: { ...installed, desktopVersion: next }, manifest: manifest(current) })).toEqual({ ok: true, upToDate: false });
+    expect(checkUpgrade({ installed: { ...installed, desktopVersion: next }, manifest: manifest(current) })).toEqual({ ok: true, upToDate: false, rollbackSafe: false });
   });
 
   it.each(["1.4.0-01", "1.4.0-rc.01", "1.4.0\n"])("rejects malformed semver %j on either side", (version) => {
@@ -94,7 +94,7 @@ describe("checkUpgrade", () => {
   });
 
   it("ignores build metadata and accepts leading zeroes in nonnumeric identifiers", () => {
-    expect(checkUpgrade({ installed: { ...installed, desktopVersion: "1.4.0-01a+001" }, manifest: manifest("1.4.0-01a+002") })).toEqual({ ok: true, upToDate: true });
+    expect(checkUpgrade({ installed: { ...installed, desktopVersion: "1.4.0-01a+001" }, manifest: manifest("1.4.0-01a+002") })).toEqual({ ok: true, upToDate: true, rollbackSafe: false });
   });
 
   it("rejects a bridge version mismatch", () => {
@@ -106,10 +106,11 @@ describe("checkUpgrade", () => {
     expect(checkUpgrade({ installed: { ...installed, dbSchema: 2 }, manifest: manifest("1.5.0") })).toMatchObject({ code: "INCOMPATIBLE_VERSION" });
   });
 
-  it("lets rollbackSafe waive the schema range but not the bridge check", () => {
-    const safe = manifest("1.5.0", { minimumSchema: 3, maximumSchema: 5, rollbackSafe: true });
-    expect(checkUpgrade({ installed: { ...installed, dbSchema: 6 }, manifest: safe })).toEqual({ ok: true, upToDate: false });
-    expect(checkUpgrade({ installed: { ...installed, bridgeVersion: 2 }, manifest: safe })).toMatchObject({ code: "INCOMPATIBLE_VERSION" });
+  it("never lets rollbackSafe waive the schema range", () => {
+    const safe = manifest("1.5.0", { minimumSchema: 1, maximumSchema: 2, rollbackSafe: true });
+    expect(checkUpgrade({ installed: { ...installed, dbSchema: 5 }, manifest: safe })).toMatchObject({ ok: false, code: "INCOMPATIBLE_VERSION" });
+    expect(checkUpgrade({ installed: { ...installed, dbSchema: 2 }, manifest: safe })).toEqual({ ok: true, upToDate: false, rollbackSafe: true });
+    expect(checkUpgrade({ installed: { ...installed, bridgeVersion: 2, dbSchema: 2 }, manifest: safe })).toMatchObject({ code: "INCOMPATIBLE_VERSION" });
   });
 
   it("rejects non-semver versions", () => {
