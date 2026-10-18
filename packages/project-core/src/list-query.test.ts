@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   initialProjectListState,
+  ProjectListValidationError,
   nextProjectPage,
   setProjectFilter,
   setProjectPageSize,
@@ -41,10 +42,19 @@ describe("project list query", () => {
     expect(toListProjectsPayload(setProjectFilter(s, "q", "   ")).query.q).toBeUndefined();
   });
 
+  it("counts Unicode code points like the query contract", () => {
+    const s = setProjectFilter(s0, "q", "😀".repeat(200));
+    expect(validateProjectListState(s)).toEqual([]);
+    expect(toListProjectsPayload(s).query.q).toBe("😀".repeat(200));
+    expect(validateProjectListState(setProjectFilter(s0, "q", "😀".repeat(201)))).toEqual([{ path: "/query/q", code: "maxLength" }]);
+  });
+
   it("reports q over 200 chars without truncating", () => {
     const s = setProjectFilter(s0, "q", "x".repeat(201));
     expect(validateProjectListState(s)).toEqual([{ path: "/query/q", code: "maxLength" }]);
-    expect(toListProjectsPayload(s).query.q).toHaveLength(201);
+    expect(s.filters.q).toHaveLength(201);
+    expect(() => toListProjectsPayload(s)).toThrow(ProjectListValidationError);
+    expect(() => toListProjectsPayload(s)).toThrow(expect.objectContaining({ errors: [{ path: "/query/q", code: "maxLength" }] }));
     expect(validateProjectListState(setProjectFilter(s0, "q", "x".repeat(200)))).toEqual([]);
   });
 });

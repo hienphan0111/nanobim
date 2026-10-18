@@ -1,3 +1,4 @@
+import type { BridgeCommandPayload } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import { validate } from "@mach-bim/contracts/browser";
 import { isValidTimezone } from "@mach-bim/settings-core";
 
@@ -23,16 +24,7 @@ export interface CreateProjectInput {
   endDate?: string;
 }
 
-export interface CreateProjectBody {
-  code: string;
-  name: string;
-  ownerId: string;
-  mode: ProjectMode;
-  phase?: string;
-  timezone: string;
-  startDate?: string;
-  endDate?: string;
-}
+export type CreateProjectBody = BridgeCommandPayload<"shared.createProject">["body"];
 
 /** Renderer shape: the main process adds Idempotency-Key. */
 export interface CreateProjectPayload {
@@ -73,7 +65,9 @@ export function isValidCalendarDate(value: string): boolean {
   const m = DATE_RE.exec(value);
   if (!m) return false;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const dt = new Date(Date.UTC(y, mo - 1, d));
+  const dt = new Date(0);
+  // setUTCFullYear preserves years 0–99; Date.UTC maps them to 1900–1999.
+  dt.setUTCFullYear(y, mo - 1, d);
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
 }
 
@@ -88,16 +82,16 @@ function nonEmpty(value: unknown): value is string {
 
 /** Fast client-side check; uniqueness, owner and membership rules stay on the server. */
 export function buildCreateProjectPayload(input: CreateProjectInput): BuildResult<CreateProjectPayload> {
-  const body: Record<string, unknown> = {
+  const body = {
     code: input.code,
     name: input.name,
     ownerId: input.ownerId,
     mode: input.mode,
     timezone: input.timezone,
+    ...(nonEmpty(input.phase) ? { phase: input.phase } : {}),
+    ...(nonEmpty(input.startDate) ? { startDate: input.startDate } : {}),
+    ...(nonEmpty(input.endDate) ? { endDate: input.endDate } : {}),
   };
-  if (nonEmpty(input.phase)) body["phase"] = input.phase;
-  if (nonEmpty(input.startDate)) body["startDate"] = input.startDate;
-  if (nonEmpty(input.endDate)) body["endDate"] = input.endDate;
 
   const errors = schemaErrors("project-create", body);
   const has = (path: string): boolean => errors.some((e) => e.path === path);
@@ -115,13 +109,20 @@ export function buildCreateProjectPayload(input: CreateProjectInput): BuildResul
   }
   if (startOk && endOk && endDate < startDate) errors.push({ path: "/endDate", code: "beforeStart" });
   if (errors.length > 0) return { ok: false, errors };
-  // Every field was validated against project-create.json above.
-  return { ok: true, payload: { body: body as unknown as CreateProjectBody } };
+  const { mode } = body;
+  if (mode !== "DESIGN" && mode !== "MODEL_FROM_DESIGN") {
+    return { ok: false, errors: [{ path: "/mode", code: "enum" }] };
+  }
+  return { ok: true, payload: { body: { ...body, mode } } };
 }
+
+// Matches the UUID format accepted by the contracts validator.
+const UUID_RE = /^(?:urn:uuid:)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 function commonErrors(input: { projectId: string; ifMatch: string }): ProjectFieldError[] {
   const errors: ProjectFieldError[] = [];
   if (!nonEmpty(input.projectId)) errors.push({ path: "/projectId", code: "required" });
+  else if (!UUID_RE.test(input.projectId)) errors.push({ path: "/projectId", code: "format" });
   if (!nonEmpty(input.ifMatch)) errors.push({ path: "/ifMatch", code: "required" });
   return errors;
 }

@@ -81,15 +81,24 @@ export function setProjectPageSize(state: ProjectListState, limit: number): Proj
 
 export function validateProjectListState(state: ProjectListState): ProjectListFieldError[] {
   const q = state.filters.q;
-  if (q !== undefined && q.length > MAX_QUERY_LENGTH) return [{ path: "/query/q", code: "maxLength" }];
+  if (q !== undefined && [...q].length > MAX_QUERY_LENGTH) return [{ path: "/query/q", code: "maxLength" }];
   return [];
 }
 
+export class ProjectListValidationError extends RangeError {
+  constructor(readonly errors: ProjectListFieldError[]) {
+    super("INVALID_PROJECT_LIST_QUERY");
+    this.name = "ProjectListValidationError";
+  }
+}
+
 /**
- * Builds the shared.listProjects payload. An over-long `q` is passed through untouched
- * (never truncated); call validateProjectListState first to surface it as a field error.
+ * Builds the shared.listProjects payload; throws ProjectListValidationError for an
+ * over-long query. validateProjectListState exposes the same field errors for forms.
  */
 export function toListProjectsPayload(state: ProjectListState): ListProjectsPayload {
+  const errors = validateProjectListState(state);
+  if (errors.length > 0) throw new ProjectListValidationError(errors);
   const query: ListProjectsQuery = { limit: state.limit };
   if (state.cursor !== null) query.cursor = state.cursor;
   const { q, status, discipline, phase, memberOnly } = state.filters;
