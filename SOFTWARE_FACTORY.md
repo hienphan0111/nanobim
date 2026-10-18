@@ -217,6 +217,7 @@ Sửa trực tiếp `.sandcastle/factory.config.mts`, hoặc đặt biến môi 
 | `FACTORY_LABEL` | `Sandcastle` | Label của issue factory được phép làm |
 | `FACTORY_MODEL_INTAKE` / `_PLANNER` / `_IMPLEMENTER` / `_FIXER` / `_REVIEWER` / `_MERGER` / `_RELEASE` | xem bảng vai trò | Model cho từng vai trò |
 | `FACTORY_PROVIDER_REVIEWER` | `codex` | Backend cho reviewer: `codex` hoặc `claude` |
+| `FACTORY_REVIEW_FALLBACK_MODEL` | `claude-opus-5-5` | Khi review Codex lỗi (hết quota, auth, CLI exit ≠ 0), chạy lại review **một lần** bằng model Claude này trong cùng sandbox, không build lại. `off` để tắt |
 | `FACTORY_CODEX_HOME` | `.sandcastle/codex-home` | Thư mục mount làm `~/.codex` của sandbox; tự seed từ `~/.codex/auth.json` |
 | `FACTORY_ROUNDS` | 10 | Số vòng plan → build → merge |
 | `FACTORY_ISSUES_PER_ROUND` | 4 | Số issue lấy từ planner mỗi vòng |

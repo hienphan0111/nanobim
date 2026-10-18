@@ -105,7 +105,7 @@ function applyFlags(cfg: FactoryConfig): FactoryConfig {
       issuesPerRound: issuesPerRound ?? cfg.limits.issuesPerRound,
       maxParallel: maxParallel ?? cfg.limits.maxParallel,
     },
-    review: { enabled: values["no-review"] ? false : cfg.review.enabled },
+    review: { ...cfg.review, enabled: values["no-review"] ? false : cfg.review.enabled },
     merge: { mode: mode ?? cfg.merge.mode },
     release: { ...cfg.release, enabled: values.release ? true : cfg.release.enabled },
   };

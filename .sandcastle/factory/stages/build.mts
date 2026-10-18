@@ -1,4 +1,5 @@
 import {
+  claudeCode,
   createSandbox,
   type Sandbox,
   type SandboxRunResult,
@@ -191,16 +192,33 @@ export async function buildIssue(ctx: FactoryContext, issue: IssueRef): Promise<
     // 3. Review
     let reviewSummary: string | undefined;
     if (cfg.review.enabled) {
-      const reviewed = track(
-        await sandbox.run({
+      const review = (agent: ReturnType<typeof agentFor>, name: string) =>
+        sandbox!.run({
           ...common,
-          name: `reviewer ${tag}`,
+          name,
           maxIterations: 1,
-          agent: agentFor(cfg, "reviewer"),
+          agent,
           promptFile: promptPath(cfg, "review-prompt.md"),
           promptArgs: baseArgs,
-        }),
-      );
+        });
+      let reviewed: SandboxRunResult;
+      let fallbackNote = "";
+      try {
+        reviewed = track(await review(agentFor(cfg, "reviewer"), `reviewer ${tag}`));
+      } catch (e) {
+        const fallback = cfg.review.fallbackModel;
+        if (cfg.providers.reviewer !== "codex" || fallback === "off" || ctx.signal.aborted) throw e;
+        log.warn(`${tag} codex review failed (${describeError(e)}); re-running review on ${fallback}`);
+        // Drop any half-written edits from the crashed review; its commits stay.
+        await sandbox.exec("git checkout -- . && git clean -fd");
+        reviewed = track(
+          await review(
+            claudeCode(fallback, cfg.effort.reviewer ? { effort: cfg.effort.reviewer } : {}),
+            `reviewer-fallback ${tag}`,
+          ),
+        );
+        fallbackNote = `[review by fallback ${fallback} after codex failed] `;
+      }
       let verdict: ReviewVerdict;
       try {
         verdict = parseTagged(reviewed.stdout, "review", reviewSchema);
@@ -214,7 +232,7 @@ export async function buildIssue(ctx: FactoryContext, issue: IssueRef): Promise<
           findings: [],
         };
       }
-      reviewSummary = verdict.summary;
+      reviewSummary = fallbackNote + verdict.summary;
       log.info(`${tag} review verdict: ${verdict.verdict} — ${verdict.summary}`);
 
       if (verdict.verdict === "rejected") {
