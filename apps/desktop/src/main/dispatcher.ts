@@ -8,7 +8,7 @@ import {
   systemClock,
 } from "@mach-bim/bridge-core";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
-import type { BridgeHandler, CapabilityPolicy, Dispatcher, ReleasePhase } from "@mach-bim/bridge-core";
+import type { BridgeHandler, CapabilityPolicy, Dispatcher, IntentStore, ReleasePhase } from "@mach-bim/bridge-core";
 import type { AuthSession } from "@mach-bim/desktop-auth";
 import type { BrowserWindow } from "electron";
 import { createBackendForwarder } from "./backend-forwarder.js";
@@ -55,8 +55,6 @@ const AUTH_STATUS: Record<string, number> = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const SIGNED_OUT_ACTOR = "signed-out";
-
 export interface AppDispatcherDeps {
   openExternal?: OpenExternalOptions["openExternal"];
   allowedHosts?: readonly string[];
@@ -65,7 +63,28 @@ export interface AppDispatcherDeps {
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
   auth?: { controller: AuthController; session: AuthSession };
   /** With `auth`, forwards the `shared.*` methods once signed in. */
+  /** Persistent intent table; defaults to memory. A throwing factory makes mutations fail closed. */
+  createIntentStore?: () => IntentStore;
+  /** Receives a sanitized line when the intent store cannot be opened. */
+  log?: (line: string) => void;
   backend?: { baseUrl: string; fetch: BackendFetch; allowInsecureLoopback?: boolean };
+}
+
+/** Stands in for an intent store that failed to open: every use throws, so mutations answer 500 INTERNAL. */
+const failedIntentStore: IntentStore = {
+  get: () => Promise.reject(new Error("Intent store unavailable")),
+  claim: () => Promise.reject(new Error("Intent store unavailable")),
+};
+
+export function openIntentStore(create: (() => IntentStore) | undefined, log: (line: string) => void = () => undefined): IntentStore {
+  if (!create) return new InMemoryIntentStore();
+  try {
+    return create();
+  } catch (err) {
+    // Only the error name is logged: never file contents or paths.
+    log(`Intent store unavailable (${err instanceof Error ? err.name : "unknown"}); mutations are disabled`);
+    return failedIntentStore;
+  }
 }
 
 const unavailableOpenExternal: OpenExternalOptions["openExternal"] = () => Promise.reject(new Error("openExternal unavailable"));
@@ -121,10 +140,13 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       : undefined;
   return createDispatcher({
     policy,
-    intentStore: new InMemoryIntentStore(),
+    intentStore: openIntentStore(deps.createIntentStore, deps.log),
     inFlight: new InFlightTracker(),
     clock: systemClock,
-    actorId: SIGNED_OUT_ACTOR,
+    actorId: () => {
+      const principal = auth?.session.principalSummary();
+      return principal?.authState === "SIGNED_IN" ? principal.userId : undefined;
+    },
     handlers: {
       "desktop.bootstrap": bootstrap,
       ...(auth ? { "auth.signIn": signIn, "auth.signOut": signOut } : {}),

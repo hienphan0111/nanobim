@@ -1,12 +1,15 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
+import { BRIDGE_VERSION, FileIntentStore, createDispatcher, InFlightTracker, systemClock } from "@mach-bim/bridge-core";
 import type { FrameContext, ReleasePhase } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import { AuthSession, InMemoryCredentialVault, LoopbackCallbackError, refreshTokenKey, startLoopbackCallback } from "@mach-bim/desktop-auth";
 import type { LoopbackCallback } from "@mach-bim/desktop-auth";
 import { createAuthController } from "./auth.js";
 import type { AbortableTokenFetch } from "./auth.js";
-import { FORWARDED_METHODS, createAppDispatcher } from "./dispatcher.js";
+import { FORWARDED_METHODS, createAppDispatcher, openIntentStore } from "./dispatcher.js";
 import type { DesktopConfig } from "./desktop-config.js";
 
 const SESSION = "00000000-0000-4000-8000-000000000101";
@@ -240,6 +243,69 @@ describe("app dispatcher auth flow", () => {
         expect(res).toMatchObject({ ok: false });
         expect(backendFetch).not.toHaveBeenCalled();
       }
+    }
+  });
+});
+
+describe("intent store wiring", () => {
+  it("keeps bootstrap working and fails mutations closed when the store cannot open", async () => {
+    const log = vi.fn();
+    const dispatcher = createAppDispatcher(undefined, {
+      createIntentStore: () => {
+        throw new Error("/secret/path contents");
+      },
+      log,
+    });
+    expect(await dispatcher.dispatch(frame("desktop.bootstrap"), ctx)).toMatchObject({ ok: true });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]?.[0]).not.toContain("secret");
+
+    const store = openIntentStore(() => {
+      throw new Error("locked");
+    });
+    const handler = vi.fn();
+    const failing = createDispatcher({
+      policy: { enabledPhases: new Set(["P0", "P1", "P2", "P3"] as ReleasePhase[]), authState: "SIGNED_IN", userCapabilities: new Set() },
+      intentStore: store,
+      inFlight: new InFlightTracker(),
+      clock: systemClock,
+      actorId: () => "A",
+      handlers: { "shared.transitionIssue": handler },
+    });
+    const id = "00000000-0000-4000-8000-0000000000aa";
+    const res = await failing.dispatch(
+      JSON.stringify({
+        bridgeVersion: BRIDGE_VERSION,
+        requestId: "00000000-0000-4000-8000-000000000001",
+        rendererSessionId: SESSION,
+        method: "shared.transitionIssue",
+        intentId: "00000000-0000-4000-8000-0000000000bb",
+        timeoutMs: 1000,
+        payload: {
+          path: { projectId: id, issueId: id },
+          header: { "If-Match": '"1"' },
+          body: { action: "START", note: "n", evidenceRevisionIds: [] },
+        },
+      }),
+      ctx,
+    );
+    expect(res).toMatchObject({ statusCode: 500, error: { code: "INTERNAL", retryable: false } });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("persists a claimed intent across store instances", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "intents-"));
+    try {
+      const file = path.join(dir, "intents.json");
+      const record = { method: "shared.transitionIssue", payloadHash: "h", idempotencyKey: "k" };
+      const first = new FileIntentStore(file);
+      expect(await first.claim("scope", record)).toEqual({ claimed: true });
+      await first.close();
+      const second = new FileIntentStore(file);
+      expect(await second.claim("scope", record)).toMatchObject({ claimed: false });
+      await second.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

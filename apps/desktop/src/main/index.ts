@@ -3,7 +3,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { lstat } from "node:fs/promises";
 import { app, dialog, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
 import type { BrowserWindow } from "electron";
-import { FileHandleRegistry } from "@mach-bim/bridge-core";
+import { FileHandleRegistry, FileIntentStore } from "@mach-bim/bridge-core";
 import { AuthSession } from "@mach-bim/desktop-auth";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
@@ -19,6 +19,7 @@ import { parseAllowedHosts } from "./links-handler.js";
 import { createSessionIssuer } from "./session.js";
 import { createMainWindow, defaultPreloadPath } from "./window.js";
 
+const INTENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
 const rendererRoot = path.join(mainDir, "..", "renderer");
 const mode: BuildMode = app.isPackaged ? "production" : "development";
@@ -58,9 +59,17 @@ if (!app.requestSingleInstanceLock()) {
       log: (line) => console.warn(line),
     });
 
+    let intentStore: FileIntentStore | undefined;
+    const createIntentStore = (): FileIntentStore => {
+      intentStore = new FileIntentStore(path.join(app.getPath("userData"), "intents.json"));
+      return intentStore;
+    };
+
     const issuer = createSessionIssuer();
     const fileHandles = new FileHandleRegistry();
     ipcMain.handle(BRIDGE_CHANNEL, createBridgeHandler(issuer.registry, createAppDispatcher(undefined, {
+      createIntentStore,
+      log: (line) => console.warn(line),
       openExternal: (url) => shell.openExternal(url),
       allowedHosts: parseAllowedHosts(process.env["MACH_BIM_EXTERNAL_HOSTS"]),
       auth: { controller, session: authSession },
@@ -80,6 +89,15 @@ if (!app.requestSingleInstanceLock()) {
         getWindow: () => mainWindow,
       },
     })));
+    // Prune once at startup; the store never replays anything.
+    void intentStore?.prune(INTENT_RETENTION_MS).catch(() => console.warn("Intent store prune failed"));
+    app.on("will-quit", (event) => {
+      if (!intentStore) return;
+      const closing = intentStore;
+      intentStore = undefined;
+      event.preventDefault();
+      void closing.close().finally(() => app.quit());
+    });
     ipcMain.handle(EVENT_CANCEL_CHANNEL, createEventCancelHandler(issuer.registry, noopSubscriptionSource));
 
     mainWindow = createMainWindow({

@@ -53,7 +53,8 @@ export interface DispatcherOptions {
   intentStore: IntentStore;
   inFlight: InFlightTracker;
   clock: DeadlineClock;
-  actorId: string;
+  /** A function is evaluated once per mutation dispatch; `undefined` rejects the mutation. */
+  actorId: string | (() => string | undefined);
   namespace?: string;
   handlers: Partial<Record<BridgeMethod, BridgeHandler>>;
 }
@@ -75,7 +76,7 @@ const REJECT_MESSAGES: Record<FrameReject["code"], string> = {
 };
 
 export function createDispatcher(options: DispatcherOptions): Dispatcher {
-  const { policy: policyOption, intentStore, inFlight, clock, actorId, namespace, handlers } = options;
+  const { policy: policyOption, intentStore, inFlight, clock, actorId: actorOption, namespace, handlers } = options;
 
   async function dispatch(raw: string | Uint8Array, ctx: FrameContext): Promise<DesktopResult | null> {
     const verdict = validateCommandFrame(raw, ctx);
@@ -126,6 +127,10 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
       ]);
     }
 
+    // Resolved once, so a sign-out mid-request cannot change the key derived for it.
+    const actorId = isMutation ? (typeof actorOption === "function" ? actorOption() : actorOption) : undefined;
+    if (isMutation && actorId === undefined) return fail(403, "CAPABILITY_NOT_ENABLED", "Method is not enabled");
+
     // Take the slot before any store write so overflow leaves no trace.
     const slot = inFlight.tryAcquire(command.rendererSessionId, command.requestId);
     if (!slot.ok) {
@@ -138,12 +143,12 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
       // The key is a pure function of actor + intent, so the payload can be validated
       // before the intent is persisted; an invalid command never claims an intent.
       let ready =
-        intentId === undefined
+        intentId === undefined || actorId === undefined
           ? command
           : withKey(command, deriveIdempotencyKey(namespace ?? APP_IDEMPOTENCY_NAMESPACE, actorId, intentId));
       const checked = validateCommandPayload(ready);
       if (!checked.ok) return fail(400, "VALIDATION_FAILED", "Command failed validation", false, checked.errors);
-      if (intentId !== undefined) {
+      if (intentId !== undefined && actorId !== undefined) {
         const intent = await resolveIntent(intentStore, {
           actorId,
           intentId,
