@@ -55,6 +55,7 @@ if (!app.requestSingleInstanceLock()) {
       openBrowser: (url) => shell.openExternal(url),
       fetch: (url, init) => net.fetch(url, init),
       now: Date.now,
+      log: (line) => console.warn(line),
     });
 
     const issuer = createSessionIssuer();

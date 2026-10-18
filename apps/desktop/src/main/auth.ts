@@ -7,6 +7,7 @@ import {
   checkIdTokenClaims,
   createPkce,
   exchangeCode,
+  redactAuthSecrets,
   randomNonce,
   randomState,
   startLoopbackCallback,
@@ -26,19 +27,28 @@ export type AuthFailureCode = LoopbackErrorCode | TokenErrorCode | "CAPABILITY_N
 
 export type SignInOutcome = { ok: true } | { ok: false; code: AuthFailureCode; message: string };
 
+/** The injected fetch receives an abort signal so sign-out can cancel a stalled token exchange. */
+export type AbortableTokenFetch = (url: string, init: Parameters<TokenFetch>[1] & { signal: AbortSignal }) => ReturnType<TokenFetch>;
+
 export interface AuthControllerOptions {
   /** `undefined` (missing or invalid config) keeps the app signed out. */
   config: DesktopConfig | undefined;
   session: AuthSession;
   openBrowser: (url: string) => Promise<void>;
-  fetch: TokenFetch;
+  fetch: AbortableTokenFetch;
   now: () => number;
   startLoopback?: (opts: LoopbackCallbackOptions) => Promise<LoopbackCallback>;
   /** Run on sign-out by a fresh `LogoutCoordinator`. */
   disposers?: Array<() => void | Promise<void>>;
+  /** Receives one redacted line when the background flow fails. */
+  log?: (line: string) => void;
 }
 
 export interface AuthController {
+  /**
+   * Starts the flow and resolves once the browser is open; the rest runs in the background and
+   * ends in `AuthSession.signIn` or `SIGNED_OUT`. Failures before the browser opens are returned.
+   */
   signIn(): Promise<SignInOutcome>;
   signOut(): Promise<void>;
   /** `AUTHENTICATING` while a sign-in is pending, otherwise the session state. */
@@ -50,19 +60,37 @@ const fail = (code: AuthFailureCode, message: string): SignInOutcome => ({ ok: f
 export function createAuthController(options: AuthControllerOptions): AuthController {
   const { config, session, openBrowser, now } = options;
   const startLoopback = options.startLoopback ?? startLoopbackCallback;
-  let pending: Promise<SignInOutcome> | undefined;
-  let cancelPending: (() => void) | undefined;
+  let launch: Promise<SignInOutcome> | undefined;
+  let active: { cancel: () => void } | undefined;
   // Bumped by signOut; a flow that started under an older epoch yields to it.
   let epoch = 0;
 
-  async function flow(cfg: DesktopConfig, myEpoch: number): Promise<SignInOutcome> {
+  const logFailure = (code: string): void => {
+    options.log?.(JSON.stringify(redactAuthSecrets({ event: "desktop.auth.signIn.failed", code })));
+  };
+
+  async function flow(cfg: DesktopConfig, myEpoch: number, opened: (outcome: SignInOutcome) => void): Promise<void> {
+    const abort = new AbortController();
+    let loopback: LoopbackCallback | undefined;
+    const handle = {
+      cancel: () => {
+        abort.abort();
+        loopback?.cancel();
+      },
+    };
+    active = handle;
     const pkce = createPkce();
     const state = randomState();
     const nonce = randomNonce();
-    const loopback = await startLoopback({ expectedState: state });
-    cancelPending = () => loopback.cancel();
     try {
-      if (myEpoch !== epoch) return { ok: true };
+      loopback = await startLoopback({ expectedState: state });
+      // Avoid an unhandled rejection if the loopback settles before it is awaited.
+      loopback.result.catch(() => undefined);
+      if (myEpoch !== epoch) {
+        loopback.cancel();
+        opened({ ok: true });
+        return;
+      }
       await openBrowser(
         buildAuthorizeUrl({
           authorizationEndpoint: cfg.authorizationEndpoint,
@@ -74,21 +102,33 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
           challenge: pkce.challenge,
         }),
       );
-      const { code } = await loopback.result;
-      if (myEpoch !== epoch) return { ok: true };
+      opened({ ok: true });
+    } catch {
+      loopback?.cancel();
+      if (active === handle) {
+        active = undefined;
+        launch = undefined;
+      }
+      opened(fail("INTERNAL", "Internal error"));
+      return;
+    }
+    const bound = loopback;
+    try {
+      const { code } = await bound.result;
+      if (myEpoch !== epoch) return;
       const tokens = await exchangeCode(
         buildTokenRequest({
           tokenEndpoint: cfg.tokenEndpoint,
           clientId: cfg.clientId,
           code,
-          redirectUri: loopback.redirectUri,
+          redirectUri: bound.redirectUri,
           codeVerifier: pkce.verifier,
         }),
-        options.fetch,
+        (url, init) => options.fetch(url, { ...init, signal: abort.signal }),
         now,
       );
       // A sign-out during the exchange wins: late tokens are discarded.
-      if (myEpoch !== epoch) return { ok: true };
+      if (myEpoch !== epoch) return;
       const claims = checkIdTokenClaims(tokens.idToken, { issuer: cfg.issuer, clientId: cfg.clientId, nonce, now: now() });
       if (claims.sub === undefined || claims.sub === "") throw new TokenExchangeError("ID_TOKEN_CLAIM_INVALID");
       await session.signIn({
@@ -98,46 +138,44 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
         userId: claims.sub,
         capabilities: [],
       });
-      return { ok: true };
     } catch (error) {
-      if (myEpoch !== epoch) return { ok: true };
-      // Both error classes carry fixed, secret-free messages.
-      if (error instanceof LoopbackCallbackError || error instanceof TokenExchangeError) {
-        return fail(error.code, error.message);
-      }
-      return fail("INTERNAL", "Internal error");
+      if (myEpoch !== epoch) return;
+      // Both error classes carry fixed, secret-free codes.
+      logFailure(error instanceof LoopbackCallbackError || error instanceof TokenExchangeError ? error.code : "INTERNAL");
     } finally {
-      loopback.cancel();
+      bound.cancel();
+      if (active === handle) {
+        active = undefined;
+        launch = undefined;
+      }
     }
   }
 
   return {
     signIn() {
       if (!config) return Promise.resolve(fail("CAPABILITY_NOT_ENABLED", "Method is not enabled"));
-      if (pending) return pending;
+      if (launch) return launch;
       if (session.state() === "SIGNED_IN") return Promise.resolve({ ok: true });
-      const run: Promise<SignInOutcome> = flow(config, epoch)
-        .catch(() => fail("INTERNAL", "Internal error"))
-        .finally(() => {
-          if (pending === run) {
-            pending = undefined;
-            cancelPending = undefined;
-          }
-        });
-      pending = run;
-      return run;
+      let opened!: (outcome: SignInOutcome) => void;
+      const current = new Promise<SignInOutcome>((res) => (opened = res));
+      launch = current;
+      void flow(config, epoch, opened).catch(() => {
+        opened(fail("INTERNAL", "Internal error"));
+        if (launch === current) launch = undefined;
+      });
+      return current;
     },
 
     async signOut() {
       epoch += 1;
-      cancelPending?.();
-      pending = undefined;
-      cancelPending = undefined;
+      active?.cancel();
+      active = undefined;
+      launch = undefined;
       await new LogoutCoordinator({ session, disposers: options.disposers ?? [] }).logout();
     },
 
     authState() {
-      return pending ? "AUTHENTICATING" : session.state();
+      return launch ? "AUTHENTICATING" : session.state();
     },
   };
 }

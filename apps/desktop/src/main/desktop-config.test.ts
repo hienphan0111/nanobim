@@ -31,10 +31,19 @@ describe("parseDesktopConfig", () => {
     expect(parseDesktopConfig(raw, dev)).toBeUndefined();
   });
 
-  it("allows http only for loopback hosts and only when not packaged", () => {
-    const local = { ...good, apiBaseUrl: "http://127.0.0.1:8080", issuer: "http://localhost:9000" };
+  it("allows http only for an apiBaseUrl on 127.0.0.1 and only when not packaged", () => {
+    const local = { ...good, apiBaseUrl: "http://127.0.0.1:8000" };
     expect(parseDesktopConfig(local, dev)).toEqual(local);
     expect(parseDesktopConfig(local, prod)).toBeUndefined();
+  });
+
+  it.each([
+    ["localhost apiBaseUrl", { ...good, apiBaseUrl: "http://localhost:8000" }],
+    ["localhost issuer", { ...good, issuer: "http://localhost:9000" }],
+    ["127.0.0.1 authorizationEndpoint", { ...good, authorizationEndpoint: "http://127.0.0.1:9000/authorize" }],
+    ["127.0.0.1 tokenEndpoint", { ...good, tokenEndpoint: "http://127.0.0.1:9000/token" }],
+  ])("rejects http for %s even in development", (_name, raw) => {
+    expect(parseDesktopConfig(raw, dev)).toBeUndefined();
   });
 });
 

@@ -15,9 +15,8 @@ export const CONFIG_FILE = "desktop-config.json";
 
 const URL_FIELDS = ["issuer", "authorizationEndpoint", "tokenEndpoint", "apiBaseUrl"] as const;
 
-const isLoopbackHost = (host: string): boolean => host === "127.0.0.1" || host === "localhost";
-
-function isAllowedUrl(value: string, allowInsecureLoopback: boolean): boolean {
+/** Only `https:`; `allowLoopback` additionally permits `http://127.0.0.1` (not `localhost`). */
+function isAllowedUrl(value: string, allowLoopback: boolean): boolean {
   let url: URL;
   try {
     url = new URL(value);
@@ -25,7 +24,7 @@ function isAllowedUrl(value: string, allowInsecureLoopback: boolean): boolean {
     return false;
   }
   if (url.protocol === "https:") return true;
-  return allowInsecureLoopback && url.protocol === "http:" && isLoopbackHost(url.hostname);
+  return allowLoopback && url.protocol === "http:" && url.hostname === "127.0.0.1";
 }
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
@@ -40,7 +39,7 @@ export function parseDesktopConfig(raw: unknown, opts: { allowInsecureLoopback: 
   const urls: Partial<Record<(typeof URL_FIELDS)[number], string>> = {};
   for (const field of URL_FIELDS) {
     const value = record[field];
-    if (!nonEmpty(value) || !isAllowedUrl(value, opts.allowInsecureLoopback)) return undefined;
+    if (!nonEmpty(value) || !isAllowedUrl(value, field === "apiBaseUrl" && opts.allowInsecureLoopback)) return undefined;
     urls[field] = value;
   }
   const { issuer, authorizationEndpoint, tokenEndpoint, apiBaseUrl } = urls;
