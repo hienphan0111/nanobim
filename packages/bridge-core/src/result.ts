@@ -10,6 +10,7 @@ export interface SuccessInput {
   method: string;
   statusCode: number;
   result: unknown;
+  etag?: string;
 }
 
 export interface ErrorInput {
@@ -25,7 +26,7 @@ export interface ErrorInput {
 }
 
 export function buildSuccess(input: SuccessInput): SuccessFrame {
-  return {
+  const frame: SuccessFrame = {
     bridgeVersion: BRIDGE_VERSION,
     requestId: input.requestId,
     rendererSessionId: input.rendererSessionId,
@@ -34,6 +35,8 @@ export function buildSuccess(input: SuccessInput): SuccessFrame {
     statusCode: input.statusCode,
     result: input.result,
   };
+  if (input.etag !== undefined) frame.etag = input.etag;
+  return frame;
 }
 
 export function buildError(input: ErrorInput): ErrorFrame {

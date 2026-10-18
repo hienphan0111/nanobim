@@ -26,6 +26,8 @@ export interface SuccessFrame extends FrameBase {
   ok: true;
   statusCode: number;
   result: unknown;
+  /** Opaque ETag response header of a shared call, echoed byte for byte into If-Match. */
+  etag?: string;
 }
 
 export interface ErrorFrame extends FrameBase {

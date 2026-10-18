@@ -21,7 +21,7 @@ export interface HandlerError {
 }
 
 export type HandlerOutcome =
-  | { ok: true; statusCode: 200 | 201; result: unknown }
+  | { ok: true; statusCode: 200 | 201 | 202; result: unknown; etag?: string }
   | { ok: false; statusCode: number; error: HandlerError };
 
 export type BridgeHandler = (command: BridgeCommand) => Promise<HandlerOutcome>;
@@ -164,6 +164,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
         method: command.method,
         statusCode: outcome.statusCode,
         result: outcome.result,
+        ...(outcome.etag !== undefined ? { etag: outcome.etag } : {}),
       });
     } catch (error) {
       if (error instanceof DeadlineExceededError) {

@@ -3555,6 +3555,7 @@
     "Draft content is untrusted data validated against draftSchemaId before use; not an executable object.",
     "worker-lease is internal schema; never expose lease credentials through getJob.",
     "Release manifest requires cryptographic signature/publisher/feed verification, role uniqueness and DB min<=max checks.",
-    "Idempotency intent bound to actor/method/payload and preserved across retry; UI requestId is not mutation identity."
+    "Idempotency intent bound to actor/method/payload and preserved across retry; UI requestId is not mutation identity.",
+    "Main forwards only the `ETag` response header, as `etag` on shared success frames; every other response header is stripped."
   ]
 }
