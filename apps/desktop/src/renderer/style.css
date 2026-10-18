@@ -1,0 +1,5 @@
+body { font-family: system-ui, sans-serif; margin: 0; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px; background: #eef1f5; }
+nav a { color: #1a3d7c; text-decoration: none; }
+nav a[aria-current="page"] { font-weight: 700; }
+main { padding: 12px; }
