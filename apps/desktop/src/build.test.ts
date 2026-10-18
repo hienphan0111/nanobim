@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { validate } from "@mach-bim/contracts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = (...parts: string[]) => path.join(root, "dist", ...parts);
@@ -29,5 +30,54 @@ describe("build output", () => {
       expect(code, file).not.toMatch(NODE_SPECIFIER);
       expect(code, file).not.toMatch(/require\(["'](?:fs|path|crypto|os|child_process)["']\)/);
     }
+  });
+});
+
+describe("built main bundle", () => {
+  it("answers a valid desktop.bootstrap with a contract-valid success frame", async () => {
+    const handlers = new Map<string, (event: unknown, arg: unknown) => Promise<unknown>>();
+    const windows: { webPreferences: { additionalArguments: string[] } }[] = [];
+    const mainFrame = { frameTreeNodeId: 3, url: "app://mach-bim/index.html" };
+    vi.doMock("electron", () => ({
+      app: {
+        isPackaged: true,
+        requestSingleInstanceLock: () => true,
+        whenReady: () => Promise.resolve(),
+        on: () => undefined,
+        quit: () => undefined,
+      },
+      protocol: { registerSchemesAsPrivileged: () => undefined, handle: () => undefined },
+      net: { fetch: () => undefined },
+      session: { defaultSession: { webRequest: { onHeadersReceived: () => undefined } } },
+      ipcMain: { handle: (channel: string, fn: (event: unknown, arg: unknown) => Promise<unknown>) => handlers.set(channel, fn) },
+      shell: { openExternal: () => undefined },
+      BrowserWindow: class {
+        webContents = { id: 5, mainFrame, on: () => undefined, once: () => undefined, setWindowOpenHandler: () => undefined };
+        constructor(options: { webPreferences: { additionalArguments: string[] } }) {
+          windows.push(options);
+        }
+        loadURL = async () => undefined;
+        isMinimized = () => false;
+        focus = () => undefined;
+      },
+    }));
+    await import(/* @vite-ignore */ pathToFileURL(dist("main", "index.js")).href);
+    await vi.waitFor(() => expect(windows).toHaveLength(1));
+    const sessionId = windows[0]!.webPreferences.additionalArguments[0]!.split("=")[1];
+    const handler = handlers.get("mach-bim:bridge");
+    expect(handler).toBeDefined();
+    const frame = await handler!(
+      { sender: { id: 5, mainFrame }, senderFrame: mainFrame },
+      {
+        bridgeVersion: 1,
+        requestId: "00000000-0000-4000-8000-000000000102",
+        rendererSessionId: sessionId,
+        method: "desktop.bootstrap",
+        timeoutMs: 1000,
+        payload: {},
+      },
+    );
+    expect(validate("desktop-result", frame).ok).toBe(true);
+    expect(frame).toMatchObject({ result: { rendererSessionId: sessionId } });
   });
 });

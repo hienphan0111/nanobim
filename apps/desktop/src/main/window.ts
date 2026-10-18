@@ -1,7 +1,7 @@
 import path from "node:path";
-import { BrowserWindow, shell } from "electron";
+import { BrowserWindow } from "electron";
 import type { WebContents } from "electron";
-import { APP_ORIGIN, SECURE_WEB_PREFERENCES, decideNavigation, decideWindowOpen, verifyWebPreferences } from "@mach-bim/desktop-policy";
+import { APP_ORIGIN, SECURE_WEB_PREFERENCES, decideNavigation, verifyWebPreferences } from "@mach-bim/desktop-policy";
 import type { BuildMode } from "@mach-bim/desktop-policy";
 import type { RendererSessionRegistry } from "@mach-bim/bridge-core";
 
@@ -16,15 +16,13 @@ export interface WindowDeps {
 }
 
 /** Wires will-navigate and window.open: nothing outside the app origin loads in-app. */
-export function guardNavigation(contents: WebContents, openExternal: (url: string) => void): void {
+export function guardNavigation(contents: WebContents): void {
   contents.on("will-navigate", (event, url) => {
     if (decideNavigation(url) === "deny") event.preventDefault();
   });
-  contents.setWindowOpenHandler((details) => {
-    const decision = decideWindowOpen(details.url, { userGesture: details.disposition !== "other" });
-    if (decision.openExternal !== undefined) openExternal(decision.openExternal);
-    return { action: "deny" };
-  });
+  // `disposition` is not proof of user activation, so window.open never opens externally.
+  // External links wait for the links.openExternal handler.
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
 }
 
 export function createMainWindow(deps: WindowDeps): BrowserWindow {
@@ -38,7 +36,7 @@ export function createMainWindow(deps: WindowDeps): BrowserWindow {
   const { webContents } = window;
   deps.registry.open(webContents.id, webContents.mainFrame.frameTreeNodeId);
   webContents.once("destroyed", () => deps.registry.close(webContents.id));
-  guardNavigation(webContents, (url) => void shell.openExternal(url));
+  guardNavigation(webContents);
 
   if (deps.mode === "development") {
     for (const v of verifyWebPreferences(webPreferences, "development")) {

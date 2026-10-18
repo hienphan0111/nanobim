@@ -60,3 +60,20 @@ describe("bridge handler", () => {
     expect(await handler(event(mainFrame, 99), envelope())).toBeNull();
   });
 });
+
+describe("configured phases", () => {
+  it("returns CAPABILITY_NOT_ENABLED for bootstrap with empty enabledPhases", async () => {
+    const issuer = createSessionIssuer(() => SESSION);
+    issuer.reserve();
+    issuer.registry.open(7, mainFrame.frameTreeNodeId);
+    const handler = createBridgeHandler(issuer.registry, createAppDispatcher(new Set()));
+    const event = { sender: { id: 7, mainFrame }, senderFrame: mainFrame } as unknown as IpcMainInvokeEvent;
+    expect(await handler(event, envelope())).toMatchObject({ error: { code: "CAPABILITY_NOT_ENABLED" } });
+  });
+
+  it("advertises only methods with a registered handler", async () => {
+    const { handler, event } = setup();
+    const frame = (await handler(event(mainFrame), envelope())) as { result: { enabledMethods: string[] } };
+    expect(frame.result.enabledMethods).toEqual(["desktop.bootstrap"]);
+  });
+});

@@ -30,6 +30,7 @@ vi.mock("electron", () => ({
 }));
 
 const { SECURE_WEB_PREFERENCES, buildCsp } = await import("@mach-bim/desktop-policy");
+const { shell } = await import("electron");
 const { createMainWindow } = await import("./window.js");
 const { cspHeadersListener } = await import("./csp.js");
 const { createSessionIssuer } = await import("./session.js");
@@ -67,6 +68,10 @@ describe("createMainWindow", () => {
     willNavigate(allowed, "app://mach-bim/index.html#/issues");
     expect(allowed.preventDefault).not.toHaveBeenCalled();
     expect(contents.openHandler?.({ url: "https://example.invalid", disposition: "foreground-tab" })).toEqual({ action: "deny" });
+    for (const disposition of ["default", "foreground-tab", "background-tab", "new-window", "other"]) {
+      expect(contents.openHandler?.({ url: "https://example.invalid", disposition })).toEqual({ action: "deny" });
+    }
+    expect(shell.openExternal).not.toHaveBeenCalled();
   });
 
   it("reports web preference violations in development", () => {

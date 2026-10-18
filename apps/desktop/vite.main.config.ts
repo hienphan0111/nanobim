@@ -14,5 +14,7 @@ export default defineConfig({
       output: { format: "es", entryFileNames: "index.js" },
     },
   },
+  // The Node entry reads schemas relative to import.meta.url, which bundling relocates; use precompiled validators.
+  resolve: { alias: [{ find: /^@mach-bim\/contracts$/, replacement: "@mach-bim/contracts/browser" }] },
   ssr: { noExternal: true },
 });
