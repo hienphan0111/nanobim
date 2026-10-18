@@ -1,0 +1,13 @@
+{
+  "name": "@mach-bim/revit-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@mach-bim/contracts": "*"
+  }
+}
