@@ -5501,6 +5501,57 @@ components:
       - nonce
       - requestedCapabilities
       additionalProperties: false
+    agent-channel-hello-ack:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      title: agent-channel-hello-ack
+      description: 'Pipe-level reply to agent-channel-hello (not an HTTP operation). The client MUST verify that nonce echoes the hello nonce and that agentBuildHash equals expectedAgentBuildHash before sending requests. signature is reserved (base64 Ed25519 over `nonce|agentBuildHash`) and optional until agent-side key distribution is decided (DEC2-19/DEC2-20). Notification frames pushed by the agent have the shape { kind: "notification", type, payload } with no requestId; see $defs.notificationFrame.'
+      type: object
+      properties:
+        bridgeVersion:
+          const: 1
+        nonce:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        agentBuildHash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        capabilities:
+          type: array
+          maxItems: 64
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        acceptedAt:
+          type: string
+          format: date-time
+        signature:
+          type: string
+          pattern: ^[A-Za-z0-9+/]{86}==$
+      required:
+      - bridgeVersion
+      - nonce
+      - agentBuildHash
+      - capabilities
+      - acceptedAt
+      additionalProperties: false
+      $defs:
+        notificationFrame:
+          type: object
+          properties:
+            kind:
+              const: notification
+            type:
+              type: string
+              minLength: 1
+              maxLength: 200
+            payload: {}
+          required:
+          - kind
+          - type
+          - payload
+          additionalProperties: false
     approval-decision:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object

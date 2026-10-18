@@ -803,6 +803,8 @@ components:
   schemas:
     agent-channel-hello:
       $ref: ./schemas/agent-channel-hello.json
+    agent-channel-hello-ack:
+      $ref: ./schemas/agent-channel-hello-ack.json
     approval-decision:
       $ref: ./schemas/approval-decision.json
     approval-record:
