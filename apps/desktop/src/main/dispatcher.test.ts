@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
-import type { FrameContext } from "@mach-bim/bridge-core";
+import type { FrameContext, ReleasePhase } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import { AuthSession, InMemoryCredentialVault, LoopbackCallbackError, refreshTokenKey, startLoopbackCallback } from "@mach-bim/desktop-auth";
 import type { LoopbackCallback } from "@mach-bim/desktop-auth";
@@ -38,9 +38,10 @@ const frame = (method: string, payload: Record<string, unknown> = {}, n = 1) =>
   });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-function setup(opts: { config?: DesktopConfig | undefined } = {}) {
+function setup(opts: { config?: DesktopConfig | undefined; enabledPhases?: ReadonlySet<ReleasePhase> } = {}) {
   const vault = new InMemoryCredentialVault();
-  const session = new AuthSession({ vault, now: () => NOW });
+  let now = NOW;
+  const session = new AuthSession({ vault, now: () => now });
   let resolve!: (v: { code: string }) => void;
   let reject!: (e: Error) => void;
   const result = new Promise<{ code: string }>((res, rej) => ((resolve = res), (reject = rej)));
@@ -70,11 +71,11 @@ function setup(opts: { config?: DesktopConfig | undefined } = {}) {
     session,
     openBrowser,
     fetch: tokenFetch,
-    now: () => NOW,
+    now: () => now,
     startLoopback: async () => loopback,
   });
   const backendFetch = vi.fn(async () => new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 }));
-  const dispatcher = createAppDispatcher(undefined, {
+  const dispatcher = createAppDispatcher(opts.enabledPhases, {
     auth: { controller, session },
     backend: { baseUrl: config.apiBaseUrl, fetch: backendFetch },
   });
@@ -87,6 +88,7 @@ function setup(opts: { config?: DesktopConfig | undefined } = {}) {
     openBrowser,
     tokenFetch,
     backendFetch,
+    advanceTime: (ms: number) => { now += ms; },
     returnFromBrowser: () => resolve({ code: "the-code" }),
     holdTokenResponse: () => {
       let release!: () => void;
@@ -97,6 +99,33 @@ function setup(opts: { config?: DesktopConfig | undefined } = {}) {
 }
 
 describe("app dispatcher auth flow", () => {
+  it.each(["phase", "expiry"] as const)("disables every forwarded method when the %s gate closes", async (gate) => {
+    const t = setup(gate === "phase" ? { enabledPhases: new Set(["P1"]) } : {});
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    if (gate === "expiry") t.advanceTime(3_600_000);
+    const boot = await t.send("desktop.bootstrap", {}, 2);
+    expect(boot).toMatchObject({ result: { authState: gate === "phase" ? "SIGNED_IN" : "EXPIRED" } });
+    if (!boot?.ok) throw new Error("Expected bootstrap success");
+    expect(validate("desktop-bootstrap", boot.result).ok).toBe(true);
+    for (const [i, method] of FORWARDED_METHODS.entries()) {
+      expect(boot.result).not.toMatchObject({ enabledMethods: expect.arrayContaining([method]) });
+      expect(await t.send(method, {}, i + 3)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    }
+    expect(t.backendFetch).not.toHaveBeenCalled();
+  });
+
+  it("preserves the backend ETag through authenticated dispatch", async () => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    const etag = 'W/"revision-7"';
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200, headers: { etag } }));
+    expect(await t.send("shared.listProjects", {}, 2)).toMatchObject({ ok: true, etag });
+  });
+
   it("auth.signIn returns AUTHENTICATING at once; bootstrap reports SIGNED_IN after the callback", async () => {
     const t = setup();
     const res = await t.send("auth.signIn", {}, 1);

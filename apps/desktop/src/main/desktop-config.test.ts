@@ -27,6 +27,9 @@ describe("parseDesktopConfig", () => {
     ["relative url", { ...good, tokenEndpoint: "/token" }],
     ["http remote", { ...good, apiBaseUrl: "http://api.example" }],
     ["ftp", { ...good, issuer: "ftp://idp.example" }],
+    ["backend query", { ...good, apiBaseUrl: "https://api.example?tenant=x" }],
+    ["backend fragment", { ...good, apiBaseUrl: "https://api.example#v2" }],
+    ["backend credentials", { ...good, apiBaseUrl: "https://user:password@api.example" }],
   ])("rejects %s", (_name, raw) => {
     expect(parseDesktopConfig(raw, dev)).toBeUndefined();
   });

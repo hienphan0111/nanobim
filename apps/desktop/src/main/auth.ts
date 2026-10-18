@@ -83,6 +83,12 @@ export function createAuthController(options: AuthControllerOptions): AuthContro
     const state = randomState();
     const nonce = randomNonce();
     try {
+      // Reauthentication replaces the expired identity even if the new flow fails.
+      await session.clear();
+      if (myEpoch !== epoch) {
+        opened({ ok: true });
+        return;
+      }
       loopback = await startLoopback({ expectedState: state });
       // Avoid an unhandled rejection if the loopback settles before it is awaited.
       loopback.result.catch(() => undefined);

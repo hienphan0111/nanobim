@@ -70,6 +70,22 @@ function setup(over: { tokenResponse?: (nonce: string) => unknown; config?: Desk
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe("auth controller", () => {
+  it.each(["launch", "token"] as const)("clears an expired session when the %s stage of reauthentication fails", async (stage) => {
+    const t = setup();
+    await t.session.signIn({ accessToken: "old-AT", refreshToken: "old-RT", expiresAt: NOW - 1, userId: USER, capabilities: [] });
+    expect(t.controller.authState()).toBe("EXPIRED");
+    if (stage === "launch") t.startLoopback.mockRejectedValueOnce(new Error("EADDRINUSE"));
+    else t.fetch.mockRejectedValueOnce(new Error("offline"));
+    await t.controller.signIn();
+    if (stage === "token") {
+      t.fake.resolve({ code: "c" });
+      await tick();
+    }
+    expect(t.controller.authState()).toBe("SIGNED_OUT");
+    expect(t.session.principalSummary().userId).toBeUndefined();
+    expect(await t.vault.get(refreshTokenKey(USER))).toBeUndefined();
+  });
+
   it("returns once the browser is open, then signs in from the background", async () => {
     const t = setup();
     expect(await t.controller.signIn()).toEqual({ ok: true });
