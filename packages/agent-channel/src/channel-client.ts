@@ -1,4 +1,5 @@
 import type { Duplex } from "node:stream";
+import { validate } from "@mach-bim/contracts";
 import { FrameDecoder, FrameError, encodeFrame } from "./frame-codec.js";
 
 export const MAX_REQUEST_TIMEOUT_MS = 60_000;
@@ -181,7 +182,16 @@ export class AgentChannelClient {
   }
 
   #dispatch(message: unknown): void {
-    if (isNotification(message)) {
+    if (
+      typeof message === "object" &&
+      message !== null &&
+      "kind" in message &&
+      message.kind === "notification"
+    ) {
+      if (!isNotification(message)) {
+        this.#destroy(new FrameError("INVALID_JSON", "invalid notification frame"));
+        return;
+      }
       this.#onNotification?.(message);
       return;
     }
@@ -221,12 +231,5 @@ export class AgentChannelClient {
 }
 
 function isNotification(message: unknown): message is ChannelNotification {
-  if (typeof message !== "object" || message === null || Array.isArray(message)) return false;
-  const frame = message as Record<string, unknown>;
-  return (
-    frame.kind === "notification" &&
-    !("requestId" in frame) &&
-    typeof frame.type === "string" &&
-    frame.type.length > 0
-  );
+  return validate("agent-channel-hello-ack#/$defs/notificationFrame", message).ok;
 }

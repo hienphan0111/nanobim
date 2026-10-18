@@ -41,8 +41,11 @@ export function listSchemaNames(): string[] {
 
 export function getValidator(schemaName: string): ValidateFunction {
   ajv ??= createAjv();
-  const file = schemaName.endsWith(".json") ? schemaName : `${schemaName}.json`;
-  const validator = ajv.getSchema(file);
+  const fragmentAt = schemaName.indexOf("#");
+  const name = fragmentAt < 0 ? schemaName : schemaName.slice(0, fragmentAt);
+  const fragment = fragmentAt < 0 ? "" : schemaName.slice(fragmentAt);
+  const file = name.endsWith(".json") ? name : `${name}.json`;
+  const validator = ajv.getSchema(`${file}${fragment}`);
   if (!validator) throw new Error(`Unknown contract schema: ${schemaName}`);
   return validator;
 }
