@@ -6,6 +6,7 @@ import { AuthSession, InMemoryCredentialVault, LoopbackCallbackError, refreshTok
 import type { LoopbackCallback } from "@mach-bim/desktop-auth";
 import { createAuthController } from "./auth.js";
 import type { AbortableTokenFetch } from "./auth.js";
+import type { BackendFetch } from "./backend-forwarder.js";
 import { FORWARDED_METHODS, createAppDispatcher } from "./dispatcher.js";
 import type { DesktopConfig } from "./desktop-config.js";
 
@@ -74,7 +75,7 @@ function setup(opts: { config?: DesktopConfig | undefined; enabledPhases?: Reado
     now: () => now,
     startLoopback: async () => loopback,
   });
-  const backendFetch = vi.fn(async () => new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 }));
+  const backendFetch = vi.fn<BackendFetch>(async () => new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 }));
   const dispatcher = createAppDispatcher(opts.enabledPhases, {
     auth: { controller, session },
     backend: { baseUrl: config.apiBaseUrl, fetch: backendFetch },
@@ -184,7 +185,7 @@ describe("app dispatcher auth flow", () => {
     const res = await t.send("shared.listProjects", {}, 2);
     expect(res).toMatchObject({ ok: true, result: { items: [] } });
     expect(t.backendFetch).toHaveBeenCalledTimes(1);
-    const init = (t.backendFetch.mock.calls[0] as unknown as [string, { headers: Record<string, string> }])[1];
+    const [, init] = t.backendFetch.mock.calls[0]!;
     expect(init.headers["Authorization"]).toBe("Bearer AT-secret");
   });
 
@@ -212,7 +213,7 @@ describe("app dispatcher auth flow", () => {
     t.backendFetch.mockClear();
     await t.send(method, payload, 2);
     expect(t.backendFetch).toHaveBeenCalledTimes(1);
-    const [url, init] = t.backendFetch.mock.calls[0] as unknown as [string, { method: string }];
+    const [url, init] = t.backendFetch.mock.calls[0]!;
     expect(init.method).toBe("GET");
     expect(url).toBe(`https://api.example/v2${path}`);
     const boot = await t.send("desktop.bootstrap", {}, 3);
