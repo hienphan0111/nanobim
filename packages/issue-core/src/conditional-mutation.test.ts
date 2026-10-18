@@ -39,4 +39,11 @@ describe("resolveConflict", () => {
     const r = resolveConflict({ ...base, title: "b" }, base, { ...base, title: "b" });
     expect(r).toEqual({ kind: "NO_CONFLICT", fields: [] });
   });
+  it("nested values compare structurally, ignoring key order", () => {
+    const withSource = { ...base, source: { kind: "MODEL", snapshotId: "s1" } };
+    const reordered = { ...base, source: { snapshotId: "s1", kind: "MODEL" } };
+    const r = resolveConflict(reordered, withSource, { ...withSource, source: { kind: "MODEL", snapshotId: "s2" } });
+    expect(r.kind).toBe("NO_CONFLICT");
+    expect(r.fields.map((f) => [f.field, f.changedBy])).toEqual([["source", "server"]]);
+  });
 });
