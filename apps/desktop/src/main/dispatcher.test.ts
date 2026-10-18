@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import * as bridgeCore from "@mach-bim/bridge-core";
-import { APP_IDEMPOTENCY_NAMESPACE, BRIDGE_VERSION, FileIntentStore, deriveIdempotencyKey, IntentStoreCorruptError, IntentStoreLockedError, createDispatcher, InFlightTracker, systemClock } from "@mach-bim/bridge-core";
+import { BRIDGE_VERSION, FileIntentStore, IntentStoreCorruptError, IntentStoreLockedError, createDispatcher, InFlightTracker, systemClock } from "@mach-bim/bridge-core";
 import type { Dispatcher, FrameContext, ReleasePhase } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import { AuthSession, InMemoryCredentialVault, LoopbackCallbackError, refreshTokenKey, startLoopbackCallback } from "@mach-bim/desktop-auth";
@@ -436,6 +436,76 @@ describe("forwarded mutations", () => {
   const HASH = "a".repeat(64);
   const CORR = "00000000-0000-4000-8000-0000000000f1";
   const INTENT = "00000000-0000-4000-8000-0000000000c1";
+  // Independently calculated with Python uuid.uuid5(app namespace, JSON([SUB, INTENT])).
+  const EXPECTED_KEY = "fa82dd47-4b4c-59e8-a029-995a81e58e5d";
+  const example = (name: string): unknown => JSON.parse(readFileSync(
+    new URL(`../../../../docs/prd/contracts/examples/${name}.json`, import.meta.url), "utf8",
+  ));
+  const ifMatch = { "If-Match": 'W/"revision-7"' };
+  const mutations: Record<typeof FORWARDED_MUTATIONS[number], {
+    httpMethod: string;
+    route: string;
+    payload: Record<string, unknown>;
+    result: string;
+    status: number;
+  }> = {
+    "shared.createIssue": {
+      httpMethod: "POST", route: `/projects/${P}/issues`, status: 201, result: "issue",
+      payload: { path: { projectId: P }, body: example("issue-create") },
+    },
+    "shared.transitionIssue": {
+      httpMethod: "POST", route: `/projects/${P}/issues/${J}/transitions`, status: 200, result: "issue",
+      payload: { path: { projectId: P, issueId: J }, header: ifMatch, body: example("issue-transition") },
+    },
+    "shared.addIssueComment": {
+      httpMethod: "POST", route: `/projects/${P}/issues/${J}/comments`, status: 201, result: "issue-comment",
+      payload: { path: { projectId: P, issueId: J }, header: ifMatch, body: example("issue-comment-create") },
+    },
+    "shared.ackNotification": {
+      httpMethod: "POST", route: `/me/notifications/${J}/read`, status: 200, result: "notification",
+      payload: { path: { notificationId: J } },
+    },
+    "shared.cancelJob": {
+      httpMethod: "POST", route: `/projects/${P}/jobs/${J}/cancel`, status: 202, result: "job",
+      payload: { path: { projectId: P, jobId: J }, header: ifMatch, body: example("job-cancel") },
+    },
+    "shared.createProject": {
+      httpMethod: "POST", route: "/projects", status: 201, result: "project",
+      payload: { body: example("project-create") },
+    },
+    "shared.updateProject": {
+      httpMethod: "PATCH", route: `/projects/${P}`, status: 200, result: "project",
+      payload: { path: { projectId: P }, header: ifMatch, body: example("project-update") },
+    },
+    "shared.archiveProject": {
+      httpMethod: "POST", route: `/projects/${P}/archive`, status: 200, result: "project",
+      payload: { path: { projectId: P }, header: ifMatch, body: example("archive-command") },
+    },
+    "shared.cloneProject": {
+      httpMethod: "POST", route: `/projects/${P}/clone`, status: 201, result: "project",
+      payload: { path: { projectId: P }, header: ifMatch, body: example("project-clone") },
+    },
+    "shared.createDocument": {
+      httpMethod: "POST", route: `/projects/${P}/documents`, status: 201, result: "design-document",
+      payload: { path: { projectId: P }, body: example("document-create") },
+    },
+    "shared.createReference": {
+      httpMethod: "POST", route: `/projects/${P}/references`, status: 201, result: "project-reference",
+      payload: { path: { projectId: P }, body: example("reference-create") },
+    },
+    "shared.archiveReference": {
+      httpMethod: "POST", route: `/projects/${P}/references/${J}/archive`, status: 200, result: "project-reference",
+      payload: { path: { projectId: P, referenceId: J }, header: ifMatch, body: example("archive-command") },
+    },
+    "shared.saveSettings": {
+      httpMethod: "PATCH", route: `/settings/${P}`, status: 200, result: "settings",
+      payload: { path: { scopeId: P }, header: ifMatch, body: example("settings-update") },
+    },
+    "shared.testConnection": {
+      httpMethod: "POST", route: `/settings/${P}/connection-tests`, status: 200, result: "connection-test-result",
+      payload: { path: { scopeId: P }, body: example("connection-test-request") },
+    },
+  };
   const withIntent = (method: string, payload: Record<string, unknown>, n: number, intentId: string | null = INTENT, timeoutMs = 1000) =>
     JSON.stringify({
       bridgeVersion: BRIDGE_VERSION,
@@ -450,6 +520,42 @@ describe("forwarded mutations", () => {
   const jobBody = { jobId: J, state: "CANCEL_REQUESTED", progress: 0.5, correlationId: CORR };
   const send = async (t: { dispatch: (raw: string) => ReturnType<Dispatcher["dispatch"]> }, method: string, payload: Record<string, unknown>, n: number, intentId: string | null = INTENT, timeoutMs?: number) =>
     t.dispatch(withIntent(method, payload, n, intentId, timeoutMs));
+
+  it.each(Object.entries(mutations))("signed in: %s forwards its route, body and only allowed headers once", async (method, spec) => {
+    const t = await ready();
+    const result = example(spec.result);
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(result), { status: spec.status }));
+    expect(await send(t, method, spec.payload, 10)).toMatchObject({ ok: true, statusCode: spec.status, result });
+    expect(t.backendFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(url).toBe(`https://api.example/v2${spec.route}`);
+    expect(init.method).toBe(spec.httpMethod);
+    expect(init.body).toBe(JSON.stringify(spec.payload.body));
+    expect(init.headers).toEqual({
+      Authorization: "Bearer AT-secret",
+      "Idempotency-Key": EXPECTED_KEY,
+      ...(spec.payload.header ? ifMatch : {}),
+      ...(spec.payload.body !== undefined ? { "Content-Type": "application/json" } : {}),
+    });
+    expect(await t.send("desktop.bootstrap", {}, 11)).toMatchObject({
+      result: { enabledMethods: expect.arrayContaining([method]) },
+    });
+  });
+
+  it.each(Object.entries(mutations))("%s rejects missing intentId and invalid headers before fetch", async (method, { payload }) => {
+    const t = await ready();
+    expect(await send(t, method, payload, 10, null)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    const header = payload.header ? ifMatch : {};
+    for (const name of ["Idempotency-Key", "idempotency-key", "Authorization", "X-Untrusted"]) {
+      expect(await send(t, method, { ...payload, header: { ...header, [name]: "forged" } }, 11)).toMatchObject({
+        ok: false, error: { code: "VALIDATION_FAILED" },
+      });
+    }
+    // Every declared If-Match is required; methods without it must reject it.
+    const invalid = payload.header ? { ...payload, header: {} } : { ...payload, header: ifMatch };
+    expect(await send(t, method, invalid, 12)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    expect(t.backendFetch).not.toHaveBeenCalled();
+  });
 
   it("signed out: mutations are absent from bootstrap and answer 403", async () => {
     const t = setup();
@@ -470,7 +576,7 @@ describe("forwarded mutations", () => {
     const [url, init] = t.backendFetch.mock.calls[0]!;
     expect(init.method).toBe("POST");
     expect(url).toBe(`https://api.example/v2/projects/${P}/jobs/${J}/cancel`);
-    expect(init.headers["Idempotency-Key"]).toBe(deriveIdempotencyKey(APP_IDEMPOTENCY_NAMESPACE, SUB, INTENT));
+    expect(init.headers["Idempotency-Key"]).toBe(EXPECTED_KEY);
     expect(init.headers["If-Match"]).toBe('W/"3"');
     expect(init.body).toBe(JSON.stringify(cancel.body));
   });
@@ -479,7 +585,6 @@ describe("forwarded mutations", () => {
     const t = await ready();
     expect(await send(t, "shared.cancelJob", cancel, 10, null)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
     const forged = { ...cancel, header: { ...cancel.header, "Idempotency-Key": "forged" } };
-    const key = deriveIdempotencyKey(APP_IDEMPOTENCY_NAMESPACE, SUB, INTENT);
     expect(await send(t, "shared.cancelJob", forged, 11)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
     expect(t.backendFetch).not.toHaveBeenCalled();
   });
