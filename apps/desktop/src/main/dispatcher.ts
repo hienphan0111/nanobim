@@ -39,6 +39,17 @@ export const FORWARDED_METHODS = [
   "shared.getIssue",
   "shared.getJob",
   "shared.getNotifications",
+  "shared.listDocuments",
+  "shared.getDocument",
+  "shared.getDocumentPages",
+  "shared.listReferences",
+  "shared.getSettings",
+  "shared.readAudit",
+  "shared.listDevices",
+  "shared.listFindings",
+  "shared.listFamilies",
+  "shared.listQtoRows",
+  "shared.getOperation",
 ] as const satisfies readonly BridgeMethod[];
 
 const AUTH_STATUS: Record<string, number> = {
