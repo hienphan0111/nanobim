@@ -52,6 +52,25 @@ export const FORWARDED_METHODS = [
   "shared.getOperation",
 ] as const satisfies readonly BridgeMethod[];
 
+/** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
+export const FORWARDED_MUTATIONS = [
+  "shared.createIssue",
+  "shared.transitionIssue",
+  "shared.addIssueComment",
+  "shared.ackNotification",
+  "shared.cancelJob",
+  "shared.createProject",
+  "shared.updateProject",
+  "shared.archiveProject",
+  "shared.cloneProject",
+  "shared.createDocument",
+  "shared.createReference",
+  "shared.archiveReference",
+  "shared.saveSettings",
+  "shared.testConnection",
+] as const satisfies readonly BridgeMethod[];
+const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS];
+
 const AUTH_STATUS: Record<string, number> = {
   CAPABILITY_NOT_ENABLED: 403,
   STATE_MISMATCH: 400,
@@ -106,7 +125,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
   const policy = (): CapabilityPolicy => {
     const authState = auth?.controller.authState() ?? "SIGNED_OUT";
     const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
-    if (forwarding && authState === "SIGNED_IN") methods.push(...FORWARDED_METHODS);
+    if (forwarding && authState === "SIGNED_IN") methods.push(...ALL_FORWARDED);
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
   };
   const bootstrapOf = (rendererSessionId: string) => {
@@ -161,7 +180,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     handlers: {
       "desktop.bootstrap": bootstrap,
       ...(auth ? { "auth.signIn": signIn, "auth.signOut": signOut } : {}),
-      ...(forwarder ? Object.fromEntries(FORWARDED_METHODS.map((m) => [m, forwarder])) : {}),
+      ...(forwarder ? Object.fromEntries(ALL_FORWARDED.map((m) => [m, forwarder])) : {}),
       "links.openExternal": createOpenExternalHandler({
         openExternal: deps.openExternal ?? unavailableOpenExternal,
         allowedHosts: deps.allowedHosts,

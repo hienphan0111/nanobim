@@ -3,15 +3,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import * as bridgeCore from "@mach-bim/bridge-core";
-import { BRIDGE_VERSION, FileIntentStore, IntentStoreCorruptError, IntentStoreLockedError, createDispatcher, InFlightTracker, systemClock } from "@mach-bim/bridge-core";
-import type { FrameContext, ReleasePhase } from "@mach-bim/bridge-core";
+import { APP_IDEMPOTENCY_NAMESPACE, BRIDGE_VERSION, FileIntentStore, deriveIdempotencyKey, IntentStoreCorruptError, IntentStoreLockedError, createDispatcher, InFlightTracker, systemClock } from "@mach-bim/bridge-core";
+import type { Dispatcher, FrameContext, ReleasePhase } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import { AuthSession, InMemoryCredentialVault, LoopbackCallbackError, refreshTokenKey, startLoopbackCallback } from "@mach-bim/desktop-auth";
 import type { LoopbackCallback } from "@mach-bim/desktop-auth";
 import { createAuthController } from "./auth.js";
 import type { AbortableTokenFetch } from "./auth.js";
 import type { BackendFetch } from "./backend-forwarder.js";
-import { FORWARDED_METHODS, createAppDispatcher, openIntentStore } from "./dispatcher.js";
+import { FORWARDED_METHODS, FORWARDED_MUTATIONS, createAppDispatcher, openIntentStore } from "./dispatcher.js";
 import type { DesktopConfig } from "./desktop-config.js";
 
 const SESSION = "00000000-0000-4000-8000-000000000101";
@@ -87,6 +87,7 @@ function setup(opts: { config?: DesktopConfig | undefined; enabledPhases?: Reado
   const send = (method: string, payload?: Record<string, unknown>, n?: number) => dispatcher.dispatch(frame(method, payload, n), ctx);
   return {
     send,
+    dispatch: (raw: string) => dispatcher.dispatch(raw, ctx),
     controller,
     session,
     vault,
@@ -114,7 +115,7 @@ describe("app dispatcher auth flow", () => {
     expect(boot).toMatchObject({ result: { authState: gate === "phase" ? "SIGNED_IN" : "EXPIRED" } });
     if (!boot?.ok) throw new Error("Expected bootstrap success");
     expect(validate("desktop-bootstrap", boot.result).ok).toBe(true);
-    for (const [i, method] of FORWARDED_METHODS.entries()) {
+    for (const [i, method] of [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS].entries()) {
       // shared.listDevices is a P1 operation, so a P1-only phase gate leaves it enabled.
       if (gate === "phase" && method === "shared.listDevices") continue;
       expect(boot.result).not.toMatchObject({ enabledMethods: expect.arrayContaining([method]) });
@@ -174,7 +175,7 @@ describe("app dispatcher auth flow", () => {
 
   it("signed out: every forwarded method is CAPABILITY_NOT_ENABLED and nothing is fetched", async () => {
     const t = setup();
-    for (const [i, method] of FORWARDED_METHODS.entries()) {
+    for (const [i, method] of [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS].entries()) {
       expect(await t.send(method, {}, i + 1)).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
     }
     expect(t.backendFetch).not.toHaveBeenCalled();
@@ -427,4 +428,133 @@ describe("intent store wiring", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("forwarded mutations", () => {
+  const P = "00000000-0000-4000-8000-000000000001";
+  const J = "00000000-0000-4000-8000-000000000002";
+  const HASH = "a".repeat(64);
+  const CORR = "00000000-0000-4000-8000-0000000000f1";
+  const INTENT = "00000000-0000-4000-8000-0000000000c1";
+  const withIntent = (method: string, payload: Record<string, unknown>, n: number, intentId: string | null = INTENT, timeoutMs = 1000) =>
+    JSON.stringify({
+      bridgeVersion: BRIDGE_VERSION,
+      requestId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      rendererSessionId: SESSION,
+      method,
+      timeoutMs,
+      ...(intentId !== null ? { intentId } : {}),
+      payload,
+    });
+  const cancel = { path: { projectId: P, jobId: J }, header: { "If-Match": 'W/"3"' }, body: { reason: "stop" } };
+  const jobBody = { jobId: J, state: "CANCEL_REQUESTED", progress: 0.5, correlationId: CORR };
+  const send = async (t: { dispatch: (raw: string) => ReturnType<Dispatcher["dispatch"]> }, method: string, payload: Record<string, unknown>, n: number, intentId: string | null = INTENT, timeoutMs?: number) =>
+    t.dispatch(withIntent(method, payload, n, intentId, timeoutMs));
+
+  it("signed out: mutations are absent from bootstrap and answer 403", async () => {
+    const t = setup();
+    const boot = await t.send("desktop.bootstrap", {}, 1);
+    for (const method of FORWARDED_MUTATIONS) {
+      expect(boot).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining([method]) } });
+      expect(await send(t, method, {}, 2)).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    }
+    expect(t.backendFetch).not.toHaveBeenCalled();
+  });
+
+  it("cancelJob forwards the derived key, If-Match and body unchanged; 202 is success", async () => {
+    const t = await ready();
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(jobBody), { status: 202 }));
+    const res = await send(t, "shared.cancelJob", cancel, 10);
+    expect(res).toMatchObject({ ok: true, statusCode: 202, result: jobBody });
+    expect(t.backendFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(init.method).toBe("POST");
+    expect(url).toBe(`https://api.example/v2/projects/${P}/jobs/${J}/cancel`);
+    expect(init.headers["Idempotency-Key"]).toBe(deriveIdempotencyKey(APP_IDEMPOTENCY_NAMESPACE, SUB, INTENT));
+    expect(init.headers["If-Match"]).toBe('W/"3"');
+    expect(init.body).toBe(JSON.stringify(cancel.body));
+  });
+
+  it("rejects a mutation without intentId, and a renderer-set Idempotency-Key, before fetch", async () => {
+    const t = await ready();
+    expect(await send(t, "shared.cancelJob", cancel, 10, null)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    const forged = { ...cancel, header: { ...cancel.header, "Idempotency-Key": "forged" } };
+    const key = deriveIdempotencyKey(APP_IDEMPOTENCY_NAMESPACE, SUB, INTENT);
+    expect(await send(t, "shared.cancelJob", forged, 11)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    expect(t.backendFetch).not.toHaveBeenCalled();
+  });
+
+  it("resend after a deadline reuses the key; main does not resend; a changed body is 409 without fetch", async () => {
+    const t = await ready();
+    t.backendFetch.mockImplementationOnce((_u, init) => new Promise((_r, rej) => init.signal.addEventListener("abort", () => rej(new Error("aborted")))));
+    const first = await send(t, "shared.cancelJob", cancel, 10, INTENT, 100);
+    expect(first).toMatchObject({ ok: false, error: { code: "DEADLINE_EXCEEDED", retryable: true } });
+    expect(t.backendFetch).toHaveBeenCalledTimes(1);
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(jobBody), { status: 202 }));
+    expect(await send(t, "shared.cancelJob", cancel, 11)).toMatchObject({ ok: true });
+    expect(t.backendFetch).toHaveBeenCalledTimes(2);
+    const [a, b] = t.backendFetch.mock.calls.map((c) => c[1].headers["Idempotency-Key"]);
+    expect(a).toBe(b);
+    const changed = { ...cancel, body: { reason: "different" } };
+    expect(await send(t, "shared.cancelJob", changed, 12)).toMatchObject({ ok: false, statusCode: 409 });
+    expect(t.backendFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("surfaces server 412 and 409 error bodies unmodified", async () => {
+    const t = await ready();
+    for (const [i, [status, code]] of ([[412, "PRECONDITION_FAILED"], [409, "ISSUE_STATE_CONFLICT"]] as const).entries()) {
+      const body = { code, message: "m", correlationId: CORR, retryable: false };
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+      expect(await send(t, "shared.cancelJob", cancel, 10 + i, `00000000-0000-4000-8000-0000000000d${i}`)).toMatchObject({
+        ok: false,
+        statusCode: status,
+        error: body,
+      });
+    }
+  });
+
+  it("saveSettings sends PATCH with If-Match and key; without If-Match it is rejected before fetch", async () => {
+    const t = await ready();
+    const payload = {
+      path: { scopeId: P },
+      header: { "If-Match": 'W/"7"' },
+      body: { scope: "USER", values: [{ key: "k", value: true }], credentialRefs: ["ref-1"] },
+    };
+    const settings = { scopeId: P, revision: 8, effectiveHash: HASH, values: [{ key: "k", value: true, origin: "USER" }], credentialRefs: ["ref-1"] };
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(settings), { status: 200 }));
+    expect(await send(t, "shared.saveSettings", payload, 10)).toMatchObject({ ok: true, result: settings });
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(init.method).toBe("PATCH");
+    expect(url).toBe(`https://api.example/v2/settings/${P}`);
+    expect(init.headers["If-Match"]).toBe('W/"7"');
+    expect(init.headers["Idempotency-Key"]).toBeDefined();
+    t.backendFetch.mockClear();
+    const { header: _h, ...noHeader } = payload;
+    expect(await send(t, "shared.saveSettings", noHeader, 11, "00000000-0000-4000-8000-0000000000e1")).toMatchObject({
+      ok: false,
+      error: { code: "VALIDATION_FAILED" },
+    });
+    expect(t.backendFetch).not.toHaveBeenCalled();
+  });
+
+  it("testConnection sends one POST and returns the connection-test-result body", async () => {
+    const t = await ready();
+    const result = { testedConfigHash: HASH, state: "READY", checkedAt: "2026-10-18T00:00:00Z", capabilities: [] };
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(result), { status: 200 }));
+    const payload = { path: { scopeId: P }, body: { configHash: HASH, profileId: J, kind: "PROVIDER", syntheticOnly: "REQUIRED" } };
+    expect(await send(t, "shared.testConnection", payload, 10)).toMatchObject({ ok: true, result });
+    expect(t.backendFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(init.method).toBe("POST");
+    expect(url).toBe(`https://api.example/v2/settings/${P}/connection-tests`);
+  });
+
+  async function ready() {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    t.backendFetch.mockClear();
+    return t;
+  }
 });
