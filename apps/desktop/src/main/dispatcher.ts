@@ -8,6 +8,9 @@ import {
 } from "@mach-bim/bridge-core";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeHandler, CapabilityPolicy, Dispatcher, ReleasePhase } from "@mach-bim/bridge-core";
+import type { BrowserWindow } from "electron";
+import { createAssetsPickHandler } from "./assets-handler.js";
+import type { AssetsPickOptions } from "./assets-handler.js";
 import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
 
@@ -22,13 +25,15 @@ export function signedOutPolicy(enabledPhases: ReadonlySet<ReleasePhase> = new S
   };
 }
 
-const IMPLEMENTED_METHODS: readonly BridgeMethod[] = ["desktop.bootstrap", "links.openExternal"];
+const IMPLEMENTED_METHODS: readonly BridgeMethod[] = ["desktop.bootstrap", "links.openExternal", "assets.pick"];
 
 const SIGNED_OUT_ACTOR = "signed-out";
 
 export interface AppDispatcherDeps {
   openExternal?: OpenExternalOptions["openExternal"];
   allowedHosts?: readonly string[];
+  /** Without it `assets.pick` has no handler and answers CAPABILITY_NOT_ENABLED. */
+  assets?: AssetsPickOptions<BrowserWindow>;
 }
 
 const unavailableOpenExternal: OpenExternalOptions["openExternal"] = () => Promise.reject(new Error("openExternal unavailable"));
@@ -57,6 +62,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
         openExternal: deps.openExternal ?? unavailableOpenExternal,
         allowedHosts: deps.allowedHosts,
       }),
+      ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),
     },
   });
 }
