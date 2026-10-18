@@ -77,6 +77,7 @@ describe("createBackendForwarder", () => {
   it.each([
     ["wrong success status", () => json(emptyList, 200), "shared.createProject"],
     ["non-JSON", () => new Response("<html>", { status: 200 }), "shared.listProjects"],
+    ["invalid UTF-8", () => new Response(new Uint8Array([0x7b, 0xff, 0x7d]), { status: 200 }), "shared.listProjects"],
     ["schema-invalid", () => json({ nope: 1 }), "shared.listProjects"],
     ["3xx", () => new Response("{}", { status: 302 }), "shared.listProjects"],
     ["invalid error body", () => json({ nope: 1 }, 500), "shared.listProjects"],
@@ -128,6 +129,20 @@ describe("createBackendForwarder", () => {
     fire();
     resolveFetch(json(emptyList));
     expect(await pending).toMatchObject({ ok: false, error: { code: "DEADLINE_EXCEEDED", retryable: true } });
+  });
+
+  it("returns IPC_LIMIT_EXCEEDED from a declared Content-Length without reading the body", async () => {
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(c) {
+        pulled++;
+        c.enqueue(new Uint8Array(1));
+      },
+    });
+    const response = new Response(stream, { status: 200, headers: { "content-length": String(2 * 1024 * 1024) } });
+    const out = await make(async () => response)(cmd("shared.listProjects"));
+    expect(out).toMatchObject({ ok: false, error: { code: "IPC_LIMIT_EXCEEDED" } });
+    expect(pulled).toBeLessThanOrEqual(1);
   });
 
   it("returns IPC_LIMIT_EXCEEDED for a 2 MiB body without reading it all", async () => {

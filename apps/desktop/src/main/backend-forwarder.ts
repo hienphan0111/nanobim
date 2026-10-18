@@ -40,7 +40,7 @@ const internal = (retryable = false) => fail(500, "INTERNAL", "Internal error", 
 const deadline = () => fail(504, "DEADLINE_EXCEEDED", "Request deadline exceeded", true);
 const tooLarge = () => fail(413, "IPC_LIMIT_EXCEEDED", "Frame exceeds the size limit");
 
-type ReadResult = { kind: "ok"; text: string } | { kind: "too-large" };
+type ReadResult = { kind: "ok"; bytes: Uint8Array } | { kind: "too-large" };
 
 /** Reads at most `maxFrameBytes`; cancels the stream as soon as the cap is crossed. */
 async function readCapped(response: Response): Promise<ReadResult> {
@@ -50,7 +50,7 @@ async function readCapped(response: Response): Promise<ReadResult> {
     await response.body?.cancel().catch(() => undefined);
     return { kind: "too-large" };
   }
-  if (response.body === null) return { kind: "ok", text: "" };
+  if (response.body === null) return { kind: "ok", bytes: new Uint8Array(0) };
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -70,13 +70,14 @@ async function readCapped(response: Response): Promise<ReadResult> {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return { kind: "ok", text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+  return { kind: "ok", bytes };
 }
 
-function mapResponse(command: BridgeCommand, status: number, text: string, etag: string | null): HandlerOutcome {
+function mapResponse(command: BridgeCommand, status: number, bytes: Uint8Array, etag: string | null): HandlerOutcome {
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    // A malformed body is a server defect, not a transient failure: never retryable.
+    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     return internal();
   }
@@ -173,7 +174,7 @@ export function createBackendForwarder(opts: BackendForwarderOptions): BridgeHan
         });
         const read = await readCapped(response);
         if (read.kind === "too-large") return tooLarge();
-        return mapResponse(command, response.status, read.text, response.headers.get("etag"));
+        return mapResponse(command, response.status, read.bytes, response.headers.get("etag"));
       } catch {
         // Error text can embed the URL or headers; never forward it.
         return timedOut ? deadline() : internal(true);

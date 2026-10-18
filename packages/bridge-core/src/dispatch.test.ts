@@ -275,6 +275,24 @@ describe("dispatch", () => {
     });
   });
 
+  it("passes a handler-supplied correlationId through unchanged, from outcomes and thrown errors", async () => {
+    const correlationId = "00000000-0000-4000-8000-0000000000cc";
+    const error = { code: "CONFLICT", message: "Stale", retryable: false, correlationId };
+    const { dispatcher } = setup({
+      handlers: {
+        "shared.getIssue": async () => ({ ok: false, statusCode: 409, error }),
+        "shared.listProjects": async () => {
+          throw new BridgeHandlerError(409, error);
+        },
+      },
+    });
+    const returned = await dispatcher.dispatch(getIssue(), ctx);
+    expect(returned).toMatchObject({ ok: false, statusCode: 409, error: { code: "CONFLICT", correlationId } });
+    expect(validate("desktop-result", returned).ok).toBe(true);
+    const thrown = await dispatcher.dispatch(getIssue({ method: "shared.listProjects", payload: {} }), ctx);
+    expect(thrown).toMatchObject({ ok: false, statusCode: 409, error: { code: "CONFLICT", correlationId } });
+  });
+
   it("rejects a non-200/201 success at compile time", () => {
     // @ts-expect-error ok: true only allows 200 | 201
     const bad: BridgeHandler = async () => ({ ok: true, statusCode: 404, result: null });
