@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App } from "./App.js";
+import { App, AuthPanel } from "./App.js";
 import { bootstrapErrorMessage } from "./messages.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -20,5 +20,35 @@ describe("desktop messages", () => {
     expect(bootstrapErrorMessage("CAPABILITY_NOT_ENABLED")).toBe("Tính năng chưa được bật.");
     expect(bootstrapErrorMessage("UNKNOWN")).toBe("Không thể khởi tạo ứng dụng.");
     expect(bootstrapErrorMessage("toString")).toBe("Không thể khởi tạo ứng dụng.");
+  });
+
+  const view = (authState: "SIGNED_OUT" | "SIGNED_IN" | "EXPIRED", methods: string[], signingIn = false) => ({
+    bootstrap: {
+      bridgeVersion: 1 as const,
+      specVersion: "2.2" as const,
+      rendererSessionId: "s",
+      authState,
+      userId: authState === "SIGNED_IN" ? "u-1" : null,
+      agentState: "OFFLINE" as const,
+      enabledMethods: methods,
+    },
+    signingIn,
+    error: null,
+  });
+  const render = (v: ReturnType<typeof view>) =>
+    renderToStaticMarkup(<AuthPanel view={v} onSignIn={() => {}} onSignOut={() => {}} />);
+
+  it("shows sign-in only when signed out/expired and auth.signIn is enabled", () => {
+    expect(render(view("SIGNED_OUT", ["auth.signIn"]))).toContain("Đăng nhập</button>");
+    expect(render(view("EXPIRED", ["auth.signIn"]))).toContain("Đăng nhập</button>");
+    expect(render(view("SIGNED_OUT", ["desktop.bootstrap"]))).not.toContain("<button");
+  });
+
+  it("disables the button while signing in, and shows sign-out with userId when signed in", () => {
+    expect(render(view("SIGNED_OUT", ["auth.signIn"], true))).toContain("disabled");
+    const html = render(view("SIGNED_IN", ["auth.signIn"]));
+    expect(html).toContain("Đăng xuất</button>");
+    expect(html).toContain("u-1");
+    expect(html).not.toContain("Đăng nhập</button>");
   });
 });
