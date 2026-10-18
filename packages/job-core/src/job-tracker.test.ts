@@ -43,6 +43,21 @@ describe("createJobTracker", () => {
     expect(t.shouldPoll()).toBe(true);
   });
 
+  it("isolates accepted server state from mutations to replies and current snapshots", () => {
+    const t = createJobTracker(ID);
+    const reply = job("SUCCEEDED", 1);
+    expect(t.accept(t.beginPoll(), reply)).toBe(true);
+    reply.state = "RUNNING";
+    expect(t.current()?.state).toBe("SUCCEEDED");
+    const snapshot = t.current();
+    if (!snapshot) throw new Error("expected current job");
+    snapshot.state = "RUNNING";
+    snapshot.progress = 1.5;
+    expect(t.current()).toMatchObject({ state: "SUCCEEDED", progress: 1 });
+    expect(t.shouldPoll()).toBe(false);
+    expect(t.accept(t.beginPoll(), job("RUNNING"))).toBe(false);
+  });
+
   it("rejects tokens that were never issued", () => {
     const t = createJobTracker(ID);
     expect(t.accept(5, job("RUNNING"))).toBe(false);

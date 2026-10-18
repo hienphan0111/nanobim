@@ -8,7 +8,9 @@ export type GetJobPayload = BridgeCommandPayload<"shared.getJob">;
 /** Renderer shape: main fills Idempotency-Key from the envelope intentId. */
 export type CancelJobPayload = Renderer<BridgeCommandPayload<"shared.cancelJob">>;
 
-export type PayloadResult<P> = { ok: true; payload: P } | { ok: false; errors: FieldError[] };
+/** The UI resolves error codes through its message catalog. */
+export type PayloadFieldError = Pick<FieldError, "path" | "code">;
+export type PayloadResult<P> = { ok: true; payload: P } | { ok: false; errors: PayloadFieldError[] };
 
 export interface GetJobInput {
   projectId: string;
@@ -22,11 +24,11 @@ export interface CancelJobInput extends GetJobInput {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function idErrors(input: GetJobInput): FieldError[] {
-  const errors: FieldError[] = [];
+function idErrors(input: GetJobInput): PayloadFieldError[] {
+  const errors: PayloadFieldError[] = [];
   for (const key of ["projectId", "jobId"] as const) {
     if (typeof input[key] !== "string" || !UUID.test(input[key])) {
-      errors.push({ path: `/path/${key}`, code: "format", message: `${key} must be a UUID` });
+      errors.push({ path: `/path/${key}`, code: "format" });
     }
   }
   return errors;
@@ -41,13 +43,13 @@ export function buildGetJobPayload(input: GetJobInput): PayloadResult<GetJobPayl
 export function buildCancelJobPayload(input: CancelJobInput): PayloadResult<CancelJobPayload> {
   const errors = idErrors(input);
   if (typeof input.reason !== "string" || input.reason.trim() === "") {
-    errors.push({ path: "/body/reason", code: "required", message: "reason must not be blank" });
+    errors.push({ path: "/body/reason", code: "required" });
   } else {
     const body = validate("job-cancel", { reason: input.reason });
-    if (!body.ok) errors.push(...body.errors.map((e) => ({ ...e, path: `/body${e.path}` })));
+    if (!body.ok) errors.push(...body.errors.map(({ path, code }) => ({ path: `/body${path}`, code })));
   }
   if (typeof input.ifMatch !== "string" || input.ifMatch.trim() === "") {
-    errors.push({ path: "/header/If-Match", code: "required", message: "If-Match is required" });
+    errors.push({ path: "/header/If-Match", code: "required" });
   }
   if (errors.length > 0) return { ok: false, errors };
   return {

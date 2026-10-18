@@ -31,10 +31,11 @@ export function createJobTracker(jobId: string): JobTracker {
       if (next.jobId !== jobId) return false;
       if (last && isTerminalState(last.state) && !isTerminalState(next.state)) return false;
       lastToken = token;
-      last = next;
+      // Keep server state isolated from later edits to the reply or a UI snapshot.
+      last = structuredClone(next);
       return true;
     },
-    current: () => last,
+    current: () => last === undefined ? undefined : structuredClone(last),
     shouldPoll: () => !(last && isTerminalState(last.state)),
   };
 }

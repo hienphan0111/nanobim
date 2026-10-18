@@ -4,20 +4,17 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
+import bridge from "../../../docs/prd/contracts/desktop-bridge.json";
 import { buildCancelJobPayload, buildGetJobPayload } from "./cancel-request.js";
 
 const P = "00000000-0000-4000-8000-000000000001";
 const J = "00000000-0000-4000-8000-000000000013";
 
 const bridgePath = join(dirname(fileURLToPath(import.meta.url)), "../../../docs/prd/contracts/desktop-bridge.json");
-const entries = (JSON.parse(readFileSync(bridgePath, "utf8")) as {
-  entries?: { method: string; payloadSchema: Record<string, any> }[];
-  methods?: { method: string; payloadSchema: Record<string, any> }[];
-});
-const list = entries.entries ?? entries.methods ?? [];
 const schemaFor = (method: string) => {
-  const s = structuredClone(list.find((e) => e.method === method)!.payloadSchema);
-  return s;
+  const entry = bridge.entries.find((e) => e.method === method);
+  if (!entry) throw new Error(`Missing bridge entry: ${method}`);
+  return structuredClone(entry.payloadSchema);
 };
 const ajv = addFormats(new Ajv2020({ strict: false }));
 const schemasDir = join(dirname(bridgePath), "schemas");
@@ -38,6 +35,7 @@ describe("buildCancelJobPayload", () => {
     const r = buildCancelJobPayload({ projectId: P, jobId: J, reason: "wrong model", ifMatch: '"etag-1"' });
     if (!r.ok) throw new Error("expected ok");
     const schema = schemaFor("shared.cancelJob");
+    if (!schema.properties.header) throw new Error("Missing cancel headers");
     delete schema.properties.header.properties["Idempotency-Key"];
     schema.properties.header.required = schema.properties.header.required.filter((k: string) => k !== "Idempotency-Key");
     expect(ajv.validate(schema, r.payload)).toBe(true);
@@ -48,6 +46,9 @@ describe("buildCancelJobPayload", () => {
   it("reports field errors for a blank reason or missing ifMatch", () => {
     const r = buildCancelJobPayload({ projectId: P, jobId: J, reason: "  ", ifMatch: "" });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors.map((e) => e.path)).toEqual(["/body/reason", "/header/If-Match"]);
+    if (!r.ok) expect(r.errors).toEqual([
+      { path: "/body/reason", code: "required" },
+      { path: "/header/If-Match", code: "required" },
+    ]);
   });
 });
