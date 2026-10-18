@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { BRIDGE_VERSION, FileHandleRegistry } from "@mach-bim/bridge-core";
-import type { BridgeCommand } from "@mach-bim/bridge-core";
+import {
+  BRIDGE_VERSION,
+  FileHandleRegistry,
+  InFlightTracker,
+  InMemoryIntentStore,
+  RELEASE_PHASES,
+  createDispatcher,
+} from "@mach-bim/bridge-core";
+import type { BridgeCommand, FrameContext, ReleasePhase } from "@mach-bim/bridge-core";
 import { createAssetsPickHandler } from "./assets-handler.js";
 import type { PickedFileStats } from "./assets-handler.js";
 import type { IpcMainInvokeEvent } from "electron";
@@ -73,10 +80,13 @@ describe("assets.pick handler", () => {
     }
   });
 
-  it("truncates long names to at most 200 chars", async () => {
-    const { handler } = setup(`C:\\docs\\${"a".repeat(300)}.pdf`);
-    const res = (await handler(cmd())) as { result: { file: { name: string } } };
-    expect(res.result.file.name.length).toBeLessThanOrEqual(200);
+  it("truncates long names to 200 code points, keeping the extension and its MIME type", async () => {
+    const { handler } = setup(`C:\\docs\\${"\u{1F4C4}".repeat(300)}.pdf`);
+    const res = (await handler(cmd())) as { result: { file: { name: string; mimeType: string } } };
+    const { name, mimeType } = res.result.file;
+    expect(Array.from(name)).toHaveLength(200);
+    expect(name.endsWith(".pdf")).toBe(true);
+    expect(mimeType).toBe("application/pdf");
   });
 
   it("limits a session to one open dialog", async () => {
@@ -92,7 +102,36 @@ describe("assets.pick handler", () => {
 });
 
 describe("assets.pick gating", () => {
-  it("stays CAPABILITY_NOT_ENABLED when signed out or P2 is off", async () => {
+  it("answers CAPABILITY_NOT_ENABLED for a signed-in policy without P2 and opens no dialog", async () => {
+    const SESSION = "00000000-0000-4000-8000-000000000101";
+    const ctx: FrameContext = {
+      expectedSessionId: SESSION,
+      sender: { webContentsId: 3, frameId: 1, isMainFrame: true, origin: "app://mach-bim" },
+      boundWebContentsId: 3,
+      boundFrameId: 1,
+    };
+    const frame = JSON.stringify({ ...cmd(SESSION), requestId: "00000000-0000-4000-8000-000000000102" });
+    const run = async (phases: ReleasePhase[]) => {
+      const { handler, showOpenDialog } = setup("C:\\a.pdf");
+      const dispatcher = createDispatcher({
+        policy: { enabledPhases: new Set(phases), authState: "SIGNED_IN", userCapabilities: new Set() },
+        intentStore: new InMemoryIntentStore(),
+        inFlight: new InFlightTracker(),
+        clock: { setTimeout: () => 0, clearTimeout: () => undefined },
+        actorId: "actor-1",
+        handlers: { "assets.pick": handler },
+      });
+      return { res: await dispatcher.dispatch(frame, ctx), showOpenDialog };
+    };
+    const off = await run(RELEASE_PHASES.filter((p) => p !== "P2"));
+    expect(off.res).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    expect(off.showOpenDialog).not.toHaveBeenCalled();
+    const on = await run(["P2"]);
+    expect(on.res).toMatchObject({ ok: true, result: { cancelled: false, file: { name: "a.pdf" } } });
+    expect(on.showOpenDialog).toHaveBeenCalledOnce();
+  });
+
+  it("stays CAPABILITY_NOT_ENABLED in the signed-out app policy, with or without P2", async () => {
     const SESSION = "00000000-0000-4000-8000-000000000101";
     const mainFrame = { frameTreeNodeId: 11, url: "app://mach-bim/index.html" };
     for (const phases of [undefined, new Set<never>()]) {

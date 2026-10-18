@@ -44,6 +44,15 @@ const mimeTypeFor = (name: string): string => {
 
 const isUncPath = (p: string): boolean => p.startsWith("\\\\") || p.startsWith("//");
 
+// Counts code points like the schema's maxLength; keeps the extension so the name still matches its type.
+const truncateName = (name: string): string => {
+  const chars = Array.from(name);
+  if (chars.length <= MAX_NAME_CHARS) return name;
+  const ext = Array.from(win32.extname(name));
+  if (ext.length >= MAX_NAME_CHARS) return chars.slice(0, MAX_NAME_CHARS).join("");
+  return [...chars.slice(0, MAX_NAME_CHARS - ext.length), ...ext].join("");
+};
+
 /**
  * Single-file picker. The absolute path stays in main behind a short-lived handle;
  * rejected selections (UNC, symlink, non-regular) look like a cancel. One dialog per session.
@@ -66,8 +75,9 @@ export function createAssetsPickHandler<W>(options: AssetsPickOptions<W>): Bridg
       if (picked.canceled || path === undefined || isUncPath(path)) return CANCELLED;
       const stats = await options.lstat(path);
       if (stats.isSymbolicLink() || !stats.isFile()) return CANCELLED;
-      const name = Array.from(win32.basename(path)).slice(0, MAX_NAME_CHARS).join("");
-      const mimeType = mimeTypeFor(name);
+      const fullName = win32.basename(path);
+      const name = truncateName(fullName);
+      const mimeType = mimeTypeFor(fullName);
       const info = options.registry.register({
         absolutePath: path,
         filename: name,
