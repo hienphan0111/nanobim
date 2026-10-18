@@ -37,8 +37,11 @@ export function toReadAuditPayload(state: AuditState): ReadAuditPayload {
   if (!Number.isInteger(state.limit) || state.limit < 1 || state.limit > 100) {
     throw new Error("limit must be an integer between 1 and 100");
   }
+  if (state.filters.q && Array.from(state.filters.q).length > 200) {
+    throw new Error("q must be at most 200 characters");
+  }
   const query: ReadAuditPayload["query"] = { limit: state.limit };
-  if (state.cursor) query.cursor = state.cursor;
+  if (state.cursor !== null) query.cursor = state.cursor;
   if (state.filters.q) query.q = state.filters.q;
   if (state.filters.status) query.status = state.filters.status;
   if (state.filters.discipline) query.discipline = state.filters.discipline;

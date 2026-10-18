@@ -1,15 +1,7 @@
 import { validate } from "@mach-bim/contracts/browser";
+import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 
-export type InboxNotification = {
-  id: string;
-  eventId: string;
-  recipientId: string;
-  projectId: string;
-  issueId?: string;
-  type: string;
-  createdAt: string;
-  readAt: string | null;
-};
+export type InboxNotification = BridgeResult<"shared.ackNotification">;
 
 export type InboxFilters = { q?: string; status?: string; discipline?: string };
 
@@ -61,6 +53,12 @@ export function hasMore(state: InboxState): boolean {
 }
 
 export function toGetNotificationsPayload(state: InboxState): { query: NotificationsQuery } {
+  if (!Number.isInteger(state.limit) || state.limit < 1 || state.limit > 100) {
+    throw new Error("limit must be an integer between 1 and 100");
+  }
+  if (state.filters.q && Array.from(state.filters.q).length > 200) {
+    throw new Error("q must be at most 200 characters");
+  }
   const query: NotificationsQuery = { limit: state.limit };
   if (state.nextCursor !== null && !state.needsReload) query.cursor = state.nextCursor;
   if (state.filters.q) query.q = state.filters.q;
@@ -78,7 +76,7 @@ export function applyPage(state: InboxState, page: unknown): ApplyResult {
   if (!validate("notification-list", page).ok) {
     return { state, needsReload: state.needsReload, error: { code: "invalidPage" } };
   }
-  const p = page as { items: InboxNotification[]; nextCursor: string | null; snapshotToken?: string };
+  const p = page as BridgeResult<"shared.getNotifications">;
   const isFirst = state.snapshotToken === null && state.items.length === 0 && state.nextCursor === null;
   if (
     !isFirst &&
@@ -108,7 +106,8 @@ export function applyPage(state: InboxState, page: unknown): ApplyResult {
       ...state,
       items,
       nextCursor: p.nextCursor,
-      snapshotToken: state.snapshotToken ?? p.snapshotToken ?? null,
+      // Only page 1 establishes the snapshot; later tokens cannot enable the mismatch rule.
+      snapshotToken: isFirst ? p.snapshotToken ?? null : state.snapshotToken,
       needsReload: false,
     },
     needsReload: false,
