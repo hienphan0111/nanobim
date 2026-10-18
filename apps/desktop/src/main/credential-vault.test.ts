@@ -98,8 +98,8 @@ describe("createSafeStorageVault", () => {
   it("never puts the secret in errors from failed crypto", async () => {
     const crypto: VaultCrypto = {
       ...fakeCrypto(),
-      encryptString: () => {
-        throw new Error("boom");
+      encryptString: (s) => {
+        throw new Error(`cannot encrypt ${s}`);
       },
     };
     const vault = createSafeStorageVault({ dir, crypto });

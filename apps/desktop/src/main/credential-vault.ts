@@ -71,11 +71,17 @@ export function createSafeStorageVault({ dir, crypto }: SafeStorageVaultOptions)
         if (!crypto.isEncryptionAvailable()) {
           throw new Error("Credential encryption is unavailable; refusing to store plaintext");
         }
-        const encrypted = crypto.encryptString(value);
+        let encrypted: Buffer;
+        try {
+          encrypted = crypto.encryptString(value);
+        } catch {
+          // The injected crypto's error could echo its input; never let it escape.
+          throw new Error("Failed to encrypt credential");
+        }
         const file = fileFor(dir, key);
         const tmp = `${file}.${randomUUID()}.tmp`;
-        await mkdir(dir, { recursive: true });
         try {
+          await mkdir(dir, { recursive: true });
           await writeFile(tmp, encrypted);
           await rename(tmp, file);
         } catch {
