@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./view": "./src/view.ts"
+  },
   "scripts": {
     "typecheck": "npm run generate && tsc -p tsconfig.json",
     "generate": "node scripts/generate-types.mjs"

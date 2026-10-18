@@ -19,7 +19,7 @@ export interface CheckUpgradeInput {
 }
 
 export type UpgradeResult =
-  | { ok: true; upToDate: boolean }
+  | { ok: true; upToDate: boolean; rollbackSafe: boolean }
   | { ok: false; code: UpgradeFailureCode; reason: string };
 
 /** Lowercase hex SHA-256 of a stream, hashed chunk by chunk without buffering the whole input. */
@@ -119,9 +119,10 @@ export function checkUpgrade({ installed, manifest }: CheckUpgradeInput): Upgrad
     return { ok: false, code: "INCOMPATIBLE_VERSION", reason: `Bridge version ${installed.bridgeVersion} differs from manifest ${manifest.bridgeVersion}` };
   }
   const { minimumSchema, maximumSchema, rollbackSafe } = manifest.dbCompatibility;
-  if (!rollbackSafe && (installed.dbSchema < minimumSchema || installed.dbSchema > maximumSchema)) {
+  if (installed.dbSchema < minimumSchema || installed.dbSchema > maximumSchema) {
     return { ok: false, code: "INCOMPATIBLE_VERSION", reason: `DB schema ${installed.dbSchema} is outside [${minimumSchema}, ${maximumSchema}]` };
   }
 
-  return { ok: true, upToDate: order === 0 };
+  // rollbackSafe never waives compatibility; it only tells the updater whether a later rollback is allowed.
+  return { ok: true, upToDate: order === 0, rollbackSafe };
 }
