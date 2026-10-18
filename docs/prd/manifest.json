@@ -62,7 +62,7 @@
     {
       "path": "contracts/counts.json",
       "bytes": 347,
-      "sha256": "b405e079d9a5d5c4319913b2035978de33774bf824a2394f29ec45d88613632d"
+      "sha256": "dd11e9fd7fb9c8cf60ea6592feac98db4aba5437ddc88cef5bbd34f4351730d5"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
@@ -1402,7 +1402,7 @@
     {
       "path": "validation/validate_package.py",
       "bytes": 13112,
-      "sha256": "ea831c179a75d7e03f48acd38f6e536fde1b915928b4af9e0b7aaf05a00e177e"
+      "sha256": "767ea6ea8fa4cfee41b88deb76d716f7d388de30ae8347c7de462f1563767b2a"
     }
   ]
 }
