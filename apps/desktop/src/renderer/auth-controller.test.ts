@@ -22,8 +22,7 @@ function setup(initial = boot("SIGNED_OUT")) {
   const signOut = vi.fn();
   const bootstrap = vi.fn();
   const api = { auth: { signIn, signOut }, desktop: { bootstrap } };
-  // The fakes only model the frame shapes the controller reads.
-  const controller = new AuthController(api as never, initial);
+  const controller = new AuthController(api, initial);
   return { controller, signIn, signOut, bootstrap };
 }
 
@@ -43,6 +42,7 @@ describe("AuthController", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(signIn).toHaveBeenCalledTimes(1);
     expect(controller.getState().signingIn).toBe(true);
+    expect(controller.getState().bootstrap.authState).toBe("AUTHENTICATING");
     await vi.advanceTimersByTimeAsync(2000);
     expect(controller.getState().signingIn).toBe(true);
     await vi.advanceTimersByTimeAsync(1000);
@@ -135,5 +135,107 @@ describe("AuthController", () => {
     await controller.signOut();
     expect(signOut).toHaveBeenCalledWith({});
     expect(controller.getState().bootstrap).toMatchObject({ authState: "SIGNED_OUT", userId: null });
+  });
+});
+
+describe("polling boundaries", () => {
+  it("resumes an initial AUTHENTICATING bootstrap, including after effect cleanup", async () => {
+    const { controller, signIn, bootstrap } = setup(boot("AUTHENTICATING"));
+    bootstrap.mockResolvedValue(ok(boot("SIGNED_IN")));
+    expect(controller.getState().signingIn).toBe(true);
+    controller.resumeSignIn();
+    controller.dispose();
+    controller.resumeSignIn();
+    controller.resumeSignIn();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(bootstrap).toHaveBeenCalledTimes(1);
+    expect(signIn).not.toHaveBeenCalled();
+    expect(controller.getState()).toMatchObject({
+      signingIn: false,
+      bootstrap: { authState: "SIGNED_IN", userId: USER },
+    });
+  });
+
+  it("does not start sign-in while sign-out is pending", async () => {
+    const { controller, signIn, signOut } = setup();
+    let resolveSignOut!: (frame: ReturnType<typeof ok>) => void;
+    signOut.mockReturnValue(new Promise<ReturnType<typeof ok>>((resolve) => { resolveSignOut = resolve; }));
+    const pending = controller.signOut();
+    await controller.signIn();
+    expect(signIn).not.toHaveBeenCalled();
+    resolveSignOut(ok(boot("SIGNED_OUT")));
+    await pending;
+  });
+
+  it("shows catalog errors from polls without discarding the last verified bootstrap", async () => {
+    const { controller, signIn, bootstrap } = setup();
+    signIn.mockResolvedValue(ok(boot("AUTHENTICATING")));
+    bootstrap.mockResolvedValue(err("CAPABILITY_NOT_ENABLED"));
+    await controller.signIn();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(controller.getState()).toMatchObject({
+      signingIn: false,
+      bootstrap: { authState: "AUTHENTICATING" },
+      error: "Tính năng chưa được bật.",
+    });
+    await vi.advanceTimersByTimeAsync(130_000);
+    expect(bootstrap).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a generic error when a poll rejects", async () => {
+    const { controller, signIn, bootstrap } = setup();
+    signIn.mockResolvedValue(ok(boot("AUTHENTICATING")));
+    bootstrap.mockRejectedValue(new Error("SERVER SECRET TEXT"));
+    await controller.signIn();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(controller.getState()).toMatchObject({
+      signingIn: false,
+      error: "Thao tác xác thực không thành công.",
+    });
+  });
+
+  it("updates the bootstrap fields on each AUTHENTICATING poll", async () => {
+    const { controller, signIn, bootstrap } = setup();
+    signIn.mockResolvedValue(ok(boot("AUTHENTICATING")));
+    bootstrap.mockResolvedValue(ok(boot("AUTHENTICATING", { enabledMethods: ["desktop.bootstrap"] })));
+    await controller.signIn();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(controller.getState().bootstrap.enabledMethods).toEqual(["desktop.bootstrap"]);
+    controller.dispose();
+  });
+
+  it("expires at 130 seconds even with a pending poll and ignores its late success", async () => {
+    const { controller, signIn, bootstrap } = setup();
+    signIn.mockResolvedValue(ok(boot("AUTHENTICATING")));
+    let resolvePoll!: (frame: ReturnType<typeof ok>) => void;
+    bootstrap.mockReturnValue(new Promise<ReturnType<typeof ok>>((resolve) => { resolvePoll = resolve; }));
+    await controller.signIn();
+    await vi.advanceTimersByTimeAsync(129_999);
+    expect(controller.getState().signingIn).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(controller.getState()).toMatchObject({
+      signingIn: false,
+      error: "Đăng nhập không thành công hoặc đã hết thời gian.",
+    });
+    resolvePoll(ok(boot("SIGNED_IN")));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.getState().bootstrap.authState).toBe("AUTHENTICATING");
+    expect(bootstrap).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["dispose", "signOut"] as const)("ignores an in-flight poll after %s", async (action) => {
+    const { controller, signIn, signOut, bootstrap } = setup();
+    signIn.mockResolvedValue(ok(boot("AUTHENTICATING")));
+    signOut.mockResolvedValue(ok(boot("SIGNED_OUT")));
+    let resolvePoll!: (frame: ReturnType<typeof ok>) => void;
+    bootstrap.mockReturnValue(new Promise<ReturnType<typeof ok>>((resolve) => { resolvePoll = resolve; }));
+    await controller.signIn();
+    await vi.advanceTimersByTimeAsync(1000);
+    await controller[action]();
+    const state = controller.getState();
+    resolvePoll(ok(boot("SIGNED_IN")));
+    await vi.advanceTimersByTimeAsync(131_000);
+    expect(controller.getState()).toBe(state);
+    expect(bootstrap).toHaveBeenCalledTimes(1);
   });
 });

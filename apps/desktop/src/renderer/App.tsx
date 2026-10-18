@@ -85,7 +85,10 @@ export function AuthPanel({
 
 function Ready({ initial }: { initial: Bootstrap }) {
   const controller = useMemo(() => new AuthController(window.machBim, initial), [initial]);
-  useEffect(() => () => controller.dispose(), [controller]);
+  useEffect(() => {
+    controller.resumeSignIn();
+    return () => controller.dispose();
+  }, [controller]);
   const view = useSyncExternalStore(controller.subscribe, controller.getState);
   return (
     <>

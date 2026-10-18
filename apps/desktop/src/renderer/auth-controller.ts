@@ -6,7 +6,7 @@ export type Bootstrap = BridgeResult<"desktop.bootstrap">;
 
 export interface AuthViewState {
   bootstrap: Bootstrap;
-  /** True from the sign-in click until polling settles. */
+  /** True while sign-in is pending or the main process is authenticating. */
   signingIn: boolean;
   error: string | null;
 }
@@ -24,7 +24,8 @@ export class AuthController {
   private state: AuthViewState;
   private readonly listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** Bumped by sign-out and dispose so stale in-flight calls are ignored. */
+  private deadline: ReturnType<typeof setTimeout> | undefined;
+  /** Bumped by sign-out, disposal and timeout to discard stale responses. */
   private epoch = 0;
   private signInBusy = false;
   private signOutBusy = false;
@@ -33,7 +34,7 @@ export class AuthController {
     private readonly api: AuthApi,
     bootstrap: Bootstrap,
   ) {
-    this.state = { bootstrap, signingIn: false, error: null };
+    this.state = { bootstrap, signingIn: bootstrap.authState === "AUTHENTICATING", error: null };
   }
 
   getState = (): AuthViewState => this.state;
@@ -43,13 +44,21 @@ export class AuthController {
     return () => this.listeners.delete(listener);
   };
 
+  resumeSignIn(): void {
+    if (this.signInBusy || this.signOutBusy || this.state.bootstrap.authState !== "AUTHENTICATING") return;
+    this.signInBusy = true;
+    this.set({ signingIn: true, error: null });
+    this.startPolling(this.epoch);
+  }
+
   dispose(): void {
     this.epoch += 1;
+    this.signInBusy = false;
     this.stopTimer();
   }
 
   async signIn(): Promise<void> {
-    if (this.signInBusy) return;
+    if (this.signInBusy || this.signOutBusy) return;
     this.signInBusy = true;
     const epoch = this.epoch;
     this.set({ signingIn: true, error: null });
@@ -61,8 +70,12 @@ export class AuthController {
         return;
       }
       if (!this.accept(frame.result)) return this.fail(desktopMessages.authFailed);
-      if (frame.result.authState === "AUTHENTICATING") this.poll(epoch, Date.now());
-      else this.settle(frame.result);
+      if (frame.result.authState === "AUTHENTICATING") {
+        this.set({ bootstrap: frame.result });
+        this.startPolling(epoch);
+      } else {
+        this.settle(frame.result);
+      }
     } catch {
       if (epoch === this.epoch) this.fail(desktopMessages.authFailed);
     }
@@ -96,32 +109,42 @@ export class AuthController {
     return result.rendererSessionId === this.state.bootstrap.rendererSessionId;
   }
 
-  private poll(epoch: number, startedAt: number): void {
-    this.set({ bootstrap: this.state.bootstrap, signingIn: true });
-    const tick = (): void => {
-      this.timer = setTimeout(() => {
-        void this.pollOnce(epoch, startedAt);
-      }, POLL_INTERVAL_MS);
-    };
-    tick();
+  private startPolling(epoch: number): void {
+    // A separate deadline also bounds a bootstrap request that has not settled.
+    this.deadline = setTimeout(() => {
+      if (epoch !== this.epoch) return;
+      this.epoch += 1;
+      this.fail(desktopMessages.signInFailed);
+    }, POLL_LIMIT_MS);
+    this.poll(epoch);
   }
 
-  private async pollOnce(epoch: number, startedAt: number): Promise<void> {
+  private poll(epoch: number): void {
+    this.timer = setTimeout(() => {
+      void this.pollOnce(epoch);
+    }, POLL_INTERVAL_MS);
+  }
+
+  private async pollOnce(epoch: number): Promise<void> {
     if (epoch !== this.epoch) return;
-    let result: Bootstrap | null = null;
     try {
       const frame = await this.api.desktop.bootstrap({});
       if (epoch !== this.epoch) return;
-      if (frame && !("error" in frame) && this.accept(frame.result)) result = frame.result;
+      if (!frame || "error" in frame) {
+        this.fail(frame ? authErrorMessage(frame.error.code) : desktopMessages.authFailed);
+        return;
+      }
+      if (!this.accept(frame.result)) return this.fail(desktopMessages.authFailed);
+      if (frame.result.authState !== "AUTHENTICATING") return this.settle(frame.result);
+      this.set({ bootstrap: frame.result });
+      this.poll(epoch);
     } catch {
-      if (epoch !== this.epoch) return;
+      if (epoch === this.epoch) this.fail(desktopMessages.authFailed);
     }
-    if (result && result.authState !== "AUTHENTICATING") return this.settle(result);
-    if (Date.now() - startedAt >= POLL_LIMIT_MS) return this.fail(desktopMessages.signInFailed);
-    this.poll(epoch, startedAt);
   }
 
   private settle(result: Bootstrap): void {
+    this.stopTimer();
     this.signInBusy = false;
     this.set({
       bootstrap: result,
@@ -140,6 +163,8 @@ export class AuthController {
   private stopTimer(): void {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
+    if (this.deadline !== undefined) clearTimeout(this.deadline);
+    this.deadline = undefined;
   }
 
   private set(patch: Partial<AuthViewState>): void {

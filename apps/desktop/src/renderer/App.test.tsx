@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, AuthPanel } from "./App.js";
-import { bootstrapErrorMessage } from "./messages.js";
+import type { AuthViewState, Bootstrap } from "./auth-controller.js";
+import { authErrorMessage, bootstrapErrorMessage } from "./messages.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,7 +23,7 @@ describe("desktop messages", () => {
     expect(bootstrapErrorMessage("toString")).toBe("Không thể khởi tạo ứng dụng.");
   });
 
-  const view = (authState: "SIGNED_OUT" | "SIGNED_IN" | "EXPIRED", methods: string[], signingIn = false) => ({
+  const view = (authState: Bootstrap["authState"], methods: string[], signingIn = false) => ({
     bootstrap: {
       bridgeVersion: 1 as const,
       specVersion: "2.2" as const,
@@ -35,13 +36,26 @@ describe("desktop messages", () => {
     signingIn,
     error: null,
   });
-  const render = (v: ReturnType<typeof view>) =>
+  const render = (v: AuthViewState) =>
     renderToStaticMarkup(<AuthPanel view={v} onSignIn={() => {}} onSignOut={() => {}} />);
 
   it("shows sign-in only when signed out/expired and auth.signIn is enabled", () => {
     expect(render(view("SIGNED_OUT", ["auth.signIn"]))).toContain("Đăng nhập</button>");
     expect(render(view("EXPIRED", ["auth.signIn"]))).toContain("Đăng nhập</button>");
     expect(render(view("SIGNED_OUT", ["desktop.bootstrap"]))).not.toContain("<button");
+  });
+
+  it("shows the pending label for AUTHENTICATING and catalog errors in the markup", () => {
+    const pending = render(view("AUTHENTICATING", ["auth.signIn"], true));
+    expect(pending).toContain("AUTHENTICATING");
+    expect(pending).toContain("Đang đăng nhập…</button>");
+    expect(pending).toContain("disabled");
+    const failed = render({
+      ...view("SIGNED_OUT", ["auth.signIn"]),
+      error: authErrorMessage("CAPABILITY_NOT_ENABLED"),
+    });
+    expect(failed).toContain('role="alert">Tính năng chưa được bật.');
+    expect(failed).toContain("Đăng nhập</button>");
   });
 
   it("disables the button while signing in, and shows sign-out with userId when signed in", () => {
