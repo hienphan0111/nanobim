@@ -5,27 +5,19 @@
  * agent. A focus request is only produced for a connected, matched (or
  * user-confirmed) target and never carries a file path to open.
  */
-import { validate } from "@mach-bim/contracts";
+import { validate } from "@mach-bim/contracts/browser";
+import type { BridgeCommandPayload, BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { ConnectionSnapshot, RevitContext } from "./connection-store.js";
 
-export type BindingState =
-  | "UNBOUND"
-  | "CLOSED"
-  | "MATCHED"
-  | "MISMATCH"
-  | "AMBIGUOUS"
-  | "STALE";
+type ModelBindingDto = BridgeResult<"local.listModels">["items"][number];
+type FocusRequestDto = BridgeCommandPayload<"local.focusViewpoint">["body"];
+
+export type BindingState = ModelBindingDto["state"];
 
 /** Subset of `model-binding.json` used for planning. */
-export interface ModelBinding {
-  readonly documentKey: string;
-  readonly displayName: string;
-  readonly state: BindingState;
-}
+export type ModelBinding = Readonly<Pick<ModelBindingDto, "documentKey" | "displayName" | "state">>;
 
-export interface SourceRef {
-  readonly viewpointId: string;
-}
+export type SourceRef = Readonly<Pick<FocusRequestDto, "viewpointId">>;
 
 /** Agent-supplied reconciliation data (`focus-request.json` `reconciliationToken`). */
 export interface Reconciliation {
@@ -36,10 +28,8 @@ export interface Reconciliation {
 }
 
 /** Mirrors `focus-request.json`. */
-export interface FocusRequest {
-  readonly viewpointId: string;
+export interface FocusRequest extends Readonly<Required<FocusRequestDto>> {
   readonly expectedContext: RevitContext;
-  readonly reconciliationToken: string;
 }
 
 export type FocusPlan =
@@ -81,9 +71,12 @@ export function planFocus(input: {
 
   const token = reconciliation?.token;
   if (!reconciliation || !token) return { kind: "AMBIGUOUS" };
-  const expectedContext = connection.contexts.find(
+  const contexts = connection.contexts.filter(
     (c) => c.documentKey === binding.documentKey,
   );
+  // A document key can occur in several sessions; array order is not a selection.
+  if (contexts.length > 1) return { kind: "AMBIGUOUS" };
+  const expectedContext = contexts[0];
   if (!expectedContext) return { kind: "NOT_CONNECTED" };
   const focusRequest: FocusRequest = {
     viewpointId: sourceRef.viewpointId,
@@ -112,6 +105,7 @@ export function confirmFocus(plan: FocusPlan, decision: FocusDecision): FocusReq
 /** SUCCEEDED only for a schema-valid focus-result in state APPLIED; otherwise PENDING. */
 export function focusOutcome(result: unknown): FocusOutcome {
   if (!validate("focus-result", result).ok) return "PENDING";
-  const state = (result as { state?: unknown }).state;
-  return state === "APPLIED" ? "SUCCEEDED" : "PENDING";
+  return typeof result === "object" && result !== null && "state" in result && result.state === "APPLIED"
+    ? "SUCCEEDED"
+    : "PENDING";
 }
