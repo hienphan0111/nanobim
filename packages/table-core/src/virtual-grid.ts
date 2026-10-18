@@ -59,6 +59,10 @@ function lowerBound(offsets: readonly number[], target: number): number {
 
 export function computeGridWindow(input: GridWindowInput): GridWindow {
   const { rowCount, rowHeight, columnWidths } = input;
+  if (!Number.isFinite(rowHeight) || rowHeight <= 0) throw new RangeError("INVALID_ROW_HEIGHT");
+  for (const width of columnWidths) {
+    if (!Number.isFinite(width) || width < 0) throw new RangeError("INVALID_COLUMN_WIDTH");
+  }
   const overscanRows = Math.max(0, input.overscanRows);
   const overscanCols = Math.max(0, input.overscanCols);
 

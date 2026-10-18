@@ -13,6 +13,15 @@ const base = {
   overscanCols: 0,
 };
 
+describe("computeGridWindow size validation", () => {
+  it.each([NaN, Infinity, 0, -5])("throws RangeError for rowHeight %s", (rowHeight) => {
+    expect(() => computeGridWindow({ ...base, rowHeight })).toThrow(RangeError);
+  });
+  it.each([NaN, Infinity, -1])("throws RangeError for column width %s", (w) => {
+    expect(() => computeGridWindow({ ...base, columnWidths: [100, w] })).toThrow(RangeError);
+  });
+});
+
 describe("computeGridWindow rows", () => {
   it("reports totals for 50,000 rows at 28px", () => {
     expect(computeGridWindow(base).totalHeight).toBe(1_400_000);

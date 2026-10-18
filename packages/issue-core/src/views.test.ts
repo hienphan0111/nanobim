@@ -4,6 +4,18 @@ import { buildIssueQuery, isOverdue } from "./views.js";
 
 const ctx = { userId: "u1" };
 
+describe("robustness", () => {
+  it("isOverdue returns false for an invalid time zone", () => {
+    const issue = { status: "OPEN" as const, dueDate: "2020-01-01" };
+    expect(isOverdue(issue, new Date("2026-01-01T00:00:00Z"), "")).toBe(false);
+    expect(isOverdue(issue, new Date("2026-01-01T00:00:00Z"), "Asia/Saigon_Bad")).toBe(false);
+  });
+  it("buildIssueQuery ignores a non-string q", () => {
+    const filters = { q: ["a"] } as unknown as Parameters<typeof buildIssueQuery>[1];
+    expect(buildIssueQuery("ALL", filters, ctx)).toEqual({ ok: true, query: {} });
+  });
+});
+
 describe("buildIssueQuery", () => {
   it("ALL adds no constraint", () => {
     expect(buildIssueQuery("ALL", { severity: "HIGH" }, ctx)).toEqual({ ok: true, query: { severity: "HIGH" } });

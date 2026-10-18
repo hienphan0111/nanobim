@@ -7,6 +7,14 @@ function makeSheet(rows: number, cols: number): Sheet {
 }
 
 describe("WorksheetHistory", () => {
+  it("copies the initial sheet so caller mutation does not dirty history", () => {
+    const initial: string[][] = [["a", "b"]];
+    const h = new WorksheetHistory(initial);
+    initial[0]![0] = "mutated";
+    initial.push(["x", "y"]);
+    expect(h.sheet).toEqual([["a", "b"]]);
+  });
+
   it("undoes a 100-cell batch in one step and redoes to the same sheet", () => {
     const base = makeSheet(10, 10);
     const h = new WorksheetHistory(base);
@@ -41,8 +49,8 @@ describe("WorksheetHistory", () => {
   it("returns the unchanged sheet when nothing to undo/redo", () => {
     const base = makeSheet(1, 1);
     const h = new WorksheetHistory(base);
-    expect(h.undo()).toBe(base);
-    expect(h.redo()).toBe(base);
+    expect(h.undo()).toEqual(base);
+    expect(h.redo()).toEqual(base);
   });
 
   it("clears redo stack after a new apply", () => {

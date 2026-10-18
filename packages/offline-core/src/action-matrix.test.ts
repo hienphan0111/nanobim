@@ -19,7 +19,7 @@ const table: [string, OfflineAction, OfflineState, ReturnType<typeof evaluateAct
   ["DRAFT online", "SAVE_DRAFT", base, { allowed: true }],
   ["DRAFT offline valid acked", "SAVE_DRAFT", offlineValid, { allowed: true, draftLabel: "UNSENT" }],
   ["DRAFT offline valid unacked", "SAVE_DRAFT", { ...offlineValid, draftAcked: false }, { allowed: true, draftLabel: "DIRTY" }],
-  ["DRAFT offline expired", "SAVE_DRAFT", offlineExpired, { allowed: true, banner: "SIGN_IN_REQUIRED" }],
+  ["DRAFT offline expired", "SAVE_DRAFT", offlineExpired, { allowed: true, banner: "SIGN_IN_REQUIRED", draftLabel: "LOCAL_ONLY" }],
   ["MUTATION online", "ISSUE_MUTATION", base, { allowed: true }],
   ["MUTATION offline valid acked", "ISSUE_MUTATION", offlineValid, { allowed: false, queueToOutbox: true, draftLabel: "UNSENT" }],
   ["MUTATION offline valid unacked", "ISSUE_MUTATION", { ...offlineValid, draftAcked: false }, { allowed: false, queueToOutbox: true, draftLabel: "DIRTY" }],
@@ -52,7 +52,7 @@ describe("evaluateAction matrix", () => {
 
   it.each<[OfflineAction, ReturnType<typeof evaluateAction>]>([
     ["VIEW_CACHE", { allowed: true, banner: "SIGN_IN_REQUIRED" }],
-    ["SAVE_DRAFT", { allowed: true, banner: "SIGN_IN_REQUIRED" }],
+    ["SAVE_DRAFT", { allowed: true, banner: "SIGN_IN_REQUIRED", draftLabel: "LOCAL_ONLY" }],
     ["ISSUE_MUTATION", { allowed: false, banner: "SIGN_IN_REQUIRED", queueToOutbox: false }],
     ["REVIT_CAPTURE_FOCUS", { allowed: false, banner: "SIGN_IN_REQUIRED" }],
     ["DOWNLOAD_NEW_BYTES", { allowed: false, banner: "SIGN_IN_REQUIRED" }],
