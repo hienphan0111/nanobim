@@ -83,6 +83,49 @@ describe("dispatch", () => {
     expect(validate("desktop-result", res)).toEqual({ ok: true });
   });
 
+  it("copies a handler etag into a schema-valid success frame, including 202", async () => {
+    const job = { jobId: ID, state: "QUEUED", progress: 0, correlationId: ID };
+    const handler: BridgeHandler = async () => ({ ok: true, statusCode: 202, result: job, etag: '"v8"' });
+    const { dispatcher } = setup({ handlers: { "shared.cancelJob": handler, "shared.getIssue": async () => ({ ok: true, statusCode: 200, result: issue, etag: '"v7"' }) } });
+    const cancel = await dispatcher.dispatch(
+      getIssue({
+        method: "shared.cancelJob",
+        intentId: "00000000-0000-4000-8000-0000000000bb",
+        payload: { path: { projectId: ID, jobId: ID }, header: { "If-Match": '"v7"' }, body: { reason: "stop" } },
+      }),
+      ctx,
+    );
+    expect(cancel).toMatchObject({ ok: true, statusCode: 202, etag: '"v8"' });
+    expect(validate("desktop-result", cancel)).toEqual({ ok: true });
+    const read = await dispatcher.dispatch(getIssue(), ctx);
+    expect(read).toMatchObject({ etag: '"v7"' });
+    expect(validate("desktop-result", read)).toEqual({ ok: true });
+  });
+
+  it("omits etag when the handler returns none", async () => {
+    const { dispatcher } = setup({ handlers: { "shared.getIssue": ok } });
+    expect(await dispatcher.dispatch(getIssue(), ctx)).not.toHaveProperty("etag");
+  });
+
+  it("rejects an empty etag and an etag on desktop-native frames", async () => {
+    const base = { bridgeVersion: 1, requestId: ID, rendererSessionId: SESSION, ok: true };
+    const shared = { ...base, method: "shared.getIssue", statusCode: 200, result: issue };
+    expect(validate("desktop-result", { ...shared, etag: "" }).ok).toBe(false);
+    expect(validate("desktop-result", { ...shared, etag: '"v7"' })).toEqual({ ok: true });
+    const bootstrap = {
+      bridgeVersion: 1,
+      specVersion: "2.2",
+      rendererSessionId: SESSION,
+      authState: "SIGNED_OUT",
+      userId: null,
+      agentState: "OFFLINE",
+      enabledMethods: ["desktop.bootstrap", "auth.signIn"],
+    };
+    const native = { ...base, method: "desktop.bootstrap", statusCode: 200, result: bootstrap };
+    expect(validate("desktop-result", native)).toEqual({ ok: true });
+    expect(validate("desktop-result", { ...native, etag: '"v7"' }).ok).toBe(false);
+  });
+
   it("returns null only for dropped frames", async () => {
     const { dispatcher } = setup();
     expect(await dispatcher.dispatch("garbage", ctx)).toBeNull();
@@ -230,6 +273,24 @@ describe("dispatch", () => {
       statusCode: 422,
       error: { code: "VALIDATION_FAILED", retryable: true, fieldErrors },
     });
+  });
+
+  it("passes a handler-supplied correlationId through unchanged, from outcomes and thrown errors", async () => {
+    const correlationId = "00000000-0000-4000-8000-0000000000cc";
+    const error = { code: "CONFLICT", message: "Stale", retryable: false, correlationId };
+    const { dispatcher } = setup({
+      handlers: {
+        "shared.getIssue": async () => ({ ok: false, statusCode: 409, error }),
+        "shared.listProjects": async () => {
+          throw new BridgeHandlerError(409, error);
+        },
+      },
+    });
+    const returned = await dispatcher.dispatch(getIssue(), ctx);
+    expect(returned).toMatchObject({ ok: false, statusCode: 409, error: { code: "CONFLICT", correlationId } });
+    expect(validate("desktop-result", returned).ok).toBe(true);
+    const thrown = await dispatcher.dispatch(getIssue({ method: "shared.listProjects", payload: {} }), ctx);
+    expect(thrown).toMatchObject({ ok: false, statusCode: 409, error: { code: "CONFLICT", correlationId } });
   });
 
   it("rejects a non-200/201 success at compile time", () => {

@@ -1,7 +1,9 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { app, ipcMain, net, protocol, session } from "electron";
+import { lstat } from "node:fs/promises";
+import { app, dialog, ipcMain, net, protocol, session, shell } from "electron";
 import type { BrowserWindow } from "electron";
+import { FileHandleRegistry } from "@mach-bim/bridge-core";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
 import { APP_SCHEME, resolveAppFile } from "./app-protocol.js";
@@ -9,6 +11,7 @@ import { createBridgeHandler } from "./bridge-handler.js";
 import { cspHeadersListener } from "./csp.js";
 import { createAppDispatcher } from "./dispatcher.js";
 import { createEventCancelHandler, noopSubscriptionSource } from "./events.js";
+import { parseAllowedHosts } from "./links-handler.js";
 import { createSessionIssuer } from "./session.js";
 import { createMainWindow, defaultPreloadPath } from "./window.js";
 
@@ -33,7 +36,17 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.webRequest.onHeadersReceived(cspHeadersListener(mode));
 
     const issuer = createSessionIssuer();
-    ipcMain.handle(BRIDGE_CHANNEL, createBridgeHandler(issuer.registry, createAppDispatcher()));
+    const fileHandles = new FileHandleRegistry();
+    ipcMain.handle(BRIDGE_CHANNEL, createBridgeHandler(issuer.registry, createAppDispatcher(undefined, {
+      openExternal: (url) => shell.openExternal(url),
+      allowedHosts: parseAllowedHosts(process.env["MACH_BIM_EXTERNAL_HOSTS"]),
+      assets: {
+        showOpenDialog: (win, opts) => (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts)),
+        lstat,
+        registry: fileHandles,
+        getWindow: () => mainWindow,
+      },
+    })));
     ipcMain.handle(EVENT_CANCEL_CHANNEL, createEventCancelHandler(issuer.registry, noopSubscriptionSource));
 
     mainWindow = createMainWindow({

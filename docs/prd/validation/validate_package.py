@@ -110,6 +110,9 @@ for entry in bundle['entries']:
  for key in ['payloadSchema','resultSchema']:Draft202012Validator.check_schema(entry[key])
 reqschema=j(C/'schemas/desktop-command.json');resultschema=j(C/'schemas/desktop-result.json')
 ck('IPC request/result session-bound',all('rendererSessionId' in x['required'] for x in reqschema['oneOf']+resultschema['oneOf']))
+sharedok={e['method'] for e in entries if e['target']=='shared'}
+etagbr=[(x['properties']['method']['const'],'etag' in x['properties'] and x['properties']['etag']=={'type':'string','minLength':1,'maxLength':1024} and 'etag' not in x['required']) for x in resultschema['oneOf'] if x['properties']['ok']['const'] is True]
+ck('shared success frames allow optional etag; native do not',all(ok for m,ok in etagbr if m in sharedok) and any(m in sharedok for m,ok in etagbr) and not any('etag' in x['properties'] for x in resultschema['oneOf'] if x['properties']['ok']['const'] is not True or x['properties']['method']['const'] not in sharedok))
 ck('native auth available for P1 foundation',all(e['phase']=='P1' for e in entries if e['method'] in ['auth.signIn','auth.signOut']))
 negipc=[dict(method='shell.exec'),dict(payload={'arbitraryUrl':'file:///secrets'}),dict(timeoutMs=60001),dict(rendererSessionId='not-a-uuid'),dict(bridgeVersion=2)]
 ipcaccepted=[]

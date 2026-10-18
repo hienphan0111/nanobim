@@ -27,6 +27,11 @@
         },
         "result": {
           "$ref": "issue.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -65,6 +70,11 @@
         },
         "result": {
           "$ref": "issue-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -103,6 +113,11 @@
         },
         "result": {
           "$ref": "issue.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -141,6 +156,11 @@
         },
         "result": {
           "$ref": "issue.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -179,6 +199,11 @@
         },
         "result": {
           "$ref": "document-revision.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -217,6 +242,11 @@
         },
         "result": {
           "$ref": "job.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -255,6 +285,11 @@
         },
         "result": {
           "$ref": "job.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -293,6 +328,11 @@
         },
         "result": {
           "$ref": "calculation-run.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -331,6 +371,11 @@
         },
         "result": {
           "$ref": "approval.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -369,6 +414,11 @@
         },
         "result": {
           "$ref": "operation.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -407,6 +457,11 @@
         },
         "result": {
           "$ref": "operation.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -445,6 +500,11 @@
         },
         "result": {
           "$ref": "job.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -483,6 +543,11 @@
         },
         "result": {
           "$ref": "project-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -521,6 +586,11 @@
         },
         "result": {
           "$ref": "project.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -559,6 +629,11 @@
         },
         "result": {
           "$ref": "project.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -597,6 +672,11 @@
         },
         "result": {
           "$ref": "project.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -635,6 +715,11 @@
         },
         "result": {
           "$ref": "project.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -673,6 +758,11 @@
         },
         "result": {
           "$ref": "memberships-result.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -711,6 +801,11 @@
         },
         "result": {
           "$ref": "config-version.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -749,6 +844,11 @@
         },
         "result": {
           "$ref": "approval-record.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -787,6 +887,11 @@
         },
         "result": {
           "$ref": "model-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -825,6 +930,11 @@
         },
         "result": {
           "$ref": "model-binding.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -863,6 +973,11 @@
         },
         "result": {
           "$ref": "issue-comment.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -901,6 +1016,11 @@
         },
         "result": {
           "$ref": "upload-grant.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -939,6 +1059,11 @@
         },
         "result": {
           "$ref": "uploaded-asset.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -977,6 +1102,11 @@
         },
         "result": {
           "$ref": "reference-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1015,6 +1145,11 @@
         },
         "result": {
           "$ref": "project-reference.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1053,6 +1188,11 @@
         },
         "result": {
           "$ref": "approval-record.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1091,6 +1231,11 @@
         },
         "result": {
           "$ref": "document-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1129,6 +1274,11 @@
         },
         "result": {
           "$ref": "design-document.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1167,6 +1317,11 @@
         },
         "result": {
           "$ref": "finding-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1205,6 +1360,11 @@
         },
         "result": {
           "$ref": "job.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1260,6 +1420,11 @@
             "cursor"
           ],
           "additionalProperties": false
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1298,6 +1463,11 @@
         },
         "result": {
           "$ref": "family-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1336,6 +1506,11 @@
         },
         "result": {
           "$ref": "job.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1374,6 +1549,11 @@
         },
         "result": {
           "$ref": "job.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1412,6 +1592,11 @@
         },
         "result": {
           "$ref": "qto-row-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1450,6 +1635,11 @@
         },
         "result": {
           "$ref": "settings.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1488,6 +1678,11 @@
         },
         "result": {
           "$ref": "settings.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1526,6 +1721,11 @@
         },
         "result": {
           "$ref": "connection-test-result.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1564,6 +1764,11 @@
         },
         "result": {
           "$ref": "audit-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1602,6 +1807,11 @@
         },
         "result": {
           "$ref": "notification-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1640,6 +1850,11 @@
         },
         "result": {
           "$ref": "notification.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1678,6 +1893,11 @@
         },
         "result": {
           "$ref": "project-reference.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1716,6 +1936,11 @@
         },
         "result": {
           "$ref": "design-document.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1754,6 +1979,11 @@
         },
         "result": {
           "$ref": "page-manifest.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1792,6 +2022,11 @@
         },
         "result": {
           "$ref": "download-grant.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1830,6 +2065,11 @@
         },
         "result": {
           "$ref": "device-enrollment-result.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1868,6 +2108,11 @@
         },
         "result": {
           "$ref": "device-enrollment-result.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1906,6 +2151,11 @@
         },
         "result": {
           "$ref": "device.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -1944,6 +2194,11 @@
         },
         "result": {
           "$ref": "device-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [
@@ -2836,6 +3091,11 @@
         },
         "result": {
           "$ref": "entitlement-summary.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
         }
       },
       "required": [

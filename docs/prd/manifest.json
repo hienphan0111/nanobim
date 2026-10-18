@@ -66,13 +66,13 @@
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 252735,
-      "sha256": "a7954c3071add36fdd5bdeb2b417bd3d1e328e898cd0b978bf61d62b847dd15d"
+      "bytes": 252866,
+      "sha256": "5a1d25ff26cbd34e82097e8405685d1f039c41c6a713c4dbe22dc62329d2de06"
     },
     {
       "path": "contracts/desktop-bridge.json",
-      "bytes": 90258,
-      "sha256": "2af10659af0ad46a819782d50dbbc385b5adf2805e81c52468e2c1aa94f4874b"
+      "bytes": 90389,
+      "sha256": "998fe770a1543309e2fa5fe6dc8132eb70072d2707202f51319dfa8cf28e1479"
     },
     {
       "path": "contracts/examples/agent-channel-hello.json",
@@ -696,8 +696,8 @@
     },
     {
       "path": "contracts/schemas/desktop-result.json",
-      "bytes": 59777,
-      "sha256": "1f8871ea1e7318f38a6f760c74f8c0fa2b55aad272e731277ef1050441eece98"
+      "bytes": 65549,
+      "sha256": "79945bd70ef69f23dd9b9a242bbc5aed3323b5937e1e6085932a8d9f06899ae2"
     },
     {
       "path": "contracts/schemas/document-create.json",
@@ -1401,8 +1401,8 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 13112,
-      "sha256": "767ea6ea8fa4cfee41b88deb76d716f7d388de30ae8347c7de462f1563767b2a"
+      "bytes": 13751,
+      "sha256": "e97963d233e23cd8dcf7a5113bb4ec84fef82735a27b0a1dca467b9df4550e5c"
     }
   ]
 }
