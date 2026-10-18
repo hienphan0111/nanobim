@@ -47,7 +47,7 @@ const defaultClock: LoopbackClock = {
 
 /**
  * One-shot OIDC redirect listener bound to 127.0.0.1 on a dynamic port.
- * Closes after the first callback, on TTL expiry, or on cancel().
+ * Closes after the first matching-state callback, on TTL expiry, or on cancel().
  */
 export async function startLoopbackCallback(
   opts: LoopbackCallbackOptions,

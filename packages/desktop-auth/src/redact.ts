@@ -14,10 +14,13 @@ const SECRET_KEYS = new Set([
 
 export const REDACTED = "[REDACTED]";
 
-// The authorization code is only secret in the token-exchange request payload (grant_type
-// sits beside it); a bare `code` such as `error.code` must stay readable for logs.
+// Scope code redaction to token-exchange payloads, identified by sibling grant_type
+// or code_verifier keys; a bare `code` such as `error.code` stays readable for logs.
 function isTokenExchangePayload(obj: object): boolean {
-  return "grant_type" in obj || "code_verifier" in obj;
+  return Object.keys(obj).some((key) => {
+    const normalized = key.toLowerCase();
+    return normalized === "grant_type" || normalized === "code_verifier";
+  });
 }
 
 export function redactAuthSecrets(value: unknown): unknown {
@@ -27,7 +30,7 @@ export function redactAuthSecrets(value: unknown): unknown {
     return Object.fromEntries(
       Object.entries(value).map(([k, v]) => [
         k,
-        SECRET_KEYS.has(k.toLowerCase()) || (tokenExchange && k === "code") ? REDACTED : redactAuthSecrets(v),
+        SECRET_KEYS.has(k.toLowerCase()) || (tokenExchange && k.toLowerCase() === "code") ? REDACTED : redactAuthSecrets(v),
       ]),
     );
   }

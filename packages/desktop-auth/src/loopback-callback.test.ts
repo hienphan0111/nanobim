@@ -124,9 +124,9 @@ describe("startLoopbackCallback", () => {
     }
   });
 
-  it.each(["st"])(
-    "closes unfinished connections after a callback with state %s",
-    async (state) => {
+  it(
+    "closes unfinished connections after a matching-state callback",
+    async () => {
       const cb = await startLoopbackCallback({ expectedState: "st" });
       const socket = connect(portOf(cb.redirectUri), "127.0.0.1");
       const socketErrors: Error[] = [];
@@ -134,14 +134,9 @@ describe("startLoopbackCallback", () => {
       try {
         await once(socket, "connect");
         socket.write("GET /other HTTP/1.1\r\nHost: 127.0.0.1\r\n");
-        const res = await fetch(`${cb.redirectUri}?code=c&state=${state}`);
+        const res = await fetch(`${cb.redirectUri}?code=c&state=st`);
         expect(await res.text()).toContain("</html>");
-        if (state === "st")
-          await expect(cb.result).resolves.toEqual({ code: "c" });
-        else
-          await expect(cb.result).rejects.toMatchObject({
-            code: "STATE_MISMATCH",
-          });
+        await expect(cb.result).resolves.toEqual({ code: "c" });
         await expect.poll(() => socket.destroyed).toBe(true);
         for (const error of socketErrors) {
           expect(error).toMatchObject({ code: "ECONNRESET" });
@@ -212,6 +207,32 @@ describe("startLoopbackCallback", () => {
     cb.cancel();
     await expect(cb.result).rejects.toMatchObject({ code: "AUTH_CANCELLED" });
     expect(await canConnect(port)).toBe(false);
+  });
+
+  it("still expires at the original TTL after wrong-state requests", async () => {
+    const { clock, fire } = manualClock();
+    let schedules = 0;
+    const cb = await startLoopbackCallback({
+      expectedState: "st",
+      clock: {
+        ...clock,
+        setTimeout: (fn, ms) => {
+          schedules += 1;
+          return clock.setTimeout(fn, ms);
+        },
+      },
+    });
+    try {
+      for (const state of ["wrong", "also-wrong"]) {
+        expect((await fetch(`${cb.redirectUri}?code=c&state=${state}`)).status).toBe(400);
+      }
+      expect(schedules).toBe(1);
+      fire();
+      await expect(cb.result).rejects.toMatchObject({ code: "AUTH_TIMEOUT" });
+      expect(await canConnect(portOf(cb.redirectUri))).toBe(false);
+    } finally {
+      cb.cancel();
+    }
   });
 
   it.each(["timeout", "cancel"])(

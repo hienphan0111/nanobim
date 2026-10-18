@@ -42,6 +42,25 @@ describe("redactAuthSecrets", () => {
     expect(redactAuthSecrets({ error: { code: "E1" } })).toEqual({ error: { code: "E1" } });
   });
 
+  it.each([
+    ["grant_type", "authorization_code"],
+    ["GRANT_TYPE", "authorization_code"],
+    ["code_verifier", "v"],
+    ["CODE_VERIFIER", "v"],
+  ])("redacts mixed-case code beside %s without redacting nested error codes", (key, value) => {
+    expect(redactAuthSecrets({
+      body: { [key]: value, Code: "secret", error: { Code: "E1" } },
+      Code: "E2",
+    })).toEqual({
+      body: {
+        [key]: key.toLowerCase() === "code_verifier" ? "[REDACTED]" : value,
+        Code: "[REDACTED]",
+        error: { Code: "E1" },
+      },
+      Code: "E2",
+    });
+  });
+
   it("does not mutate the input", () => {
     const input = { access_token: "x" };
     redactAuthSecrets(input);
