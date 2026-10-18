@@ -58,7 +58,7 @@ const transition = (over: Record<string, unknown> = {}, body: Record<string, unk
   });
 const ok: BridgeHandler = async () => ({ ok: true, statusCode: 200, result: issue });
 
-function setup(opts: { handlers?: Partial<Record<BridgeMethod, BridgeHandler>>; policy?: CapabilityPolicy; store?: IntentStore; max?: number; clock?: DeadlineClock } = {}) {
+function setup(opts: { handlers?: Partial<Record<BridgeMethod, BridgeHandler>>; policy?: CapabilityPolicy | (() => CapabilityPolicy); store?: IntentStore; max?: number; clock?: DeadlineClock } = {}) {
   const store = opts.store ?? new InMemoryIntentStore();
   const inFlight = new InFlightTracker(opts.max);
   const claim = vi.spyOn(store, "claim");
@@ -155,6 +155,16 @@ describe("dispatch", () => {
     expect(handler).not.toHaveBeenCalled();
     expect(disabled.claim).not.toHaveBeenCalled();
     expect(missing.claim).not.toHaveBeenCalled();
+  });
+
+  it("evaluates a policy function on every dispatch", async () => {
+    let authState: CapabilityPolicy["authState"] = "SIGNED_OUT";
+    const handler = vi.fn(ok);
+    const { dispatcher } = setup({ handlers: { "shared.getIssue": handler }, policy: () => policy({ authState }) });
+    expect(await dispatcher.dispatch(getIssue(), ctx)).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    authState = "SIGNED_IN";
+    expect(await dispatcher.dispatch(getIssue(), ctx)).toMatchObject({ ok: true });
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a mutation without intentId", async () => {
