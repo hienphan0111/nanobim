@@ -99,7 +99,8 @@ export function applyPage(state: InboxState, page: unknown): ApplyResult {
       index.set(n.id, items.length);
       items.push(n);
     } else {
-      items[at] = merge(items[at], n);
+      const current = items[at];
+      items[at] = current ? merge(current, n) : n;
     }
   }
   return {
@@ -123,11 +124,9 @@ export function applyAck(state: InboxState, notification: unknown): InboxState {
   if (!validate("notification", notification).ok) return state;
   const n = notification as InboxNotification;
   if (n.readAt === null) return state;
-  const at = state.items.findIndex((i) => i.id === n.id);
-  if (at < 0) return state;
-  const items = [...state.items];
-  items[at] = { ...items[at], readAt: n.readAt };
-  return { ...state, items };
+  const readAt = n.readAt;
+  if (!state.items.some((i) => i.id === n.id)) return state;
+  return { ...state, items: state.items.map((i) => (i.id === n.id ? { ...i, readAt } : i)) };
 }
 
 export function unreadLoadedCount(state: InboxState): number {

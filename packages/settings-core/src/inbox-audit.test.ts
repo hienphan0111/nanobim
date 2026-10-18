@@ -32,16 +32,16 @@ describe("inbox", () => {
   it("keeps read copy when a page arrives with readAt null", () => {
     const s1 = applyPage(createInbox(), page([note(1, "2026-01-02T00:00:00Z")])).state;
     const s2 = applyPage(s1, page([note(1, null)])).state;
-    expect(s2.items[0].readAt).toBe("2026-01-02T00:00:00Z");
+    expect(s2.items[0]?.readAt).toBe("2026-01-02T00:00:00Z");
     const s3 = applyPage(applyPage(createInbox(), page([note(1)])).state, page([note(1, "2026-01-02T00:00:00Z")])).state;
-    expect(s3.items[0].readAt).not.toBeNull();
+    expect(s3.items[0]?.readAt).not.toBeNull();
   });
   it("applyAck only accepts same-id notification with readAt", () => {
     const s = applyPage(createInbox(), page([note(1)])).state;
     expect(applyAck(s, note(2, "2026-01-02T00:00:00Z"))).toBe(s);
     expect(applyAck(s, note(1, null))).toBe(s);
     const r = applyAck(s, note(1, "2026-01-02T00:00:00Z"));
-    expect(r.items[0].readAt).toBe("2026-01-02T00:00:00Z");
+    expect(r.items[0]?.readAt).toBe("2026-01-02T00:00:00Z");
     expect(unreadLoadedCount(r)).toBe(0);
     expect(unreadLoadedCount(s)).toBe(1);
   });
