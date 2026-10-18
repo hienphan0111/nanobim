@@ -1,5 +1,7 @@
 import { BRIDGE_REGISTRY } from "@mach-bim/contracts/src/generated/bridge-registry.js";
-import type { ErrorFrame, SuccessFrame } from "@mach-bim/bridge-core";
+import { BRIDGE_VERSION, ResponseGate } from "@mach-bim/bridge-core/browser";
+import type { ErrorFrame, ResultFrame, SuccessFrame } from "@mach-bim/bridge-core/browser";
+import { validate } from "@mach-bim/contracts/browser";
 import { preloadMessages } from "./messages.js";
 import type {
   BridgeCommandPayload,
@@ -9,8 +11,22 @@ import type {
 
 export const BRIDGE_CHANNEL = "mach-bim:bridge";
 export const DEFAULT_TIMEOUT_MS = 30000;
-const BRIDGE_VERSION = 1;
+/** Extra wait beyond the envelope timeout so main's own deadline error frame wins the race. */
+const TIMEOUT_GRACE_MS = 5000;
 const FORBIDDEN_HEADERS: ReadonlySet<string> = new Set(["idempotency-key", "authorization"]);
+
+export type BridgeRequestErrorCode = "SESSION_MISMATCH" | "INVALID_RESULT_FRAME" | "REQUEST_TIMEOUT";
+
+/** Rejection for a response that never reaches the caller (stale session, malformed frame, no answer). */
+export class BridgeRequestError extends Error {
+  constructor(
+    readonly code: BridgeRequestErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "BridgeRequestError";
+  }
+}
 
 export interface BridgeTransport {
   invoke(channel: string, envelope: unknown): Promise<unknown>;
@@ -65,7 +81,48 @@ function stripForbiddenHeaders(payload: unknown): unknown {
   return copy;
 }
 
-export function createBridgeApi(transport: BridgeTransport, opts: BridgeApiOptions): BridgeApi {
+/** Resolves with the transport answer once it passes the contract, session and correlation checks. */
+async function settle(
+  gate: ResponseGate,
+  requestId: string,
+  method: string,
+  timeoutMs: number,
+  pending: Promise<unknown>,
+): Promise<ResultFrame> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new BridgeRequestError("REQUEST_TIMEOUT", preloadMessages.requestTimeout)),
+      timeoutMs + TIMEOUT_GRACE_MS,
+    );
+  });
+  try {
+    const raw = await Promise.race([pending, timeout]);
+    if (!validate("desktop-result", raw).ok) {
+      throw new BridgeRequestError("INVALID_RESULT_FRAME", preloadMessages.invalidResultFrame);
+    }
+    const frame = raw as ResultFrame;
+    if (frame.requestId !== requestId || frame.method !== method) {
+      throw new BridgeRequestError("INVALID_RESULT_FRAME", preloadMessages.invalidResultFrame);
+    }
+    const decision = gate.accept(frame);
+    if (!decision.deliver) {
+      throw decision.reason === "stale-session"
+        ? new BridgeRequestError("SESSION_MISMATCH", preloadMessages.sessionMismatch)
+        : new BridgeRequestError("INVALID_RESULT_FRAME", preloadMessages.invalidResultFrame);
+    }
+    return decision.result;
+  } finally {
+    clearTimeout(timer);
+    gate.cancel(requestId);
+  }
+}
+
+export function createBridgeApi(
+  transport: BridgeTransport,
+  opts: BridgeApiOptions,
+  gate: ResponseGate = new ResponseGate(opts.rendererSessionId),
+): BridgeApi {
   const { rendererSessionId } = opts;
   const randomUUID = opts.randomUUID ?? (() => globalThis.crypto.randomUUID());
 
@@ -78,16 +135,19 @@ export function createBridgeApi(transport: BridgeTransport, opts: BridgeApiOptio
       if (entry.mutation && !options.intentId) {
         throw new Error(preloadMessages.intentIdRequired);
       }
+      const requestId = randomUUID();
+      const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       const envelope = {
         bridgeVersion: BRIDGE_VERSION,
-        requestId: randomUUID(),
+        requestId,
         ...(entry.mutation ? { intentId: options.intentId } : {}),
         rendererSessionId,
         method,
-        timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        timeoutMs,
         payload: stripForbiddenHeaders(payload),
       };
-      return transport.invoke(BRIDGE_CHANNEL, envelope);
+      gate.expect(requestId);
+      return settle(gate, requestId, method, timeoutMs, Promise.resolve().then(() => transport.invoke(BRIDGE_CHANNEL, envelope)));
     };
     (groups[group] ??= {})[name] = call;
   }

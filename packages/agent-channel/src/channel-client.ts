@@ -1,4 +1,5 @@
 import type { Duplex } from "node:stream";
+import { validate } from "@mach-bim/contracts";
 import { FrameDecoder, FrameError, encodeFrame } from "./frame-codec.js";
 
 export const MAX_REQUEST_TIMEOUT_MS = 60_000;
@@ -28,6 +29,14 @@ export const systemClock: ChannelClock = {
   clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
 };
 
+export interface ChannelNotification {
+  kind: "notification";
+  type: string;
+  payload: unknown;
+}
+
+export type NotificationHandler = (notification: ChannelNotification) => void;
+
 export interface ChannelReply {
   requestId: number;
   reply: unknown;
@@ -56,9 +65,16 @@ export class AgentChannelClient {
   #closed = false;
   #waitingForDrain = false;
 
-  constructor(stream: Duplex, clock: ChannelClock = systemClock) {
+  readonly #onNotification: NotificationHandler | undefined;
+
+  constructor(
+    stream: Duplex,
+    clock: ChannelClock = systemClock,
+    onNotification?: NotificationHandler,
+  ) {
     this.#stream = stream;
     this.#clock = clock;
+    this.#onNotification = onNotification;
     stream.on("data", (chunk: Buffer) => this.#onData(chunk));
     stream.on("error", (err: Error) => this.#fail(err));
     stream.on("close", () => this.#fail());
@@ -166,6 +182,19 @@ export class AgentChannelClient {
   }
 
   #dispatch(message: unknown): void {
+    if (
+      typeof message === "object" &&
+      message !== null &&
+      "kind" in message &&
+      message.kind === "notification"
+    ) {
+      if (!isNotification(message)) {
+        this.#destroy(new FrameError("INVALID_JSON", "invalid notification frame"));
+        return;
+      }
+      this.#onNotification?.(message);
+      return;
+    }
     const id =
       typeof message === "object" && message !== null && !Array.isArray(message)
         ? (message as { requestId?: unknown }).requestId
@@ -199,4 +228,8 @@ export class AgentChannelClient {
       entry.reject(new AgentChannelError("CHANNEL_CLOSED", "channel closed", id, cause));
     }
   }
+}
+
+function isNotification(message: unknown): message is ChannelNotification {
+  return validate("agent-channel-hello-ack#/$defs/notificationFrame", message).ok;
 }

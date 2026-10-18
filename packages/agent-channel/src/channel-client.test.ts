@@ -141,6 +141,58 @@ describe("AgentChannelClient", () => {
     },
   );
 
+  it("routes notification frames to onNotification and keeps the channel open", async () => {
+    const { stream, received, reply } = makePair();
+    const seen: unknown[] = [];
+    const client = new AgentChannelClient(stream, new FakeClock(), (n) => seen.push(n));
+    const a = client.request({}, 1000);
+    reply({ kind: "notification", type: "lane.status", payload: { lane: 1 } });
+    await tick();
+    expect(seen).toEqual([{ kind: "notification", type: "lane.status", payload: { lane: 1 } }]);
+    expect(stream.destroyed).toBe(false);
+    reply({ requestId: received[0]?.requestId });
+    expect((await a).requestId).toBe(1);
+  });
+
+  it("still closes on an unknown requestId even if kind is notification", async () => {
+    const { stream, reply } = makePair();
+    const seen: unknown[] = [];
+    const client = new AgentChannelClient(stream, new FakeClock(), (n) => seen.push(n));
+    const a = client.request({}, 1000);
+    reply({ kind: "notification", type: "x", payload: 1, requestId: 77 });
+    expect(await codeOf(a)).toBe("CHANNEL_CLOSED");
+    expect(seen).toEqual([]);
+  });
+
+  it.each([
+    ["missing payload", { kind: "notification", type: "x" }],
+    ["empty type", { kind: "notification", type: "", payload: null }],
+    ["long type", { kind: "notification", type: "x".repeat(201), payload: null }],
+    ["extra field", { kind: "notification", type: "x", payload: null, extra: true }],
+    ["known requestId", { kind: "notification", type: "x", payload: null, requestId: 1 }],
+  ])("closes on a notification with %s", async (_label, frame) => {
+    const { stream, reply } = makePair();
+    const seen: unknown[] = [];
+    const client = new AgentChannelClient(stream, new FakeClock(), (n) => seen.push(n));
+    const pending = codeOf(client.request({}, 1000));
+    reply(frame);
+    expect(await pending).toBe("CHANNEL_CLOSED");
+    expect(stream.destroyed).toBe(true);
+    expect(seen).toEqual([]);
+  });
+
+  it("accepts a notification with a null payload and a maximum-length type", async () => {
+    const { stream, reply } = makePair();
+    const seen: unknown[] = [];
+    const client = new AgentChannelClient(stream, new FakeClock(), (n) => seen.push(n));
+    const frame = { kind: "notification", type: "x".repeat(200), payload: null };
+    reply(frame);
+    await tick();
+    expect(seen).toEqual([frame]);
+    expect(stream.destroyed).toBe(false);
+    client.close();
+  });
+
   it("treats a non-object reply as fatal", async () => {
     const { stream, reply } = makePair();
     const client = new AgentChannelClient(stream, new FakeClock());

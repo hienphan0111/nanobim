@@ -1,9 +1,15 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+
 export interface PeerInfo {
   sid: string;
   pid: number;
   imagePath: string;
   signerThumbprint?: string;
+  /** SHA-256 of the image file, computed by main (see computeImageBuildHash), never peer-supplied. */
   buildHash: string;
+  /** Hash the peer claims for itself; informational only, but a difference rejects the peer. */
+  declaredBuildHash?: string;
   sessionId: number;
 }
 
@@ -20,6 +26,7 @@ export type PeerRejectCode =
   | "SESSION_ZERO"
   | "SESSION_MISMATCH"
   | "IMAGE_PATH_NOT_ALLOWED"
+  | "PEER_CONFIG_INVALID"
   | "SIGNER_NOT_ALLOWED"
   | "BUILD_HASH_MISMATCH";
 
@@ -52,7 +59,9 @@ export function verifyAgentPeer(actual: PeerInfo, expected: ExpectedPeer): PeerV
   if (!isImagePathAllowed(actual.imagePath, expected.allowedImagePaths)) {
     reasons.push("IMAGE_PATH_NOT_ALLOWED");
   }
-  if (expected.allowedSignerThumbprints.length > 0) {
+  if (expected.allowedSignerThumbprints.length === 0) {
+    reasons.push("PEER_CONFIG_INVALID");
+  } else {
     const thumbprint = actual.signerThumbprint?.toLowerCase();
     const allowed = expected.allowedSignerThumbprints.some((t) => t.toLowerCase() === thumbprint);
     if (!allowed) reasons.push("SIGNER_NOT_ALLOWED");
@@ -60,10 +69,18 @@ export function verifyAgentPeer(actual: PeerInfo, expected: ExpectedPeer): PeerV
   if (
     actual.buildHash.length !== SHA256_HEX_LENGTH ||
     NON_LOWERCASE_HEX.test(actual.buildHash) ||
-    actual.buildHash !== expected.expectedBuildHash
+    actual.buildHash !== expected.expectedBuildHash ||
+    (actual.declaredBuildHash !== undefined && actual.declaredBuildHash !== actual.buildHash)
   ) {
     reasons.push("BUILD_HASH_MISMATCH");
   }
 
   return reasons.length === 0 ? { ok: true } : { ok: false, reasons };
+}
+
+/** Lowercase hex SHA-256 of the peer's image file, streamed. Main must compute this itself. */
+export async function computeImageBuildHash(imagePath: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(imagePath)) hash.update(chunk);
+  return hash.digest("hex");
 }
