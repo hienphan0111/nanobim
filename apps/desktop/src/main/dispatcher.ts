@@ -8,10 +8,10 @@ import {
 } from "@mach-bim/bridge-core";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeHandler, CapabilityPolicy, Dispatcher, ReleasePhase } from "@mach-bim/bridge-core";
-
-/** Signed-out P0 policy: only the methods usable before sign-in are enabled. */import { createOpenExternalHandler } from "./links-handler.js";
+import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
 
+/** Signed-out P0 policy: only the methods usable before sign-in are enabled. */
 export function signedOutPolicy(enabledPhases: ReadonlySet<ReleasePhase> = new Set(RELEASE_PHASES)): CapabilityPolicy {
   return {
     enabledPhases: new Set(enabledPhases),
