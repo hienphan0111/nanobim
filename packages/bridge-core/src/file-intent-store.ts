@@ -135,7 +135,10 @@ export class FileIntentStore implements IntentStore {
     });
   }
 
-  /** Removes intents with `now - createdAt > olderThanMs`; returns how many were removed. */
+  /**
+   * Removes intents with `now - createdAt > olderThanMs`; returns how many were removed.
+   * The library runs no timer: the host must call this on a schedule.
+   */
   async prune(olderThanMs: number, now: number = this.now()): Promise<number> {
     return this.serialize(async () => {
       const next = new Map(this.entries);

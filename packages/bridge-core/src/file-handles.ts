@@ -110,7 +110,9 @@ export class FileHandleRegistry {
     }
   }
 
-  /** Removes expired handles. */
+  /**
+   * Removes expired handles. The library runs no timer: the host must call this on a schedule.
+   */
   sweep(): void {
     const now = this.now();
     for (const [id, entry] of this.entries) {

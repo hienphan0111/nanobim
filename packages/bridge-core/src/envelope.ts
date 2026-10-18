@@ -120,6 +120,9 @@ export function validateCommandFrame(raw: string | Uint8Array, ctx: FrameContext
   const size = typeof raw === "string" ? Buffer.byteLength(raw, "utf8") : raw.byteLength;
   if (size > BRIDGE_LIMITS.maxFrameBytes) return reject("IPC_LIMIT_EXCEEDED", null, INVALID_METHOD);
 
+  // An unbound sender gets no reply at all, so nothing from its frame is parsed or echoed.
+  if (!isBoundSender(ctx.sender, ctx)) return { kind: "drop", reason: "sender is not the bound frame" };
+
   const frame = parseFrame(raw);
   if (!isRecord(frame)) return { kind: "drop", reason: "frame is not a JSON object" };
   if (frame.bridgeVersion !== BRIDGE_VERSION) return { kind: "drop", reason: "unsupported bridgeVersion" };
@@ -128,7 +131,6 @@ export function validateCommandFrame(raw: string | Uint8Array, ctx: FrameContext
 
   const method = isBridgeMethod(frame.method) ? frame.method : INVALID_METHOD;
 
-  if (!isBoundSender(ctx.sender, ctx)) return reject("IPC_SENDER_REJECTED", requestId, method);
   if (frame.rendererSessionId !== ctx.expectedSessionId) {
     return reject("IPC_SESSION_MISMATCH", requestId, method);
   }

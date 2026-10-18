@@ -3,7 +3,7 @@ import { validate } from "@mach-bim/contracts";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import { RELEASE_PHASES } from "./capabilities.js";
 import type { CapabilityPolicy } from "./capabilities.js";
-import { createDispatcher } from "./dispatch.js";
+import { BridgeHandlerError, createDispatcher } from "./dispatch.js";
 import type { BridgeHandler } from "./dispatch.js";
 import type { FrameContext } from "./envelope.js";
 import { InMemoryIntentStore } from "./idempotency.js";
@@ -56,7 +56,7 @@ const transition = (over: Record<string, unknown> = {}, body: Record<string, unk
     },
     ...over,
   });
-const ok: BridgeHandler = async () => ({ statusCode: 200, result: issue });
+const ok: BridgeHandler = async () => ({ ok: true, statusCode: 200, result: issue });
 
 function setup(opts: { handlers?: Partial<Record<BridgeMethod, BridgeHandler>>; policy?: CapabilityPolicy; store?: IntentStore; max?: number; clock?: DeadlineClock } = {}) {
   const store = opts.store ?? new InMemoryIntentStore();
@@ -152,7 +152,7 @@ describe("dispatch", () => {
 
   it("answers 429 on capacity overflow without calling the handler or writing the store", async () => {
     let finish: () => void = () => undefined;
-    const slow: BridgeHandler = () => new Promise((r) => (finish = () => r({ statusCode: 200, result: issue })));
+    const slow: BridgeHandler = () => new Promise((r) => (finish = () => r({ ok: true, statusCode: 200, result: issue })));
     const handler = vi.fn(slow);
     const { dispatcher, claim } = setup({ handlers: { "shared.transitionIssue": handler }, max: 1 });
     const first = dispatcher.dispatch(transition(), ctx);
@@ -167,7 +167,7 @@ describe("dispatch", () => {
 
   it("answers 409 IPC_DUPLICATE_REQUEST for a requestId already in flight", async () => {
     let finish: () => void = () => undefined;
-    const slow: BridgeHandler = () => new Promise((r) => (finish = () => r({ statusCode: 200, result: issue })));
+    const slow: BridgeHandler = () => new Promise((r) => (finish = () => r({ ok: true, statusCode: 200, result: issue })));
     const handler = vi.fn(slow);
     const { dispatcher } = setup({ handlers: { "shared.getIssue": handler } });
     const first = dispatcher.dispatch(getIssue(), ctx);
@@ -205,5 +205,48 @@ describe("dispatch", () => {
     expect(res).toMatchObject({ ok: false, statusCode: 500, error: { code: "INTERNAL" } });
     expect(JSON.stringify(res)).not.toContain("secret");
     expect(inFlight.inFlightCount(SESSION)).toBe(0);
+  });
+  it("maps a handler failure outcome to a schema-valid error frame keeping its code", async () => {
+    const stale: BridgeHandler = async () => ({
+      ok: false,
+      statusCode: 409,
+      error: { code: "STALE_IF_MATCH", message: "Stale", retryable: false },
+    });
+    const { dispatcher } = setup({ handlers: { "shared.getIssue": stale } });
+    const res = await dispatcher.dispatch(getIssue(), ctx);
+    expect(res).toMatchObject({ ok: false, statusCode: 409, error: { code: "STALE_IF_MATCH", retryable: false } });
+    expect(validate("desktop-result", res).ok).toBe(true);
+  });
+
+  it("maps a thrown BridgeHandlerError keeping code, retryable and fieldErrors", async () => {
+    const fieldErrors = [{ path: "/title", code: "required", message: "title required" }];
+    const bad: BridgeHandler = async () => {
+      throw new BridgeHandlerError(422, { code: "VALIDATION_FAILED", message: "Invalid", retryable: true, fieldErrors });
+    };
+    const { dispatcher } = setup({ handlers: { "shared.getIssue": bad } });
+    const res = await dispatcher.dispatch(getIssue(), ctx);
+    expect(res).toMatchObject({
+      ok: false,
+      statusCode: 422,
+      error: { code: "VALIDATION_FAILED", retryable: true, fieldErrors },
+    });
+  });
+
+  it("rejects a non-200/201 success at compile time", () => {
+    // @ts-expect-error ok: true only allows 200 | 201
+    const bad: BridgeHandler = async () => ({ ok: true, statusCode: 404, result: null });
+    expect(bad).toBeTypeOf("function");
+  });
+
+  it("returns null for an unbound sender without parsing JSON", async () => {
+    const { dispatcher } = setup({ handlers: { "shared.getIssue": ok } });
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      const res = await dispatcher.dispatch(getIssue(), { ...ctx, sender: { ...ctx.sender, frameId: 999 } });
+      expect(res).toBeNull();
+      expect(parse).not.toHaveBeenCalled();
+    } finally {
+      parse.mockRestore();
+    }
   });
 });
