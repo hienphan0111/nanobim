@@ -49,8 +49,10 @@ describe("WorksheetHistory", () => {
   it("returns the unchanged sheet when nothing to undo/redo", () => {
     const base = makeSheet(1, 1);
     const h = new WorksheetHistory(base);
-    expect(h.undo()).toEqual(base);
-    expect(h.redo()).toEqual(base);
+    const current = h.sheet;
+    expect(current).toEqual(base);
+    expect(h.undo()).toBe(current);
+    expect(h.redo()).toBe(current);
   });
 
   it("clears redo stack after a new apply", () => {

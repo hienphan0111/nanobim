@@ -17,7 +17,7 @@ describe("computeGridWindow size validation", () => {
   it.each([NaN, Infinity, 0, -5])("throws RangeError for rowHeight %s", (rowHeight) => {
     expect(() => computeGridWindow({ ...base, rowHeight })).toThrow(RangeError);
   });
-  it.each([NaN, Infinity, -1])("throws RangeError for column width %s", (w) => {
+  it.each([NaN, Infinity, 0, -1])("throws RangeError for column width %s", (w) => {
     expect(() => computeGridWindow({ ...base, columnWidths: [100, w] })).toThrow(RangeError);
   });
 });
