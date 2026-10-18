@@ -31,7 +31,8 @@ export async function handleDeviceStatus(
 ): Promise<DeviceStatusOutcome> {
   const raw: unknown = report.status;
   if (typeof raw !== "string" || !STATUSES.includes(raw)) return "NONE";
-  if ((await deps.vault.get(DEVICE_ID_KEY)) !== report.deviceId) return "NONE";
+  const reported: unknown = report.deviceId;
+  if (typeof reported !== "string" || (await deps.vault.get(DEVICE_ID_KEY)) !== reported) return "NONE";
 
   if (report.status === "REVOKED") {
     await deps.vault.delete(DEVICE_CREDENTIAL_KEY);

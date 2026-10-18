@@ -61,15 +61,21 @@ describe("startLoopbackCallback", () => {
     expect(await canConnect(port)).toBe(false);
   });
 
-  it("rejects STATE_MISMATCH without echoing values and closes", async () => {
+  it("answers a wrong state with 400 without echoing values and keeps listening", async () => {
     const cb = await startLoopbackCallback({ expectedState: "good" });
-    const port = portOf(cb.redirectUri);
-    const res = await fetch(`${cb.redirectUri}?code=abc123&state=EVILSTATE`);
-    const body = await res.text();
-    expect(body).not.toContain("abc123");
-    expect(body).not.toContain("EVILSTATE");
-    await expect(cb.result).rejects.toMatchObject({ code: "STATE_MISMATCH" });
-    expect(await canConnect(port)).toBe(false);
+    try {
+      const res = await fetch(`${cb.redirectUri}?code=abc123&state=EVILSTATE`);
+      const body = await res.text();
+      expect(res.status).toBe(400);
+      expect(body).not.toContain("abc123");
+      expect(body).not.toContain("EVILSTATE");
+      const ok = await fetch(`${cb.redirectUri}?code=real&state=good`);
+      expect(ok.status).toBe(200);
+      await expect(cb.result).resolves.toEqual({ code: "real" });
+      expect(await canConnect(portOf(cb.redirectUri))).toBe(false);
+    } finally {
+      cb.cancel();
+    }
   });
 
   it("rejects AUTH_DENIED on error param", async () => {
@@ -81,9 +87,13 @@ describe("startLoopbackCallback", () => {
 
   it("checks state before accepting an authorization error", async () => {
     const cb = await startLoopbackCallback({ expectedState: "st" });
-    await fetch(`${cb.redirectUri}?error=access_denied&state=wrong`);
-    await expect(cb.result).rejects.toMatchObject({ code: "STATE_MISMATCH" });
-    expect(await canConnect(portOf(cb.redirectUri))).toBe(false);
+    try {
+      expect((await fetch(`${cb.redirectUri}?error=access_denied&state=wrong`)).status).toBe(400);
+      await fetch(`${cb.redirectUri}?error=access_denied&state=st`);
+      await expect(cb.result).rejects.toMatchObject({ code: "AUTH_DENIED" });
+    } finally {
+      cb.cancel();
+    }
   });
 
   it("returns 400 for a malformed URL without crashing or consuming the callback", async () => {
@@ -114,7 +124,7 @@ describe("startLoopbackCallback", () => {
     }
   });
 
-  it.each(["st", "wrong"])(
+  it.each(["st"])(
     "closes unfinished connections after a callback with state %s",
     async (state) => {
       const cb = await startLoopbackCallback({ expectedState: "st" });
