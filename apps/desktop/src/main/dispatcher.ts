@@ -8,6 +8,8 @@ import {
 } from "@mach-bim/bridge-core";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeHandler, CapabilityPolicy, Dispatcher, ReleasePhase } from "@mach-bim/bridge-core";
+import { createOpenExternalHandler } from "./links-handler.js";
+import type { OpenExternalOptions } from "./links-handler.js";
 
 /** Signed-out P0 policy: only the methods usable before sign-in are enabled. */
 export function signedOutPolicy(enabledPhases: ReadonlySet<ReleasePhase> = new Set(RELEASE_PHASES)): CapabilityPolicy {
@@ -20,11 +22,18 @@ export function signedOutPolicy(enabledPhases: ReadonlySet<ReleasePhase> = new S
   };
 }
 
-const IMPLEMENTED_METHODS: readonly BridgeMethod[] = ["desktop.bootstrap"];
+const IMPLEMENTED_METHODS: readonly BridgeMethod[] = ["desktop.bootstrap", "links.openExternal"];
 
 const SIGNED_OUT_ACTOR = "signed-out";
 
-export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>): Dispatcher {
+export interface AppDispatcherDeps {
+  openExternal?: OpenExternalOptions["openExternal"];
+  allowedHosts?: readonly string[];
+}
+
+const unavailableOpenExternal: OpenExternalOptions["openExternal"] = () => Promise.reject(new Error("openExternal unavailable"));
+
+export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, deps: AppDispatcherDeps = {}): Dispatcher {
   const policy = signedOutPolicy(enabledPhases);
   const bootstrap: BridgeHandler = async (command) => ({
     ok: true,
@@ -42,6 +51,12 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>): 
     inFlight: new InFlightTracker(),
     clock: systemClock,
     actorId: SIGNED_OUT_ACTOR,
-    handlers: { "desktop.bootstrap": bootstrap },
+    handlers: {
+      "desktop.bootstrap": bootstrap,
+      "links.openExternal": createOpenExternalHandler({
+        openExternal: deps.openExternal ?? unavailableOpenExternal,
+        allowedHosts: deps.allowedHosts,
+      }),
+    },
   });
 }

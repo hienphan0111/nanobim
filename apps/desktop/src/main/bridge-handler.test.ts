@@ -80,6 +80,6 @@ describe("configured phases", () => {
   it("advertises only methods with a registered handler", async () => {
     const { handler, event } = setup();
     const frame = (await handler(event(mainFrame), envelope())) as { result: { enabledMethods: string[] } };
-    expect(frame.result.enabledMethods).toEqual(["desktop.bootstrap"]);
+    expect(frame.result.enabledMethods).toEqual(["desktop.bootstrap", "links.openExternal"]);
   });
 });
