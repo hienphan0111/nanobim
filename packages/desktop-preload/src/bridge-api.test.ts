@@ -141,6 +141,30 @@ describe("createBridgeApi", () => {
     }
   });
 
+  it("delivers the opaque etag of a shared success frame to the caller byte for byte", async () => {
+    const frame = listIssuesFrame({ etag: '"v7"' });
+    const api = createBridgeApi({ invoke: async () => frame }, {
+      rendererSessionId: SESSION,
+      randomUUID: () => REQUEST,
+    });
+    const response = await api.shared.listIssues({ path: { projectId: "p1" } });
+    expect(response.ok).toBe(true);
+    if (response.ok) {
+      expectTypeOf(response.etag).toEqualTypeOf<string | undefined>();
+      expect(response.etag).toBe('"v7"');
+    }
+  });
+
+  it("rejects a shared success frame with an empty etag as INVALID_RESULT_FRAME", async () => {
+    const api = createBridgeApi({ invoke: async () => listIssuesFrame({ etag: "" }) }, {
+      rendererSessionId: SESSION,
+      randomUUID: () => REQUEST,
+    });
+    await expect(api.shared.listIssues({ path: { projectId: "p1" } })).rejects.toMatchObject({
+      code: "INVALID_RESULT_FRAME",
+    });
+  });
+
   it("preserves error responses as a distinct branch without presenting them as result data", async () => {
     const frame = {
       bridgeVersion: 1,
