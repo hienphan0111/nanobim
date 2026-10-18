@@ -11,6 +11,8 @@ export const MAX_ENABLED_METHODS = 256;
 export const SIGNED_OUT_METHODS: ReadonlySet<BridgeMethod> = new Set<BridgeMethod>([
   "desktop.bootstrap",
   "auth.signIn",
+  // Must stay reachable while AUTHENTICATING (to cancel) and EXPIRED (to clear the session).
+  "auth.signOut",
   "links.openExternal",
 ]);
 

@@ -43,11 +43,10 @@ describe("isMethodEnabled", () => {
   });
 
   it.each(["SIGNED_OUT", "AUTHENTICATING", "EXPIRED"] as const)(
-    "permits only the three bootstrap methods when %s",
+    "permits only the four pre-sign-in methods when %s",
     (authState) => {
       const p = policy({ authState, enabledPhases: new Set(["P1", "P2", "P3", "P4", "P5"]) });
-      expect(computeEnabledMethods(p)).toEqual(["auth.signIn", "desktop.bootstrap", "links.openExternal"]);
-      expect(isMethodEnabled("auth.signOut", p).ok).toBe(false);
+      expect(computeEnabledMethods(p)).toEqual(["auth.signIn", "auth.signOut", "desktop.bootstrap", "links.openExternal"]);
     },
   );
 

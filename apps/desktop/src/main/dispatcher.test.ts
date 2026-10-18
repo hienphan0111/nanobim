@@ -1,0 +1,245 @@
+import { describe, expect, it, vi } from "vitest";
+import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
+import type { FrameContext, ReleasePhase } from "@mach-bim/bridge-core";
+import { validate } from "@mach-bim/contracts";
+import { AuthSession, InMemoryCredentialVault, LoopbackCallbackError, refreshTokenKey, startLoopbackCallback } from "@mach-bim/desktop-auth";
+import type { LoopbackCallback } from "@mach-bim/desktop-auth";
+import { createAuthController } from "./auth.js";
+import type { AbortableTokenFetch } from "./auth.js";
+import { FORWARDED_METHODS, createAppDispatcher } from "./dispatcher.js";
+import type { DesktopConfig } from "./desktop-config.js";
+
+const SESSION = "00000000-0000-4000-8000-000000000101";
+const ID = "00000000-0000-4000-8000-0000000000aa";
+const SUB = "00000000-0000-4000-8000-0000000000bb";
+const NOW = 1_800_000_000_000;
+const ctx: FrameContext = {
+  expectedSessionId: SESSION,
+  sender: { webContentsId: 3, frameId: 1, isMainFrame: true, origin: "app://mach-bim" },
+  boundWebContentsId: 3,
+  boundFrameId: 1,
+};
+const config: DesktopConfig = {
+  issuer: "https://idp.example",
+  authorizationEndpoint: "https://idp.example/authorize",
+  tokenEndpoint: "https://idp.example/token",
+  clientId: "desktop",
+  scopes: ["openid"],
+  apiBaseUrl: "https://api.example",
+};
+const frame = (method: string, payload: Record<string, unknown> = {}, n = 1) =>
+  JSON.stringify({
+    bridgeVersion: BRIDGE_VERSION,
+    requestId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+    rendererSessionId: SESSION,
+    method,
+    timeoutMs: 1000,
+    payload,
+  });
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function setup(opts: { config?: DesktopConfig | undefined; enabledPhases?: ReadonlySet<ReleasePhase> } = {}) {
+  const vault = new InMemoryCredentialVault();
+  let now = NOW;
+  const session = new AuthSession({ vault, now: () => now });
+  let resolve!: (v: { code: string }) => void;
+  let reject!: (e: Error) => void;
+  const result = new Promise<{ code: string }>((res, rej) => ((resolve = res), (reject = rej)));
+  result.catch(() => undefined);
+  const loopback: LoopbackCallback = {
+    redirectUri: "http://127.0.0.1:5555/callback",
+    result,
+    cancel: () => reject(new LoopbackCallbackError("AUTH_CANCELLED")),
+  };
+  let nonce = "";
+  const openBrowser = vi.fn(async (url: string) => {
+    nonce = new URL(url).searchParams.get("nonce") ?? "";
+  });
+  let gate: Promise<void> = Promise.resolve();
+  const tokenFetch = vi.fn<AbortableTokenFetch>(async () => {
+    await gate;
+    const claims = { iss: config.issuer, aud: config.clientId, nonce, sub: SUB, iat: NOW / 1000, exp: NOW / 1000 + 600 };
+    const id_token = `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ access_token: "AT-secret", refresh_token: "RT-secret", id_token, token_type: "Bearer", expires_in: 3600 }),
+    };
+  });
+  const controller = createAuthController({
+    config: "config" in opts ? opts.config : config,
+    session,
+    openBrowser,
+    fetch: tokenFetch,
+    now: () => now,
+    startLoopback: async () => loopback,
+  });
+  const backendFetch = vi.fn(async () => new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 }));
+  const dispatcher = createAppDispatcher(opts.enabledPhases, {
+    auth: { controller, session },
+    backend: { baseUrl: config.apiBaseUrl, fetch: backendFetch },
+  });
+  const send = (method: string, payload?: Record<string, unknown>, n?: number) => dispatcher.dispatch(frame(method, payload, n), ctx);
+  return {
+    send,
+    controller,
+    session,
+    vault,
+    openBrowser,
+    tokenFetch,
+    backendFetch,
+    advanceTime: (ms: number) => { now += ms; },
+    returnFromBrowser: () => resolve({ code: "the-code" }),
+    holdTokenResponse: () => {
+      let release!: () => void;
+      gate = new Promise<void>((r) => (release = r));
+      return release;
+    },
+  };
+}
+
+describe("app dispatcher auth flow", () => {
+  it.each(["phase", "expiry"] as const)("disables every forwarded method when the %s gate closes", async (gate) => {
+    const t = setup(gate === "phase" ? { enabledPhases: new Set(["P1"]) } : {});
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    if (gate === "expiry") t.advanceTime(3_600_000);
+    const boot = await t.send("desktop.bootstrap", {}, 2);
+    expect(boot).toMatchObject({ result: { authState: gate === "phase" ? "SIGNED_IN" : "EXPIRED" } });
+    if (!boot?.ok) throw new Error("Expected bootstrap success");
+    expect(validate("desktop-bootstrap", boot.result).ok).toBe(true);
+    for (const [i, method] of FORWARDED_METHODS.entries()) {
+      expect(boot.result).not.toMatchObject({ enabledMethods: expect.arrayContaining([method]) });
+      expect(await t.send(method, {}, i + 3)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    }
+    expect(t.backendFetch).not.toHaveBeenCalled();
+  });
+
+  it("preserves the backend ETag through authenticated dispatch", async () => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    const etag = 'W/"revision-7"';
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200, headers: { etag } }));
+    expect(await t.send("shared.listProjects", {}, 2)).toMatchObject({ ok: true, etag });
+  });
+
+  it("auth.signIn returns AUTHENTICATING at once; bootstrap reports SIGNED_IN after the callback", async () => {
+    const t = setup();
+    const res = await t.send("auth.signIn", {}, 1);
+    expect(validate("desktop-result", res).ok).toBe(true);
+    expect(res).toMatchObject({ ok: true, result: { authState: "AUTHENTICATING" } });
+    t.returnFromBrowser();
+    await tick();
+    const boot = await t.send("desktop.bootstrap", {}, 2);
+    expect(boot).toMatchObject({ ok: true, result: { authState: "SIGNED_IN", userId: SUB } });
+    expect((boot as { result: { enabledMethods: string[] } }).result.enabledMethods).toEqual(expect.arrayContaining([...FORWARDED_METHODS, "auth.signOut"]));
+    const text = JSON.stringify([res, boot]);
+    for (const secret of ["AT-secret", "RT-secret", "the-code", "id_token"]) expect(text).not.toContain(secret);
+  });
+
+  it("opens the browser once for two concurrent auth.signIn calls; both return AUTHENTICATING", async () => {
+    const t = setup();
+    const [ra, rb] = await Promise.all([t.send("auth.signIn", {}, 1), t.send("auth.signIn", {}, 2)]);
+    expect(ra).toMatchObject({ ok: true, result: { authState: "AUTHENTICATING" } });
+    expect(rb).toMatchObject({ ok: true, result: { authState: "AUTHENTICATING" } });
+    expect(t.openBrowser).toHaveBeenCalledTimes(1);
+  });
+
+  it("auth.signOut with a stalled token fetch returns SIGNED_OUT at once and discards the late response", async () => {
+    const t = setup();
+    const release = t.holdTokenResponse();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    expect(t.tokenFetch).toHaveBeenCalledTimes(1);
+    const out = await t.send("auth.signOut", {}, 2);
+    expect(out).toMatchObject({ ok: true, result: { authState: "SIGNED_OUT" } });
+    expect(t.tokenFetch.mock.calls[0]![1].signal.aborted).toBe(true);
+    release();
+    await tick();
+    expect(await t.send("desktop.bootstrap", {}, 3)).toMatchObject({ result: { authState: "SIGNED_OUT" } });
+    expect(await t.vault.get(refreshTokenKey(SUB))).toBeUndefined();
+    expect(t.session.getAccessToken()).toBeUndefined();
+  });
+
+  it("signed out: every forwarded method is CAPABILITY_NOT_ENABLED and nothing is fetched", async () => {
+    const t = setup();
+    for (const [i, method] of FORWARDED_METHODS.entries()) {
+      expect(await t.send(method, {}, i + 1)).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    }
+    expect(t.backendFetch).not.toHaveBeenCalled();
+    expect(t.tokenFetch).not.toHaveBeenCalled();
+  });
+
+  it("signed in: shared.listProjects reaches the backend with the bearer token", async () => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    const res = await t.send("shared.listProjects", {}, 2);
+    expect(res).toMatchObject({ ok: true, result: { items: [] } });
+    expect(t.backendFetch).toHaveBeenCalledTimes(1);
+    const init = (t.backendFetch.mock.calls[0] as unknown as [string, { headers: Record<string, string> }])[1];
+    expect(init.headers["Authorization"]).toBe("Bearer AT-secret");
+  });
+
+  it("missing config: auth.signIn is CAPABILITY_NOT_ENABLED and the app still answers bootstrap", async () => {
+    const t = setup({ config: undefined });
+    expect(await t.send("auth.signIn", {}, 1)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    expect(await t.send("desktop.bootstrap", {}, 2)).toMatchObject({ ok: true, result: { authState: "SIGNED_OUT" } });
+    expect(t.openBrowser).not.toHaveBeenCalled();
+  });
+
+  it("without auth deps neither auth method is enabled", async () => {
+    const d = createAppDispatcher();
+    expect(await d.dispatch(frame("auth.signIn"), ctx)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+  });
+
+  it("no callback within the TTL: bootstrap reports SIGNED_OUT and the loopback is closed", async () => {
+    const timers: Array<() => void> = [];
+    const session = new AuthSession({ vault: new InMemoryCredentialVault(), now: () => NOW });
+    let redirect = "";
+    const controller = createAuthController({
+      config,
+      session,
+      openBrowser: async (url) => {
+        redirect = new URL(url).searchParams.get("redirect_uri")!;
+      },
+      fetch: vi.fn<AbortableTokenFetch>(),
+      now: () => NOW,
+      startLoopback: (o) => startLoopbackCallback({ ...o, clock: { setTimeout: (fn) => (timers.push(fn), timers.length), clearTimeout: () => undefined } }),
+    });
+    const dispatcher = createAppDispatcher(undefined, { auth: { controller, session } });
+    const send = (m: string, n: number) => dispatcher.dispatch(frame(m, {}, n), ctx);
+    expect(await send("auth.signIn", 1)).toMatchObject({ result: { authState: "AUTHENTICATING" } });
+    timers[0]!();
+    await tick();
+    expect(await send("desktop.bootstrap", 2)).toMatchObject({ result: { authState: "SIGNED_OUT" } });
+    await expect(fetch(redirect)).rejects.toThrow();
+  });
+
+  it("an http://127.0.0.1 apiBaseUrl reaches the forwarder only with allowInsecureLoopback", async () => {
+    for (const allow of [true, false]) {
+      const t = setup();
+      const backendFetch = vi.fn(async () => new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 }));
+      const dispatcher = createAppDispatcher(undefined, {
+        auth: { controller: t.controller, session: t.session },
+        backend: { baseUrl: "http://127.0.0.1:8000", fetch: backendFetch, allowInsecureLoopback: allow },
+      });
+      await dispatcher.dispatch(frame("auth.signIn", {}, 1), ctx);
+      t.returnFromBrowser();
+      await tick();
+      const res = await dispatcher.dispatch(frame("shared.listProjects", {}, 2), ctx);
+      if (allow) {
+        expect(res).toMatchObject({ ok: true });
+        expect(backendFetch).toHaveBeenCalledTimes(1);
+      } else {
+        expect(res).toMatchObject({ ok: false });
+        expect(backendFetch).not.toHaveBeenCalled();
+      }
+    }
+  });
+});

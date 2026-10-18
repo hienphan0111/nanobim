@@ -48,7 +48,8 @@ export class BridgeHandlerError extends Error {
 }
 
 export interface DispatcherOptions {
-  policy: CapabilityPolicy;
+  /** A function is evaluated on every dispatch, so the policy can follow auth state. */
+  policy: CapabilityPolicy | (() => CapabilityPolicy);
   intentStore: IntentStore;
   inFlight: InFlightTracker;
   clock: DeadlineClock;
@@ -74,7 +75,7 @@ const REJECT_MESSAGES: Record<FrameReject["code"], string> = {
 };
 
 export function createDispatcher(options: DispatcherOptions): Dispatcher {
-  const { policy, intentStore, inFlight, clock, actorId, namespace, handlers } = options;
+  const { policy: policyOption, intentStore, inFlight, clock, actorId, namespace, handlers } = options;
 
   async function dispatch(raw: string | Uint8Array, ctx: FrameContext): Promise<DesktopResult | null> {
     const verdict = validateCommandFrame(raw, ctx);
@@ -113,7 +114,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
         ...(correlationId !== undefined ? { correlationId } : {}),
       });
 
-    const enabled = isMethodEnabled(command.method, policy);
+    const enabled = isMethodEnabled(command.method, typeof policyOption === "function" ? policyOption() : policyOption);
     if (!enabled.ok) return fail(enabled.statusCode, enabled.code, "Method is not enabled");
     const handler = handlers[command.method];
     if (!handler) return fail(403, "CAPABILITY_NOT_ENABLED", "Method is not enabled");
