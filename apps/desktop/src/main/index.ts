@@ -1,0 +1,51 @@
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { app, ipcMain, net, protocol, session } from "electron";
+import type { BrowserWindow } from "electron";
+import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
+import type { BuildMode } from "@mach-bim/desktop-policy";
+import { APP_SCHEME, resolveAppFile } from "./app-protocol.js";
+import { createBridgeHandler } from "./bridge-handler.js";
+import { cspHeadersListener } from "./csp.js";
+import { createAppDispatcher } from "./dispatcher.js";
+import { createEventCancelHandler, noopSubscriptionSource } from "./events.js";
+import { createSessionIssuer } from "./session.js";
+import { createMainWindow, defaultPreloadPath } from "./window.js";
+
+const mainDir = path.dirname(fileURLToPath(import.meta.url));
+const rendererRoot = path.join(mainDir, "..", "renderer");
+const mode: BuildMode = app.isPackaged ? "production" : "development";
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  let mainWindow: BrowserWindow | undefined;
+  void app.whenReady().then(() => {
+    protocol.handle(APP_SCHEME, (request) => {
+      const file = resolveAppFile(rendererRoot, request.url);
+      if (!file) return new Response("Not found", { status: 404 });
+      return net.fetch(pathToFileURL(file).toString());
+    });
+    session.defaultSession.webRequest.onHeadersReceived(cspHeadersListener(mode));
+
+    const issuer = createSessionIssuer();
+    ipcMain.handle(BRIDGE_CHANNEL, createBridgeHandler(issuer.registry, createAppDispatcher()));
+    ipcMain.handle(EVENT_CANCEL_CHANNEL, createEventCancelHandler(issuer.registry, noopSubscriptionSource));
+
+    mainWindow = createMainWindow({
+      preloadPath: defaultPreloadPath(mainDir),
+      mode,
+      registry: issuer.registry,
+      reserveSessionId: issuer.reserve,
+    });
+  });
+  app.on("second-instance", () => {
+    if (mainWindow?.isMinimized()) mainWindow.restore();
+    mainWindow?.focus();
+  });
+  app.on("window-all-closed", () => app.quit());
+}
