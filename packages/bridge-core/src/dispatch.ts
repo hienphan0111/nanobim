@@ -18,6 +18,8 @@ export interface HandlerError {
   message: string;
   retryable?: boolean;
   fieldErrors?: FieldError[];
+  /** Server-issued correlation id, passed through unchanged; generated when absent. */
+  correlationId?: string;
 }
 
 export type HandlerOutcome =
@@ -32,6 +34,7 @@ export class BridgeHandlerError extends Error {
   readonly code: string;
   readonly retryable: boolean;
   readonly fieldErrors: FieldError[] | undefined;
+  readonly correlationId: string | undefined;
 
   constructor(statusCode: number, error: HandlerError) {
     super(error.message);
@@ -40,6 +43,7 @@ export class BridgeHandlerError extends Error {
     this.code = error.code;
     this.retryable = error.retryable ?? false;
     this.fieldErrors = error.fieldErrors;
+    this.correlationId = error.correlationId;
   }
 }
 
@@ -95,6 +99,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
       message: string,
       retryable = false,
       fieldErrors?: FieldError[],
+      correlationId?: string,
     ): ErrorFrame =>
       buildError({
         requestId: command.requestId,
@@ -105,6 +110,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
         message,
         retryable,
         ...(fieldErrors ? { fieldErrors } : {}),
+        ...(correlationId !== undefined ? { correlationId } : {}),
       });
 
     const enabled = isMethodEnabled(command.method, policy);
@@ -156,7 +162,14 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
       );
       if (!outcome.ok) {
         const { error } = outcome;
-        return fail(outcome.statusCode, error.code, error.message, error.retryable ?? false, error.fieldErrors);
+        return fail(
+          outcome.statusCode,
+          error.code,
+          error.message,
+          error.retryable ?? false,
+          error.fieldErrors,
+          error.correlationId,
+        );
       }
       return buildSuccess({
         requestId: command.requestId,
@@ -171,7 +184,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
         return fail(504, "DEADLINE_EXCEEDED", "Request deadline exceeded", true);
       }
       if (error instanceof BridgeHandlerError) {
-        return fail(error.statusCode, error.code, error.message, error.retryable, error.fieldErrors);
+        return fail(error.statusCode, error.code, error.message, error.retryable, error.fieldErrors, error.correlationId);
       }
       return fail(500, "INTERNAL", "Internal error");
     } finally {
