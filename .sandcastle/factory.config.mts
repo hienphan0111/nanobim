@@ -57,7 +57,12 @@ export function loadConfig(): FactoryConfig {
       "npm test --if-present",
     ]),
 
-    review: { enabled: envBool("FACTORY_REVIEW", true) },
+    review: {
+      enabled: envBool("FACTORY_REVIEW", true),
+      // A Codex review that crashes (usage limit, auth, CLI error) is re-run once
+      // on this Claude model in the same sandbox, so the build is not lost.
+      fallbackModel: envOr("FACTORY_REVIEW_FALLBACK_MODEL", "claude-opus-5-5"),
+    },
 
     // local: merge green branches into the current branch and close issues.
     // pr:    push each green branch and open a pull request for humans.

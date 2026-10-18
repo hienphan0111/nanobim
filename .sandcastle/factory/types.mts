@@ -50,7 +50,11 @@ export interface FactoryConfig {
   };
   /** Shell commands run inside the sandbox; all must exit 0 for a branch to pass. */
   gates: string[];
-  review: { enabled: boolean };
+  review: {
+    enabled: boolean;
+    /** Claude model that re-runs the review when a Codex review crashes; "off" disables. */
+    fallbackModel: string;
+  };
   merge: { mode: MergeMode };
   release: { enabled: boolean; bump: Bump };
   sandbox: {
