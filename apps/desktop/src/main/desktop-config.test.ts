@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CONFIG_ENV, loadDesktopConfig, parseDesktopConfig } from "./desktop-config.js";
 
@@ -56,7 +57,7 @@ describe("loadDesktopConfig", () => {
   it("reads <userData>/desktop-config.json by default and the env path when set", async () => {
     const read = vi.fn().mockResolvedValue(JSON.stringify(good));
     expect(await loadDesktopConfig({ ...base, readFile: read })).toEqual(good);
-    expect(read).toHaveBeenLastCalledWith("/data/desktop-config.json");
+    expect(read).toHaveBeenLastCalledWith(path.join("/data", "desktop-config.json"));
     await loadDesktopConfig({ ...base, env: { [CONFIG_ENV]: "/etc/x.json" }, readFile: read });
     expect(read).toHaveBeenLastCalledWith("/etc/x.json");
   });
