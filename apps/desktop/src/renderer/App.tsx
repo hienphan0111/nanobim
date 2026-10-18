@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ROUTE_IDS } from "@mach-bim/app-routes";
+import { bootstrapErrorMessage, desktopMessages } from "./messages.js";
 
 type Bootstrap = { rendererSessionId: string; enabledMethods: string[] };
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: Bootstrap };
@@ -22,18 +23,18 @@ export function App() {
       .then((frame) =>
         setState(
           "error" in frame
-            ? { status: "error", message: `${frame.error.code}: ${frame.error.message}` }
+            ? { status: "error", message: `${frame.error.code}: ${bootstrapErrorMessage(frame.error.code)}` }
             : { status: "ready", data: frame.result },
         ),
       )
-      .catch((error: unknown) =>
-        setState({ status: "error", message: error instanceof Error ? error.message : String(error) }),
+      .catch(() =>
+        setState({ status: "error", message: desktopMessages.bootstrapFailed }),
       );
   }, []);
 
   return (
     <>
-      <nav aria-label="Routes">
+      <nav aria-label={desktopMessages.routes}>
         {ROUTE_IDS.map((id) => (
           <a key={id} href={`#/${id}`} aria-current={id === route ? "page" : undefined}>
             {id}
@@ -41,15 +42,15 @@ export function App() {
         ))}
       </nav>
       <main>
-        <h1>Mach BIM</h1>
-        <p>App version: {__APP_VERSION__}</p>
-        <p>Route: {route}</p>
-        {state.status === "loading" && <p>Loading…</p>}
-        {state.status === "error" && <p role="alert">Bootstrap failed: {state.message}</p>}
+        <h1>{desktopMessages.title}</h1>
+        <p>{desktopMessages.appVersion}: {__APP_VERSION__}</p>
+        <p>{desktopMessages.route}: {route}</p>
+        {state.status === "loading" && <p>{desktopMessages.loading}</p>}
+        {state.status === "error" && <p role="alert">{state.message}</p>}
         {state.status === "ready" && (
           <>
-            <p>Renderer session: {state.data.rendererSessionId}</p>
-            <p>Enabled methods ({state.data.enabledMethods.length}):</p>
+            <p>{desktopMessages.rendererSession}: {state.data.rendererSessionId}</p>
+            <p>{desktopMessages.enabledMethods} ({state.data.enabledMethods.length}):</p>
             <ul>
               {state.data.enabledMethods.map((m) => (
                 <li key={m}>{m}</li>

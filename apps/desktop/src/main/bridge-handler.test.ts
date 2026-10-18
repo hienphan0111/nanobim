@@ -55,9 +55,15 @@ describe("bridge handler", () => {
   it("drops frames from a sender that is not the bound main frame", async () => {
     const { handler, event } = setup();
     expect(await handler(event({ frameTreeNodeId: 12, url: "app://mach-bim/index.html" }), envelope())).toBeNull();
-    expect(await handler(event({ frameTreeNodeId: 11, url: "https://example.invalid/" }), envelope())).toBeNull();
     expect(await handler(event(null), envelope())).toBeNull();
     expect(await handler(event(mainFrame, 99), envelope())).toBeNull();
+  });
+
+  it("drops the bound main frame after navigation to a foreign origin", async () => {
+    const { handler } = setup();
+    const frame = { ...mainFrame, url: "https://example.invalid/" };
+    const event = { sender: { id: 7, mainFrame: frame }, senderFrame: frame } as unknown as IpcMainInvokeEvent;
+    expect(await handler(event, envelope())).toBeNull();
   });
 });
 

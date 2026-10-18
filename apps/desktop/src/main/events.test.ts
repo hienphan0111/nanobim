@@ -33,7 +33,6 @@ describe("event cancel handler", () => {
   });
 
   it.each([
-    ["foreign origin", () => ({ frame: { frameTreeNodeId: 11, url: "https://example.invalid/" }, req: request() })],
     ["wrong bridgeVersion", () => ({ req: request({ bridgeVersion: 999 }) })],
     ["non-UUID subscriptionId", () => ({ req: request({ subscriptionId: "nope" }) })],
     ["oversized payload", () => ({ req: request({ pad: "x".repeat(BRIDGE_LIMITS.maxFrameBytes) }) })],
@@ -44,6 +43,17 @@ describe("event cancel handler", () => {
     const { handler, source, event } = setup();
     const { frame, req } = make() as { frame?: { frameTreeNodeId: number; url: string } | null; req: unknown };
     expect(await handler(event(frame === undefined ? mainFrame : frame), req)).toBeNull();
+    expect(source.cancel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["foreign origin", 7, { ...mainFrame, url: "https://example.invalid/" }],
+    ["non-bound main frame", 7, { ...mainFrame, frameTreeNodeId: 99 }],
+    ["non-bound webContents", 99, mainFrame],
+  ])("drops a %s independently of the main-frame identity check", async (_name, id, frame) => {
+    const { handler, source } = setup();
+    const event = { sender: { id, mainFrame: frame }, senderFrame: frame } as unknown as IpcMainInvokeEvent;
+    expect(await handler(event, request())).toBeNull();
     expect(source.cancel).not.toHaveBeenCalled();
   });
 });

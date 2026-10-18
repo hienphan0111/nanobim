@@ -28,6 +28,7 @@ npm run start -w @mach-bim/desktop
 
 App version, the current route (hash), the renderer session id issued by main, and the list of `enabledMethods`
 returned by `desktop.bootstrap` for the signed-out policy. If the bridge call fails, an error message is shown instead.
+Labels and errors use the Vietnamese message catalog; route ids and method names remain diagnostic values.
 
 ## Versions
 
