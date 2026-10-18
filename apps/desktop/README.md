@@ -1,7 +1,8 @@
 # @mach-bim/desktop
 
 Minimal Electron shell that wires the `packages/*` libraries so a P0 PoC can run.
-Business UI, packaging, signing, the updater, fuses, a real credential vault and the agent pipe are separate issues.
+Business UI, packaging, signing, the updater, fuses, sign-in wiring and the agent pipe are separate issues.
+`src/main/credential-vault.ts` exports `createSafeStorageVault` (DPAPI via injected `safeStorage`); it is not yet wired into `index.ts`.
 
 - `src/main` – single-instance lock, `app://mach-bim` protocol (serves only `dist/renderer`), one hardened `BrowserWindow`
   (`SECURE_WEB_PREFERENCES` + preload + `--renderer-session-id`), CSP from `buildCsp`, navigation/`window.open` policy,
