@@ -2,7 +2,10 @@ import type { Finding } from "./triage.js";
 
 export type FindingDataSource = "LIVE" | "DEMO" | "CACHED";
 
-/** Where the finding came from; DEMO and unavailable sources must never create issues. */
+/**
+ * Where the finding came from; DEMO and unavailable sources must never create issues.
+ * Required with no default so a caller that forgets it cannot silently pass as LIVE.
+ */
 export interface FindingProvenance {
   readonly dataSource: FindingDataSource;
   readonly sourceAvailable: boolean;
@@ -18,7 +21,7 @@ export type IssueCreationCheck =
 
 export function canCreateIssueFromFinding(
   finding: Pick<Finding, "status" | "issueId" | "evidenceRevisionIds">,
-  provenance: FindingProvenance = { dataSource: "LIVE", sourceAvailable: true },
+  provenance: FindingProvenance,
 ): IssueCreationCheck {
   if (!provenance.sourceAvailable) return { ok: false, reason: "SOURCE_UNAVAILABLE" };
   if (provenance.dataSource === "DEMO") return { ok: false, reason: "DEMO_DATA" };
