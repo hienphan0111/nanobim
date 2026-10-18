@@ -23,7 +23,7 @@ describe("verifyDownloadedBytes", () => {
   });
   it("rejects a one-byte change", async () => {
     const bad = bytes.slice();
-    bad[0] ^= 1;
+    bad.set([(bytes[0] ?? 0) ^ 1], 0);
     const mismatch = { ok: false, code: "CHECKSUM_MISMATCH" };
     expect(await verifyDownloadedBytes(sha, bad)).toEqual(mismatch);
     expect(await verifyDownloadedBytes(sha, chunks(bad))).toEqual(mismatch);
