@@ -26,7 +26,9 @@ export function createPreferenceDraft(saved: UserPreferences): PreferenceDraft {
   return {
     current: () => clone(draft),
     edit(patch) {
-      draft = clone({ ...draft, ...patch, toast: { ...draft.toast, ...patch.toast } });
+      // An explicit `undefined` in a Partial must not erase a field.
+      const defined = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+      draft = clone({ ...draft, ...defined, toast: { ...draft.toast, ...patch.toast } });
     },
     isDirty: () => !same(base, draft),
     discard() {

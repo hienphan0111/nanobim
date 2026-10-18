@@ -30,7 +30,10 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   toast: {},
 };
 
-export type PreferenceFieldError = { field: string; message: string };
+/** Stable codes; user-visible text comes from the message catalog by code. */
+export type PreferenceErrorCode = "invalidTimezone" | "invalidEnum" | "outOfRange" | "emptyString" | "notBoolean";
+
+export type PreferenceFieldError = { path: string; code: PreferenceErrorCode };
 
 export type NormalizedPreferences = {
   preferences: UserPreferences;
@@ -55,6 +58,10 @@ export function isValidTimezone(tz: unknown): tz is string {
   }
 }
 
+function escapePointer(s: string): string {
+  return s.replaceAll("~", "~0").replaceAll("/", "~1");
+}
+
 export function normalizePreferences(partial: Partial<UserPreferences> = {}): NormalizedPreferences {
   const errors: PreferenceFieldError[] = [];
   const base = DEFAULT_PREFERENCES;
@@ -62,38 +69,40 @@ export function normalizePreferences(partial: Partial<UserPreferences> = {}): No
   let timezoneDisplay = base.timezoneDisplay;
   if (partial.timezoneDisplay !== undefined) {
     if (isValidTimezone(partial.timezoneDisplay)) timezoneDisplay = partial.timezoneDisplay;
-    else errors.push({ field: "timezoneDisplay", message: "Invalid IANA timezone" });
+    else errors.push({ path: "/timezoneDisplay", code: "invalidTimezone" });
   }
 
   let density = base.density;
   if (partial.density !== undefined) {
     if (partial.density === "COMFORTABLE" || partial.density === "COMPACT") density = partial.density;
-    else errors.push({ field: "density", message: "Density must be COMFORTABLE or COMPACT" });
+    else errors.push({ path: "/density", code: "invalidEnum" });
   }
 
   let panelRatio = base.panelRatio;
   if (partial.panelRatio !== undefined) {
     if (Number.isFinite(partial.panelRatio) && partial.panelRatio > 0 && partial.panelRatio < 1) {
       panelRatio = partial.panelRatio;
-    } else errors.push({ field: "panelRatio", message: "Panel ratio must be between 0 and 1" });
+    } else errors.push({ path: "/panelRatio", code: "outOfRange" });
   }
 
   const str = (field: "theme" | "language"): string => {
     const v = partial[field];
     if (v === undefined) return base[field];
     if (typeof v === "string" && v !== "") return v;
-    errors.push({ field, message: `${field} must be a non-empty string` });
+    errors.push({ path: `/${field}`, code: "emptyString" });
     return base[field];
   };
+  const theme = str("theme");
+  const language = str("language");
 
   const toast: Record<string, boolean> = {};
   for (const [type, on] of Object.entries(partial.toast ?? {})) {
     if (typeof on === "boolean") toast[type] = on;
-    else errors.push({ field: `toast.${type}`, message: "Toast preference must be boolean" });
+    else errors.push({ path: `/toast/${escapePointer(type)}`, code: "notBoolean" });
   }
 
   return {
-    preferences: { density, theme: str("theme"), language: str("language"), timezoneDisplay, panelRatio, toast },
+    preferences: { density, theme, language, timezoneDisplay, panelRatio, toast },
     errors,
   };
 }
