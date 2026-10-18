@@ -1,10 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as policy from "@mach-bim/desktop-policy";
 import { createCloseLifecycle } from "./close-lifecycle.js";
 import type { CloseContents, UnloadEvent } from "./close-lifecycle.js";
+import { closeMessages } from "./messages.js";
 
 const SAVE = 0;
 const DISCARD = 1;
 const CANCEL = 2;
+
+afterEach(() => vi.restoreAllMocks());
 
 function setup(pick: (fire: () => void) => number, windows = 1) {
   const win = {};
@@ -23,7 +27,7 @@ function setup(pick: (fire: () => void) => number, windows = 1) {
     events.push(event);
     handler?.(event);
   }
-  return { lifecycle, showMessageBoxSync, fire, events };
+  return { lifecycle, showMessageBoxSync, fire, events, win };
 }
 
 describe("close lifecycle", () => {
@@ -32,6 +36,47 @@ describe("close lifecycle", () => {
     t.fire();
     expect(t.showMessageBoxSync).toHaveBeenCalledTimes(1);
     expect(t.events[0]?.preventDefault).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the Vietnamese catalog and explains that Save returns to the window", () => {
+    const t = setup(() => CANCEL);
+    t.fire();
+    expect(t.showMessageBoxSync).toHaveBeenCalledWith(t.win, {
+      type: "question",
+      message: closeMessages.unsavedDrafts,
+      detail: closeMessages.returnToSave,
+      buttons: [closeMessages.save, closeMessages.discard, closeMessages.cancel],
+      defaultId: SAVE,
+      cancelId: CANCEL,
+    });
+  });
+
+  it.each([SAVE, CANCEL])("resets quit intent after staying in the window (choice %s)", (choice) => {
+    const decide = vi.spyOn(policy, "decideClose");
+    const t = setup(() => choice, 2);
+    t.lifecycle.markQuitting();
+    t.fire();
+    expect(decide).toHaveBeenLastCalledWith({
+      kind: "quit-app",
+      dirtyDraftCount: 1,
+      userChoice: "cancel",
+      backgroundAgentEnabled: false,
+      openWindowCount: 2,
+    });
+    t.fire();
+    expect(decide).toHaveBeenLastCalledWith({
+      kind: "close-window",
+      dirtyDraftCount: 1,
+      userChoice: "cancel",
+      backgroundAgentEnabled: false,
+      openWindowCount: 2,
+    });
+  });
+
+  it("keeps the window open for an unrecognized dialog response", () => {
+    const t = setup(() => -1);
+    t.fire();
+    expect(t.events[0]?.preventDefault).not.toHaveBeenCalled();
   });
 
   it("cancel keeps the window: no preventDefault", () => {

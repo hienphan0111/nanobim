@@ -33,8 +33,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let mainWindow: BrowserWindow | undefined;
-  const closeLifecycle = createCloseLifecycle({
-    dialog: { showMessageBoxSync: (win, opts) => dialog.showMessageBoxSync(win as BrowserWindow, opts) },
+  const closeLifecycle = createCloseLifecycle<BrowserWindow>({
+    dialog: { showMessageBoxSync: (win, opts) => dialog.showMessageBoxSync(win, opts) },
     openWindowCount: () => BrowserWindow.getAllWindows().length,
   });
   app.on("before-quit", () => closeLifecycle.markQuitting());
