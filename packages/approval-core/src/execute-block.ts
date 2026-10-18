@@ -20,12 +20,15 @@ function isApproval(value: unknown): value is ApprovalLike {
 /** UI hint only: null does not mean the server will accept execution. */
 export function executeBlockReason({ approval, currentPlanHash, now }: ExecuteBlockInput): ExecuteBlockReason | null {
   if (!isApproval(approval)) return { key: "approval.invalid" };
-  const a = approval;
-  if (now >= Date.parse(a.expiresAt)) return { key: "approval.expired" };
-  if (a.planHash !== currentPlanHash) return { key: "approval.planChanged" };
+  // The schema accepts leap seconds (":60") that Date.parse rejects; fail closed rather than never expire.
+  const expiresAtMs = Date.parse(approval.expiresAt);
+  if (Number.isNaN(expiresAtMs)) return { key: "approval.invalid" };
+  if (now >= expiresAtMs) return { key: "approval.expired" };
+  if (approval.planHash !== currentPlanHash) return { key: "approval.planChanged" };
   return null;
 }
 
 export function approvalRemainingMs(approval: { expiresAt: string }, now: number): number {
-  return Math.max(0, Date.parse(approval.expiresAt) - now);
+  const remaining = Date.parse(approval.expiresAt) - now;
+  return Number.isNaN(remaining) ? 0 : Math.max(0, remaining);
 }

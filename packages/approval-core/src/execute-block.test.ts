@@ -24,6 +24,10 @@ describe("executeBlockReason", () => {
     const { expiresAt: _e, ...missing } = approval;
     expect(executeBlockReason({ approval: missing, currentPlanHash: hash, now: 0 })).toEqual({ key: "approval.invalid" });
   });
+  it("treats a schema-valid but unparseable expiresAt (leap second) as invalid", () => {
+    const leap = { ...approval, expiresAt: "2026-12-31T23:59:60Z" };
+    expect(executeBlockReason({ approval: leap, currentPlanHash: hash, now: 0 })).toEqual({ key: "approval.invalid" });
+  });
   it("expires at exactly expiresAt, before the hash check", () => {
     expect(executeBlockReason({ approval, currentPlanHash: hash, now: t })).toEqual({ key: "approval.expired" });
     expect(executeBlockReason({ approval, currentPlanHash: "other", now: t })).toEqual({ key: "approval.expired" });
@@ -39,6 +43,7 @@ describe("approvalRemainingMs", () => {
     expect(approvalRemainingMs(approval, t - 500)).toBe(500);
     expect(approvalRemainingMs(approval, t)).toBe(0);
     expect(approvalRemainingMs(approval, t + 5000)).toBe(0);
+    expect(approvalRemainingMs({ expiresAt: "2026-12-31T23:59:60Z" }, 0)).toBe(0);
   });
 });
 
