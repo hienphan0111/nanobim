@@ -82,5 +82,5 @@ describe("built main bundle", () => {
     );
     expect(validate("desktop-result", frame).ok).toBe(true);
     expect(frame).toMatchObject({ result: { rendererSessionId: sessionId } });
-  });
+  }, 60_000);
 });

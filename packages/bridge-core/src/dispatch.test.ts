@@ -58,7 +58,7 @@ const transition = (over: Record<string, unknown> = {}, body: Record<string, unk
   });
 const ok: BridgeHandler = async () => ({ ok: true, statusCode: 200, result: issue });
 
-function setup(opts: { handlers?: Partial<Record<BridgeMethod, BridgeHandler>>; policy?: CapabilityPolicy | (() => CapabilityPolicy); store?: IntentStore; max?: number; clock?: DeadlineClock } = {}) {
+function setup(opts: { handlers?: Partial<Record<BridgeMethod, BridgeHandler>>; policy?: CapabilityPolicy | (() => CapabilityPolicy); store?: IntentStore; max?: number; clock?: DeadlineClock; actorId?: string | (() => string | undefined) } = {}) {
   const store = opts.store ?? new InMemoryIntentStore();
   const inFlight = new InFlightTracker(opts.max);
   const claim = vi.spyOn(store, "claim");
@@ -67,7 +67,7 @@ function setup(opts: { handlers?: Partial<Record<BridgeMethod, BridgeHandler>>; 
     intentStore: store,
     inFlight,
     clock: opts.clock ?? { setTimeout: () => 0, clearTimeout: () => undefined },
-    actorId: "actor-1",
+    actorId: opts.actorId ?? "actor-1",
     handlers: opts.handlers ?? {},
   });
   return { dispatcher, inFlight, claim };
@@ -326,5 +326,69 @@ describe("dispatch", () => {
     } finally {
       parse.mockRestore();
     }
+  });
+
+  describe("actor resolver", () => {
+    const keyOf = (handler: ReturnType<typeof vi.fn>, call = 0) =>
+      (handler.mock.calls[call]?.[0] as { payload: { header: Record<string, string> } }).payload.header["Idempotency-Key"];
+
+    it("derives a stable key per actor and a different key for another actor", async () => {
+      const store = new InMemoryIntentStore();
+      const run = async (actor: string) => {
+        const handler = vi.fn(ok);
+        const { dispatcher } = setup({ handlers: { "shared.transitionIssue": handler }, store, actorId: () => actor });
+        await dispatcher.dispatch(transition(), ctx);
+        await dispatcher.dispatch(transition({ requestId: "00000000-0000-4000-8000-000000000103" }), ctx);
+        return handler;
+      };
+      const a = await run("A");
+      expect(a).toHaveBeenCalledTimes(2);
+      expect(keyOf(a, 0)).toBe(keyOf(a, 1));
+      const b = await run("B");
+      expect(b).toHaveBeenCalledTimes(2);
+      expect(keyOf(b)).not.toBe(keyOf(a));
+    });
+
+    it("keeps the 409 on a changed payload", async () => {
+      const handler = vi.fn(ok);
+      const { dispatcher } = setup({ handlers: { "shared.transitionIssue": handler }, actorId: () => "A" });
+      await dispatcher.dispatch(transition(), ctx);
+      const res = await dispatcher.dispatch(transition({ requestId: "00000000-0000-4000-8000-000000000104" }, { note: "changed" }), ctx);
+      expect(res).toMatchObject({ statusCode: 409 });
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects a mutation without an actor before claiming, but still serves reads", async () => {
+      const mutation = vi.fn(ok);
+      const read = vi.fn(ok);
+      const resolver = vi.fn(() => undefined);
+      const { dispatcher, claim } = setup({
+        handlers: { "shared.transitionIssue": mutation, "shared.getIssue": read },
+        actorId: resolver,
+      });
+      expect(await dispatcher.dispatch(transition(), ctx)).toMatchObject({
+        statusCode: 403,
+        error: { code: "CAPABILITY_NOT_ENABLED", retryable: false },
+      });
+      expect(mutation).not.toHaveBeenCalled();
+      expect(claim).not.toHaveBeenCalled();
+      expect(resolver).toHaveBeenCalledTimes(1);
+      expect(await dispatcher.dispatch(getIssue(), ctx)).toMatchObject({ ok: true });
+      expect(resolver).toHaveBeenCalledTimes(2);
+      expect(claim).not.toHaveBeenCalled();
+    });
+
+    it("resolves the actor once per dispatch", async () => {
+      const actors = ["A", "B"];
+      const resolver = vi.fn(() => actors.shift());
+      const handler = vi.fn(ok);
+      const { dispatcher } = setup({ handlers: { "shared.transitionIssue": handler }, actorId: resolver });
+      await dispatcher.dispatch(transition(), ctx);
+      expect(resolver).toHaveBeenCalledTimes(1);
+      const solo = vi.fn(ok);
+      const ref = setup({ handlers: { "shared.transitionIssue": solo }, actorId: "A" });
+      await ref.dispatcher.dispatch(transition(), ctx);
+      expect(keyOf(handler)).toBe(keyOf(solo));
+    });
   });
 });
