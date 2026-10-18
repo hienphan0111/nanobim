@@ -46,6 +46,13 @@ describe("evaluateEntitlement", () => {
     expect(r.state).toBe("EXPIRED");
   });
 
+  it("clock lagging checkedAt by under 5 s is tolerated", () => {
+    const r = evaluateEntitlement(policy, new Date(checked.getTime() - 500));
+    expect(r.state).toBe("ACTIVE");
+    expect(evaluateEntitlement(policy, new Date(checked.getTime() - 5000)).state).toBe("ACTIVE");
+    expect(evaluateEntitlement(policy, new Date(checked.getTime() - 5001)).state).toBe("EXPIRED");
+  });
+
   it("clock rollback before checkedAt is EXPIRED", () => {
     const r = evaluateEntitlement(policy, at(-1));
     expect(r.state).toBe("EXPIRED");

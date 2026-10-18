@@ -13,7 +13,7 @@ export interface EntitlementPolicyInput {
   modules: { moduleId: string; enabled: boolean; reasonCode?: string }[];
   /** Signed license token expiry (ISO 8601). */
   exp: string;
-  /** Last successful online check (ISO 8601). */
+  /** Local clock time at the last successful online check (ISO 8601); not the server clock. */
   checkedAt: string;
 }
 
@@ -49,6 +49,8 @@ export interface LicenseEvaluation {
 
 export const DEFAULT_GRACE_MS = 14 * 24 * 60 * 60 * 1000;
 export const DEFAULT_RECHECK_MS = 24 * 60 * 60 * 1000;
+/** Tolerated client clock lag behind `checkedAt` before treating it as rollback tampering. */
+export const CLOCK_SKEW_TOLERANCE_MS = 5000;
 
 export const MODULE_NOT_LICENSED = "MODULE_NOT_LICENSED";
 export const MODULE_DISABLED = "MODULE_DISABLED";
@@ -91,11 +93,11 @@ export function evaluateEntitlement(
     modules,
   });
 
-  // Fail closed: unparseable times or a clock earlier than checkedAt (tampering).
-  if (Number.isNaN(nowMs) || Number.isNaN(checkedMs) || Number.isNaN(expMs) || nowMs < checkedMs) {
+  // Fail closed: unparseable times or a clock more than the skew tolerance earlier than checkedAt (tampering).
+  if (Number.isNaN(nowMs) || Number.isNaN(checkedMs) || Number.isNaN(expMs) || nowMs < checkedMs - CLOCK_SKEW_TOLERANCE_MS) {
     return result("EXPIRED", true);
   }
-  const elapsed = nowMs - checkedMs;
+  const elapsed = Math.max(0, nowMs - checkedMs);
   const recheckDue = elapsed > recheckMs;
   if (policy.state === "NO_SEAT") return result("NO_SEAT", recheckDue);
   if (policy.state === "EXPIRED" || nowMs >= expMs || elapsed > graceMs) {

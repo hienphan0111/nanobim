@@ -26,7 +26,7 @@ export interface ActionDecision {
   banner?: "STALE" | "SIGN_IN_REQUIRED";
   queueToOutbox?: boolean;
   /** UNSENT only once the agent ACKed the draft; otherwise DIRTY. */
-  draftLabel?: "UNSENT" | "DIRTY";
+  draftLabel?: "UNSENT" | "DIRTY" | "LOCAL_ONLY";
   revokeDeferred?: boolean;
   backgroundRefresh?: boolean;
 }
@@ -46,7 +46,8 @@ export function evaluateAction(action: OfflineAction, state: OfflineState): Acti
       case "VIEW_CACHE":
         return { allowed: cacheReadable, banner };
       case "SAVE_DRAFT":
-        return { allowed: true, banner };
+        // LOCAL_ONLY, not UNSENT: UNSENT requires an agent ACK.
+        return { allowed: true, banner, draftLabel: "LOCAL_ONLY" };
       case "ISSUE_MUTATION":
         return { allowed: false, banner, queueToOutbox: false };
       default:

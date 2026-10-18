@@ -136,6 +136,9 @@ export function planPaste(
         errors.push({ row, col, code });
         return;
       }
+      if (validator && (validator.kind === "number" || validator.kind === "integer")) {
+        value = value.trim();
+      }
       const isText = !validator || validator.kind === "text";
       changes.push(isText && FORMULA_PREFIX.test(value) ? { row, col, value, isFormulaLike: true } : { row, col, value });
     });
