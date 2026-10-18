@@ -36,6 +36,15 @@ describe("handleDeviceStatus", () => {
     expect(await vault.get(DEVICE_ID_KEY)).toBeUndefined();
   });
 
+  it("ignores a REVOKED report without a deviceId even when no id is stored", async () => {
+    const { vault, agent } = await setup();
+    await vault.delete(DEVICE_ID_KEY);
+    const report = { status: "REVOKED" } as unknown as Parameters<typeof handleDeviceStatus>[0];
+    expect(await handleDeviceStatus(report, { vault, agent })).toBe("NONE");
+    expect(await vault.get(DEVICE_CREDENTIAL_KEY)).toBe("CRED");
+    expect(agent.stopSync).not.toHaveBeenCalled();
+  });
+
   it("ignores REVOKED and EXPIRED for another or a previous deviceId", async () => {
     const { vault, agent, deviceId } = await setup();
     await handleDeviceStatus({ deviceId: OTHER_DEVICE_ID, status: "REVOKED" }, { vault, agent });

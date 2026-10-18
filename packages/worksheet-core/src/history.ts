@@ -55,7 +55,7 @@ export class WorksheetHistory {
     if (!Number.isInteger(maxSteps) || maxSteps < 0 || maxSteps > MAX_HISTORY_STEPS) {
       throw new RangeError("INVALID_HISTORY_LIMIT");
     }
-    this.current = initial;
+    this.current = deepFreeze(initial);
   }
 
   get sheet(): Sheet {

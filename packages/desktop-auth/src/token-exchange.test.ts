@@ -130,13 +130,17 @@ describe("checkIdTokenClaims", () => {
 
   it("accepts valid claims, with aud as string or array", () => {
     expect(checkIdTokenClaims(token(claims), expected).nonce).toBe("n1");
-    expect(() => checkIdTokenClaims(token({ ...claims, aud: ["x", "client"] }), expected)).not.toThrow();
+    expect(() => checkIdTokenClaims(token({ ...claims, aud: ["x", "client"], azp: "client" }), expected)).not.toThrow();
+    expect(() => checkIdTokenClaims(token({ ...claims, azp: "client" }), expected)).not.toThrow();
   });
 
   it.each([
     ["nonce", { nonce: "other" }],
     ["aud", { aud: "other" }],
     ["aud array", { aud: ["a", "b"] }],
+    ["aud array without azp", { aud: ["client", "other"] }],
+    ["aud string with foreign azp", { aud: "client", azp: "attacker" }],
+    ["aud array with foreign azp", { aud: ["client", "other"], azp: "attacker" }],
     ["mixed aud array", { aud: ["client", 123] }],
     ["invalid sub type", { sub: 123 }],
     ["iss", { iss: "https://evil.example.com" }],

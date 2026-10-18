@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { parseTsv, planPaste, type ColumnValidator } from "./tsv-paste.js";
 
+describe("planPaste trimming", () => {
+  it("stores the trimmed value for number and integer columns", () => {
+    const plan = planPaste({ rows: 2, cols: 2 }, { row: 0, col: 0 }, [[" 1,000.5 ", " 7 "]], [{ kind: "number" }, { kind: "integer" }]);
+    expect(plan).toEqual({ ok: true, changes: [{ row: 0, col: 0, value: "1,000.5" }, { row: 0, col: 1, value: "7" }] });
+  });
+});
+
 describe("parseTsv", () => {
   it("handles CRLF/LF, trailing newline and BOM", () => {
     expect(parseTsv("﻿a\tb\r\nc\td\r\n")).toEqual([["a", "b"], ["c", "d"]]);

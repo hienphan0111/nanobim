@@ -182,6 +182,11 @@ export function checkIdTokenClaims(idToken: string, expected: IdTokenExpectation
     throw invalid();
   }
   if (typeof aud === "string" ? aud !== expected.clientId : !aud.includes(expected.clientId)) throw invalid();
+  // OIDC Core 3.1.3.7: azp is required when aud has several values, and must be our client id.
+  // Signature is still unverified (DEC2-04), so these checks are not proof of authenticity.
+  const { azp } = claims;
+  if (azp !== undefined && azp !== expected.clientId) throw invalid();
+  if (Array.isArray(aud) && azp === undefined) throw invalid();
   if (typeof nonce !== "string" || nonce !== expected.nonce) throw invalid();
   if (sub !== undefined && typeof sub !== "string") throw invalid();
   if (typeof exp !== "number" || !Number.isFinite(exp)) throw invalid();

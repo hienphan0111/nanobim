@@ -32,7 +32,7 @@ export function buildIssueQuery(
     return { ok: false, code: "VIEW_NOT_SUPPORTED" };
   }
   const query: { -readonly [K in keyof ListIssuesParams]: ListIssuesParams[K] } = {};
-  if (filters.q !== undefined) {
+  if (typeof filters.q === "string") {
     const q = filters.q.trim();
     if (q.length > MAX_SEARCH_LENGTH) return { ok: false, code: "SEARCH_TOO_LONG" };
     if (q.length > 0) query.q = q;
@@ -64,14 +64,20 @@ export function isOverdue(issue: OverdueIssue, now: Date, projectTimeZone: strin
   if (issue.status === "CLOSED" || !issue.dueDate) return false;
   const due = /^\d{4}-\d{2}-\d{2}/.exec(issue.dueDate)?.[0];
   if (!due) return false;
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: projectTimeZone,
-    calendar: "gregory",
-    numberingSystem: "latn",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: projectTimeZone,
+      calendar: "gregory",
+      numberingSystem: "latn",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+  } catch {
+    // Invalid IANA zone (RangeError): display-only, so never overdue.
+    return false;
+  }
   // Locale date order and separators can vary with the runtime's ICU data.
   const today = ["year", "month", "day"]
     .map((type) => parts.find((part) => part.type === type)?.value)

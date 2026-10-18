@@ -47,7 +47,7 @@ const defaultClock: LoopbackClock = {
 
 /**
  * One-shot OIDC redirect listener bound to 127.0.0.1 on a dynamic port.
- * Closes after the first callback, on TTL expiry, or on cancel().
+ * Closes after the first matching-state callback, on TTL expiry, or on cancel().
  */
 export async function startLoopbackCallback(
   opts: LoopbackCallbackOptions,
@@ -104,9 +104,13 @@ export async function startLoopbackCallback(
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
     let outcome: { code: string } | LoopbackCallbackError;
-    if (state !== expectedState)
-      outcome = new LoopbackCallbackError("STATE_MISMATCH");
-    else if (url.searchParams.has("error"))
+    if (state !== expectedState) {
+      // Keep listening: a stray local request must not kill the real browser callback.
+      res
+        .writeHead(400, { "content-type": "text/plain; charset=utf-8" })
+        .end(authMessages.badRequest);
+      return;
+    } else if (url.searchParams.has("error"))
       outcome = new LoopbackCallbackError("AUTH_DENIED");
     else if (!code) outcome = new LoopbackCallbackError("INVALID_CALLBACK");
     else outcome = { code };
