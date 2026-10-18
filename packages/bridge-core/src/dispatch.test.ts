@@ -8,7 +8,7 @@ import type { BridgeHandler } from "./dispatch.js";
 import type { FrameContext } from "./envelope.js";
 import { InMemoryIntentStore } from "./idempotency.js";
 import type { IntentStore } from "./idempotency.js";
-import { InFlightTracker } from "./limits.js";
+import { BRIDGE_LIMITS, InFlightTracker } from "./limits.js";
 import type { DeadlineClock } from "./limits.js";
 
 const SESSION = "00000000-0000-4000-8000-000000000101";
@@ -238,13 +238,20 @@ describe("dispatch", () => {
     expect(bad).toBeTypeOf("function");
   });
 
-  it("returns null for an unbound sender without parsing JSON", async () => {
-    const { dispatcher } = setup({ handlers: { "shared.getIssue": ok } });
+  it.each([
+    ["valid JSON", getIssue()],
+    ["oversized string", "x".repeat(BRIDGE_LIMITS.maxFrameBytes + 1)],
+    ["oversized bytes", new Uint8Array(BRIDGE_LIMITS.maxFrameBytes + 1)],
+  ])("returns null for an unbound sender with %s without parsing JSON", async (_name, raw) => {
+    const handler = vi.fn(ok);
+    const { dispatcher, claim } = setup({ handlers: { "shared.getIssue": handler } });
     const parse = vi.spyOn(JSON, "parse");
     try {
-      const res = await dispatcher.dispatch(getIssue(), { ...ctx, sender: { ...ctx.sender, frameId: 999 } });
+      const res = await dispatcher.dispatch(raw, { ...ctx, sender: { ...ctx.sender, frameId: 999 } });
       expect(res).toBeNull();
       expect(parse).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+      expect(claim).not.toHaveBeenCalled();
     } finally {
       parse.mockRestore();
     }

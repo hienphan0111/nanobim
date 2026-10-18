@@ -117,11 +117,11 @@ function hasForbiddenHeader(header: Record<string, unknown>): boolean {
  * nothing is stripped or coerced. A caller-supplied method string is never echoed.
  */
 export function validateCommandFrame(raw: string | Uint8Array, ctx: FrameContext): FrameVerdict {
+  // Check the sender before any rejection can disclose the bound session in a reply.
+  if (!isBoundSender(ctx.sender, ctx)) return { kind: "drop", reason: "sender is not the bound frame" };
+
   const size = typeof raw === "string" ? Buffer.byteLength(raw, "utf8") : raw.byteLength;
   if (size > BRIDGE_LIMITS.maxFrameBytes) return reject("IPC_LIMIT_EXCEEDED", null, INVALID_METHOD);
-
-  // An unbound sender gets no reply at all, so nothing from its frame is parsed or echoed.
-  if (!isBoundSender(ctx.sender, ctx)) return { kind: "drop", reason: "sender is not the bound frame" };
 
   const frame = parseFrame(raw);
   if (!isRecord(frame)) return { kind: "drop", reason: "frame is not a JSON object" };
