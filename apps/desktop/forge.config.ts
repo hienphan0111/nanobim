@@ -46,12 +46,18 @@ function ignoreFromApp(path: string): boolean {
 export function buildForgeConfig(env: Env): ForgeConfig {
   return {
     outDir: "out",
-    packagerConfig: { asar: true, ignore: ignoreFromApp },
+    packagerConfig: { name: "MachBIM", asar: true, ignore: ignoreFromApp },
     makers: [
       {
         name: "@electron-forge/maker-squirrel",
         platforms: ["win32"],
-        config: { ...buildSigningOptions(env) } satisfies MakerSquirrelConfig,
+        config: {
+          // The scoped npm workspace name is not a valid NuGet package ID.
+          name: "MachBIM",
+          authors: "Mach BIM",
+          description: "Mach BIM desktop application",
+          ...buildSigningOptions(env),
+        } satisfies MakerSquirrelConfig,
       },
     ],
     plugins: [new FusesPlugin(buildFuseOptions())],
