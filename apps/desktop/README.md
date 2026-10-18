@@ -39,3 +39,16 @@ still open and may change them. React is on 18.x as specified by the issue.
 ## Scripts
 
 `build`, `start`, `typecheck`, `test`. The test suite runs a real build and checks the preload and renderer bundles for `node:` specifiers.
+
+## Packaging
+
+`forge.config.ts` configures Electron Forge (DEC2-14): asar on, output in `out/`, only `dist/` and `package.json` in the app,
+a per-user Squirrel.Windows maker, and fuses derived from `REQUIRED_FUSES` in `@mach-bim/desktop-policy`.
+
+```powershell
+npm run package -w @mach-bim/desktop   # build + package
+npm run make -w @mach-bim/desktop      # build + Squirrel installer (Windows only)
+```
+
+Builds are unsigned unless both `MACH_BIM_SIGN_CERT_FILE` and `MACH_BIM_SIGN_CERT_PASSWORD` are set; setting only one
+makes the config throw. Unsigned P0/PoC builds stay within the pilot group. The auto-update feed is a separate issue.
