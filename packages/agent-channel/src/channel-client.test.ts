@@ -141,6 +141,29 @@ describe("AgentChannelClient", () => {
     },
   );
 
+  it("routes notification frames to onNotification and keeps the channel open", async () => {
+    const { stream, received, reply } = makePair();
+    const seen: unknown[] = [];
+    const client = new AgentChannelClient(stream, new FakeClock(), (n) => seen.push(n));
+    const a = client.request({}, 1000);
+    reply({ kind: "notification", type: "lane.status", payload: { lane: 1 } });
+    await tick();
+    expect(seen).toEqual([{ kind: "notification", type: "lane.status", payload: { lane: 1 } }]);
+    expect(stream.destroyed).toBe(false);
+    reply({ requestId: received[0]?.requestId });
+    expect((await a).requestId).toBe(1);
+  });
+
+  it("still closes on an unknown requestId even if kind is notification", async () => {
+    const { stream, reply } = makePair();
+    const seen: unknown[] = [];
+    const client = new AgentChannelClient(stream, new FakeClock(), (n) => seen.push(n));
+    const a = client.request({}, 1000);
+    reply({ kind: "notification", type: "x", payload: 1, requestId: 77 });
+    expect(await codeOf(a)).toBe("CHANNEL_CLOSED");
+    expect(seen).toEqual([]);
+  });
+
   it("treats a non-object reply as fatal", async () => {
     const { stream, reply } = makePair();
     const client = new AgentChannelClient(stream, new FakeClock());

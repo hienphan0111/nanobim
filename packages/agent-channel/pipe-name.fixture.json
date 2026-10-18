@@ -1,0 +1,17 @@
+{
+  "description": "sid -> expected pipe name (sha256(sid) hex, first 32 chars). Shared with the C# agent repo.",
+  "cases": [
+    {
+      "sid": "S-1-5-18",
+      "pipeName": "\\\\.\\pipe\\mach-bim-agent-593347bdfcc9bfa79cc97429b1142748"
+    },
+    {
+      "sid": "S-1-5-21-1-2-3-1001",
+      "pipeName": "\\\\.\\pipe\\mach-bim-agent-c169ebe52e9c0ba43200ce3a6af1b392"
+    },
+    {
+      "sid": "S-1-5-21-3623811015-3361044348-30300820-1013",
+      "pipeName": "\\\\.\\pipe\\mach-bim-agent-72c8a69c4fadaa23e7baa5ff00d1aa92"
+    }
+  ]
+}

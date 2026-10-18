@@ -1,15 +1,19 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type ExpectedPeer, type PeerInfo, verifyAgentPeer } from "./index.js";
+import { type ExpectedPeer, type PeerInfo, computeImageBuildHash, verifyAgentPeer } from "./index.js";
 
 const expected: ExpectedPeer = {
   sid: "S-1-5-21-1-2-3-1001",
   sessionId: 2,
   allowedImagePaths: ["c:\\program files\\mach\\agent.exe"],
-  allowedSignerThumbprints: [],
+  allowedSignerThumbprints: ["ABCDEF"],
   expectedBuildHash: "a".repeat(64),
 };
 
 const actual: PeerInfo = {
+  signerThumbprint: "abcdef",
   sid: "S-1-5-21-1-2-3-1001",
   pid: 100,
   imagePath: "C:\\Program Files\\Mach\\agent.exe",
@@ -26,6 +30,7 @@ describe("verifyAgentPeer", () => {
     ["SID_MISMATCH", { sid: "S-1-5-21-9-9-9-1001" }],
     ["SESSION_MISMATCH", { sessionId: 3 }],
     ["IMAGE_PATH_NOT_ALLOWED", { imagePath: "C:\\Temp\\agent.exe" }],
+    ["BUILD_HASH_MISMATCH", { declaredBuildHash: "b".repeat(64) }],
     ["BUILD_HASH_MISMATCH", { buildHash: "b".repeat(64) }],
   ] as const)("reports %s", (code, patch) => {
     expect(verifyAgentPeer({ ...actual, ...patch }, expected)).toEqual({ ok: false, reasons: [code] });
@@ -92,15 +97,31 @@ describe("verifyAgentPeer", () => {
     expect(result).toEqual({ ok: false, reasons: ["SESSION_ZERO", "SESSION_MISMATCH"] });
   });
 
-  it("enforces signer allowlist only when non-empty", () => {
-    const strict = { ...expected, allowedSignerThumbprints: ["ABCDEF"] };
-    expect(verifyAgentPeer(actual, strict)).toEqual({ ok: false, reasons: ["SIGNER_NOT_ALLOWED"] });
-    expect(verifyAgentPeer({ ...actual, signerThumbprint: "abcdef" }, strict)).toEqual({ ok: true });
-    expect(verifyAgentPeer({ ...actual, signerThumbprint: "000000" }, strict)).toEqual({
+  it("enforces the signer allowlist", () => {
+    expect(verifyAgentPeer({ ...actual, signerThumbprint: undefined }, expected)).toEqual({
       ok: false,
       reasons: ["SIGNER_NOT_ALLOWED"],
     });
-    expect(verifyAgentPeer({ ...actual, signerThumbprint: "000000" }, expected)).toEqual({ ok: true });
+    expect(verifyAgentPeer({ ...actual, signerThumbprint: "000000" }, expected)).toEqual({
+      ok: false,
+      reasons: ["SIGNER_NOT_ALLOWED"],
+    });
+  });
+
+  it("fails closed with PEER_CONFIG_INVALID on an empty signer allowlist", () => {
+    expect(verifyAgentPeer(actual, { ...expected, allowedSignerThumbprints: [] })).toEqual({
+      ok: false,
+      reasons: ["PEER_CONFIG_INVALID"],
+    });
+  });
+
+  it("computes the build hash from the image file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "peer-"));
+    const file = join(dir, "agent.exe");
+    writeFileSync(file, "abc");
+    expect(await computeImageBuildHash(file)).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
   });
 
   it("collects all failures", () => {

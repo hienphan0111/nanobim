@@ -28,6 +28,14 @@ export const systemClock: ChannelClock = {
   clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
 };
 
+export interface ChannelNotification {
+  kind: "notification";
+  type: string;
+  payload: unknown;
+}
+
+export type NotificationHandler = (notification: ChannelNotification) => void;
+
 export interface ChannelReply {
   requestId: number;
   reply: unknown;
@@ -56,9 +64,16 @@ export class AgentChannelClient {
   #closed = false;
   #waitingForDrain = false;
 
-  constructor(stream: Duplex, clock: ChannelClock = systemClock) {
+  readonly #onNotification: NotificationHandler | undefined;
+
+  constructor(
+    stream: Duplex,
+    clock: ChannelClock = systemClock,
+    onNotification?: NotificationHandler,
+  ) {
     this.#stream = stream;
     this.#clock = clock;
+    this.#onNotification = onNotification;
     stream.on("data", (chunk: Buffer) => this.#onData(chunk));
     stream.on("error", (err: Error) => this.#fail(err));
     stream.on("close", () => this.#fail());
@@ -166,6 +181,10 @@ export class AgentChannelClient {
   }
 
   #dispatch(message: unknown): void {
+    if (isNotification(message)) {
+      this.#onNotification?.(message);
+      return;
+    }
     const id =
       typeof message === "object" && message !== null && !Array.isArray(message)
         ? (message as { requestId?: unknown }).requestId
@@ -199,4 +218,15 @@ export class AgentChannelClient {
       entry.reject(new AgentChannelError("CHANNEL_CLOSED", "channel closed", id, cause));
     }
   }
+}
+
+function isNotification(message: unknown): message is ChannelNotification {
+  if (typeof message !== "object" || message === null || Array.isArray(message)) return false;
+  const frame = message as Record<string, unknown>;
+  return (
+    frame.kind === "notification" &&
+    !("requestId" in frame) &&
+    typeof frame.type === "string" &&
+    frame.type.length > 0
+  );
 }

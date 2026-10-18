@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   FrameDecoder,
@@ -6,6 +7,7 @@ import {
   createHello,
   encodeFrame,
   validateHello,
+  verifyHelloAck,
 } from "./index.js";
 
 const helloInput = {
@@ -103,4 +105,44 @@ describe("buildPipeName", () => {
       expect(() => buildPipeName(v)).toThrow();
     },
   );
+});
+
+describe("hello ack", () => {
+  const hello = createHello(helloInput);
+  const ack = {
+    bridgeVersion: 1,
+    nonce: hello.nonce,
+    agentBuildHash: "b".repeat(64),
+    capabilities: ["x"],
+    acceptedAt: "2026-10-18T00:00:00Z",
+  };
+
+  it("accepts an ack echoing the nonce", () => {
+    expect(verifyHelloAck(hello, ack)).toEqual({ ok: true, ack });
+  });
+
+  it("rejects a wrong nonce", () => {
+    expect(verifyHelloAck(hello, { ...ack, nonce: "0".repeat(64) })).toEqual({
+      ok: false,
+      code: "NONCE_MISMATCH",
+    });
+  });
+
+  it("rejects a wrong agent build hash and malformed acks", () => {
+    expect(verifyHelloAck(hello, { ...ack, agentBuildHash: "c".repeat(64) })).toEqual({
+      ok: false,
+      code: "AGENT_BUILD_HASH_MISMATCH",
+    });
+    expect(verifyHelloAck(hello, { nonce: hello.nonce })).toEqual({ ok: false, code: "ACK_INVALID" });
+  });
+});
+
+describe("pipe-name fixture", () => {
+  const fixture = JSON.parse(
+    readFileSync(new URL("../pipe-name.fixture.json", import.meta.url), "utf8"),
+  ) as { cases: Array<{ sid: string; pipeName: string }> };
+
+  it.each(fixture.cases)("matches $sid", ({ sid, pipeName }) => {
+    expect(buildPipeName(sid)).toBe(pipeName);
+  });
 });
