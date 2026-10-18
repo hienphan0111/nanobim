@@ -5,23 +5,20 @@
  * read the same snapshot. "Connected" is only ever set by `applyResult` after
  * a successful check; stale or foreign-scope results are dropped.
  */
+import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+
+type ContextResultDto = BridgeResult<"local.localContext">;
 
 /** Mirrors `docs/prd/contracts/schemas/common.json#/$defs/context` (no remapping). */
-export interface RevitContext {
-  readonly bindingId: string;
-  readonly sessionId: string;
-  readonly documentKey: string;
-  readonly epoch: number;
-  readonly revitBuild: string;
-}
+export type RevitContext = Readonly<ContextResultDto["contexts"][number]>;
 
 /** Subset of `context-result.json` the store consumes. */
-export interface ContextResult {
+export interface ContextResult extends Readonly<
+  Pick<ContextResultDto, "state" | "expectedAdapterBuildHash" | "adapterBuildHash">
+> {
+  /** Widened so the store can report an unsupported peer version. */
   readonly contractVersion: string;
-  readonly state: "READY" | "NO_REVIT" | "BUSY" | "UNSUPPORTED" | "RESTART_REVIT_REQUIRED";
   readonly contexts: readonly RevitContext[];
-  readonly expectedAdapterBuildHash: string;
-  readonly adapterBuildHash: string | null;
 }
 
 export type DisconnectReason =
@@ -101,10 +98,13 @@ export function createConnectionStore(options: { now: () => number }): Connectio
 
   return {
     beginCheck(next) {
-      if (!sameScope(scope, next)) adopt(next);
+      const previous = sameScope(scope, next) ? snapshot : INITIAL;
+      adopt(next);
       latestToken += 1;
-      publish({ ...snapshot, status: "CHECKING", reason: null });
-      return latestToken;
+      // Subscribers may start another check or change scope while publishing.
+      const token = latestToken;
+      publish({ ...previous, status: "CHECKING", reason: null });
+      return token;
     },
 
     applyResult(token, result) {

@@ -86,6 +86,44 @@ describe("connection store", () => {
     expect(store.getSnapshot().status).toBe("CONNECTED");
   });
 
+  it.each([{ userId: "u2", projectId: "p1" }, { userId: "u1", projectId: "p2" }])(
+    "clears the previous scope when beginCheck switches to %j",
+    (next) => {
+      const store = make();
+      const old = store.beginCheck(scope);
+      store.applyResult(old, result());
+      const listener = vi.fn();
+      store.subscribe(listener);
+      const latest = store.beginCheck(next);
+      const checking = store.getSnapshot();
+      expect(checking).toEqual({
+        status: "CHECKING",
+        reason: null,
+        lastCheckedAt: null,
+        contexts: [],
+      });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(store.applyResult(old, result())).toBe(false);
+      expect(store.getSnapshot()).toBe(checking);
+      expect(store.applyResult(latest, result())).toBe(true);
+    },
+  );
+
+  it("returns its own token when a subscriber starts another check", () => {
+    const store = make();
+    let nestedToken = 0;
+    const unsubscribe = store.subscribe(() => {
+      unsubscribe();
+      nestedToken = store.beginCheck({ userId: "u2", projectId: "p2" });
+    });
+    const firstToken = store.beginCheck(scope);
+    expect(firstToken).toBeLessThan(nestedToken);
+    const checking = store.getSnapshot();
+    expect(store.applyResult(firstToken, result())).toBe(false);
+    expect(store.getSnapshot()).toBe(checking);
+    expect(store.applyResult(nestedToken, result())).toBe(true);
+  });
+
   it("clear resets everything and drops pending results", () => {
     const store = make();
     store.applyResult(store.beginCheck(scope), result());
