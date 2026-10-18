@@ -10,11 +10,11 @@
 | DEC2-01 | Revit exact major/build, OS, cloud/central/standalone | REV+PO / P0 PoC, xác nhận lane trước P1 | P0 PoC chỉ chạy lane tham chiếu Revit 2025/.NET8; lane thật của người dùng phải được REV+PO xác nhận bằng văn bản trước gate P1. Adapter lane khác chỉ tạo sau xác nhận; P1 BLOCKED cho tới khi PoC lặp lại trên lane thật nếu khác 2025 |
 | DEC2-02 | CLOSED: desktop stack và web sequencing | Người dùng / 15-10-2026 | Electron+React/TS; Python/FastAPI; C# agent/add-in; Next.js deferred W1 |
 | DEC2-03 | Stable identity resolver/Save As và receipt storage | REV / P0 PoC, P5 write gate | Không ghi GUID tự động; fail-closed nếu identity chưa rõ |
-| DEC2-04 | Identity provider, tenant provisioning, data residency | PO+BE / P2 | OIDC; shared service một region đã chọn |
+| DEC2-04 | CLOSED: identity provider, tenant provisioning | Người dùng / 18-10-2026 | Keycloak tự host cạnh backend; mỗi tenant một realm; desktop là public client OIDC Code+PKCE, redirect loopback 127.0.0.1 port động. Data residency theo nơi host (DEC2-16) |
 | DEC2-05 | Ai được tạo/giao/verify issue, dual control design | PO+SME / P2 | Reviewer tạo/giao, assignee xử lý, reviewer khác assignee đóng |
 | DEC2-06 | File quotas/retention/rights/parser licenses | PO+OPS / P2/P4/P6 | Giới hạn đề xuất chương04; chưa hợp thức hóa mọi nguồn |
-| DEC2-07 | Một method đầu tiên và tiêu chuẩn/basis áp dụng | SME+PO / P5 | Chọn từ12 tabs, không coi công thức prototype là approved |
-| DEC2-08 | AI provider/models/egress/cost caps | PO+AI / P4 | Tắt egress tới provider chưa allowlist |
+| DEC2-07 | CLOSED: method đầu tiên | Người dùng / 18-10-2026 | HVAC — Tải lạnh là vertical slice P5; basis/tiêu chuẩn và fixture do SME duyệt trước approved; 11 tab còn lại giữ draft/demo badge hoặc unavailable |
+| DEC2-08 | CLOSED: AI provider/models/egress/cost caps | Người dùng / 18-10-2026 | Provider cấu hình được theo tenant: Anthropic, OpenAI hoặc endpoint tương thích OpenAI (base URL + API key); chi tiết mục Chốt 18/10/2026 |
 | DEC2-09 | Workload/performance budgets, transform tolerance | QA+SME+REV / trước capability gate | Benchmark fixtures trước công bố SLA |
 | DEC2-10 | Production SLO/RPO/RTO/deployment ownership | OPS+PO / mỗi release | RPO24h/RTO4h pilot để ước lượng, chưa cam kết |
 | DEC2-11 | Roadmap optional E1 và đội/ngân sách | PO / sau P3 hoặc theo nhu cầu | Disabled; không chặn release cộng tác |
@@ -42,7 +42,7 @@ Gói này là rewrite đầy đủ; không cung cấp patch tự động vào co
 Review v2.0 được giữ nguyên trong `review/yeu_cau_chinh_sua_mach_bim_spec_v2_0.md`; xem `review/resolution.md` và checklist tự kiểm. IDs bị thay bằng subtasks được map tại `planning/task-migration.csv`; không đổi nghĩa requirement cũ.
 
 ## Decision delta v2.2
-- DEC2-14 OPEN, TL+OPS/P0: exact Electron/Chromium/Node/React/Python/.NET pins, Forge maker, signing cert owner/feed và release channels; lựa chọn Electron đã ACCEPTED, không cần xin chọn framework lại.
+- DEC2-14 CLOSED (người dùng, 18/10/2026): giữ pin exact hiện tại của `apps/desktop` (Electron 44.9.0, React/Vite theo package.json; đổi pin phải qua PR có test); Electron Forge với maker Squirrel.Windows (cài per-user), auto-update qua feed HTTPS (GitHub Releases hoặc feed nội bộ), fuses bật lúc build. Code signing là bước tùy chọn của pipeline, bật khi có cert; bản P0/PoC chưa ký và không phát hành ra ngoài nhóm pilot. Signing cert owner do PO chỉ định khi mua cert.
 - DEC2-15 OPEN, FE+QA/P0: PDF/worksheet fixtures, hardware profile và budget RAM/CPU/latency. PoC không đạt phải chỉnh implementation/budget có evidence, không bỏ source/revision invariants.
 - DEC2-16 OPEN, BE+OPS/P1–P2: hosting on-prem/cloud, object store, PostgreSQL, OIDC audience và job retention/lease defaults.
 - DEC2-17 DEFERRED, PO+FE+BE/W1: Next.js deployment/auth strategy và device relay contracts; không chặn desktop release.
@@ -52,3 +52,10 @@ Review v2.0 được giữ nguyên trong `review/yeu_cau_chinh_sua_mach_bim_spec
 - Idempotency-Key một nguồn: renderer gửi `intentId`, main dẫn xuất và điền key (chương22); không có đường thứ hai.
 
 Migration v2.1→v2.2 là cập nhật thiết kế, chưa chuyển code production. Giữ 99 requirement IDs, 75 legacy mapping, receipt/geometry/worksharing limits. Thay ADR2-02/12; các mục v2.1 về WPF/WebView2 hoặc Python optional được supersede. 11 requirements bổ sung có IDs mới. Không đổi REST /v2, MCP pin hoặc Revit wire2.1 chỉ vì tên tài liệu2.2.
+
+## Chốt 18/10/2026
+
+- **DEC2-08 — AI provider.** Admin chọn provider theo tenant trong Settings: `anthropic`, `openai` hoặc `openai_compatible` (base URL + API key, ví dụ gateway nội bộ). Model ID chính xác và budget (tokens/cost/tool calls theo project/tháng) là cấu hình tenant. Provider gateway ở backend giữ API key dưới dạng `credentialRefs` (`settings.json`); key không bao giờ nằm trong `values`, renderer, log hay export, và desktop không gọi provider trực tiếp. Egress chỉ tới đúng endpoint đã cấu hình (allowlist); mặc định không gửi tài liệu project khi tenant chưa bật. `testConnection` kind `PROVIDER` chỉ dùng synthetic prompt. Cách nhập/xoay API key qua API (operation lưu credential) chưa có trong contracts: BE khóa schema trước khi UI nhập key; tới lúc đó key được đặt qua cấu hình backend.
+- **DEC2-04 — Keycloak.** Realm theo tenant, client public cho desktop (PKCE S256, không client secret), access token ngắn hạn, refresh token xoay vòng; audience/issuer cấu hình trong `desktop-config.json`. HTTPS bắt buộc cho issuer/endpoint.
+- **DEC2-07 — HVAC Tải lạnh.** Engine ở backend Python; desktop chỉ worksheet, hiển thị run và báo cáo. Method chỉ `approved` khi SME duyệt basis, đơn vị và fixture suite.
+- **DEC2-14 — Forge + Squirrel.** Như mục DEC2-14 ở trên.
