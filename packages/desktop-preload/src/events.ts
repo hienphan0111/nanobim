@@ -1,7 +1,6 @@
 import { preloadMessages } from "./messages.js";
 import { BRIDGE_VERSION, EventSequencer } from "@mach-bim/bridge-core/browser";
 import type { DesktopEvent, EventEnvelope } from "@mach-bim/bridge-core/browser";
-import type { BridgeCommandPayload } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeApi } from "./bridge-api.js";
 import { validate } from "@mach-bim/contracts/browser";
 

@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { BRIDGE_REGISTRY } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import { ResponseGate } from "@mach-bim/bridge-core/browser";
+import type { BridgeCommand } from "@mach-bim/bridge-core/browser";
 import { BRIDGE_CHANNEL, createBridgeApi } from "./index.js";
 import type { BridgeApi } from "./index.js";
 
@@ -34,9 +35,14 @@ function listIssuesFrame(over: Record<string, unknown> = {}) {
   };
 }
 
+function errorFrame(error: unknown) {
+  const { result: _result, ...envelope } = listIssuesFrame();
+  return { ...envelope, ok: false, statusCode: 403, error };
+}
+
 /** Answers every call with a valid `shared.listIssues` frame correlated to the envelope. */
 function echoListIssues(_channel: string, envelope: unknown) {
-  const { requestId } = envelope as { requestId: string };
+  const { requestId } = envelope as Pick<BridgeCommand, "requestId">;
   return Promise.resolve(listIssuesFrame({ requestId }));
 }
 
@@ -197,10 +203,10 @@ describe("createBridgeApi", () => {
       ["success without result", (() => { const f = listIssuesFrame(); delete (f as Record<string, unknown>)["result"]; return f; })()],
       ["wrong shape result", listIssuesFrame({ result: { items: "x" } })],
       ["extra property", listIssuesFrame({ extra: 1 })],
-      ["error without correlationId", listIssuesFrame({ ok: false, statusCode: 403, result: undefined, error: { code: "X", message: "m", retryable: false } })],
-      ["error with empty body", listIssuesFrame({ ok: false, statusCode: 403, result: undefined, error: {} })],
+      ["error without correlationId", errorFrame({ code: "X", message: "m", retryable: false })],
+      ["error with empty body", errorFrame({})],
       ["other requestId", listIssuesFrame({ requestId: OTHER_SESSION })],
-      ["other method", listIssuesFrame({ method: "shared.getIssue" })],
+      ["other method", listIssuesFrame({ method: "shared.getEvents", result: { subscriptionId: REQUEST, cursor: null } })],
     ])("rejects malformed frame: %s", async (_name, frame) => {
       await expect(call(async () => frame)).rejects.toMatchObject({ code: "INVALID_RESULT_FRAME" });
     });
@@ -208,17 +214,17 @@ describe("createBridgeApi", () => {
     it("removes the pending entry on every settlement path, leaving concurrent requests alone", async () => {
       const gate = new ResponseGate(SESSION);
       const OTHER_REQUEST = "44444444-4444-4444-8444-444444444444";
-      const ids = [REQUEST, REQUEST, REQUEST, REQUEST, OTHER_REQUEST];
+      const ids = [OTHER_REQUEST, REQUEST, REQUEST, REQUEST, REQUEST];
       let n = 0;
       let m = 0;
       let release!: (v: unknown) => void;
       const hang = new Promise<unknown>((resolve) => (release = resolve));
       const outcomes: Array<() => Promise<unknown>> = [
+        () => hang,
         () => Promise.reject(new Error("transport")),
         async () => ({ junk: true }),
         async () => listIssuesFrame({ rendererSessionId: OTHER_SESSION }),
         async () => listIssuesFrame(),
-        () => hang,
       ];
       const api = createBridgeApi(
         { invoke: () => outcomes[m++]!() },
@@ -226,35 +232,51 @@ describe("createBridgeApi", () => {
         gate,
       );
       const run = () => api.shared.listIssues({ path: { projectId: "p1" } });
+      const inFlight = run();
+      expect(gate.has(OTHER_REQUEST)).toBe(true);
       await expect(run()).rejects.toThrow("transport");
       expect(gate.has(REQUEST)).toBe(false);
+      expect(gate.has(OTHER_REQUEST)).toBe(true);
       await expect(run()).rejects.toMatchObject({ code: "INVALID_RESULT_FRAME" });
       expect(gate.has(REQUEST)).toBe(false);
+      expect(gate.has(OTHER_REQUEST)).toBe(true);
       await expect(run()).rejects.toMatchObject({ code: "SESSION_MISMATCH" });
       expect(gate.has(REQUEST)).toBe(false);
+      expect(gate.has(OTHER_REQUEST)).toBe(true);
       await run();
       expect(gate.has(REQUEST)).toBe(false);
-      const inFlight = run();
       expect(gate.has(OTHER_REQUEST)).toBe(true);
       release(listIssuesFrame({ requestId: OTHER_REQUEST }));
       await inFlight;
       expect(gate.has(OTHER_REQUEST)).toBe(false);
     });
 
-    it("rejects and clears the entry on timeout", async () => {
+    it("clears a timed-out request and ignores its late result without clearing a concurrent request", async () => {
       vi.useFakeTimers();
       try {
         const gate = new ResponseGate(SESSION);
+        const otherRequest = "44444444-4444-4444-8444-444444444444";
+        const ids = [REQUEST, otherRequest];
+        const releases: Array<(frame: unknown) => void> = [];
+        let nextId = 0;
         const api = createBridgeApi(
-          { invoke: () => new Promise(() => undefined) },
-          { rendererSessionId: SESSION, randomUUID: () => REQUEST },
+          { invoke: () => new Promise((resolve) => { releases.push(resolve); }) },
+          { rendererSessionId: SESSION, randomUUID: () => ids[nextId++]! },
           gate,
         );
         const result = api.shared.listIssues({ path: { projectId: "p1" } }, { timeoutMs: 100 });
+        const other = api.shared.listIssues({ path: { projectId: "p1" } });
         const assertion = expect(result).rejects.toMatchObject({ code: "REQUEST_TIMEOUT" });
-        await vi.advanceTimersByTimeAsync(100_000);
+        await vi.advanceTimersByTimeAsync(5100);
         await assertion;
         expect(gate.has(REQUEST)).toBe(false);
+        expect(gate.has(otherRequest)).toBe(true);
+        releases[0]!(listIssuesFrame({ requestId: otherRequest }));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(gate.has(otherRequest)).toBe(true);
+        releases[1]!(listIssuesFrame({ requestId: otherRequest }));
+        await other;
+        expect(gate.has(otherRequest)).toBe(false);
       } finally {
         vi.useRealTimers();
       }

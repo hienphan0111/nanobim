@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { isBuiltin } from "node:module";
 import { build } from "vite";
 import { describe, expect, it } from "vitest";
 
@@ -7,6 +8,16 @@ describe("preload bundle graph", () => {
     const result = await build({
       configFile: false,
       logLevel: "silent",
+      plugins: [{
+        name: "reject-node-imports",
+        enforce: "pre",
+        resolveId(source) {
+          if (source.startsWith("node:") || isBuiltin(source)) {
+            throw new Error(`Node import in preload graph: ${source}`);
+          }
+          return null;
+        },
+      }],
       build: {
         write: false,
         target: "es2022",
