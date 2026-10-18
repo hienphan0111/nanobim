@@ -2,7 +2,15 @@
 
 Implement issue #{{TASK_ID}}: {{ISSUE_TITLE}}
 
-Read the full issue: `gh issue view {{TASK_ID}}` prints the body, `gh issue view {{TASK_ID}} --comments` the comments (outside a terminal it omits the body). If it references a PRD file or other issues, read those for context, but implement **only** this issue.
+The full issue, body and every comment (comments may add decisions that change the scope, and later comments win):
+
+<issue>
+
+!`gh issue view {{TASK_ID}} --json body,comments --jq '.body, (.comments[] | "\n--- comment (\(.createdAt)) ---\n\(.body)")'`
+
+</issue>
+
+If it references a PRD file or other issues, read those for context, but implement **only** this issue.
 
 You are on branch `{{BRANCH}}`; it branches from `{{BASE_BRANCH}}`. Commit your work here.
 
@@ -16,7 +24,7 @@ You are on branch `{{BRANCH}}`; it branches from `{{BASE_BRANCH}}`. Commit your 
 
 !`git log {{BASE_BRANCH}}..{{BRANCH}} --oneline 2>/dev/null || true`
 
-If the list above is not empty, a previous attempt was interrupted. Review it, keep what is right, and continue instead of starting over.
+If the list above is not empty, a previous attempt exists: it was interrupted, or it was **rejected by review**. Passing tests do not prove it is done. Check the existing commits against every acceptance criterion and every "Decisions" section in the issue and its comments, one by one; implement whatever is missing (with its tests), keep what is right, and continue instead of starting over. Signal completion only after that check, never with zero new commits when a Decisions section asks for changes.
 
 # WORKFLOW
 
