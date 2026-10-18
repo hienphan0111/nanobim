@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { CONTRACTS_DIR, validate } from "@mach-bim/contracts";
 import { verifyDownloadedBytes } from "./verify-download.js";
@@ -8,7 +7,8 @@ const grant = JSON.parse(readFileSync(`${CONTRACTS_DIR}/examples/download-grant.
   sha256: string;
 };
 const bytes = new TextEncoder().encode("hello world");
-const sha = createHash("sha256").update(bytes).digest("hex");
+// Published SHA-256 of "hello world": an independent oracle, not computed by the code under test.
+const sha = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
 
 async function* chunks(b: Uint8Array) {
   yield b.slice(0, 4);

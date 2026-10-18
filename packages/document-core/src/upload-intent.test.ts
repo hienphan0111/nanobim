@@ -22,7 +22,9 @@ describe("checkUploadIntent", () => {
   });
   it("returns schema errors before policy checks", () => {
     const errs = checkUploadIntent({ ...example, sizeBytes: 1000, mimeType: 5 }, policy);
-    expect(errs.map((e) => e.code)).not.toContain("maxBytes");
+    const errCodes = errs.map((e) => e.code);
+    expect(errCodes).not.toContain("maxBytes");
+    expect(errCodes).not.toContain("allowedMimeTypes");
     expect(errs.length).toBeGreaterThan(0);
   });
 });
