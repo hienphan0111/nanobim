@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -45,7 +46,9 @@ describe("built main bundle", () => {
         whenReady: () => Promise.resolve(),
         on: () => undefined,
         quit: () => undefined,
+        getPath: () => path.join(os.tmpdir(), "mach-bim-build-test-missing"),
       },
+      safeStorage: { isEncryptionAvailable: () => false, encryptString: () => Buffer.alloc(0), decryptString: () => "" },
       protocol: { registerSchemesAsPrivileged: () => undefined, handle: () => undefined },
       net: { fetch: () => undefined },
       session: { defaultSession: { webRequest: { onHeadersReceived: () => undefined } } },

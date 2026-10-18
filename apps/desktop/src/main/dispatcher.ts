@@ -3,12 +3,17 @@ import {
   InMemoryIntentStore,
   RELEASE_PHASES,
   buildBootstrap,
+  BridgeHandlerError,
   createDispatcher,
   systemClock,
 } from "@mach-bim/bridge-core";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeHandler, CapabilityPolicy, Dispatcher, ReleasePhase } from "@mach-bim/bridge-core";
+import type { AuthSession } from "@mach-bim/desktop-auth";
 import type { BrowserWindow } from "electron";
+import { createBackendForwarder } from "./backend-forwarder.js";
+import type { BackendFetch } from "./backend-forwarder.js";
+import type { AuthController } from "./auth.js";
 import { createAssetsPickHandler } from "./assets-handler.js";
 import type { AssetsPickOptions } from "./assets-handler.js";
 import { createOpenExternalHandler } from "./links-handler.js";
@@ -26,6 +31,29 @@ export function signedOutPolicy(enabledPhases: ReadonlySet<ReleasePhase> = new S
 }
 
 const IMPLEMENTED_METHODS: readonly BridgeMethod[] = ["desktop.bootstrap", "links.openExternal", "assets.pick"];
+const AUTH_METHODS: readonly BridgeMethod[] = ["auth.signIn", "auth.signOut"];
+/** Backend operations forwarded once signed in (all SCHEMA_BASELINE). */
+export const FORWARDED_METHODS = [
+  "shared.listProjects",
+  "shared.listIssues",
+  "shared.getIssue",
+  "shared.getJob",
+  "shared.getNotifications",
+] as const satisfies readonly BridgeMethod[];
+
+const AUTH_STATUS: Record<string, number> = {
+  CAPABILITY_NOT_ENABLED: 403,
+  STATE_MISMATCH: 400,
+  INVALID_CALLBACK: 400,
+  AUTH_DENIED: 403,
+  AUTH_TIMEOUT: 408,
+  AUTH_CANCELLED: 409,
+  TOKEN_ENDPOINT_ERROR: 502,
+  INVALID_TOKEN_RESPONSE: 502,
+  ID_TOKEN_CLAIM_INVALID: 401,
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SIGNED_OUT_ACTOR = "signed-out";
 
@@ -34,22 +62,63 @@ export interface AppDispatcherDeps {
   allowedHosts?: readonly string[];
   /** Without it `assets.pick` has no handler and answers CAPABILITY_NOT_ENABLED. */
   assets?: AssetsPickOptions<BrowserWindow>;
+  /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
+  auth?: { controller: AuthController; session: AuthSession };
+  /** With `auth`, forwards the `shared.*` methods once signed in. */
+  backend?: { baseUrl: string; fetch: BackendFetch; allowInsecureLoopback?: boolean };
 }
 
 const unavailableOpenExternal: OpenExternalOptions["openExternal"] = () => Promise.reject(new Error("openExternal unavailable"));
 
 export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, deps: AppDispatcherDeps = {}): Dispatcher {
-  const policy = signedOutPolicy(enabledPhases);
+  const { auth, backend } = deps;
+  const forwarding = auth !== undefined && backend !== undefined;
+  const policy = (): CapabilityPolicy => {
+    const authState = auth?.controller.authState() ?? "SIGNED_OUT";
+    const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
+    if (forwarding && authState === "SIGNED_IN") methods.push(...FORWARDED_METHODS);
+    return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
+  };
+  const bootstrapOf = (rendererSessionId: string) => {
+    // The contract types userId as a UUID; an IdP subject of another shape is not exposed.
+    const subject = auth?.session.principalSummary().userId;
+    return buildBootstrap({
+      rendererSessionId,
+      policy: policy(),
+      userId: subject !== undefined && UUID.test(subject) ? subject : null,
+      agentState: "OFFLINE",
+    });
+  };
   const bootstrap: BridgeHandler = async (command) => ({
     ok: true,
     statusCode: 200,
-    result: buildBootstrap({
-      rendererSessionId: command.rendererSessionId,
-      policy,
-      userId: null,
-      agentState: "OFFLINE",
-    }),
+    result: bootstrapOf(command.rendererSessionId),
   });
+  const signIn: BridgeHandler = async (command) => {
+    if (!auth) throw new BridgeHandlerError(403, { code: "CAPABILITY_NOT_ENABLED", message: "Method is not enabled" });
+    const outcome = await auth.controller.signIn();
+    if (!outcome.ok) {
+      throw new BridgeHandlerError(AUTH_STATUS[outcome.code] ?? 500, {
+        code: outcome.code,
+        message: outcome.message,
+        retryable: outcome.code === "AUTH_TIMEOUT" || outcome.code === "TOKEN_ENDPOINT_ERROR",
+      });
+    }
+    return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
+  };
+  const signOut: BridgeHandler = async (command) => {
+    await auth?.controller.signOut();
+    return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
+  };
+  const forwarder =
+    forwarding
+      ? createBackendForwarder({
+          baseUrl: backend.baseUrl,
+          getAccessToken: () => auth.session.getAccessToken(),
+          fetch: backend.fetch,
+          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+        })
+      : undefined;
   return createDispatcher({
     policy,
     intentStore: new InMemoryIntentStore(),
@@ -58,6 +127,8 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     actorId: SIGNED_OUT_ACTOR,
     handlers: {
       "desktop.bootstrap": bootstrap,
+      ...(auth ? { "auth.signIn": signIn, "auth.signOut": signOut } : {}),
+      ...(forwarder ? Object.fromEntries(FORWARDED_METHODS.map((m) => [m, forwarder])) : {}),
       "links.openExternal": createOpenExternalHandler({
         openExternal: deps.openExternal ?? unavailableOpenExternal,
         allowedHosts: deps.allowedHosts,
