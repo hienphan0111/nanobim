@@ -2,12 +2,13 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { lstat } from "node:fs/promises";
 import { app, dialog, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
-import type { BrowserWindow } from "electron";
+import { BrowserWindow } from "electron";
 import { FileHandleRegistry, FileIntentStore } from "@mach-bim/bridge-core";
 import { AuthSession } from "@mach-bim/desktop-auth";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
 import { APP_SCHEME, resolveAppFile } from "./app-protocol.js";
+import { createCloseLifecycle } from "./close-lifecycle.js";
 import { createBridgeHandler } from "./bridge-handler.js";
 import { createAuthController } from "./auth.js";
 import { createSafeStorageVault } from "./credential-vault.js";
@@ -32,6 +33,11 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let mainWindow: BrowserWindow | undefined;
+  const closeLifecycle = createCloseLifecycle({
+    dialog: { showMessageBoxSync: (win, opts) => dialog.showMessageBoxSync(win as BrowserWindow, opts) },
+    openWindowCount: () => BrowserWindow.getAllWindows().length,
+  });
+  app.on("before-quit", () => closeLifecycle.markQuitting());
   void app.whenReady().then(async () => {
     protocol.handle(APP_SCHEME, (request) => {
       const file = resolveAppFile(rendererRoot, request.url);
@@ -106,10 +112,13 @@ if (!app.requestSingleInstanceLock()) {
       registry: issuer.registry,
       reserveSessionId: issuer.reserve,
     });
+    closeLifecycle.attach(mainWindow.webContents, mainWindow);
   });
   app.on("second-instance", () => {
     if (mainWindow?.isMinimized()) mainWindow.restore();
     mainWindow?.focus();
   });
-  app.on("window-all-closed", () => app.quit());
+  app.on("window-all-closed", () => {
+    if (closeLifecycle.shouldQuitWhenAllClosed()) app.quit();
+  });
 }
