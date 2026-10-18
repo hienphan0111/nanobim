@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { BRIDGE_VERSION, FileIntentStore, createDispatcher, InFlightTracker, systemClock } from "@mach-bim/bridge-core";
+import * as bridgeCore from "@mach-bim/bridge-core";
+import { BRIDGE_VERSION, FileIntentStore, IntentStoreCorruptError, IntentStoreLockedError, createDispatcher, InFlightTracker, systemClock } from "@mach-bim/bridge-core";
 import type { FrameContext, ReleasePhase } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import { AuthSession, InMemoryCredentialVault, LoopbackCallbackError, refreshTokenKey, startLoopbackCallback } from "@mach-bim/desktop-auth";
@@ -248,25 +249,64 @@ describe("app dispatcher auth flow", () => {
 });
 
 describe("intent store wiring", () => {
-  it("keeps bootstrap working and fails mutations closed when the store cannot open", async () => {
+  it("resolves the current IdP subject only while signed in", async () => {
+    // Capture the composition boundary without enabling any forwarded mutation.
+    const create = vi.spyOn(bridgeCore, "createDispatcher");
+    try {
+      const t = setup();
+      const options = create.mock.calls.at(-1)?.[0];
+      const actor = options?.actorId;
+      if (typeof actor !== "function") throw new Error("Expected an actor resolver");
+      expect(actor()).toBeUndefined();
+      for (const userId of ["idp|actor-A", "idp|actor-B"]) {
+        await t.session.signIn({ accessToken: "synthetic-token", userId, expiresAt: NOW + 1000, capabilities: [] });
+        expect(actor()).toBe(userId);
+      }
+      t.advanceTime(1000);
+      expect(t.session.principalSummary().userId).toBe("idp|actor-B");
+      expect(actor()).toBeUndefined();
+      await t.session.clear();
+      expect(actor()).toBeUndefined();
+    } finally {
+      create.mockRestore();
+    }
+  });
+
+  it("never logs arbitrary error properties when opening the store fails", () => {
     const log = vi.fn();
-    const dispatcher = createAppDispatcher(undefined, {
-      createIntentStore: () => {
-        throw new Error("/secret/path contents");
-      },
-      log,
-    });
+    const error = new Error("/secret/path contents");
+    error.name = "secret file contents";
+    openIntentStore(() => { throw error; }, log);
+    expect(log).toHaveBeenCalledExactlyOnceWith("Intent store unavailable; mutations are disabled");
+  });
+
+  it.each([
+    new IntentStoreLockedError("/secret/path"),
+    new IntentStoreCorruptError("/secret/path", "secret contents"),
+  ])("keeps bootstrap working and fails mutations closed on $name", async (error) => {
+    const log = vi.fn();
+    const create = vi.spyOn(bridgeCore, "createDispatcher");
+    const { dispatcher, options } = (() => {
+      try {
+        const dispatcher = createAppDispatcher(undefined, {
+          createIntentStore: () => { throw error; },
+          log,
+        });
+        const options = create.mock.calls.at(-1)?.[0];
+        if (!options) throw new Error("Expected dispatcher options");
+        return { dispatcher, options };
+      } finally {
+        create.mockRestore();
+      }
+    })();
     expect(await dispatcher.dispatch(frame("desktop.bootstrap"), ctx)).toMatchObject({ ok: true });
     expect(log).toHaveBeenCalledTimes(1);
     expect(log.mock.calls[0]?.[0]).not.toContain("secret");
 
-    const store = openIntentStore(() => {
-      throw new Error("locked");
-    });
     const handler = vi.fn();
     const failing = createDispatcher({
-      policy: { enabledPhases: new Set(["P0", "P1", "P2", "P3"] as ReleasePhase[]), authState: "SIGNED_IN", userCapabilities: new Set() },
-      intentStore: store,
+      policy: { enabledPhases: new Set(["P1", "P2", "P3"]), authState: "SIGNED_IN", userCapabilities: new Set() },
+      intentStore: options.intentStore,
       inFlight: new InFlightTracker(),
       clock: systemClock,
       actorId: () => "A",

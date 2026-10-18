@@ -53,7 +53,7 @@ export interface DispatcherOptions {
   intentStore: IntentStore;
   inFlight: InFlightTracker;
   clock: DeadlineClock;
-  /** A function is evaluated once per mutation dispatch; `undefined` rejects the mutation. */
+  /** A function is evaluated once per dispatch; `undefined` rejects mutations. */
   actorId: string | (() => string | undefined);
   namespace?: string;
   handlers: Partial<Record<BridgeMethod, BridgeHandler>>;
@@ -128,7 +128,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
     }
 
     // Resolved once, so a sign-out mid-request cannot change the key derived for it.
-    const actorId = isMutation ? (typeof actorOption === "function" ? actorOption() : actorOption) : undefined;
+    const actorId = typeof actorOption === "function" ? actorOption() : actorOption;
     if (isMutation && actorId === undefined) return fail(403, "CAPABILITY_NOT_ENABLED", "Method is not enabled");
 
     // Take the slot before any store write so overflow leaves no trace.

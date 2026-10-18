@@ -345,7 +345,7 @@ describe("dispatch", () => {
       expect(a).toHaveBeenCalledTimes(2);
       expect(keyOf(a, 0)).toBe(keyOf(a, 1));
       const b = await run("B");
-      expect(b).toHaveBeenCalledTimes(1 + 1);
+      expect(b).toHaveBeenCalledTimes(2);
       expect(keyOf(b)).not.toBe(keyOf(a));
     });
 
@@ -361,9 +361,10 @@ describe("dispatch", () => {
     it("rejects a mutation without an actor before claiming, but still serves reads", async () => {
       const mutation = vi.fn(ok);
       const read = vi.fn(ok);
+      const resolver = vi.fn(() => undefined);
       const { dispatcher, claim } = setup({
         handlers: { "shared.transitionIssue": mutation, "shared.getIssue": read },
-        actorId: () => undefined,
+        actorId: resolver,
       });
       expect(await dispatcher.dispatch(transition(), ctx)).toMatchObject({
         statusCode: 403,
@@ -371,7 +372,10 @@ describe("dispatch", () => {
       });
       expect(mutation).not.toHaveBeenCalled();
       expect(claim).not.toHaveBeenCalled();
+      expect(resolver).toHaveBeenCalledTimes(1);
       expect(await dispatcher.dispatch(getIssue(), ctx)).toMatchObject({ ok: true });
+      expect(resolver).toHaveBeenCalledTimes(2);
+      expect(claim).not.toHaveBeenCalled();
     });
 
     it("resolves the actor once per dispatch", async () => {

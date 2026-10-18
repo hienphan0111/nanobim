@@ -62,11 +62,11 @@ export interface AppDispatcherDeps {
   assets?: AssetsPickOptions<BrowserWindow>;
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
   auth?: { controller: AuthController; session: AuthSession };
-  /** With `auth`, forwards the `shared.*` methods once signed in. */
   /** Persistent intent table; defaults to memory. A throwing factory makes mutations fail closed. */
   createIntentStore?: () => IntentStore;
   /** Receives a sanitized line when the intent store cannot be opened. */
   log?: (line: string) => void;
+  /** With `auth`, forwards the `shared.*` methods once signed in. */
   backend?: { baseUrl: string; fetch: BackendFetch; allowInsecureLoopback?: boolean };
 }
 
@@ -80,9 +80,9 @@ export function openIntentStore(create: (() => IntentStore) | undefined, log: (l
   if (!create) return new InMemoryIntentStore();
   try {
     return create();
-  } catch (err) {
-    // Only the error name is logged: never file contents or paths.
-    log(`Intent store unavailable (${err instanceof Error ? err.name : "unknown"}); mutations are disabled`);
+  } catch {
+    // Error properties can contain file contents or paths; log only a fixed message.
+    log("Intent store unavailable; mutations are disabled");
     return failedIntentStore;
   }
 }
