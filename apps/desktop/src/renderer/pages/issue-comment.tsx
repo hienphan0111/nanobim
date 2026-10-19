@@ -31,7 +31,7 @@ export function IssueCommentForm({
         </button>
         {s.failure !== null && (
           <p role="alert">
-            {s.failure.kind === "conflict" ? m.conflict : s.failure.kind === "failed" ? m.failed : m.requestFailed}
+            {m[s.failure.kind]}
             {s.failure.code !== null && ` (${s.failure.code})`}
           </p>
         )}
