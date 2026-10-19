@@ -8,6 +8,13 @@ export interface DesktopConfig {
   clientId: string;
   scopes: string[];
   apiBaseUrl: string;
+  /** Update settings are all optional; the updater stays disabled unless the three feed fields are valid. */
+  updateManifestUrl?: string;
+  trustedFeedHosts?: string[];
+  /** `keyId` -> public key PEM. */
+  releaseKeys?: Record<string, string>;
+  /** Agent DB schema the installed app is compatible with; absent means updates are skipped. */
+  dbSchema?: number;
 }
 
 export const CONFIG_ENV = "MACH_BIM_DESKTOP_CONFIG";
@@ -31,6 +38,27 @@ function isAllowedUrl(value: string, field: (typeof URL_FIELDS)[number], allowLo
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
 
+/** Invalid or partial update fields are dropped so the updater fails closed without affecting sign-in. */
+function parseUpdateFields(record: Record<string, unknown>): Pick<DesktopConfig, "updateManifestUrl" | "trustedFeedHosts" | "releaseKeys" | "dbSchema"> {
+  const out: ReturnType<typeof parseUpdateFields> = {};
+  const { updateManifestUrl, trustedFeedHosts, releaseKeys, dbSchema } = record;
+  if (Number.isInteger(dbSchema) && (dbSchema as number) >= 0) out.dbSchema = dbSchema as number;
+  if (!nonEmpty(updateManifestUrl)) return out;
+  try {
+    if (new URL(updateManifestUrl).protocol !== "https:") return out;
+  } catch {
+    return out;
+  }
+  if (!Array.isArray(trustedFeedHosts) || trustedFeedHosts.length === 0 || !trustedFeedHosts.every(nonEmpty)) return out;
+  if (releaseKeys === null || typeof releaseKeys !== "object" || Array.isArray(releaseKeys)) return out;
+  const keys = Object.entries(releaseKeys);
+  if (keys.length === 0 || !keys.every(([id, pem]) => id !== "" && nonEmpty(pem))) return out;
+  out.updateManifestUrl = updateManifestUrl;
+  out.trustedFeedHosts = [...trustedFeedHosts];
+  out.releaseKeys = Object.fromEntries(keys as [string, string][]);
+  return out;
+}
+
 /** Returns the config, or `undefined` when any field is missing or invalid. Never echoes values. */
 export function parseDesktopConfig(raw: unknown, opts: { allowInsecureLoopback: boolean }): DesktopConfig | undefined {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
@@ -46,7 +74,7 @@ export function parseDesktopConfig(raw: unknown, opts: { allowInsecureLoopback: 
   }
   const { issuer, authorizationEndpoint, tokenEndpoint, apiBaseUrl } = urls;
   if (!issuer || !authorizationEndpoint || !tokenEndpoint || !apiBaseUrl) return undefined;
-  return { issuer, authorizationEndpoint, tokenEndpoint, clientId, scopes: [...scopes], apiBaseUrl };
+  return { issuer, authorizationEndpoint, tokenEndpoint, clientId, scopes: [...scopes], apiBaseUrl, ...parseUpdateFields(record) };
 }
 
 export interface LoadConfigOptions {

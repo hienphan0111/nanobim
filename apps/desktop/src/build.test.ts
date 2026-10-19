@@ -42,12 +42,14 @@ describe("built main bundle", () => {
     vi.doMock("electron", () => ({
       app: {
         isPackaged: true,
+        getVersion: () => "1.0.0",
         requestSingleInstanceLock: () => true,
         whenReady: () => Promise.resolve(),
         on: () => undefined,
         quit: () => undefined,
         getPath: () => path.join(os.tmpdir(), "mach-bim-build-test-missing"),
       },
+      autoUpdater: { setFeedURL: () => undefined, checkForUpdates: () => undefined, on: () => undefined, quitAndInstall: () => undefined },
       safeStorage: { isEncryptionAvailable: () => false, encryptString: () => Buffer.alloc(0), decryptString: () => "" },
       protocol: { registerSchemesAsPrivileged: () => undefined, handle: () => undefined },
       net: { fetch: () => undefined },
