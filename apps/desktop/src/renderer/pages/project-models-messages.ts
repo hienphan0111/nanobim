@@ -1,0 +1,23 @@
+export const projectModelsMessages = {
+  title: "Mô hình",
+  search: "Tìm mô hình",
+  searchAction: "Tìm",
+  searchTooLong: "Từ khóa tìm kiếm tối đa 200 ký tự.",
+  colName: "Tên",
+  colIdentityKind: "Loại định danh",
+  colState: "Trạng thái liên kết",
+  colRevision: "Phiên bản",
+  empty: "Chưa có mô hình nào.",
+  loadFailed: "Không tải được danh sách mô hình.",
+  reload: "Tải lại",
+  loadMore: "Tải thêm",
+  unknownState: "Không xác định",
+  states: {
+    UNBOUND: "Chưa liên kết",
+    CLOSED: "Đã đóng",
+    MATCHED: "Khớp",
+    MISMATCH: "Không khớp",
+    AMBIGUOUS: "Mơ hồ",
+    STALE: "Cũ",
+  } as Readonly<Record<string, string>>,
+} as const;
