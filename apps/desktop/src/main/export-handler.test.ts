@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { BRIDGE_VERSION, withDeadline } from "@mach-bim/bridge-core";
+import { BRIDGE_VERSION, InFlightTracker, InMemoryIntentStore, RELEASE_PHASES, createDispatcher, withDeadline } from "@mach-bim/bridge-core";
 import type { BridgeCommand } from "@mach-bim/bridge-core";
 import { MAX_EXPORT_BYTES, createAssetsExportHandler } from "./export-handler.js";
 import type { ExportFs } from "./export-handler.js";
@@ -53,6 +53,8 @@ function setup(
     allowInsecureLoopback?: boolean;
     maxBytes?: number;
     notify?: boolean;
+    closeGate?: Promise<void>;
+    grantGate?: Promise<void>;
   } = {},
 ) {
   const written: Uint8Array[] = [];
@@ -62,7 +64,9 @@ function setup(
       write: async (c: Uint8Array) => {
         written.push(c);
       },
-      close: async () => undefined,
+      close: async () => {
+        await opts.closeGate;
+      },
     })),
     rename: vi.fn(async () => undefined),
     unlink: vi.fn(async () => undefined),
@@ -81,7 +85,13 @@ function setup(
   };
   const notify = vi.fn();
   const aborts = new Set<() => void>();
-  const backendFetch = vi.fn(async () => json(opts.grantBody ?? grant()));
+  let drain: () => Promise<void> = async () => undefined;
+  const grantSignals: Array<AbortSignal | null | undefined> = [];
+  const backendFetch = vi.fn(async (_url: string, init: RequestInit) => {
+    grantSignals.push(init.signal);
+    await opts.grantGate;
+    return json(opts.grantBody ?? grant());
+  });
   const downloadFetch = vi.fn(async () => (opts.download ?? (() => streamOf([BYTES])))());
   const filePath = opts.filePath === undefined ? "/out/report.pdf" : opts.filePath;
   const showSaveDialog = vi.fn(async () =>
@@ -100,6 +110,9 @@ function setup(
     now: () => NOW,
     clock,
     notify,
+    registerDrain: (d) => {
+      drain = d;
+    },
     subscribeAbort: (a) => {
       aborts.add(a);
       return () => aborts.delete(a);
@@ -110,7 +123,7 @@ function setup(
   });
   const fire = () => timers.filter((t) => !t.cleared).forEach((t) => t.fn());
   const abortAll = () => aborts.forEach((a) => a());
-  return { handler, fs, backendFetch, downloadFetch, showSaveDialog, written, logs, timers, fire, notify, abortAll };
+  return { handler, grantSignals, drainAll: () => drain(), fs, backendFetch, downloadFetch, showSaveDialog, written, logs, timers, fire, notify, abortAll };
 }
 
 const noSecrets = (value: unknown, logs: string[]) => {
@@ -369,6 +382,112 @@ describe("assets.export handler", () => {
       expect(t.fs.rename).not.toHaveBeenCalled();
       expect(t.fs.unlink).toHaveBeenCalledWith("/out/.tmp.part");
       expect(t.notify).not.toHaveBeenCalled();
+    });
+
+    it("abort while temp.close() is pending: no rename, temp unlinked", async () => {
+      let release!: () => void;
+      const closeGate = new Promise<void>((r) => (release = r));
+      const t = setup({ closeGate });
+      const pending = t.handler(cmd());
+      await tick();
+      t.abortAll();
+      release();
+      await pending;
+      expect(t.fs.rename).not.toHaveBeenCalled();
+      expect(t.fs.unlink).toHaveBeenCalledWith("/out/.tmp.part");
+      expect(t.notify).not.toHaveBeenCalled();
+    });
+
+    it("sign-out while the grant is pending aborts its fetch and never opens the dialog", async () => {
+      let release!: () => void;
+      const grantGate = new Promise<void>((r) => (release = r));
+      const t = setup({ grantGate });
+      const pending = t.handler(cmd());
+      await tick();
+      t.abortAll();
+      expect(t.grantSignals[0]?.aborted).toBe(true);
+      release();
+      expect(await pending).toMatchObject({ ok: false, error: { code: "CANCELLED" } });
+      expect(t.showSaveDialog).not.toHaveBeenCalled();
+    });
+
+    it("abortAll resolves only after the running export cleaned up its temp file", async () => {
+      const g = gate();
+      const t = setup({ download: slowDownload(g) });
+      const pending = t.handler(cmd());
+      await tick();
+      t.fire();
+      await pending;
+      const drained = t.drainAll();
+      g.open();
+      await drained;
+      expect(t.fs.unlink).toHaveBeenCalledWith("/out/.tmp.part");
+      expect(t.fs.rename).not.toHaveBeenCalled();
+      expect(t.notify).not.toHaveBeenCalled();
+    });
+
+    it("real dispatcher, one fake clock: EXPORT_IN_PROGRESS before the deadline, nothing changes after it", async () => {
+      const g = gate();
+      const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+      const clock = {
+        setTimeout: (fn: () => void, ms: number) => {
+          const t = { fn, ms, cleared: false };
+          timers.push(t);
+          return t;
+        },
+        clearTimeout: (h: unknown) => {
+          (h as { cleared: boolean }).cleared = true;
+        },
+      };
+      const advanceTo = (ms: number) => timers.filter((t) => !t.cleared && t.ms <= ms).forEach((t) => ((t.cleared = true), t.fn()));
+      const t = setup({ download: slowDownload(g) });
+      const handler = createAssetsExportHandler<undefined>({
+        showSaveDialog: t.showSaveDialog,
+        backend: { baseUrl: "https://api.example.com", getAccessToken: () => TOKEN, fetch: t.backendFetch },
+        fetch: t.downloadFetch,
+        fs: t.fs,
+        getWindow: () => undefined,
+        now: () => NOW,
+        clock,
+        notify: t.notify,
+        log: () => undefined,
+      });
+      const dispatcher = createDispatcher({
+        policy: { enabledPhases: new Set(RELEASE_PHASES), authState: "SIGNED_IN", userCapabilities: new Set() },
+        intentStore: new InMemoryIntentStore(),
+        inFlight: new InFlightTracker(),
+        clock,
+        actorId: "actor-1",
+        handlers: { "assets.export": handler },
+      });
+      const SESSION = "00000000-0000-4000-8000-000000000101";
+      const frame = JSON.stringify({
+        bridgeVersion: BRIDGE_VERSION,
+        requestId: "00000000-0000-4000-8000-000000000102",
+        rendererSessionId: SESSION,
+        method: "assets.export",
+        timeoutMs: 10_000,
+        payload: { projectId: PROJECT, assetRevisionId: REVISION },
+      });
+      const ctx = {
+        expectedSessionId: SESSION,
+        sender: { webContentsId: 3, frameId: 1, isMainFrame: true, origin: "app://mach-bim" },
+        boundWebContentsId: 3,
+        boundFrameId: 1,
+      };
+      const pending = dispatcher.dispatch(frame, ctx);
+      await tick();
+      advanceTo(8000);
+      const res = await pending;
+      expect(JSON.stringify(res)).toContain("EXPORT_IN_PROGRESS");
+      expect(JSON.stringify(res)).not.toContain("DEADLINE_EXCEEDED");
+      advanceTo(10_000);
+      await tick();
+      g.open();
+      await tick();
+      expect(t.fs.rename).toHaveBeenCalledTimes(1);
+      expect(t.notify).toHaveBeenCalledTimes(1);
+      expect(t.notify).toHaveBeenCalledWith({ body: "Đã lưu report.pdf" });
     });
   });
 });

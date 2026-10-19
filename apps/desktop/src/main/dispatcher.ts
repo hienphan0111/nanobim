@@ -120,7 +120,7 @@ export interface AppDispatcherDeps {
   /** Without it `assets.pick` has no handler and answers CAPABILITY_NOT_ENABLED. */
   assets?: AssetsPickOptions<BrowserWindow>;
   /** With `auth` and `backend`, registers `assets.export` (signed-in only). */
-  exporter?: Pick<AssetsExportOptions<BrowserWindow>, "showSaveDialog" | "fetch" | "fs" | "getWindow" | "now" | "log" | "clock" | "notify" | "subscribeAbort">;
+  exporter?: Pick<AssetsExportOptions<BrowserWindow>, "showSaveDialog" | "fetch" | "fs" | "getWindow" | "now" | "log" | "clock" | "notify" | "subscribeAbort" | "registerDrain">;
   /** With `auth` and `backend`, registers `shared.getEvents` (signed-in only). */
   events?: EventStreamSource;
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */

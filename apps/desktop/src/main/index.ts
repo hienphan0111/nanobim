@@ -94,7 +94,17 @@ if (!app.requestSingleInstanceLock()) {
     const abortExports = (): void => {
       for (const abort of [...exportAborts]) abort();
     };
-    app.on("before-quit", abortExports);
+    // The first before-quit with running exports is deferred until their temp files are cleaned up.
+    let drainExports: () => Promise<void> = async () => undefined;
+    let exportsDrained = false;
+    app.on("before-quit", (event) => {
+      abortExports();
+      if (exportsDrained) return;
+      exportsDrained = true;
+      event.preventDefault();
+      const bound = new Promise<void>((resolve) => setTimeout(resolve, 5000).unref());
+      void Promise.race([drainExports().catch(() => undefined), bound]).finally(() => app.quit());
+    });
     const controller = createAuthController({
       disposers: [...(eventSource ? [() => eventSource.closeAll()] : []), abortExports],
       config,
@@ -160,6 +170,9 @@ if (!app.requestSingleInstanceLock()) {
         getWindow: () => mainWindow,
         log: (line) => console.warn(line),
         notify: ({ body }) => new Notification({ title: app.getName(), body }).show(),
+        registerDrain: (abortAll) => {
+          drainExports = abortAll;
+        },
         subscribeAbort: (abort) => {
           exportAborts.add(abort);
           return () => exportAborts.delete(abort);
