@@ -10,7 +10,13 @@ import { ProjectModelsView } from "./project-models.js";
 import type { ProjectModelsApi } from "./project-models-controller.js";
 import { ProjectReferencesView } from "./project-references.js";
 import type { ProjectReferencesApi } from "./project-references-controller.js";
+import { DocumentDetailPanel } from "./document-detail.js";
+import type { DocumentDetailApi } from "./document-detail-controller.js";
+import type { DocumentDownloadApi } from "./document-download-controller.js";
+import { ProjectEventsController } from "../project-events.js";
 import { projectDocumentsMessages as m } from "./project-documents-messages.js";
+
+const LIVE_EVENT_TYPES = ["source.ready", "source.revoked"] as const;
 
 /** Label text (never colour alone); unknown future states render raw with a neutral label. */
 export function documentStateLabel(state: string): string {
@@ -22,9 +28,11 @@ export function formatPageCount(pageCount: number | undefined | null): string {
   return pageCount === undefined || pageCount === null ? m.noValue : String(pageCount);
 }
 
-export function ProjectDocumentsPage({ api, project }: {
-  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi;
+export function ProjectDocumentsPage({ api, events, project, bootstrap }: {
+  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi;
+  events: PageProps["events"];
   project: PageProps["project"];
+  bootstrap?: Pick<PageProps["bootstrap"], "enabledMethods">;
 }) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
@@ -36,10 +44,10 @@ export function ProjectDocumentsPage({ api, project }: {
       </section>
     );
   }
-  return <ProjectDocumentsView key={current.projectId} api={api} projectId={current.projectId} />;
+  return <ProjectDocumentsView key={current.projectId} api={api} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} />;
 }
 
-export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi; projectId: string }) {
+export function ProjectDocumentsView({ api, events, projectId, canExport = false }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi; events: PageProps["events"]; projectId: string; canExport?: boolean }) {
   const [session, setSession] = useState<{
     api: ProjectDocumentsApi;
     projectId: string;
@@ -51,24 +59,47 @@ export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocuments
     void controller.load();
     return () => controller.dispose();
   }, [api, projectId]);
+  const [live, setLive] = useState<ProjectEventsController | null>(null);
+  useEffect(() => {
+    const next = new ProjectEventsController(events, projectId, LIVE_EVENT_TYPES);
+    setLive(next);
+    return () => next.dispose();
+  }, [events, projectId]);
   if (session === null || session.api !== api || session.projectId !== projectId) {
     return <p>{desktopMessages.loading}</p>;
   }
   return (
     <>
       <ProjectModelsView api={api} projectId={projectId} />
-      <ProjectDocumentsContent controller={session.controller} />
+      <ProjectDocumentsContent controller={session.controller} live={live} api={api} projectId={projectId} canExport={canExport} />
       <ProjectReferencesView api={api} projectId={projectId} />
     </>
   );
 }
 
-function ProjectDocumentsContent({ controller }: { controller: ProjectDocumentsController }) {
+function ProjectDocumentsContent({ controller, live, api, projectId, canExport }: {
+  controller: ProjectDocumentsController;
+  live: ProjectEventsController | null;
+  api: DocumentDetailApi & DocumentDownloadApi;
+  projectId: string;
+  canExport: boolean;
+}) {
   const { list, searchTooLong } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailReloads, setDetailReloads] = useState(0);
   return (
     <section>
       <h2>{m.title}</h2>
+      {live !== null && (
+        <DocumentsChangedBanner
+          live={live}
+          onReload={async () => {
+            setDetailReloads((n) => n + 1);
+            await controller.reload();
+          }}
+        />
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -90,7 +121,7 @@ function ProjectDocumentsContent({ controller }: { controller: ProjectDocumentsC
       )}
       {!searchTooLong && (
         <>
-          <DocumentTable items={list.items} />
+          <DocumentTable items={list.items} onOpen={setSelectedId} />
           {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
           {list.notice !== null && <p>{list.notice}</p>}
           {list.loading && <p>{desktopMessages.loading}</p>}
@@ -101,11 +132,40 @@ function ProjectDocumentsContent({ controller }: { controller: ProjectDocumentsC
           )}
         </>
       )}
+      {selectedId !== null && (
+        <DocumentDetailPanel
+          key={selectedId}
+          api={api}
+          projectId={projectId}
+          documentId={selectedId}
+          canExport={canExport}
+          reloadToken={detailReloads}
+          onClose={() => setSelectedId(null)}
+        />
+      )}
     </section>
   );
 }
 
-export function DocumentTable({ items }: { items: readonly DocumentItem[] }) {
+function DocumentsChangedBanner({ live, onReload }: { live: ProjectEventsController; onReload: () => Promise<void> }) {
+  const { pending } = useSyncExternalStore(live.subscribe, live.getState, live.getState);
+  if (!pending) return null;
+  return (
+    <p role="status">
+      {m.documentsChanged}{" "}
+      <button
+        type="button"
+        onClick={() => {
+          void onReload().then(() => live.acknowledge());
+        }}
+      >
+        {m.reload}
+      </button>
+    </p>
+  );
+}
+
+export function DocumentTable({ items, onOpen }: { items: readonly DocumentItem[]; onOpen?: (documentId: string) => void }) {
   return (
     <table>
       <thead>
@@ -116,6 +176,7 @@ export function DocumentTable({ items }: { items: readonly DocumentItem[] }) {
           <th scope="col">{m.colPageCount}</th>
           <th scope="col">{m.colRevision}</th>
           <th scope="col">{m.colState}</th>
+          {onOpen && <th scope="col">{m.colActions}</th>}
         </tr>
       </thead>
       <tbody>
@@ -127,6 +188,11 @@ export function DocumentTable({ items }: { items: readonly DocumentItem[] }) {
             <td>{formatPageCount(d.pageCount)}</td>
             <td>{d.revision}</td>
             <td>{documentStateLabel(d.state)}</td>
+            {onOpen && (
+              <td>
+                <button type="button" aria-label={`${m.open} ${d.code}`} onClick={() => onOpen(d.id)}>{m.open}</button>
+              </td>
+            )}
           </tr>
         ))}
       </tbody>

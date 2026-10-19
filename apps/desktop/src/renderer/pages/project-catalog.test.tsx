@@ -5,13 +5,14 @@ import { desktopMessages } from "../messages.js";
 import { CurrentProjectStore } from "../current-project.js";
 import { PageOutlet, pageRegistry } from "./registry.js";
 import { ProjectCatalogPage } from "./project-catalog.js";
+import { fakeEvents } from "../project-events.test-helpers.js";
 
 describe("ProjectCatalogPage", () => {
   const api = createBridgeApi({ invoke: async () => { throw new Error("SSR must not request data"); } }, {
     rendererSessionId: "00000000-0000-4000-8000-000000000001",
   });
   const html = renderToStaticMarkup(
-    <ProjectCatalogPage api={api} project={new CurrentProjectStore()} bootstrap={{
+    <ProjectCatalogPage events={fakeEvents()} api={api} project={new CurrentProjectStore()} bootstrap={{
       bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "00000000-0000-4000-8000-000000000001",
       authState: "SIGNED_IN", userId: "00000000-0000-4000-8000-000000000002",
       agentState: "OFFLINE", enabledMethods: ["shared.listProjects"],
@@ -34,7 +35,7 @@ describe("ProjectCatalogPage", () => {
       agentState: "OFFLINE" as const, enabledMethods,
     });
     const render = (methods: string[]) =>
-      renderToStaticMarkup(<ProjectCatalogPage api={api} project={new CurrentProjectStore()} bootstrap={boot(methods)} />);
+      renderToStaticMarkup(<ProjectCatalogPage events={fakeEvents()} api={api} project={new CurrentProjectStore()} bootstrap={boot(methods)} />);
     expect(html).not.toContain("Dự án mới");
     expect(render(["shared.listProjects", "shared.createProject"])).toContain("Dự án mới");
   });

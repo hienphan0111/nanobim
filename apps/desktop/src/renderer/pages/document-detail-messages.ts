@@ -1,0 +1,21 @@
+export const documentDetailMessages = {
+  title: "Chi tiết tài liệu",
+  close: "Đóng",
+  reload: "Tải lại",
+  loadFailed: "Không tải được tài liệu.",
+  colCode: "Mã",
+  colName: "Tên",
+  colKind: "Loại",
+  colState: "Trạng thái",
+  colRevision: "Phiên bản",
+  colPageCount: "Số trang",
+  colCalcRun: "Lượt tính",
+  noValue: "—",
+  unknownKind: "Không xác định",
+  kinds: {
+    DRAWING: "Bản vẽ",
+    PDF: "PDF",
+    STATIC_REPORT: "Báo cáo tĩnh",
+    CALCULATION_REPORT: "Báo cáo tính toán",
+  } as Readonly<Record<string, string>>,
+} as const;

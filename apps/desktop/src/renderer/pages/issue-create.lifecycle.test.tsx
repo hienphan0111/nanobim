@@ -43,7 +43,7 @@ function setup() {
   const project = new CurrentProjectStore();
   select(project, P);
   const mount = () => act(async () => {
-    root.render(<IssueListPage api={api} bootstrap={{ userId: U }} project={project} />);
+    root.render(<IssueListPage api={api} events={{ subscribe: () => new Promise(() => undefined), resync: vi.fn(), disposeAll: vi.fn() }} bootstrap={{ userId: U }} project={project} />);
   });
   return { listIssues, createIssue, project, mount };
 }

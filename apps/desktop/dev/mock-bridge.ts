@@ -1,12 +1,13 @@
 import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+import { validate } from "@mach-bim/contracts/browser";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
 import { createFixtures, MOCK_SESSION_ID, MOCK_USER_ID } from "./fixtures.js";
-import type { Fixtures, MockIssueRecord } from "./fixtures.js";
+import type { Fixtures, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
 
-export type MockErrorStatus = 403 | 422 | 500;
+export type MockErrorStatus = 403 | 409 | 422 | 500;
 export type MockErrorMethod =
   | "listProjects"
   | "listIssues"
@@ -15,7 +16,8 @@ export type MockErrorMethod =
   | "readAudit"
   | "listFamilies"
   | "listDocuments"
-  | "listDevices";
+  | "listDevices"
+  | "assets.export";
 
 export interface MockBridgeOptions {
   /** Simulated latency per call in milliseconds. */
@@ -39,6 +41,7 @@ const MAX_LIMIT = 100;
 
 const ERROR_BODIES: Readonly<Record<MockErrorStatus, { code: string; message: string; retryable: boolean }>> = {
   403: { code: "FORBIDDEN", message: "Access denied (mock).", retryable: false },
+  409: { code: "EXPORT_IN_PROGRESS", message: "An export is already in progress (mock).", retryable: false },
   422: { code: "UNPROCESSABLE_ENTITY", message: "Cursor rejected (mock).", retryable: false },
   500: { code: "INTERNAL", message: "Internal error (mock).", retryable: true },
 };
@@ -158,6 +161,13 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const issuesByProject = new Map<string, MockIssueRecord[]>(
     [...data.issuesByProject].map(([id, records]) => [id, records.map((r) => ({ ...r, issue: { ...r.issue } }))]),
   );
+  /** Mutable copies: createProject appends here without touching the shared fixtures. */
+  const projects: MockProjectRecord[] = [...data.projects];
+  const documentsByProject = new Map<string, readonly MockDocument[]>(data.documentsByProject);
+  const modelsByProject = new Map<string, readonly MockModel[]>(data.modelsByProject);
+  const referencesByProject = new Map<string, readonly MockReference[]>(data.referencesByProject);
+  const auditByProject = new Map(data.auditByProject);
+  let createdProjectCount = 0;
   let createdIssueCount = 0;
   let commentCount = 0;
   /** intentId -> first frame, with a fingerprint of the request it answered. */
@@ -221,6 +231,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.listFamilies",
             "shared.listDocuments",
             "shared.listDevices",
+            "shared.listModels",
+            "shared.listReferences",
+            "shared.getDocument",
+            "shared.createProject",
+            "assets.export",
           ] as const)
         : []),
     ],
@@ -230,6 +245,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const injected = <M extends BridgeMethod>(method: M, name: MockErrorMethod): BridgeResponse<M> | null => {
     const { errorStatus, errorMethod } = options.readErrorOptions?.() ?? options;
     if (errorStatus === undefined || (errorMethod !== undefined && errorMethod !== name)) return null;
+    // Export is not a list call, so it fails only when named; 409 means "export in progress" and fits no other method.
+    if (name === "assets.export" && errorMethod !== name) return null;
+    if (errorStatus === 409 && name !== "assets.export") return null;
     const body = ERROR_BODIES[errorStatus];
     return fail(method, errorStatus, body.code, body.message, body.retryable);
   };
@@ -269,7 +287,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const denied = unauthenticated(method) ?? injected(method, "listProjects");
     if (denied) return denied;
     const query: Query = payload.query ?? {};
-    const rows = data.projects
+    const rows = projects
       .filter((r) => matchesText(query["q"], r.project.code, r.project.name))
       .filter((r) => query["status"] === undefined || query["status"] === "" || (query["status"] === "ARCHIVED") === r.project.archived)
       .filter((r) => !query["discipline"] || r.discipline === query["discipline"])
@@ -453,7 +471,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     await delay();
     const denied = unauthenticated(method) ?? injected(method, "readAudit");
     if (denied) return denied;
-    const events = data.auditByProject.get(payload.path.projectId);
+    const events = auditByProject.get(payload.path.projectId);
     if (!events) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
     const query: Query = payload.query ?? {};
     const rows = events.filter((e) => matchesText(query["q"], e.action, e.actorId, e.entityId, e.outcome));
@@ -481,7 +499,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     await delay();
     const denied = unauthenticated(method) ?? injected(method, "listDocuments");
     if (denied) return denied;
-    const docs = data.documentsByProject.get(payload.path.projectId);
+    const docs = documentsByProject.get(payload.path.projectId);
     if (!docs) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
     const query: Query = payload.query ?? {};
     const rows = docs
@@ -489,6 +507,96 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       .filter((d) => !query["status"] || d.state === query["status"]);
     const result = keysetPage(rows, query, (document) => document.id);
     return result ? ok(method, result) : invalidCursor(method);
+  };
+
+  /** Contract range 1-100; the new methods reject instead of clamping. */
+  const badLimit = <M extends BridgeMethod>(method: M, query: Query): BridgeResponse<M> | null => {
+    const limit = query["limit"];
+    return limit === undefined || (Number.isInteger(limit) && Number(limit) >= 1 && Number(limit) <= MAX_LIMIT)
+      ? null
+      : fail(method, 422, "UNPROCESSABLE_ENTITY", "limit must be between 1 and 100 (mock).");
+  };
+
+  const getDocument = async (payload: Payload<"getDocument">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getDocument">> => {
+    const method = "shared.getDocument";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const found = documentsByProject.get(payload.path.projectId)?.find((d) => d.id === payload.path.documentId);
+    return found ? ok(method, { ...found }) : fail(method, 404, "NOT_FOUND", "Unknown document (mock).");
+  };
+
+  const listModels = async (payload: Payload<"listModels">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listModels">> => {
+    const method = "shared.listModels";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const models = modelsByProject.get(payload.path.projectId);
+    if (!models) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    const query: Query = payload.query ?? {};
+    const rejected = badLimit(method, query);
+    if (rejected) return rejected;
+    const rows = models
+      .filter((m) => matchesText(query["q"], m.displayName, m.documentKey))
+      .filter((m) => !query["status"] || m.state === query["status"]);
+    const result = keysetPage(rows, query, (model) => model.id);
+    return result ? ok(method, result) : invalidCursor(method);
+  };
+
+  const listReferences = async (payload: Payload<"listReferences">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listReferences">> => {
+    const method = "shared.listReferences";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const references = referencesByProject.get(payload.path.projectId);
+    if (!references) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    const query: Query = payload.query ?? {};
+    const rejected = badLimit(method, query);
+    if (rejected) return rejected;
+    const rows = references
+      .filter((r) => matchesText(query["q"], r.code, r.title))
+      .filter((r) => !query["status"] || r.state === query["status"])
+      .filter((r) => !query["discipline"] || r.discipline === query["discipline"]);
+    const result = keysetPage(rows, query, (reference) => reference.id);
+    return result ? ok(method, result) : invalidCursor(method);
+  };
+
+  const createProject = async (payload: Payload<"createProject">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createProject">> => {
+    const method = "shared.createProject";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { body: payload.body }, () => {
+      const checked = validate("project-create", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The project body is invalid (mock).", false, { errors: checked.errors });
+      }
+      if (projects.some((r) => r.project.code === payload.body.code)) {
+        return fail(method, 409, "PROJECT_CODE_CONFLICT", "A project with this code already exists (mock).");
+      }
+      createdProjectCount += 1;
+      const project = {
+        id: `00000000-0000-4000-8000-${(0xd0000000 + createdProjectCount).toString(16).padStart(12, "0")}`,
+        ...payload.body,
+        archived: false,
+        revision: 1,
+      };
+      projects.push({ project, discipline: "ARCH", member: true });
+      issuesByProject.set(project.id, []);
+      documentsByProject.set(project.id, []);
+      modelsByProject.set(project.id, []);
+      referencesByProject.set(project.id, []);
+      auditByProject.set(project.id, []);
+      return ok(method, { ...project }, { statusCode: 201 });
+    });
+  };
+
+  const exportAsset = async (_payload: Parameters<BridgeApi["assets"]["export"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.export">> => {
+    const method = "assets.export";
+    await delay();
+    const denied = unauthenticated(method) ?? injected(method, "assets.export");
+    if (denied) return denied;
+    return ok(method, { cancelled: false, saved: true });
   };
 
   const listDevices = async (payload: Payload<"listDevices">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listDevices">> => {
@@ -530,7 +638,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       listFamilies,
       listDocuments,
       listDevices,
+      getDocument,
+      listModels,
+      listReferences,
+      createProject,
     },
+    assets: { ...fallback.assets, export: exportAsset },
     events,
   } satisfies Window["machBim"];
 }

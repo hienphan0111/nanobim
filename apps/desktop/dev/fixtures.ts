@@ -6,6 +6,8 @@ export type MockNotification = BridgeResult<"shared.getNotifications">["items"][
 export type MockAuditEvent = BridgeResult<"shared.readAudit">["items"][number];
 export type MockFamily = BridgeResult<"shared.listFamilies">["items"][number];
 export type MockDocument = BridgeResult<"shared.listDocuments">["items"][number];
+export type MockModel = BridgeResult<"shared.listModels">["items"][number];
+export type MockReference = BridgeResult<"shared.listReferences">["items"][number];
 export type MockDevice = BridgeResult<"shared.listDevices">["items"][number];
 
 /** Fixed so "Việc của tôi" works on every run. */
@@ -38,6 +40,8 @@ export interface Fixtures {
   families: readonly MockFamily[];
   documentsByProject: ReadonlyMap<string, readonly MockDocument[]>;
   devices: readonly MockDevice[];
+  modelsByProject: ReadonlyMap<string, readonly MockModel[]>;
+  referencesByProject: ReadonlyMap<string, readonly MockReference[]>;
 }
 
 const PROJECT_COUNT = 120;
@@ -52,6 +56,10 @@ const FAMILY_QA = ["PENDING", "APPROVED", "REJECTED"] as const;
 const DOCUMENT_KINDS = ["DRAWING", "PDF", "STATIC_REPORT", "CALCULATION_REPORT"] as const;
 const DOCUMENT_STATES = ["PROCESSING", "READY", "REJECTED"] as const;
 const DEVICE_STATUSES = ["ACTIVE", "EXPIRED", "REVOKED"] as const;
+const MODEL_STATES = ["UNBOUND", "CLOSED", "MATCHED", "MISMATCH", "AMBIGUOUS", "STALE"] as const;
+const MODEL_IDENTITY_KINDS = ["STANDALONE", "CENTRAL", "CLOUD", "SESSION_ONLY"] as const;
+const REFERENCE_STATES = ["DRAFT", "IN_REVIEW", "APPROVED_ACTIVE", "SUPERSEDED", "ARCHIVED"] as const;
+const REFERENCE_CATEGORIES = ["standard", "bim", "guide", "other"] as const;
 const DISCIPLINES = ["ARCH", "STRUCT", "MEP", "CIVIL"] as const;
 const PHASES = ["Concept", "Schematic", "Detailed", "Construction"] as const;
 const ZONES = ["Asia/Ho_Chi_Minh", "Asia/Bangkok", "UTC"] as const;
@@ -215,5 +223,37 @@ export function createFixtures(seed = 143): Fixtures {
     agentBuildHash: uuid(0x12000, d).replaceAll("-", "").repeat(2),
   }));
 
-  return { projects, issuesByProject, notifications, auditByProject, families, documentsByProject, devices };
+  // Deterministic (no PRNG) so every project covers every state and the earlier data is unchanged.
+  const modelsByProject = new Map<string, readonly MockModel[]>();
+  const referencesByProject = new Map<string, readonly MockReference[]>();
+  projects.forEach(({ project }, i) => {
+    const models: MockModel[] = Array.from({ length: MODEL_STATES.length + (i % 5) * 15 }, (_, k) => ({
+      id: uuid(0x13000 + i, k),
+      projectId: project.id,
+      documentKey: `mau-${i + 1}-${k + 1}.rvt`,
+      identityKind: MODEL_IDENTITY_KINDS[k % MODEL_IDENTITY_KINDS.length]!,
+      ...(k % 2 === 0 ? { lineageId: uuid(0x14000 + i, k) } : {}),
+      displayName: `Mô hình mẫu ${i + 1}-${k + 1}`,
+      state: MODEL_STATES[k % MODEL_STATES.length]!,
+      revision: 1 + (k % 4),
+    }));
+    modelsByProject.set(project.id, models);
+
+    const references: MockReference[] = Array.from({ length: REFERENCE_STATES.length + (i % 5) * 14 }, (_, k) => ({
+      id: uuid(0x15000 + i, k),
+      projectId: project.id,
+      sourceRevisionId: uuid(0x16000 + i, k),
+      code: `REF-${String(i + 1).padStart(3, "0")}-${String(k + 1).padStart(2, "0")}`,
+      title: `Tài liệu tham chiếu mẫu ${i + 1}-${k + 1}`,
+      category: REFERENCE_CATEGORIES[k % REFERENCE_CATEGORIES.length]!,
+      ...(k % 3 === 0 ? { discipline: DISCIPLINES[k % DISCIPLINES.length]! } : {}),
+      ownerId: uuid(0x2000, k % 7),
+      ...(k % 2 === 0 ? { effectiveDate: iso(-k * 1440).slice(0, 10) } : {}),
+      state: REFERENCE_STATES[k % REFERENCE_STATES.length]!,
+      revision: 1 + (k % 4),
+    }));
+    referencesByProject.set(project.id, references);
+  });
+
+  return { projects, issuesByProject, notifications, auditByProject, families, documentsByProject, devices, modelsByProject, referencesByProject };
 }

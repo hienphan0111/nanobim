@@ -376,4 +376,143 @@ describe("mock bridge issue workflow and project pages", () => {
       expect((await call(make({ errorStatus: 500, errorMethod: "listProjects" }))).ok).toBe(true);
     }
   });
+
+  describe("models, references, documents, createProject and export", () => {
+    const owner = MOCK_USER_ID;
+    const body = { code: "NEW-1", name: "Mới", ownerId: owner, mode: "DESIGN" as const, timezone: "UTC" };
+    const header = {};
+
+    async function pageAll<T extends { id: string }>(
+      call: (cursor?: string) => Promise<{ ok: boolean; result?: { items: T[]; nextCursor: string | null } }>,
+    ): Promise<string[]> {
+      const ids: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const frame = await call(cursor);
+        expectValid(frame);
+        if (!frame.ok || !frame.result) throw new Error("unexpected error frame");
+        ids.push(...frame.result.items.map((i) => i.id));
+        cursor = frame.result.nextCursor ?? undefined;
+      } while (cursor);
+      return ids;
+    }
+
+    it("covers all binding and reference states for every project", () => {
+      for (const p of fixtures.projects) {
+        expect(new Set(fixtures.modelsByProject.get(p.project.id)!.map((m) => m.state))).toEqual(
+          new Set(["UNBOUND", "CLOSED", "MATCHED", "MISMATCH", "AMBIGUOUS", "STALE"]),
+        );
+        expect(new Set(fixtures.referencesByProject.get(p.project.id)!.map((r) => r.state))).toEqual(
+          new Set(["DRAFT", "IN_REVIEW", "APPROVED_ACTIVE", "SUPERSEDED", "ARCHIVED"]),
+        );
+      }
+    });
+
+    it("pages models and references exactly once and rejects bad cursors, limits and projects", async () => {
+      const bridge = make();
+      const big = fixtures.projects.find((p) => fixtures.modelsByProject.get(p.project.id)!.length > 50 && fixtures.referencesByProject.get(p.project.id)!.length > 50)!.project.id;
+      const path = { projectId: big };
+      const models = await pageAll((cursor) => bridge.shared.listModels({ path, query: { limit: 20, ...(cursor ? { cursor } : {}) } }));
+      expect(models).toEqual(fixtures.modelsByProject.get(big)!.map((m) => m.id));
+      const refs = await pageAll((cursor) => bridge.shared.listReferences({ path, query: { limit: 20, ...(cursor ? { cursor } : {}) } }));
+      expect(refs).toEqual(fixtures.referencesByProject.get(big)!.map((r) => r.id));
+      for (const call of [
+        () => bridge.shared.listModels({ path, query: { cursor: btoa("k:unknown") } }),
+        () => bridge.shared.listReferences({ path, query: { cursor: "bad" } }),
+      ]) {
+        const frame = await call();
+        expectValid(frame);
+        expect(frame).toMatchObject({ ok: false, statusCode: 422 });
+      }
+      const unknown = { projectId: "00000000-0000-4000-8000-0000000000ee" };
+      for (const frame of [await bridge.shared.listModels({ path: unknown }), await bridge.shared.listReferences({ path: unknown })]) {
+        expectValid(frame);
+        expect(frame).toMatchObject({ ok: false, statusCode: 404 });
+      }
+      for (const limit of [0, 101]) {
+        const frame = await bridge.shared.listModels({ path, query: { limit } });
+        expectValid(frame);
+        expect(frame).toMatchObject({ ok: false, statusCode: 422 });
+        const refs = await bridge.shared.listReferences({ path, query: { limit } });
+        expect(refs).toMatchObject({ ok: false, statusCode: 422 });
+      }
+    });
+
+    it("filters references by status and models by q", async () => {
+      const bridge = make();
+      const refs = await bridge.shared.listReferences({ path: { projectId }, query: { status: "SUPERSEDED", limit: 100 } });
+      expectValid(refs);
+      expect(refs.ok && refs.result.items.length > 0 && refs.result.items.every((r) => r.state === "SUPERSEDED")).toBe(true);
+      const models = await bridge.shared.listModels({ path: { projectId }, query: { q: "mẫu 1-2" } });
+      expectValid(models);
+      expect(models.ok && models.result.items.every((m) => m.displayName.includes("mẫu 1-2"))).toBe(true);
+    });
+
+    it("getDocument returns the fixture, 404 for another project's id", async () => {
+      const bridge = make();
+      const [doc] = fixtures.documentsByProject.get(projectId)!;
+      const found = await bridge.shared.getDocument({ path: { projectId, documentId: doc!.id } });
+      expectValid(found);
+      expect(found).toMatchObject({ ok: true, result: doc });
+      const otherProject = fixtures.projects.find((p) => p.project.id !== projectId && fixtures.documentsByProject.get(p.project.id)!.length > 0)!.project.id;
+      const foreign = await bridge.shared.getDocument({ path: { projectId: otherProject, documentId: doc!.id } });
+      expectValid(foreign);
+      expect(foreign).toMatchObject({ ok: false, statusCode: 404 });
+    });
+
+    it("createProject validates, rejects duplicate codes and replays by intent", async () => {
+      const bridge = make();
+      const created = await bridge.shared.createProject({ header, body }, { intentId: "p-1" });
+      expectValid(created);
+      expect(created).toMatchObject({ ok: true, statusCode: 201, result: { code: "NEW-1", archived: false, revision: 1 } });
+      expect(await bridge.shared.createProject({ header, body }, { intentId: "p-1" })).toEqual(created);
+      const listed = await bridge.shared.listProjects({ query: { q: "NEW-1" } });
+      expect(listed.ok && listed.result.items).toHaveLength(1);
+
+      const conflict = await bridge.shared.createProject({ header, body: { ...body, name: "Khác" } }, { intentId: "p-1" });
+      expectValid(conflict);
+      expect(conflict).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+
+      const duplicate = await bridge.shared.createProject({ header, body }, { intentId: "p-2" });
+      expectValid(duplicate);
+      expect(duplicate).toMatchObject({ ok: false, statusCode: 409 });
+      const again = await bridge.shared.listProjects({ query: { q: "NEW-1" } });
+      expect(again.ok && again.result.items).toHaveLength(1);
+
+      const invalid = await bridge.shared.createProject({ header, body: { ...body, code: "", mode: "X" as never } }, { intentId: "p-3" });
+      expectValid(invalid);
+      expect(invalid).toMatchObject({ ok: false, statusCode: 422 });
+
+      // The new project is usable by the project-scoped reads.
+      const projectId = created.ok ? created.result.id : "";
+      const models = await bridge.shared.listModels({ path: { projectId } });
+      expect(models).toMatchObject({ ok: true, result: { items: [], nextCursor: null } });
+    });
+
+    it("does not leak created projects into shared fixtures", async () => {
+      await make().shared.createProject({ header, body }, { intentId: "p-9" });
+      expect(fixtures.projects.some((p) => p.project.code === "NEW-1")).toBe(false);
+    });
+
+    it("assets.export succeeds and honours mockError for assets.export only", async () => {
+      const payload = { projectId, assetRevisionId: "00000000-0000-4000-8000-0000000000aa" };
+      const done = await make().assets.export(payload);
+      expectValid(done);
+      expect(done).toMatchObject({ ok: true, result: { cancelled: false, saved: true } });
+      const busy = await make({ errorStatus: 409, errorMethod: "assets.export" }).assets.export(payload);
+      expectValid(busy);
+      expect(busy).toMatchObject({ ok: false, statusCode: 409, error: { code: "EXPORT_IN_PROGRESS" } });
+      expect((await make({ errorStatus: 500 }).assets.export(payload)).ok).toBe(true);
+      expect((await make({ errorStatus: 409, errorMethod: "listDocuments" }).assets.export(payload)).ok).toBe(true);
+      expect((await make({ errorStatus: 409 }).shared.listDocuments({ path: { projectId } })).ok).toBe(true);
+      expect((await make({ errorStatus: 409, errorMethod: "listDocuments" }).shared.listDocuments({ path: { projectId } })).ok).toBe(true);
+    });
+
+    it("lists the new methods as enabled", async () => {
+      const boot = await make().desktop.bootstrap({});
+      expect(boot.ok && boot.result.enabledMethods).toEqual(
+        expect.arrayContaining(["shared.listModels", "shared.listReferences", "shared.getDocument", "shared.createProject", "assets.export"]),
+      );
+    });
+  });
 });

@@ -9,6 +9,7 @@ const MOCK_ERROR_METHODS: readonly MockErrorMethod[] = [
   "listFamilies",
   "listDocuments",
   "listDevices",
+  "assets.export",
 ];
 
 /** Read at request time so removing the flag also lets an existing page recover. */
@@ -18,7 +19,7 @@ export function readMockErrorOptions(): Pick<MockBridgeOptions, "errorStatus" | 
   const method = params.get("mockErrorMethod");
   const errorMethod = MOCK_ERROR_METHODS.find((m) => m === method);
   return {
-    ...(status === 403 || status === 422 || status === 500 ? { errorStatus: status } : {}),
+    ...(status === 403 || status === 409 || status === 422 || status === 500 ? { errorStatus: status } : {}),
     ...(errorMethod !== undefined ? { errorMethod } : {}),
   };
 }
