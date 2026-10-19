@@ -51,6 +51,12 @@ export class FamilyCatalogController {
     return () => this.listeners.delete(listener);
   };
 
+  /** A fresh request lifecycle for each effect setup, including StrictMode replay. */
+  start(): Promise<void> {
+    this.resetList();
+    return this.reload();
+  }
+
   /** Loads the first page; also the explicit recovery after a rejected cursor or invalid page. */
   reload(): Promise<void> {
     return this.apply();
@@ -81,15 +87,19 @@ export class FamilyCatalogController {
     this.queryError = this.trimmed().length > FAMILY_QUERY_MAX ? familyCatalogMessages.queryTooLong : null;
     if (this.queryError !== null) {
       // Nothing is sent; a fresh list invalidates any in-flight reply.
-      this.unsubscribe();
-      this.list.dispose();
-      this.list = this.createList();
-      this.unsubscribe = this.list.subscribe(() => this.publish());
-      this.publish();
+      this.resetList();
       return Promise.resolve();
     }
     this.publish();
     return this.list.reload();
+  }
+
+  private resetList(): void {
+    this.unsubscribe();
+    this.list.dispose();
+    this.list = this.createList();
+    this.unsubscribe = this.list.subscribe(() => this.publish());
+    this.publish();
   }
 
   private createList(): KeysetListController<FamilyItem, FamilyPayload> {

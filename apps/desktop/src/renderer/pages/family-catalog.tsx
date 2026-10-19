@@ -9,7 +9,7 @@ const qaLabels = { PENDING: t.qaPending, APPROVED: t.qaApproved, REJECTED: t.qaR
 export function FamilyCatalogPage({ api }: PageProps) {
   const controller = useMemo(() => new FamilyCatalogController(api.shared), [api]);
   useEffect(() => {
-    void controller.reload();
+    void controller.start();
     return () => controller.dispose();
   }, [controller]);
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
