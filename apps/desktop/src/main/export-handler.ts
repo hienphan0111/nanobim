@@ -32,6 +32,13 @@ export interface DownloadFetchInit {
   signal: AbortSignal;
 }
 
+export interface ExportDrain {
+  /** Number of exports still running. */
+  running(): number;
+  /** Aborts every running export and resolves once each finished its cleanup. */
+  abortAll(): Promise<void>;
+}
+
 export interface AssetsExportOptions<W> {
   showSaveDialog: (
     window: W | undefined,
@@ -55,8 +62,8 @@ export interface AssetsExportOptions<W> {
   notify?: (notification: { body: string }) => void;
   /** Registers an abort callback (sign-out, quit); returns its unsubscribe. */
   subscribeAbort?: (abort: () => void) => () => void;
-  /** Receives `abortAll`: aborts every running export and resolves once each finished its cleanup. */
-  registerDrain?: (abortAll: () => Promise<void>) => void;
+  /** Receives the drain used on quit. */
+  registerDrain?: (drain: ExportDrain) => void;
   /** Dev only: permits an `http://127.0.0.1` download URL. */
   allowInsecureLoopback?: boolean;
   log?: (line: string) => void;
@@ -125,6 +132,16 @@ async function streamToTemp(body: ReadableStream<Uint8Array>, temp: ExportTempFi
   }
   return { kind: "ok", sha256: hash.digest("hex") };
 }
+
+/** Localized failure reason by error code; any other code gets `exportMessages.failed`. */
+const FAILURE_REASONS: Readonly<Record<string, string>> = {
+  CHECKSUM_MISMATCH: exportMessages.checksumMismatch,
+  GRANT_EXPIRED: exportMessages.grantExpired,
+  DOWNLOAD_FAILED: exportMessages.network,
+};
+
+const isSaved = (result: unknown): boolean =>
+  typeof result === "object" && result !== null && "saved" in result && result.saved === true;
 
 /**
  * Exports a source revision: signed grant from the backend, user-chosen save path, streamed and
@@ -273,20 +290,11 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
     // An aborted export (sign-out, quit) never notifies.
     if (signal.aborted || !options.notify) return;
     if (outcome.ok) {
-      if (outcome.result && (outcome.result as { saved?: boolean }).saved === true && fileName !== undefined) {
-        options.notify({ body: exportMessages.saved(fileName) });
-      }
+      if (isSaved(outcome.result) && fileName !== undefined) options.notify({ body: exportMessages.saved(fileName) });
       return;
     }
     const code = outcome.error.code;
-    const reason =
-      code === "CHECKSUM_MISMATCH"
-        ? exportMessages.checksumMismatch
-        : code === "GRANT_EXPIRED"
-          ? exportMessages.grantExpired
-          : code === "DOWNLOAD_FAILED"
-            ? exportMessages.network
-            : exportMessages.failed;
+    const reason = Object.hasOwn(FAILURE_REASONS, code) ? FAILURE_REASONS[code]! : exportMessages.failed;
     options.notify({ body: fileName !== undefined ? `${exportMessages.failedPrefix(fileName)} ${reason}` : reason });
   };
 
@@ -299,7 +307,7 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
   options.subscribeAbort?.(() => {
     for (const entry of running.values()) entry.controller.abort();
   });
-  options.registerDrain?.(abortAll);
+  options.registerDrain?.({ running: () => running.size, abortAll });
   const clock = options.clock ?? systemClock;
 
   return async (command) => {

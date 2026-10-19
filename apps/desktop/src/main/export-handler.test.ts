@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { BRIDGE_VERSION, InFlightTracker, InMemoryIntentStore, RELEASE_PHASES, createDispatcher, withDeadline } from "@mach-bim/bridge-core";
 import type { BridgeCommand } from "@mach-bim/bridge-core";
 import { MAX_EXPORT_BYTES, createAssetsExportHandler } from "./export-handler.js";
-import type { ExportFs } from "./export-handler.js";
+import type { ExportDrain, ExportFs } from "./export-handler.js";
+import { createQuitDrain } from "./quit-drain.js";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const REVISION = "22222222-2222-4222-8222-222222222222";
@@ -85,7 +86,7 @@ function setup(
   };
   const notify = vi.fn();
   const aborts = new Set<() => void>();
-  let drain: () => Promise<void> = async () => undefined;
+  let drain: ExportDrain = { running: () => 0, abortAll: async () => undefined };
   const grantSignals: Array<AbortSignal | null | undefined> = [];
   const backendFetch = vi.fn(async (_url: string, init: RequestInit) => {
     grantSignals.push(init.signal);
@@ -123,7 +124,7 @@ function setup(
   });
   const fire = () => timers.filter((t) => !t.cleared).forEach((t) => t.fn());
   const abortAll = () => aborts.forEach((a) => a());
-  return { handler, grantSignals, drainAll: () => drain(), fs, backendFetch, downloadFetch, showSaveDialog, written, logs, timers, fire, notify, abortAll };
+  return { handler, grantSignals, drain: () => drain, drainAll: () => drain.abortAll(), fs, backendFetch, downloadFetch, showSaveDialog, written, logs, timers, fire, notify, abortAll };
 }
 
 const noSecrets = (value: unknown, logs: string[]) => {
@@ -422,6 +423,31 @@ describe("assets.export handler", () => {
       g.open();
       await drained;
       expect(t.fs.unlink).toHaveBeenCalledWith("/out/.tmp.part");
+      expect(t.fs.rename).not.toHaveBeenCalled();
+      expect(t.notify).not.toHaveBeenCalled();
+    });
+
+    it("before-quit with a running export defers the quit until its temp file is removed", async () => {
+      const g = gate();
+      const t = setup({ download: slowDownload(g) });
+      const pending = t.handler(cmd());
+      await tick();
+      t.fire();
+      await pending;
+      const files = new Set(["/out/.tmp.part"]);
+      vi.mocked(t.fs.unlink).mockImplementation(async (file: string) => {
+        files.delete(file);
+      });
+      const leftAtQuit: string[][] = [];
+      const quit = vi.fn(() => leftAtQuit.push([...files]));
+      const onBeforeQuit = createQuitDrain({ drain: t.drain, quit, clock: { setTimeout: () => 0, clearTimeout: () => undefined } });
+      const event = { preventDefault: vi.fn() };
+      onBeforeQuit(event);
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(quit).not.toHaveBeenCalled();
+      g.open();
+      await tick();
+      expect(leftAtQuit).toEqual([[]]);
       expect(t.fs.rename).not.toHaveBeenCalled();
       expect(t.notify).not.toHaveBeenCalled();
     });

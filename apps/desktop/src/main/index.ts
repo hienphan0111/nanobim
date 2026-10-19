@@ -5,7 +5,7 @@ import { lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node
 import { randomUUID } from "node:crypto";
 import { app, autoUpdater, dialog, ipcMain, net, Notification, protocol, safeStorage, session, shell } from "electron";
 import { BrowserWindow } from "electron";
-import { BRIDGE_VERSION, FileHandleRegistry, FileIntentStore } from "@mach-bim/bridge-core";
+import { BRIDGE_VERSION, FileHandleRegistry, FileIntentStore, systemClock } from "@mach-bim/bridge-core";
 import { AuthSession } from "@mach-bim/desktop-auth";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
@@ -19,7 +19,9 @@ import { loadDesktopConfig } from "./desktop-config.js";
 import { createAppDispatcher } from "./dispatcher.js";
 import { createEventStreamSource } from "./event-stream.js";
 import { createEventCancelHandler, noopSubscriptionSource } from "./events.js";
+import type { ExportDrain } from "./export-handler.js";
 import { parseAllowedHosts } from "./links-handler.js";
+import { createQuitDrain } from "./quit-drain.js";
 import { createSessionIssuer } from "./session.js";
 import { createUpdater } from "./updater.js";
 import { createMainWindow, defaultPreloadPath } from "./window.js";
@@ -95,15 +97,11 @@ if (!app.requestSingleInstanceLock()) {
       for (const abort of [...exportAborts]) abort();
     };
     // The first before-quit with running exports is deferred until their temp files are cleaned up.
-    let drainExports: () => Promise<void> = async () => undefined;
-    let exportsDrained = false;
+    let exportDrain: ExportDrain = { running: () => 0, abortAll: async () => undefined };
+    const drainOnQuit = createQuitDrain({ drain: () => exportDrain, quit: () => app.quit(), clock: systemClock });
     app.on("before-quit", (event) => {
       abortExports();
-      if (exportsDrained) return;
-      exportsDrained = true;
-      event.preventDefault();
-      const bound = new Promise<void>((resolve) => setTimeout(resolve, 5000).unref());
-      void Promise.race([drainExports().catch(() => undefined), bound]).finally(() => app.quit());
+      drainOnQuit(event);
     });
     const controller = createAuthController({
       disposers: [...(eventSource ? [() => eventSource.closeAll()] : []), abortExports],
@@ -170,8 +168,8 @@ if (!app.requestSingleInstanceLock()) {
         getWindow: () => mainWindow,
         log: (line) => console.warn(line),
         notify: ({ body }) => new Notification({ title: app.getName(), body }).show(),
-        registerDrain: (abortAll) => {
-          drainExports = abortAll;
+        registerDrain: (drain) => {
+          exportDrain = drain;
         },
         subscribeAbort: (abort) => {
           exportAborts.add(abort);
