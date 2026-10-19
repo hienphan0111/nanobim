@@ -26,6 +26,8 @@ export interface BackendForwarderOptions {
   /** Dev only: permits an `http://127.0.0.1` base URL. */
   allowInsecureLoopback?: boolean;
   clock?: DeadlineClock;
+  /** Rewrites a success body before result validation; returning undefined makes the frame a 500 INTERNAL. */
+  transformSuccess?: (body: unknown) => unknown;
 }
 
 const MAX_ETAG_LENGTH = 1024;
@@ -73,7 +75,13 @@ async function readCapped(response: Response): Promise<ReadResult> {
   return { kind: "ok", bytes };
 }
 
-function mapResponse(command: BridgeCommand, status: number, bytes: Uint8Array, etag: string | null): HandlerOutcome {
+function mapResponse(
+  command: BridgeCommand,
+  status: number,
+  bytes: Uint8Array,
+  etag: string | null,
+  transformSuccess?: (body: unknown) => unknown,
+): HandlerOutcome {
   let body: unknown;
   try {
     // A malformed body is a server defect, not a transient failure: never retryable.
@@ -83,6 +91,10 @@ function mapResponse(command: BridgeCommand, status: number, bytes: Uint8Array, 
   }
   const successStatus = BRIDGE_REGISTRY[command.method].successStatus;
   if (status === successStatus && (status === 200 || status === 201 || status === 202)) {
+    if (transformSuccess) {
+      body = transformSuccess(body);
+      if (body === undefined) return internal();
+    }
     // The result frame schema is method- and status-specific, so one check covers both.
     const frame = {
       bridgeVersion: 1,
@@ -174,7 +186,7 @@ export function createBackendForwarder(opts: BackendForwarderOptions): BridgeHan
         });
         const read = await readCapped(response);
         if (read.kind === "too-large") return tooLarge();
-        return mapResponse(command, response.status, read.bytes, response.headers.get("etag"));
+        return mapResponse(command, response.status, read.bytes, response.headers.get("etag"), opts.transformSuccess);
       } catch {
         // Error text can embed the URL or headers; never forward it.
         return timedOut ? deadline() : internal(true);

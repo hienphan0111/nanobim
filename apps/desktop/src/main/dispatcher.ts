@@ -7,6 +7,7 @@ import {
   createDispatcher,
   systemClock,
 } from "@mach-bim/bridge-core";
+import { validate } from "@mach-bim/contracts";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeHandler, CapabilityPolicy, Dispatcher, IntentStore, ReleasePhase } from "@mach-bim/bridge-core";
 import type { AuthSession } from "@mach-bim/desktop-auth";
@@ -50,6 +51,7 @@ export const FORWARDED_METHODS = [
   "shared.listFamilies",
   "shared.listQtoRows",
   "shared.getOperation",
+  "shared.listModels",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
@@ -68,8 +70,31 @@ export const FORWARDED_MUTATIONS = [
   "shared.archiveReference",
   "shared.saveSettings",
   "shared.testConnection",
+  "shared.manageMembers",
+  "shared.publishProjectConfig",
+  "shared.approveBasis",
+  "shared.approveReference",
+  "shared.createDocumentRevision",
+  "shared.bindModel",
+  "shared.startCheck",
+  "shared.startQto",
+  "shared.exportQto",
+  "shared.calculate",
+  "shared.sendChatMessage",
 ] as const satisfies readonly BridgeMethod[];
-const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS];
+/** Read forwarded through a dedicated handler that strips the license token. */
+const ENTITLEMENTS_METHOD = "shared.getEntitlements" satisfies BridgeMethod;
+const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, ENTITLEMENTS_METHOD];
+
+/**
+ * Validates the backend EntitlementPolicy, drops `licenseToken` and validates the remainder as an
+ * EntitlementSummary. The token is never stored; an invalid body yields undefined (500 INTERNAL).
+ */
+function toEntitlementSummary(body: unknown): unknown {
+  if (!validate("entitlement-policy", body).ok) return undefined;
+  const { licenseToken: _token, ...summary } = body as Record<string, unknown>;
+  return validate("entitlement-summary", summary).ok ? summary : undefined;
+}
 
 const AUTH_STATUS: Record<string, number> = {
   CAPABILITY_NOT_ENABLED: 403,
@@ -168,6 +193,16 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
         })
       : undefined;
+  const entitlements =
+    forwarding
+      ? createBackendForwarder({
+          baseUrl: backend.baseUrl,
+          getAccessToken: () => auth.session.getAccessToken(),
+          fetch: backend.fetch,
+          transformSuccess: toEntitlementSummary,
+          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+        })
+      : undefined;
   return createDispatcher({
     policy,
     intentStore: openIntentStore(deps.createIntentStore, deps.log),
@@ -180,7 +215,8 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     handlers: {
       "desktop.bootstrap": bootstrap,
       ...(auth ? { "auth.signIn": signIn, "auth.signOut": signOut } : {}),
-      ...(forwarder ? Object.fromEntries(ALL_FORWARDED.map((m) => [m, forwarder])) : {}),
+      ...(forwarder ? Object.fromEntries([...FORWARDED_METHODS, ...FORWARDED_MUTATIONS].map((m) => [m, forwarder])) : {}),
+      ...(entitlements ? { [ENTITLEMENTS_METHOD]: entitlements } : {}),
       "links.openExternal": createOpenExternalHandler({
         openExternal: deps.openExternal ?? unavailableOpenExternal,
         allowedHosts: deps.allowedHosts,

@@ -115,9 +115,9 @@ describe("app dispatcher auth flow", () => {
     expect(boot).toMatchObject({ result: { authState: gate === "phase" ? "SIGNED_IN" : "EXPIRED" } });
     if (!boot?.ok) throw new Error("Expected bootstrap success");
     expect(validate("desktop-bootstrap", boot.result).ok).toBe(true);
-    for (const [i, method] of [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS].entries()) {
-      // shared.listDevices is a P1 operation, so a P1-only phase gate leaves it enabled.
-      if (gate === "phase" && method === "shared.listDevices") continue;
+    for (const [i, method] of [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, "shared.getEntitlements"].entries()) {
+      // shared.listDevices, listModels and bindModel are P1 operations, so a P1-only phase gate leaves it enabled.
+      if (gate === "phase" && ["shared.listDevices", "shared.listModels", "shared.bindModel"].includes(method)) continue;
       expect(boot.result).not.toMatchObject({ enabledMethods: expect.arrayContaining([method]) });
       expect(await t.send(method, {}, i + 3)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
     }
@@ -175,7 +175,7 @@ describe("app dispatcher auth flow", () => {
 
   it("signed out: every forwarded method is CAPABILITY_NOT_ENABLED and nothing is fetched", async () => {
     const t = setup();
-    for (const [i, method] of [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS].entries()) {
+    for (const [i, method] of [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, "shared.getEntitlements"].entries()) {
       expect(await t.send(method, {}, i + 1)).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
     }
     expect(t.backendFetch).not.toHaveBeenCalled();
@@ -208,6 +208,7 @@ describe("app dispatcher auth flow", () => {
     "shared.listFamilies": { payload: { query: { q: "a b" } }, path: "/families?q=a%20b" },
     "shared.listQtoRows": { payload: { path: { projectId: U1, runId: U2 } }, path: `/projects/${U1}/qto-runs/${U2}/rows` },
     "shared.getOperation": { payload: { path: { projectId: U1, operationId: U2 } }, path: `/projects/${U1}/operations/${U2}` },
+    "shared.listModels": { payload: { path: { projectId: U1 }, query: { limit: 5 } }, path: `/projects/${U1}/models?limit=5` },
   };
 
   it.each(Object.entries(NEW_READS))("signed in: %s issues one GET to its route", async (method, { payload, path }) => {
@@ -260,7 +261,7 @@ describe("app dispatcher auth flow", () => {
     expect(JSON.stringify(res)).not.toContain("nope");
   });
 
-  it.each(["shared.getSourceDownload", "shared.getEntitlements", "shared.getEvents"])("signed in: %s stays CAPABILITY_NOT_ENABLED", async (method) => {
+  it.each(["shared.getSourceDownload", "shared.getEvents"])("signed in: %s stays CAPABILITY_NOT_ENABLED", async (method) => {
     const t = setup();
     await t.send("auth.signIn", {}, 1);
     t.returnFromBrowser();
@@ -505,6 +506,50 @@ describe("forwarded mutations", () => {
       httpMethod: "POST", route: `/settings/${P}/connection-tests`, status: 200, result: "connection-test-result",
       payload: { path: { scopeId: P }, body: example("connection-test-request") },
     },
+    "shared.manageMembers": {
+      httpMethod: "PATCH", route: `/projects/${P}/members`, status: 200, result: "memberships-result",
+      payload: { path: { projectId: P }, header: ifMatch, body: example("membership-update") },
+    },
+    "shared.publishProjectConfig": {
+      httpMethod: "POST", route: `/projects/${P}/config-versions`, status: 201, result: "config-version",
+      payload: { path: { projectId: P }, header: ifMatch, body: example("config-publish") },
+    },
+    "shared.approveBasis": {
+      httpMethod: "POST", route: `/projects/${P}/basis-versions/${J}/approvals`, status: 201, result: "approval-record",
+      payload: { path: { projectId: P, versionId: J }, header: ifMatch, body: example("approval-decision") },
+    },
+    "shared.approveReference": {
+      httpMethod: "POST", route: `/projects/${P}/references/${J}/approvals`, status: 201, result: "approval-record",
+      payload: { path: { projectId: P, referenceId: J }, header: ifMatch, body: example("approval-decision") },
+    },
+    "shared.createDocumentRevision": {
+      httpMethod: "POST", route: `/projects/${P}/document-revisions`, status: 201, result: "document-revision",
+      payload: { path: { projectId: P }, body: example("document-revision-create") },
+    },
+    "shared.bindModel": {
+      httpMethod: "POST", route: `/projects/${P}/models`, status: 201, result: "model-binding",
+      payload: { path: { projectId: P }, body: example("model-bind") },
+    },
+    "shared.startCheck": {
+      httpMethod: "POST", route: `/projects/${P}/checks`, status: 202, result: "job",
+      payload: { path: { projectId: P }, body: example("check-request") },
+    },
+    "shared.startQto": {
+      httpMethod: "POST", route: `/projects/${P}/qto-runs`, status: 202, result: "job",
+      payload: { path: { projectId: P }, body: example("qto-request") },
+    },
+    "shared.exportQto": {
+      httpMethod: "POST", route: `/projects/${P}/qto-runs/${J}/exports`, status: 202, result: "job",
+      payload: { path: { projectId: P, runId: J }, body: example("qto-export-request") },
+    },
+    "shared.calculate": {
+      httpMethod: "POST", route: `/projects/${P}/calculations`, status: 201, result: "calculation-run",
+      payload: { path: { projectId: P }, body: example("calculate-request") },
+    },
+    "shared.sendChatMessage": {
+      httpMethod: "POST", route: `/projects/${P}/chat/messages`, status: 202, result: "job",
+      payload: { path: { projectId: P }, body: example("chat-request") },
+    },
   };
   const withIntent = (method: string, payload: Record<string, unknown>, n: number, intentId: string | null = INTENT, timeoutMs = 1000) =>
     JSON.stringify({
@@ -652,6 +697,74 @@ describe("forwarded mutations", () => {
     const [url, init] = t.backendFetch.mock.calls[0]!;
     expect(init.method).toBe("POST");
     expect(url).toBe(`https://api.example/v2/settings/${P}/connection-tests`);
+  });
+
+  it.each(["shared.startCheck", "shared.startQto", "shared.exportQto", "shared.sendChatMessage"] as const)(
+    "%s: a deadline is retryable DEADLINE_EXCEEDED and main does not resend",
+    async (method) => {
+      const t = await ready();
+      t.backendFetch.mockImplementationOnce((_u, init) => new Promise((_r, rej) => init.signal.addEventListener("abort", () => rej(new Error("aborted")))));
+      expect(await send(t, method, mutations[method].payload, 10, INTENT, 100)).toMatchObject({
+        ok: false,
+        error: { code: "DEADLINE_EXCEEDED", retryable: true },
+      });
+      expect(t.backendFetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("shared.startQto with phase P3 disabled is 403 CAPABILITY_NOT_ENABLED without fetch", async () => {
+    const t = setup({ enabledPhases: new Set<ReleasePhase>(["P1", "P2"]) });
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    const boot = await t.send("desktop.bootstrap", {}, 2);
+    expect(boot).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining(["shared.startQto"]) } });
+    expect(await send(t, "shared.startQto", mutations["shared.startQto"].payload, 3)).toMatchObject({
+      ok: false,
+      statusCode: 403,
+      error: { code: "CAPABILITY_NOT_ENABLED" },
+    });
+    expect(t.backendFetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["shared.approveChange", "shared.executeChange", "shared.getSourceDownload", "shared.createUploadIntent"])(
+    "%s stays disabled when signed in",
+    async (method) => {
+      const t = await ready();
+      const boot = await t.send("desktop.bootstrap", {}, 2);
+      expect(boot).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining([method]) } });
+      expect(await send(t, method, {}, 3)).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+      expect(t.backendFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  describe("shared.getEntitlements", () => {
+    const SENTINEL = "SENTINEL-LICENSE-TOKEN-do-not-leak";
+    const policy = () => ({ ...(example("entitlement-policy") as Record<string, unknown>), licenseToken: SENTINEL });
+
+    it("strips licenseToken and returns a valid entitlement-summary", async () => {
+      const t = await ready();
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(policy()), { status: 200 }));
+      const res = await t.send("shared.getEntitlements", {}, 10);
+      expect(res).toMatchObject({ ok: true, statusCode: 200 });
+      if (!res?.ok) throw new Error("Expected success");
+      expect(validate("entitlement-summary", res.result).ok).toBe(true);
+      expect(JSON.stringify(res)).not.toContain(SENTINEL);
+      expect(res.result).toEqual(example("entitlement-summary"));
+      const [url, init] = t.backendFetch.mock.calls[0]!;
+      expect(url).toBe("https://api.example/v2/me/entitlements");
+      expect(init.method).toBe("GET");
+    });
+
+    it("a body failing entitlement-policy is 500 INTERNAL without the sentinel", async () => {
+      const t = await ready();
+      for (const [i, body] of [{ ...policy(), extra: 1 }, { ...policy(), state: "BOGUS" }, (({ exp: _e, ...rest }: Record<string, unknown>) => rest)(policy())].entries()) {
+        t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 200 }));
+        const res = await t.send("shared.getEntitlements", {}, 10 + i);
+        expect(res).toMatchObject({ ok: false, statusCode: 500, error: { code: "INTERNAL" } });
+        expect(JSON.stringify(res)).not.toContain(SENTINEL);
+      }
+    });
   });
 
   async function ready() {
