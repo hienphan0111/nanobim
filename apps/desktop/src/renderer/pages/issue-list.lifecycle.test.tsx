@@ -3,6 +3,7 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
+import { desktopMessages } from "../messages.js";
 import { IssueListPage } from "./issue-list.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
 import type { IssueItem } from "./issue-list-controller.js";
@@ -162,15 +163,15 @@ describe("issue list lifecycle", () => {
     select(project, P);
     listIssues.mockResolvedValue(ok([]));
     await mount();
-    expect(container.textContent).not.toContain("Issues changed");
+    expect(container.textContent).not.toContain(desktopMessages.issueList.eventsChanged);
     await act(async () => events.emit({ eventId: "e1", type: "issue.created", projectId: P }));
-    expect(container.textContent).toContain("Issues changed — reload");
+    expect(container.textContent).toContain(desktopMessages.issueList.eventsChanged);
     const calls = listIssues.mock.calls.length;
     const banner = container.querySelector('[role="status"] button');
     if (!(banner instanceof HTMLButtonElement)) throw new Error("Missing banner button");
     await act(async () => banner.click());
     expect(listIssues.mock.calls.length).toBe(calls + 1);
-    expect(container.textContent).not.toContain("Issues changed");
+    expect(container.textContent).not.toContain(desktopMessages.issueList.eventsChanged);
   });
 
   it("keeps working without a banner when subscribe rejects", async () => {
@@ -180,7 +181,7 @@ describe("issue list lifecycle", () => {
     listIssues.mockResolvedValue(ok([issue("Still here")]));
     await mount();
     expect(container.textContent).toContain("Still here");
-    expect(container.textContent).not.toContain("Issues changed");
+    expect(container.textContent).not.toContain(desktopMessages.issueList.eventsChanged);
   });
 
   it("disposes the old subscription and subscribes for the new project on switch", async () => {
@@ -188,10 +189,12 @@ describe("issue list lifecycle", () => {
     select(project, P);
     listIssues.mockResolvedValue(ok([]));
     await mount();
-    const first = events.unsubscribes[0]!;
+    // Strict Mode's discarded first effect already unsubscribed; track the live subscription.
+    const live = events.unsubscribes.at(-1)!;
+    expect(live).not.toHaveBeenCalled();
     const before = events.subscribe.mock.calls.length;
     await act(async () => select(project, Q));
-    expect(first).toHaveBeenCalledTimes(1);
+    expect(live).toHaveBeenCalledTimes(1);
     expect(events.subscribe.mock.calls.length).toBeGreaterThan(before);
     expect(events.subscribe.mock.lastCall?.[0]).toEqual({ path: { projectId: Q } });
   });
