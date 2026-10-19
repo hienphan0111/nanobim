@@ -245,8 +245,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const injected = <M extends BridgeMethod>(method: M, name: MockErrorMethod): BridgeResponse<M> | null => {
     const { errorStatus, errorMethod } = options.readErrorOptions?.() ?? options;
     if (errorStatus === undefined || (errorMethod !== undefined && errorMethod !== name)) return null;
-    // Export is not a list call and 409 only means "export in progress": both need an explicit method flag.
-    if ((name === "assets.export" || errorStatus === 409) && errorMethod !== name) return null;
+    // Export is not a list call, so it fails only when named; 409 means "export in progress" and fits no other method.
+    if (name === "assets.export" && errorMethod !== name) return null;
+    if (errorStatus === 409 && name !== "assets.export") return null;
     const body = ERROR_BODIES[errorStatus];
     return fail(method, errorStatus, body.code, body.message, body.retryable);
   };

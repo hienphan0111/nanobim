@@ -505,6 +505,7 @@ describe("mock bridge issue workflow and project pages", () => {
       expect((await make({ errorStatus: 500 }).assets.export(payload)).ok).toBe(true);
       expect((await make({ errorStatus: 409, errorMethod: "listDocuments" }).assets.export(payload)).ok).toBe(true);
       expect((await make({ errorStatus: 409 }).shared.listDocuments({ path: { projectId } })).ok).toBe(true);
+      expect((await make({ errorStatus: 409, errorMethod: "listDocuments" }).shared.listDocuments({ path: { projectId } })).ok).toBe(true);
     });
 
     it("lists the new methods as enabled", async () => {

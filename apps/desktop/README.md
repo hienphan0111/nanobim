@@ -76,6 +76,7 @@ Data is synthetic and deterministic.
 | --- | --- |
 | `?mockError=403` / `422` / `500` | every list call (projects, issues, notifications, audit, families, documents, devices) fails with that status and an error body until the flag is removed; after a 422 the catalog and issue list show "Tải lại" |
 | `?mockErrorMethod=listProjects` / `listIssues` / `getNotifications` / `getIssue` / `readAudit` / `listFamilies` / `listDocuments` / `listDevices` | limits `mockError` to that one method |
+| `?mockError=409&mockErrorMethod=assets.export` | the source download fails with `409 EXPORT_IN_PROGRESS`; `assets.export` fails only when named, and 409 applies to no other method |
 | `?mockSignedOut=1` | start signed out |
 
 Mock mode lives in `dev/` with its own `vite.mock.config.ts`. It is type-checked and tested, but **never shipped**: it is not part
