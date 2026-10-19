@@ -17,7 +17,45 @@ export const desktopMessages = {
   pageUnavailable: "Trang này chưa khả dụng.",
   refineFilters: "Đã đạt giới hạn kết quả. Hãy tinh chỉnh bộ lọc để thu hẹp danh sách.",
   authFailed: "Thao tác xác thực không thành công.",
+  projectCatalog: {
+    title: "Quản lý dự án",
+    search: "Tìm theo tên hoặc mã",
+    status: "Trạng thái",
+    phase: "Giai đoạn",
+    memberOnly: "Chỉ dự án của tôi",
+    code: "Mã",
+    name: "Tên",
+    mode: "Chế độ",
+    archived: "Lưu trữ",
+    archivedLabel: "Đã lưu trữ",
+    activeLabel: "Đang hoạt động",
+    modeDesign: "Thiết kế",
+    modeModelFromDesign: "Dựng mô hình từ thiết kế",
+    loadMore: "Tải thêm",
+    select: "Chọn",
+    selected: "Đã chọn",
+    empty: "Không có dự án nào.",
+    queryTooLong: "Từ khóa tìm kiếm quá dài (tối đa 200 ký tự).",
+    denied: "Bạn không có quyền truy cập dự án này.",
+    failed: "Không thể tải danh mục dự án.",
+    actions: "Thao tác",
+  },
 } as const;
+
+const projectErrors: Readonly<Record<string, string>> = {
+  FORBIDDEN: desktopMessages.projectCatalog.denied,
+  ACCESS_DENIED: desktopMessages.projectCatalog.denied,
+  "403": desktopMessages.projectCatalog.denied,
+  UNAUTHENTICATED: "Phiên đăng nhập đã hết hạn.",
+  VALIDATION_FAILED: "Yêu cầu không hợp lệ.",
+  DEADLINE_EXCEEDED: "Yêu cầu đã hết thời gian chờ.",
+  INTERNAL: "Đã xảy ra lỗi nội bộ.",
+};
+
+/** Catalog text by error code; unknown codes get the generic message. Server text is never used. */
+export function projectErrorMessage(code: string): string {
+  return Object.hasOwn(projectErrors, code) ? projectErrors[code]! : desktopMessages.projectCatalog.failed;
+}
 
 const bridgeErrors: Readonly<Record<string, string>> = {
   CAPABILITY_NOT_ENABLED: "Tính năng chưa được bật.",
