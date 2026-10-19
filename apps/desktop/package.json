@@ -24,6 +24,7 @@
     "@mach-bim/desktop-policy": "*",
     "@mach-bim/desktop-preload": "*",
     "@mach-bim/document-core": "*",
+    "@mach-bim/offline-core": "*",
     "@mach-bim/project-core": "*",
     "@mach-bim/issue-core": "*",
     "@mach-bim/release-verify": "*",

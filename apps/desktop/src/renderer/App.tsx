@@ -4,6 +4,7 @@ import { AuthController, type AuthViewState, type Bootstrap } from "./auth-contr
 import { CurrentProjectStore } from "./current-project.js";
 import { InboxPanel } from "./notifications/InboxPanel.js";
 import { PageOutlet } from "./pages/registry.js";
+import { NetworkStatusStore, useOfflineDecision, type NetworkSource } from "./network-status.js";
 import { bootstrapErrorMessage, desktopMessages } from "./messages.js";
 
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: Bootstrap };
@@ -86,7 +87,56 @@ export function AuthPanel({
   );
 }
 
-export function Ready({ initial, route }: { initial: Bootstrap; route: string }) {
+export function NetworkBanner({ store, authState }: { store: NetworkStatusStore; authState: string }) {
+  const decision = useOfflineDecision(store, authState);
+  // Offline-only: while online the same action is allowed.
+  if (authState !== "SIGNED_IN" || decision("ISSUE_MUTATION").allowed) return null;
+  return <p role="status">{desktopMessages.offlineBanner}</p>;
+}
+
+function NetworkPageOutlet({
+  store,
+  route,
+  bootstrap,
+  project,
+}: {
+  store: NetworkStatusStore | null;
+  route: string;
+  bootstrap: Bootstrap;
+  project: CurrentProjectStore;
+}) {
+  // No store before the mount effect runs; pages treat a missing decision function as "unknown".
+  if (store === null) {
+    return <PageOutlet route={route} api={window.machBim} events={window.machBim.events} bootstrap={bootstrap} project={project} />;
+  }
+  return <StorePageOutlet store={store} route={route} bootstrap={bootstrap} project={project} />;
+}
+
+function StorePageOutlet({
+  store,
+  route,
+  bootstrap,
+  project,
+}: {
+  store: NetworkStatusStore;
+  route: string;
+  bootstrap: Bootstrap;
+  project: CurrentProjectStore;
+}) {
+  const offlineDecision = useOfflineDecision(store, bootstrap.authState);
+  return (
+    <PageOutlet
+      route={route}
+      api={window.machBim}
+      events={window.machBim.events}
+      bootstrap={bootstrap}
+      project={project}
+      offlineDecision={offlineDecision}
+    />
+  );
+}
+
+export function Ready({ initial, route, networkSource }: { initial: Bootstrap; route: string; networkSource?: NetworkSource }) {
   const controller = useMemo(() => new AuthController(window.machBim, initial), [initial]);
   const project = useMemo(() => new CurrentProjectStore(), []);
   useEffect(() => {
@@ -98,8 +148,19 @@ export function Ready({ initial, route }: { initial: Bootstrap; route: string })
     };
   }, [controller, project]);
   const view = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const [network, setNetwork] = useState<NetworkStatusStore | null>(null);
+  // Created in the effect so StrictMode's setup replay gets a fresh, undisposed store.
+  useEffect(() => {
+    const store = new NetworkStatusStore(networkSource);
+    setNetwork(store);
+    return () => {
+      store.dispose();
+      setNetwork(null);
+    };
+  }, [networkSource]);
   return (
     <>
+      {network !== null && <NetworkBanner store={network} authState={view.bootstrap.authState} />}
       <p>{desktopMessages.rendererSession}: {view.bootstrap.rendererSessionId}</p>
       <AuthPanel
         view={view}
@@ -109,7 +170,7 @@ export function Ready({ initial, route }: { initial: Bootstrap; route: string })
       {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} />}
       {view.bootstrap.authState === "SIGNED_IN" && (
         <section>
-          <PageOutlet route={route} api={window.machBim} events={window.machBim.events} bootstrap={view.bootstrap} project={project} />
+          <NetworkPageOutlet store={network} route={route} bootstrap={view.bootstrap} project={project} />
         </section>
       )}
       <p>{desktopMessages.enabledMethods} ({view.bootstrap.enabledMethods.length}):</p>
