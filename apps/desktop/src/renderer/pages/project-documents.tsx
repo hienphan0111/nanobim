@@ -1,0 +1,127 @@
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { isInvalidCursorError } from "../keyset-list.js";
+import { desktopMessages } from "../messages.js";
+import type { PageProps } from "./registry.js";
+import {
+  MAX_SEARCH_LENGTH,
+  ProjectDocumentsController,
+  type DocumentItem,
+  type ProjectDocumentsApi,
+} from "./project-documents-controller.js";
+import { projectDocumentsMessages as m } from "./project-documents-messages.js";
+
+/** Label text (never colour alone); unknown future states render raw with a neutral label. */
+export function documentStateLabel(state: string): string {
+  return Object.hasOwn(m.states, state) ? m.states[state]! : `${state} (${m.unknownState})`;
+}
+
+/** Unknown page count is "—"; a real 0 stays "0". */
+export function formatPageCount(pageCount: number | undefined | null): string {
+  return pageCount === undefined || pageCount === null ? m.noValue : String(pageCount);
+}
+
+export function ProjectDocumentsPage({ api, project }: {
+  api: ProjectDocumentsApi;
+  project: PageProps["project"];
+}) {
+  const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
+  if (current === null) {
+    return (
+      <section>
+        <h2>{m.title}</h2>
+        <p>{m.selectProjectHint}</p>
+        <a href="#/project-management">{m.selectProject}</a>
+      </section>
+    );
+  }
+  return <ProjectDocumentsView key={current.projectId} api={api} projectId={current.projectId} />;
+}
+
+export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocumentsApi; projectId: string }) {
+  const [session, setSession] = useState<{
+    api: ProjectDocumentsApi;
+    projectId: string;
+    controller: ProjectDocumentsController;
+  } | null>(null);
+  useEffect(() => {
+    const controller = new ProjectDocumentsController(api, projectId);
+    setSession({ api, projectId, controller });
+    void controller.load();
+    return () => controller.dispose();
+  }, [api, projectId]);
+  if (session === null || session.api !== api || session.projectId !== projectId) {
+    return <p>{desktopMessages.loading}</p>;
+  }
+  return <ProjectDocumentsContent controller={session.controller} />;
+}
+
+function ProjectDocumentsContent({ controller }: { controller: ProjectDocumentsController }) {
+  const { list, searchTooLong } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const [q, setQ] = useState("");
+  return (
+    <section>
+      <h2>{m.title}</h2>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void controller.setSearch(q);
+        }}
+      >
+        <label>
+          {m.search}
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+        <button type="submit">{m.searchAction}</button>
+        {searchTooLong && <p role="alert">{m.searchTooLong}</p>}
+      </form>
+      {list.error !== null && <p role="alert">{m.loadFailed} ({list.error})</p>}
+      {isInvalidCursorError(list.error) && (
+        <button type="button" onClick={() => void controller.reload()}>
+          {m.reload}
+        </button>
+      )}
+      {!searchTooLong && (
+        <>
+          <DocumentTable items={list.items} />
+          {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
+          {list.notice !== null && <p>{list.notice}</p>}
+          {list.loading && <p>{desktopMessages.loading}</p>}
+          {list.nextCursor !== null && !list.capped && (
+            <button type="button" disabled={list.loading} onClick={() => void controller.loadMore()}>
+              {m.loadMore}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export function DocumentTable({ items }: { items: readonly DocumentItem[] }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{m.colCode}</th>
+          <th scope="col">{m.colName}</th>
+          <th scope="col">{m.colKind}</th>
+          <th scope="col">{m.colPageCount}</th>
+          <th scope="col">{m.colRevision}</th>
+          <th scope="col">{m.colState}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((d) => (
+          <tr key={d.id}>
+            <td>{d.code}</td>
+            <td>{d.name}</td>
+            <td>{d.kind}</td>
+            <td>{formatPageCount(d.pageCount)}</td>
+            <td>{d.revision}</td>
+            <td>{documentStateLabel(d.state)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
