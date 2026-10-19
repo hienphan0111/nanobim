@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
 import type { BridgeCommand } from "@mach-bim/bridge-core";
-import { createAssetsExportHandler } from "./export-handler.js";
+import { MAX_EXPORT_BYTES, createAssetsExportHandler } from "./export-handler.js";
 import type { ExportFs } from "./export-handler.js";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -51,6 +51,7 @@ function setup(
     signedIn?: boolean;
     filePath?: string | null;
     allowInsecureLoopback?: boolean;
+    maxBytes?: number;
   } = {},
 ) {
   const written: Uint8Array[] = [];
@@ -85,6 +86,7 @@ function setup(
     now: () => NOW,
     log: (l) => logs.push(l),
     ...(opts.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: opts.allowInsecureLoopback } : {}),
+    ...(opts.maxBytes !== undefined ? { maxBytes: opts.maxBytes } : {}),
   });
   return { handler, fs, backendFetch, downloadFetch, showSaveDialog, written, logs };
 }
@@ -224,11 +226,23 @@ describe("assets.export handler", () => {
   });
 
   it("aborts a body over the size cap", async () => {
-    const chunk = new Uint8Array(1024 * 1024 * 1024);
-    const { handler, fs } = setup({ download: () => streamOf([chunk, chunk, new Uint8Array(1)]) });
-    expect(await handler(cmd())).toMatchObject({ ok: false, statusCode: 413 });
+    const { handler, fs, written } = setup({
+      maxBytes: 8,
+      download: () => streamOf([BYTES.slice(0, 8), BYTES.slice(8, 9)]),
+    });
+    expect(await handler(cmd())).toMatchObject({ ok: false, statusCode: 413, error: { code: "IPC_LIMIT_EXCEEDED" } });
+    expect(written).toHaveLength(1);
     expect(fs.rename).not.toHaveBeenCalled();
-    expect(fs.unlink).toHaveBeenCalled();
+    expect(fs.unlink).toHaveBeenCalledWith("/out/.tmp.part");
+  });
+
+  it("accepts a body exactly at the size cap", async () => {
+    const { handler } = setup({ maxBytes: BYTES.byteLength });
+    expect(await handler(cmd())).toMatchObject({ ok: true, result: { saved: true } });
+  });
+
+  it("defaults the size cap to 2 GiB", () => {
+    expect(MAX_EXPORT_BYTES).toBe(2 * 1024 * 1024 * 1024);
   });
 
   it("does not leak secrets when the backend call throws", async () => {

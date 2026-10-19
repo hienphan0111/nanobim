@@ -12,6 +12,7 @@ import { createAuthController } from "./auth.js";
 import type { AbortableTokenFetch } from "./auth.js";
 import type { BackendFetch } from "./backend-forwarder.js";
 import { FORWARDED_METHODS, FORWARDED_MUTATIONS, createAppDispatcher, openIntentStore } from "./dispatcher.js";
+import type { AppDispatcherDeps } from "./dispatcher.js";
 import type { DesktopConfig } from "./desktop-config.js";
 
 const SESSION = "00000000-0000-4000-8000-000000000101";
@@ -43,7 +44,9 @@ const frame = (method: string, payload: Record<string, unknown> = {}, n = 1) =>
   });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-function setup(opts: { config?: DesktopConfig | undefined; enabledPhases?: ReadonlySet<ReleasePhase> } = {}) {
+function setup(
+  opts: { config?: DesktopConfig | undefined; enabledPhases?: ReadonlySet<ReleasePhase>; exporter?: AppDispatcherDeps["exporter"] } = {},
+) {
   const vault = new InMemoryCredentialVault();
   let now = NOW;
   const session = new AuthSession({ vault, now: () => now });
@@ -83,6 +86,7 @@ function setup(opts: { config?: DesktopConfig | undefined; enabledPhases?: Reado
   const dispatcher = createAppDispatcher(opts.enabledPhases, {
     auth: { controller, session },
     backend: { baseUrl: config.apiBaseUrl, fetch: backendFetch },
+    ...(opts.exporter ? { exporter: opts.exporter } : {}),
   });
   const send = (method: string, payload?: Record<string, unknown>, n?: number) => dispatcher.dispatch(frame(method, payload, n), ctx);
   return {
@@ -180,6 +184,47 @@ describe("app dispatcher auth flow", () => {
     }
     expect(t.backendFetch).not.toHaveBeenCalled();
     expect(t.tokenFetch).not.toHaveBeenCalled();
+  });
+
+  const exporterFakes = () => ({
+    showSaveDialog: vi.fn(async () => ({ canceled: true })),
+    fetch: vi.fn(async () => new Response(null)),
+    fs: { openTemp: vi.fn(), rename: vi.fn(), unlink: vi.fn() },
+    getWindow: () => undefined,
+  });
+
+  it("assets.export is CAPABILITY_NOT_ENABLED signed out and enabled once signed in", async () => {
+    const exporter = exporterFakes();
+    const t = setup({ exporter });
+    const payload = { projectId: ID, assetRevisionId: SUB };
+    const boot = await t.send("desktop.bootstrap", {}, 1);
+    expect(boot).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining(["assets.export"]) } });
+    expect(await t.send("assets.export", payload, 2)).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    expect(t.backendFetch).not.toHaveBeenCalled();
+
+    await t.send("auth.signIn", {}, 3);
+    t.returnFromBrowser();
+    await tick();
+    const signedIn = await t.send("desktop.bootstrap", {}, 4);
+    expect(signedIn).toMatchObject({ result: { enabledMethods: expect.arrayContaining(["assets.export"]) } });
+    await t.send("assets.export", payload, 5);
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(url).toBe(`https://api.example/v2/projects/${ID}/source-revisions/${SUB}/download`);
+    expect(init.headers["Authorization"]).toBe("Bearer AT-secret");
+    expect(exporter.fetch).not.toHaveBeenCalled();
+  });
+
+  it("assets.export stays CAPABILITY_NOT_ENABLED without the exporter wiring", async () => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    const boot = await t.send("desktop.bootstrap", {}, 2);
+    expect(boot).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining(["assets.export"]) } });
+    expect(await t.send("assets.export", { projectId: ID, assetRevisionId: SUB }, 3)).toMatchObject({
+      ok: false,
+      error: { code: "CAPABILITY_NOT_ENABLED" },
+    });
   });
 
   it("signed in: shared.listProjects reaches the backend with the bearer token", async () => {

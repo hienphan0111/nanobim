@@ -6,7 +6,7 @@ import { validate } from "@mach-bim/contracts";
 import { sanitizeFilename } from "@mach-bim/desktop-policy";
 import type { BackendFetch } from "./backend-forwarder.js";
 
-/** Downloads larger than this are aborted. */
+/** Default size cap; downloads larger than the configured cap are aborted. */
 export const MAX_EXPORT_BYTES = 2 * 1024 * 1024 * 1024;
 
 export interface ExportTempFile {
@@ -48,6 +48,8 @@ export interface AssetsExportOptions<W> {
   /** Dev only: permits an `http://127.0.0.1` download URL. */
   allowInsecureLoopback?: boolean;
   log?: (line: string) => void;
+  /** Size cap for the downloaded body; defaults to `MAX_EXPORT_BYTES`. */
+  maxBytes?: number;
 }
 
 const MAX_GRANT_BYTES = 64 * 1024;
@@ -93,7 +95,7 @@ async function readSmallJson(response: Response): Promise<unknown> {
 
 type Streamed = { kind: "ok"; sha256: string } | { kind: "too-large" };
 
-async function streamToTemp(body: ReadableStream<Uint8Array>, temp: ExportTempFile): Promise<Streamed> {
+async function streamToTemp(body: ReadableStream<Uint8Array>, temp: ExportTempFile, maxBytes: number): Promise<Streamed> {
   const hash = createHash("sha256");
   const reader = body.getReader();
   let total = 0;
@@ -102,7 +104,7 @@ async function streamToTemp(body: ReadableStream<Uint8Array>, temp: ExportTempFi
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_EXPORT_BYTES) return { kind: "too-large" };
+      if (total > maxBytes) return { kind: "too-large" };
       hash.update(value);
       await temp.write(value);
     }
@@ -120,6 +122,7 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
   const busySessions = new Set<string>();
   const now = options.now ?? Date.now;
   const log = options.log ?? (() => undefined);
+  const maxBytes = options.maxBytes ?? MAX_EXPORT_BYTES;
 
   const fetchGrant = async (command: BridgeCommand, token: string, ids: { projectId: string; assetRevisionId: string }) => {
     const request = buildBackendRequest(
@@ -204,7 +207,7 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
         return fail(502, "DOWNLOAD_FAILED", "Download failed", true);
       }
       temp = await options.fs.openTemp(dirname(target));
-      const streamed = await streamToTemp(response.body, temp);
+      const streamed = await streamToTemp(response.body, temp, maxBytes);
       if (streamed.kind === "too-large") {
         controller.abort();
         outcome = fail(413, "IPC_LIMIT_EXCEEDED", "Download exceeds the size limit");

@@ -113,10 +113,21 @@ if (!app.requestSingleInstanceLock()) {
             const handle = await open(file, "wx");
             return {
               path: file,
+              // A single write may be partial; the hash covers every byte read, so all must land on disk.
               write: async (chunk) => {
-                await handle.write(chunk);
+                for (let offset = 0; offset < chunk.byteLength; ) {
+                  const { bytesWritten } = await handle.write(chunk, offset);
+                  offset += bytesWritten;
+                }
               },
-              close: () => handle.close(),
+              // Flush before the rename so a crash cannot leave a truncated file at the target path.
+              close: async () => {
+                try {
+                  await handle.sync();
+                } finally {
+                  await handle.close();
+                }
+              },
             };
           },
           rename: (from, to) => rename(from, to),
