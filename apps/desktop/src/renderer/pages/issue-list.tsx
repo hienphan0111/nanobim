@@ -3,6 +3,7 @@ import type { IssueView } from "@mach-bim/issue-core";
 import { isInvalidCursorError } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
+import { IssueDetailPanel } from "./issue-detail.js";
 import {
   fieldErrorMessage,
   IssueListController,
@@ -100,12 +101,23 @@ export function IssueListView({
   if (session === null || session.api !== api || session.projectId !== projectId || session.userId !== userId) {
     return <p>{desktopMessages.loading}</p>;
   }
-  return <IssueListContent controller={session.controller} timezone={timezone} />;
+  return <IssueListContent api={api} controller={session.controller} timezone={timezone} projectId={projectId} />;
 }
 
-function IssueListContent({ controller, timezone }: { controller: IssueListController; timezone: string }) {
+function IssueListContent({
+  api,
+  controller,
+  timezone,
+  projectId,
+}: {
+  api: IssueListApi;
+  controller: IssueListController;
+  timezone: string;
+  projectId: string;
+}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
   const { list, filters, view, fieldError } = state;
 
   const tab = (id: IssueView, label: string, enabled: boolean) => (
@@ -186,7 +198,7 @@ function IssueListContent({ controller, timezone }: { controller: IssueListContr
       )}
       {fieldError === null && (
         <>
-          <IssueTable items={list.items} timezone={timezone} />
+          <IssueTable items={list.items} timezone={timezone} onOpen={setOpenId} />
           {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
           {list.notice !== null && <p>{list.notice}</p>}
           {list.loading && <p>{desktopMessages.loading}</p>}
@@ -197,11 +209,28 @@ function IssueListContent({ controller, timezone }: { controller: IssueListContr
           )}
         </>
       )}
+      {openId !== null && (
+        <IssueDetailPanel
+          api={api}
+          projectId={projectId}
+          issueId={openId}
+          timezone={timezone}
+          onClose={() => setOpenId(null)}
+        />
+      )}
     </section>
   );
 }
 
-export function IssueTable({ items, timezone }: { items: readonly IssueItem[]; timezone: string }) {
+export function IssueTable({
+  items,
+  timezone,
+  onOpen,
+}: {
+  items: readonly IssueItem[];
+  timezone: string;
+  onOpen?: (issueId: string) => void;
+}) {
   return (
     <table>
       <thead>
@@ -216,7 +245,13 @@ export function IssueTable({ items, timezone }: { items: readonly IssueItem[]; t
       <tbody>
         {items.map((i) => (
           <tr key={i.id}>
-            <td>{i.title}</td>
+            <td>
+              {onOpen === undefined ? (
+                i.title
+              ) : (
+                <button type="button" onClick={() => onOpen(i.id)}>{i.title}</button>
+              )}
+            </td>
             <td>
               <span aria-hidden="true">{STATUS_ICONS[i.status] ?? "?"} </span>
               {statusLabel(i.status)}

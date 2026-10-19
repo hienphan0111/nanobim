@@ -19,7 +19,7 @@ const ok = (items: IssueItem[], nextCursor: string | null = null) => ({ result: 
 
 function setup(projectId = P, userId: string | null = U) {
   const listIssues = vi.fn();
-  const c = new IssueListController({ shared: { listIssues } }, projectId, userId);
+  const c = new IssueListController({ shared: { listIssues, getIssue: vi.fn() } }, projectId, userId);
   return { c, listIssues };
 }
 

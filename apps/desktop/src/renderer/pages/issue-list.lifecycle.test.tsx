@@ -39,12 +39,13 @@ afterEach(async () => {
 
 function setup() {
   const listIssues = vi.fn();
-  const api = { shared: { listIssues } };
+  const getIssue = vi.fn();
+  const api = { shared: { listIssues, getIssue } };
   const project = new CurrentProjectStore();
   const mount = () => act(async () => {
     root.render(<StrictMode><IssueListPage api={api} bootstrap={{ userId: U }} project={project} /></StrictMode>);
   });
-  return { listIssues, project, mount };
+  return { listIssues, getIssue, project, mount };
 }
 
 function button(label: string): HTMLButtonElement {
@@ -106,5 +107,22 @@ describe("issue list lifecycle", () => {
     await mount();
     expect(listIssues).not.toHaveBeenCalled();
     expect(container.querySelector("a")?.getAttribute("href")).toBe("#/project-management");
+  });
+
+  it("opens the detail panel on title click and closes it on project switch", async () => {
+    const { listIssues, getIssue, project, mount } = setup();
+    select(project, P);
+    listIssues.mockResolvedValue(ok([issue("Nứt tường")]));
+    getIssue.mockResolvedValue({ result: { ...issue("Nứt tường") }, etag: 'W/"abc"' });
+    await mount();
+    await act(async () => button("Nứt tường").click());
+    // Strict Mode replays the effect once; each call carries the same ids.
+    expect(getIssue.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(getIssue).toHaveBeenCalledWith({ path: { projectId: P, issueId: P } });
+    expect(container.querySelector("aside")?.textContent).toContain("Mở");
+    expect(container.querySelector("aside")?.textContent).not.toContain("ETag");
+    listIssues.mockResolvedValue(ok([]));
+    await act(async () => select(project, Q));
+    expect(container.querySelector("aside")).toBeNull();
   });
 });
