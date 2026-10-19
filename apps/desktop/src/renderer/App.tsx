@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore, useState } from "react";
 import { ROUTE_IDS } from "@mach-bim/app-routes";
 import { AuthController, type AuthViewState, type Bootstrap } from "./auth-controller.js";
 import { CurrentProjectStore } from "./current-project.js";
+import { InboxPanel } from "./notifications/InboxPanel.js";
 import { PageOutlet } from "./pages/registry.js";
 import { bootstrapErrorMessage, desktopMessages } from "./messages.js";
 
@@ -105,6 +106,7 @@ export function Ready({ initial, route }: { initial: Bootstrap; route: string })
         onSignIn={() => void controller.signIn()}
         onSignOut={() => void controller.signOut()}
       />
+      {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} />}
       {view.bootstrap.authState === "SIGNED_IN" && (
         <section>
           <PageOutlet route={route} api={window.machBim} bootstrap={view.bootstrap} project={project} />

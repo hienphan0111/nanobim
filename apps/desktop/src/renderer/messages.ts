@@ -132,3 +132,20 @@ export function bootstrapErrorMessage(code: string): string {
     ? bridgeErrors[code]!
     : desktopMessages.bootstrapFailed;
 }
+
+export const inboxMessages = {
+  toggle: "Thông báo",
+  unread: "chưa đọc",
+  read: "Đã đọc",
+  unreadLabel: "Chưa đọc",
+  loadMore: "Tải thêm",
+  markRead: "Đánh dấu đã đọc",
+  reload: "Tải lại",
+  loading: "Đang tải…",
+  empty: "Không có thông báo.",
+  needsReload: "Danh sách thông báo đã thay đổi hoặc không hợp lệ. Hãy tải lại.",
+  failed: "Không thể xử lý thông báo.",
+  type: "Loại",
+  project: "Dự án",
+  createdAt: "Thời gian",
+} as const;
