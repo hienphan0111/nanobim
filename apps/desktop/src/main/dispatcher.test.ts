@@ -116,7 +116,7 @@ describe("app dispatcher auth flow", () => {
     if (!boot?.ok) throw new Error("Expected bootstrap success");
     expect(validate("desktop-bootstrap", boot.result).ok).toBe(true);
     for (const [i, method] of [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, "shared.getEntitlements"].entries()) {
-      // shared.listDevices, listModels and bindModel are P1 operations, so a P1-only phase gate leaves it enabled.
+      // shared.listDevices, listModels and bindModel are P1 operations, so a P1-only phase gate leaves them enabled.
       if (gate === "phase" && ["shared.listDevices", "shared.listModels", "shared.bindModel"].includes(method)) continue;
       expect(boot.result).not.toMatchObject({ enabledMethods: expect.arrayContaining([method]) });
       expect(await t.send(method, {}, i + 3)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });

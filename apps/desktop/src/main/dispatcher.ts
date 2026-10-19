@@ -184,25 +184,18 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     await auth?.controller.signOut();
     return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
   };
-  const forwarder =
-    forwarding
-      ? createBackendForwarder({
-          baseUrl: backend.baseUrl,
-          getAccessToken: () => auth.session.getAccessToken(),
-          fetch: backend.fetch,
-          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
-        })
-      : undefined;
-  const entitlements =
-    forwarding
-      ? createBackendForwarder({
-          baseUrl: backend.baseUrl,
-          getAccessToken: () => auth.session.getAccessToken(),
-          fetch: backend.fetch,
-          transformSuccess: toEntitlementSummary,
-          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
-        })
-      : undefined;
+  const forwarderOptions = forwarding
+    ? {
+        baseUrl: backend.baseUrl,
+        getAccessToken: () => auth.session.getAccessToken(),
+        fetch: backend.fetch,
+        ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+      }
+    : undefined;
+  const forwarder = forwarderOptions ? createBackendForwarder(forwarderOptions) : undefined;
+  const entitlements = forwarderOptions
+    ? createBackendForwarder({ ...forwarderOptions, transformSuccess: toEntitlementSummary })
+    : undefined;
   return createDispatcher({
     policy,
     intentStore: openIntentStore(deps.createIntentStore, deps.log),
