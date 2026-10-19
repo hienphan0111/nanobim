@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { evaluateAction, type ActionDecision, type OfflineAction, type OfflineState } from "@mach-bim/offline-core";
 
 export type NetworkEventType = "online" | "offline";
@@ -71,11 +71,20 @@ export class NetworkStatusStore {
 
 export type OfflineDecision = (action: OfflineAction) => ActionDecision;
 
-/** Re-renders on network changes and returns a decision function for the given auth state. */
-export function useOfflineDecision(store: NetworkStatusStore, authState: string): OfflineDecision {
-  const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
-  return useCallback(
-    (action) => evaluateAction(action, { ...store.offlineState(authState), online: state.online }),
-    [store, authState, state],
-  );
+const noSubscribe = (): (() => void) => () => {};
+const noState = (): null => null;
+
+/**
+ * Re-renders on network changes and returns a decision function for the given auth state.
+ * A `null` store (before the owner's mount effect ran) yields `undefined`, which pages treat as unknown.
+ */
+export function useOfflineDecision(store: NetworkStatusStore, authState: string): OfflineDecision;
+export function useOfflineDecision(store: NetworkStatusStore | null, authState: string): OfflineDecision | undefined;
+export function useOfflineDecision(store: NetworkStatusStore | null, authState: string): OfflineDecision | undefined {
+  const getState = store?.getState ?? noState;
+  const state = useSyncExternalStore(store?.subscribe ?? noSubscribe, getState, getState);
+  return useMemo(() => {
+    if (store === null || state === null) return undefined;
+    return (action: OfflineAction) => evaluateAction(action, { ...store.offlineState(authState), online: state.online });
+  }, [store, authState, state]);
 }

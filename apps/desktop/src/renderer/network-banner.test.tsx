@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { act, StrictMode } from "react";
+import { act, StrictMode, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Ready } from "./App.js";
 import type { Bootstrap } from "./auth-controller.js";
-import { fakeSource } from "./network-status.test.js";
+import type { OfflineDecision } from "./network-status.js";
+import { pageRegistry, type PageProps } from "./pages/registry.js";
+import { fakeSource } from "./network-status.test-helpers.js";
 
 const boot = (authState: Bootstrap["authState"]): Bootstrap => ({
   bridgeVersion: 1,
@@ -62,5 +64,27 @@ describe("offline banner", () => {
     expect(container.querySelector('[role="status"]')).toBeNull();
     await act(async () => root.unmount());
     expect(f.count()).toBe(0);
+  });
+
+  it("mounts the page once and threads a live offlineDecision to it", async () => {
+    const mounts = vi.fn();
+    let decision: OfflineDecision | undefined;
+    pageRegistry.qto = ({ offlineDecision }: PageProps) => {
+      useEffect(() => mounts(), []);
+      decision = offlineDecision;
+      return null;
+    };
+    try {
+      const f = fakeSource(true);
+      await act(async () => root.render(<Ready initial={boot("SIGNED_IN")} route="qto" networkSource={f.source} />));
+      expect(mounts).toHaveBeenCalledTimes(1);
+      expect(decision?.("ISSUE_MUTATION").allowed).toBe(true);
+      await act(async () => f.fire("offline"));
+      expect(mounts).toHaveBeenCalledTimes(1);
+      expect(decision?.("ISSUE_MUTATION").allowed).toBe(false);
+      await act(async () => root.unmount());
+    } finally {
+      delete pageRegistry.qto;
+    }
   });
 });

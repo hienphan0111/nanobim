@@ -105,24 +105,7 @@ function NetworkPageOutlet({
   bootstrap: Bootstrap;
   project: CurrentProjectStore;
 }) {
-  // No store before the mount effect runs; pages treat a missing decision function as "unknown".
-  if (store === null) {
-    return <PageOutlet route={route} api={window.machBim} events={window.machBim.events} bootstrap={bootstrap} project={project} />;
-  }
-  return <StorePageOutlet store={store} route={route} bootstrap={bootstrap} project={project} />;
-}
-
-function StorePageOutlet({
-  store,
-  route,
-  bootstrap,
-  project,
-}: {
-  store: NetworkStatusStore;
-  route: string;
-  bootstrap: Bootstrap;
-  project: CurrentProjectStore;
-}) {
+  // One element type before and after the store arrives, so the page is not remounted when it does.
   const offlineDecision = useOfflineDecision(store, bootstrap.authState);
   return (
     <PageOutlet

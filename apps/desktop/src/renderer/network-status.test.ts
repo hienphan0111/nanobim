@@ -1,25 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { evaluateAction } from "@mach-bim/offline-core";
-import { NetworkStatusStore, type NetworkEventType, type NetworkSource } from "./network-status.js";
-
-export function fakeSource(online = true) {
-  const handlers: Record<NetworkEventType, Set<() => void>> = { online: new Set(), offline: new Set() };
-  const source: NetworkSource & { online: boolean } = {
-    online,
-    isOnline() {
-      return this.online;
-    },
-    addListener(type, fn) {
-      handlers[type].add(fn);
-      return () => handlers[type].delete(fn);
-    },
-  };
-  const fire = (type: NetworkEventType): void => {
-    source.online = type === "online";
-    for (const fn of [...handlers[type]]) fn();
-  };
-  return { source, fire, count: () => handlers.online.size + handlers.offline.size };
-}
+import { NetworkStatusStore } from "./network-status.js";
+import { fakeSource } from "./network-status.test-helpers.js";
 
 describe("NetworkStatusStore", () => {
   it("starts from isOnline() and notifies once per change", () => {
