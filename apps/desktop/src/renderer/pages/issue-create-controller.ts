@@ -84,13 +84,21 @@ export class IssueCreateController {
     const intentId = this.intent.id;
     this.set({ fieldErrors: {}, submitting: true, error: null });
     let error: string | null = null;
+    // Only a lost reply or a 5xx may be retried under the same intent; any 4xx verdict ends it.
+    let intentEnded = false;
     try {
       const frame = await this.api.shared.createIssue({ path: { projectId: this.projectId }, body }, { intentId });
-      if ("error" in frame) error = frame.error.code;
+      if ("error" in frame) {
+        error = frame.error.code;
+        intentEnded = frame.statusCode < 500;
+      } else {
+        intentEnded = true;
+      }
     } catch (e) {
       error = typeof e === "object" && e !== null && "code" in e && typeof e.code === "string" ? e.code : "REQUEST_FAILED";
     }
     if (this.disposed) return;
+    if (intentEnded) this.intent = null;
     this.set({ submitting: false, error });
     if (error === null) this.onCreated();
   }

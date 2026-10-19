@@ -6,6 +6,10 @@ import {
   type DocumentItem,
   type ProjectDocumentsApi,
 } from "./project-documents-controller.js";
+import { ProjectModelsView } from "./project-models.js";
+import type { ProjectModelsApi } from "./project-models-controller.js";
+import { ProjectReferencesView } from "./project-references.js";
+import type { ProjectReferencesApi } from "./project-references-controller.js";
 import { projectDocumentsMessages as m } from "./project-documents-messages.js";
 
 /** Label text (never colour alone); unknown future states render raw with a neutral label. */
@@ -19,7 +23,7 @@ export function formatPageCount(pageCount: number | undefined | null): string {
 }
 
 export function ProjectDocumentsPage({ api, project }: {
-  api: ProjectDocumentsApi;
+  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi;
   project: PageProps["project"];
 }) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
@@ -35,7 +39,7 @@ export function ProjectDocumentsPage({ api, project }: {
   return <ProjectDocumentsView key={current.projectId} api={api} projectId={current.projectId} />;
 }
 
-export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocumentsApi; projectId: string }) {
+export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi; projectId: string }) {
   const [session, setSession] = useState<{
     api: ProjectDocumentsApi;
     projectId: string;
@@ -50,7 +54,13 @@ export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocuments
   if (session === null || session.api !== api || session.projectId !== projectId) {
     return <p>{desktopMessages.loading}</p>;
   }
-  return <ProjectDocumentsContent controller={session.controller} />;
+  return (
+    <>
+      <ProjectModelsView api={api} projectId={projectId} />
+      <ProjectDocumentsContent controller={session.controller} />
+      <ProjectReferencesView api={api} projectId={projectId} />
+    </>
+  );
 }
 
 function ProjectDocumentsContent({ controller }: { controller: ProjectDocumentsController }) {
