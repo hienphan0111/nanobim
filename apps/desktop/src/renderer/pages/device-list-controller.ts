@@ -82,6 +82,11 @@ export class DeviceListController {
     return this.list.loadMore();
   }
 
+  dispose(): void {
+    this.list.dispose();
+    this.listeners.clear();
+  }
+
   private snapshot(): DeviceListState {
     return { status: this.status, list: this.list.getState() };
   }

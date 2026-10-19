@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { isInvalidCursorError } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
-import { DEVICE_STATUSES, DeviceListController, type DeviceStatus } from "./device-list-controller.js";
+import { DEVICE_STATUSES, DeviceListController, type DeviceListApi, type DeviceStatus } from "./device-list-controller.js";
 import { deviceListMessages as t } from "./device-list-messages.js";
-import type { PageProps } from "./registry.js";
 
 const statusLabel: Record<DeviceStatus, string> = {
   ACTIVE: t.statusActive,
@@ -11,12 +10,20 @@ const statusLabel: Record<DeviceStatus, string> = {
   REVOKED: t.statusRevoked,
 };
 
-export function DeviceListPage({ api }: PageProps) {
-  const controller = useMemo(() => new DeviceListController(api.shared), [api]);
+export function DeviceListPage({ api }: { api: { shared: DeviceListApi } }) {
+  const [session, setSession] = useState<{ api: typeof api; controller: DeviceListController } | null>(null);
   useEffect(() => {
-    // No dispose: StrictMode replays the effect on the same controller, and load() restarts the epoch.
+    // Each effect setup owns its controller, including StrictMode's effect replay.
+    const controller = new DeviceListController(api.shared);
+    setSession({ api, controller });
     void controller.load();
-  }, [controller]);
+    return () => controller.dispose();
+  }, [api]);
+  if (session === null || session.api !== api) return <p>{desktopMessages.loading}</p>;
+  return <DeviceListContent controller={session.controller} />;
+}
+
+function DeviceListContent({ controller }: { controller: DeviceListController }) {
   const { status, list } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
 
   return (
@@ -36,7 +43,9 @@ export function DeviceListPage({ api }: PageProps) {
           ))}
         </select>
       </label>
-      {list.error !== null && <p role="alert">{t.failed}</p>}
+      {list.error !== null && (
+        <p role="alert">{["FORBIDDEN", "ACCESS_DENIED", "403"].includes(list.error) ? t.denied : t.failed}</p>
+      )}
       {isInvalidCursorError(list.error) && (
         <button type="button" onClick={() => void controller.load()}>
           {t.reload}

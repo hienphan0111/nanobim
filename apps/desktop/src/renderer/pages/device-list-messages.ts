@@ -15,4 +15,5 @@ export const deviceListMessages = {
   loadMore: "Tải thêm",
   reload: "Tải lại",
   failed: "Không thể tải danh sách thiết bị.",
+  denied: "Bạn không có quyền truy cập danh sách thiết bị.",
 } as const;
