@@ -17,6 +17,7 @@ import { createSafeStorageVault } from "./credential-vault.js";
 import { cspHeadersListener } from "./csp.js";
 import { loadDesktopConfig } from "./desktop-config.js";
 import { createAppDispatcher } from "./dispatcher.js";
+import { createEventStreamSource } from "./event-stream.js";
 import { createEventCancelHandler, noopSubscriptionSource } from "./events.js";
 import { parseAllowedHosts } from "./links-handler.js";
 import { createSessionIssuer } from "./session.js";
@@ -72,7 +73,24 @@ if (!app.requestSingleInstanceLock()) {
       vault: createSafeStorageVault({ dir: path.join(app.getPath("userData"), "vault"), crypto: safeStorage }),
       now: Date.now,
     });
+    // Session registry and event source exist before the controller so sign-out can close every stream.
+    const issuer = createSessionIssuer();
+    const eventSource = config
+      ? createEventStreamSource({
+          baseUrl: config.apiBaseUrl,
+          getAccessToken: () => authSession.getAccessToken(),
+          fetch: (url, init) => net.fetch(url, init),
+          registry: issuer.registry,
+          getSink: (sessionId) => {
+            const wc = mainWindow?.webContents;
+            return wc && !wc.isDestroyed() && issuer.registry.current(wc.id) === sessionId ? wc : undefined;
+          },
+          allowInsecureLoopback: !app.isPackaged,
+          log: (line) => console.warn(line),
+        })
+      : undefined;
     const controller = createAuthController({
+      disposers: eventSource ? [() => eventSource.closeAll()] : [],
       config,
       session: authSession,
       openBrowser: (url) => shell.openExternal(url),
@@ -87,7 +105,6 @@ if (!app.requestSingleInstanceLock()) {
       return intentStore;
     };
 
-    const issuer = createSessionIssuer();
     const fileHandles = new FileHandleRegistry();
     ipcMain.handle(BRIDGE_CHANNEL, createBridgeHandler(issuer.registry, createAppDispatcher(undefined, {
       createIntentStore,
@@ -95,6 +112,7 @@ if (!app.requestSingleInstanceLock()) {
       openExternal: (url) => shell.openExternal(url),
       allowedHosts: parseAllowedHosts(process.env["MACH_BIM_EXTERNAL_HOSTS"]),
       auth: { controller, session: authSession },
+      ...(eventSource ? { events: eventSource } : {}),
       ...(config
         ? {
             backend: {
@@ -152,7 +170,7 @@ if (!app.requestSingleInstanceLock()) {
       event.preventDefault();
       void closing.close().finally(() => app.quit());
     });
-    ipcMain.handle(EVENT_CANCEL_CHANNEL, createEventCancelHandler(issuer.registry, noopSubscriptionSource));
+    ipcMain.handle(EVENT_CANCEL_CHANNEL, createEventCancelHandler(issuer.registry, eventSource ?? noopSubscriptionSource));
 
     mainWindow = createMainWindow({
       preloadPath: defaultPreloadPath(mainDir),

@@ -17,6 +17,8 @@ import type { BackendFetch } from "./backend-forwarder.js";
 import type { AuthController } from "./auth.js";
 import { createAssetsPickHandler } from "./assets-handler.js";
 import type { AssetsPickOptions } from "./assets-handler.js";
+import { createGetEventsHandler } from "./event-stream.js";
+import type { EventStreamSource } from "./event-stream.js";
 import { createAssetsExportHandler } from "./export-handler.js";
 import type { AssetsExportOptions } from "./export-handler.js";
 import { createOpenExternalHandler } from "./links-handler.js";
@@ -119,6 +121,8 @@ export interface AppDispatcherDeps {
   assets?: AssetsPickOptions<BrowserWindow>;
   /** With `auth` and `backend`, registers `assets.export` (signed-in only). */
   exporter?: Pick<AssetsExportOptions<BrowserWindow>, "showSaveDialog" | "fetch" | "fs" | "getWindow" | "now" | "log">;
+  /** With `auth` and `backend`, registers `shared.getEvents` (signed-in only). */
+  events?: EventStreamSource;
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
   auth?: { controller: AuthController; session: AuthSession };
   /** Persistent intent table; defaults to memory. A throwing factory makes mutations fail closed. */
@@ -168,6 +172,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     const authState = auth?.controller.authState() ?? "SIGNED_OUT";
     const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
     if (forwarding && authState === "SIGNED_IN") methods.push(...ALL_FORWARDED);
+    if (forwarding && deps.events && authState === "SIGNED_IN") methods.push("shared.getEvents");
     if (exportHandler && authState === "SIGNED_IN") methods.push("assets.export");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
   };
@@ -232,6 +237,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
         openExternal: deps.openExternal ?? unavailableOpenExternal,
         allowedHosts: deps.allowedHosts,
       }),
+      ...(forwarding && deps.events ? { "shared.getEvents": createGetEventsHandler(deps.events) } : {}),
       ...(exportHandler ? { "assets.export": exportHandler } : {}),
       ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),
     },
