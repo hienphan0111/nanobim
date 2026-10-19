@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
-import { dirname } from "node:path";
-import { BackendRequestError, buildBackendRequest } from "@mach-bim/bridge-core";
-import type { BridgeCommand, BridgeHandler, HandlerOutcome } from "@mach-bim/bridge-core";
+import { basename, dirname } from "node:path";
+import { BackendRequestError, buildBackendRequest, effectiveDeadline, systemClock } from "@mach-bim/bridge-core";
+import type { BridgeCommand, BridgeHandler, DeadlineClock, HandlerOutcome } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import { sanitizeFilename } from "@mach-bim/desktop-policy";
 import type { BackendFetch } from "./backend-forwarder.js";
+import { exportMessages } from "./messages.js";
+
+/** The handler answers this long before the bridge deadline so the renderer never sees a 504. */
+export const EXPORT_DEADLINE_MARGIN_MS = 2000;
 
 /** Default size cap; downloads larger than the configured cap are aborted. */
 export const MAX_EXPORT_BYTES = 2 * 1024 * 1024 * 1024;
@@ -45,6 +49,12 @@ export interface AssetsExportOptions<W> {
   fs: ExportFs;
   getWindow: () => W | undefined;
   now?: () => number;
+  /** Timer for the early-return point; defaults to the system clock. */
+  clock?: DeadlineClock;
+  /** Native OS notification for the outcome of an export that outlived its bridge call. */
+  notify?: (notification: { body: string }) => void;
+  /** Registers an abort callback (sign-out, quit); returns its unsubscribe. */
+  subscribeAbort?: (abort: () => void) => () => void;
   /** Dev only: permits an `http://127.0.0.1` download URL. */
   allowInsecureLoopback?: boolean;
   log?: (line: string) => void;
@@ -159,7 +169,7 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
     }
   };
 
-  const run = async (command: BridgeCommand): Promise<HandlerOutcome> => {
+    const run = async (command: BridgeCommand, signal: AbortSignal, progress: { fileName?: string }): Promise<HandlerOutcome> => {
     const token = options.backend.getAccessToken();
     if (token === undefined || token === "") return fail(403, "CAPABILITY_NOT_ENABLED", "Method is not enabled");
     const projectId = command.payload["projectId"];
@@ -196,11 +206,17 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
     if (picked.canceled || target === undefined || target === "") {
       return { ok: true, statusCode: 200, result: { cancelled: true, saved: false } };
     }
+    progress.fileName = basename(target);
+    if (signal.aborted) return fail(499, "CANCELLED", "Export was cancelled");
 
     let temp: ExportTempFile | undefined;
     let outcome: HandlerOutcome;
+    let cleanup: () => void = () => undefined;
     try {
       const controller = new AbortController();
+      const onAbort = () => controller.abort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      cleanup = () => signal.removeEventListener("abort", onAbort);
       const response = await options.fetch(grant.downloadUrl, { method: "GET", redirect: "error", signal: controller.signal });
       if (!response.ok || response.body === null) {
         await response.body?.cancel().catch(() => undefined);
@@ -213,14 +229,22 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
         outcome = fail(413, "IPC_LIMIT_EXCEEDED", "Download exceeds the size limit");
       } else if (streamed.sha256 !== grant.sha256) {
         outcome = fail(502, "CHECKSUM_MISMATCH", "Downloaded file failed verification");
+      } else if (signal.aborted) {
+        outcome = fail(499, "CANCELLED", "Export was cancelled");
       } else {
         await temp.close();
         await options.fs.rename(temp.path, target);
         return { ok: true, statusCode: 200, result: { cancelled: false, saved: true } };
       }
     } catch {
-      log("Export failed");
-      outcome = fail(502, "DOWNLOAD_FAILED", "Download failed", true);
+      if (signal.aborted) {
+        outcome = fail(499, "CANCELLED", "Export was cancelled");
+      } else {
+        log("Export failed");
+        outcome = fail(502, "DOWNLOAD_FAILED", "Download failed", true);
+      }
+    } finally {
+      cleanup();
     }
     if (temp) {
       const stale = temp;
@@ -230,19 +254,62 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
     return outcome;
   };
 
+  const notifyOutcome = (outcome: HandlerOutcome, fileName: string | undefined, signal: AbortSignal): void => {
+    // An aborted export (sign-out, quit) never notifies.
+    if (signal.aborted || !options.notify) return;
+    if (outcome.ok) {
+      if (outcome.result && (outcome.result as { saved?: boolean }).saved === true && fileName !== undefined) {
+        options.notify({ body: exportMessages.saved(fileName) });
+      }
+      return;
+    }
+    const code = outcome.error.code;
+    const reason =
+      code === "CHECKSUM_MISMATCH"
+        ? exportMessages.checksumMismatch
+        : code === "GRANT_EXPIRED"
+          ? exportMessages.grantExpired
+          : code === "DOWNLOAD_FAILED"
+            ? exportMessages.network
+            : exportMessages.failed;
+    options.notify({ body: fileName !== undefined ? `${exportMessages.failedPrefix(fileName)} ${reason}` : reason });
+  };
+
+  const running = new Map<string, AbortController>();
+  options.subscribeAbort?.(() => {
+    for (const controller of running.values()) controller.abort();
+  });
+  const clock = options.clock ?? systemClock;
+
   return async (command) => {
     const session = command.rendererSessionId;
     if (busySessions.has(session)) {
       return fail(429, "IPC_LIMIT_EXCEEDED", "An export is already in progress", true);
     }
     busySessions.add(session);
-    try {
-      return await run(command);
-    } catch {
+    const controller = new AbortController();
+    running.set(session, controller);
+    const progress: { fileName?: string } = {};
+    const task: Promise<HandlerOutcome> = run(command, controller.signal, progress).catch(() => {
       log("Export failed");
       return internal();
-    } finally {
+    });
+    const settled = task.finally(() => {
       busySessions.delete(session);
+      running.delete(session);
+    });
+
+    const waitMs = Math.max(0, effectiveDeadline(command.timeoutMs, true) - EXPORT_DEADLINE_MARGIN_MS);
+    let timer: unknown;
+    const early = new Promise<"running">((resolve) => {
+      timer = clock.setTimeout(() => resolve("running"), waitMs);
+    });
+    const first = await Promise.race([settled, early]);
+    if (first !== "running") {
+      clock.clearTimeout(timer);
+      return first;
     }
+    void settled.then((outcome) => notifyOutcome(outcome, progress.fileName, controller.signal));
+    return fail(409, "EXPORT_IN_PROGRESS", exportMessages.inProgress);
   };
 }

@@ -6,3 +6,13 @@ export const closeMessages = {
   discard: "Bỏ thay đổi",
   cancel: "Hủy",
 } as const;
+
+export const exportMessages = {
+  inProgress: "Đang xuất file, bạn sẽ nhận thông báo khi xong",
+  saved: (fileName: string) => `Đã lưu ${fileName}`,
+  failedPrefix: (fileName: string) => `Không thể lưu ${fileName}.`,
+  checksumMismatch: "File tải về không vượt qua kiểm tra toàn vẹn.",
+  network: "Lỗi mạng khi tải file.",
+  grantExpired: "Liên kết tải đã hết hạn.",
+  failed: "Đã xảy ra lỗi khi xuất file.",
+} as const;

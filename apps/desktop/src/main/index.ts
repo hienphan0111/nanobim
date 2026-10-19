@@ -3,7 +3,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createReadStream } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { app, autoUpdater, dialog, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
+import { app, autoUpdater, dialog, ipcMain, net, Notification, protocol, safeStorage, session, shell } from "electron";
 import { BrowserWindow } from "electron";
 import { BRIDGE_VERSION, FileHandleRegistry, FileIntentStore } from "@mach-bim/bridge-core";
 import { AuthSession } from "@mach-bim/desktop-auth";
@@ -89,8 +89,14 @@ if (!app.requestSingleInstanceLock()) {
           log: (line) => console.warn(line),
         })
       : undefined;
+    // Running exports abort on sign-out and on quit.
+    const exportAborts = new Set<() => void>();
+    const abortExports = (): void => {
+      for (const abort of [...exportAborts]) abort();
+    };
+    app.on("before-quit", abortExports);
     const controller = createAuthController({
-      disposers: eventSource ? [() => eventSource.closeAll()] : [],
+      disposers: [...(eventSource ? [() => eventSource.closeAll()] : []), abortExports],
       config,
       session: authSession,
       openBrowser: (url) => shell.openExternal(url),
@@ -153,6 +159,11 @@ if (!app.requestSingleInstanceLock()) {
         },
         getWindow: () => mainWindow,
         log: (line) => console.warn(line),
+        notify: ({ body }) => new Notification({ title: app.getName(), body }).show(),
+        subscribeAbort: (abort) => {
+          exportAborts.add(abort);
+          return () => exportAborts.delete(abort);
+        },
       },
       assets: {
         showOpenDialog: (win, opts) => (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts)),

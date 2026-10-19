@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
+import { BRIDGE_VERSION, withDeadline } from "@mach-bim/bridge-core";
 import type { BridgeCommand } from "@mach-bim/bridge-core";
 import { MAX_EXPORT_BYTES, createAssetsExportHandler } from "./export-handler.js";
 import type { ExportFs } from "./export-handler.js";
@@ -18,7 +18,7 @@ const cmd = (session = "s1"): BridgeCommand => ({
   requestId: "r",
   rendererSessionId: session,
   method: "assets.export",
-  timeoutMs: 1000,
+  timeoutMs: 10_000,
   payload: { projectId: PROJECT, assetRevisionId: REVISION },
 });
 
@@ -52,6 +52,7 @@ function setup(
     filePath?: string | null;
     allowInsecureLoopback?: boolean;
     maxBytes?: number;
+    notify?: boolean;
   } = {},
 ) {
   const written: Uint8Array[] = [];
@@ -67,6 +68,19 @@ function setup(
     unlink: vi.fn(async () => undefined),
   };
   const logs: string[] = [];
+  const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+  const clock = {
+    setTimeout: (fn: () => void, ms: number) => {
+      const t = { fn, ms, cleared: false };
+      timers.push(t);
+      return t;
+    },
+    clearTimeout: (h: unknown) => {
+      (h as { cleared: boolean }).cleared = true;
+    },
+  };
+  const notify = vi.fn();
+  const aborts = new Set<() => void>();
   const backendFetch = vi.fn(async () => json(opts.grantBody ?? grant()));
   const downloadFetch = vi.fn(async () => (opts.download ?? (() => streamOf([BYTES])))());
   const filePath = opts.filePath === undefined ? "/out/report.pdf" : opts.filePath;
@@ -84,11 +98,19 @@ function setup(
     fs,
     getWindow: () => undefined,
     now: () => NOW,
+    clock,
+    notify,
+    subscribeAbort: (a) => {
+      aborts.add(a);
+      return () => aborts.delete(a);
+    },
     log: (l) => logs.push(l),
     ...(opts.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: opts.allowInsecureLoopback } : {}),
     ...(opts.maxBytes !== undefined ? { maxBytes: opts.maxBytes } : {}),
   });
-  return { handler, fs, backendFetch, downloadFetch, showSaveDialog, written, logs };
+  const fire = () => timers.filter((t) => !t.cleared).forEach((t) => t.fn());
+  const abortAll = () => aborts.forEach((a) => a());
+  return { handler, fs, backendFetch, downloadFetch, showSaveDialog, written, logs, timers, fire, notify, abortAll };
 }
 
 const noSecrets = (value: unknown, logs: string[]) => {
@@ -251,5 +273,102 @@ describe("assets.export handler", () => {
     const res = await handler(cmd());
     expect(res).toMatchObject({ ok: false });
     noSecrets(res, logs);
+  });
+
+  describe("long exports", () => {
+    const gate = () => {
+      let open!: () => void;
+      const promise = new Promise<void>((r) => (open = r));
+      return { promise, open };
+    };
+    const slowDownload = (g: { promise: Promise<void> }, chunks: Uint8Array[] = [BYTES]) => () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          async start(controller) {
+            await g.promise;
+            for (const c of chunks) controller.enqueue(c);
+            controller.close();
+          },
+        }),
+      );
+    const tick = () => new Promise((r) => setTimeout(r, 10));
+
+    it("finishing in time returns the result without a notification", async () => {
+      const t = setup();
+      const res = await t.handler(cmd());
+      expect(res).toMatchObject({ ok: true, result: { cancelled: false, saved: true } });
+      expect(t.timers[0]?.ms).toBe(8000);
+      expect(t.timers[0]?.cleared).toBe(true);
+      await tick();
+      expect(t.notify).not.toHaveBeenCalled();
+    });
+
+    it("returns EXPORT_IN_PROGRESS near the deadline, then notifies once with the file name only", async () => {
+      const g = gate();
+      const t = setup({ download: slowDownload(g) });
+      const pending = t.handler(cmd());
+      await tick();
+      t.fire();
+      const res = await pending;
+      expect(res).toMatchObject({ ok: false, statusCode: 409, error: { code: "EXPORT_IN_PROGRESS", retryable: false } });
+      expect(await t.handler(cmd())).toMatchObject({ error: { code: "IPC_LIMIT_EXCEEDED" } });
+      g.open();
+      await tick();
+      expect(t.fs.rename).toHaveBeenCalledWith("/out/.tmp.part", "/out/report.pdf");
+      expect(t.notify).toHaveBeenCalledTimes(1);
+      expect(t.notify).toHaveBeenCalledWith({ body: "Đã lưu report.pdf" });
+      noSecrets([res, t.notify.mock.calls], t.logs);
+      expect(JSON.stringify(t.notify.mock.calls)).not.toContain("/out");
+      // The slot is free again.
+      expect(await t.handler(cmd())).toMatchObject({ ok: true });
+    });
+
+    it("answers before the dispatcher deadline so withDeadline never throws", async () => {
+      const g = gate();
+      const t = setup({ download: slowDownload(g) });
+      const deadlineTimers: Array<() => void> = [];
+      const deadlineClock = {
+        setTimeout: (fn: () => void) => (deadlineTimers.push(fn), deadlineTimers.length),
+        clearTimeout: () => undefined,
+      };
+      const pending = withDeadline(t.handler(cmd()), 10_000, deadlineClock);
+      await tick();
+      t.fire(); // handler's timer (8000 ms) fires first; the 10 000 ms deadline never does
+      await expect(pending).resolves.toMatchObject({ ok: false, error: { code: "EXPORT_IN_PROGRESS" } });
+      g.open();
+      await tick();
+    });
+
+    it("notifies a failure and cleans up on a checksum mismatch after EXPORT_IN_PROGRESS", async () => {
+      const g = gate();
+      const t = setup({ download: slowDownload(g, [new TextEncoder().encode("tampered")]) });
+      const pending = t.handler(cmd());
+      await tick();
+      t.fire();
+      expect(await pending).toMatchObject({ error: { code: "EXPORT_IN_PROGRESS" } });
+      g.open();
+      await tick();
+      expect(t.fs.unlink).toHaveBeenCalledWith("/out/.tmp.part");
+      expect(t.fs.rename).not.toHaveBeenCalled();
+      expect(t.notify).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(t.notify.mock.calls)).toContain("report.pdf");
+      expect(JSON.stringify(t.notify.mock.calls)).not.toContain("Đã lưu");
+      noSecrets(t.notify.mock.calls, t.logs);
+    });
+
+    it("aborts a running export on sign-out: temp removed, no notification", async () => {
+      const g = gate();
+      const t = setup({ download: slowDownload(g) });
+      const pending = t.handler(cmd());
+      await tick();
+      t.fire();
+      await pending;
+      t.abortAll();
+      g.open();
+      await tick();
+      expect(t.fs.rename).not.toHaveBeenCalled();
+      expect(t.fs.unlink).toHaveBeenCalledWith("/out/.tmp.part");
+      expect(t.notify).not.toHaveBeenCalled();
+    });
   });
 });
