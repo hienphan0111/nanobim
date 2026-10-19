@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DocumentFields, documentKindLabel } from "./document-detail.js";
+import { DocumentFields, DownloadControls, documentKindLabel } from "./document-detail.js";
 import { DocumentTable } from "./project-documents.js";
+import { DocumentDownloadController } from "./document-download-controller.js";
 import type { DocumentDto } from "./document-detail-controller.js";
 
 const doc: DocumentDto = {
@@ -26,5 +27,19 @@ describe("document detail markup", () => {
   it("renders an Open button per row only when onOpen is given", () => {
     expect(renderToStaticMarkup(<DocumentTable items={[doc]} onOpen={() => {}} />)).toContain("Mở");
     expect(renderToStaticMarkup(<DocumentTable items={[doc]} />)).not.toContain("<button");
+  });
+});
+
+describe("document download button", () => {
+  const controller = new DocumentDownloadController({ assets: { export: () => Promise.reject(new Error("unused")) } } as never, "p", "r");
+  it("is enabled for READY", () => {
+    const html = renderToStaticMarkup(<DownloadControls controller={controller} state="READY" />);
+    expect(html).toContain("Tải xuống bản gốc");
+    expect(html).not.toContain("disabled");
+  });
+  it.each(["PROCESSING", "REJECTED"])("is disabled with a reason for %s", (state) => {
+    const html = renderToStaticMarkup(<DownloadControls controller={controller} state={state} />);
+    expect(html).toContain("disabled");
+    expect(html).toContain("Chỉ tải xuống được khi tài liệu ở trạng thái Sẵn sàng.");
   });
 });

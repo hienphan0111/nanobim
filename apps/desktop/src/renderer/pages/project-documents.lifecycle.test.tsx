@@ -43,7 +43,7 @@ function setup() {
   const listModels = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
   const listReferences = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
   const getDocument = vi.fn();
-  const api = { shared: { listDocuments, getDocument, listModels, listReferences } };
+  const api = { shared: { listDocuments, getDocument, listModels, listReferences }, assets: { export: vi.fn() } };
   const project = new CurrentProjectStore();
   const mount = () => act(async () => {
     root.render(<StrictMode><ProjectDocumentsPage api={api} project={project} /></StrictMode>);

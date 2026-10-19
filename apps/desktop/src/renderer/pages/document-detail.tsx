@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { desktopMessages } from "../messages.js";
 import { DocumentDetailController, type DocumentDetailApi, type DocumentDto } from "./document-detail-controller.js";
+import { DocumentDownloadController, type DocumentDownloadApi } from "./document-download-controller.js";
+import { documentDownloadMessages as dm } from "./document-download-messages.js";
 import { documentDetailMessages as m } from "./document-detail-messages.js";
 import { documentStateLabel, formatPageCount } from "./project-documents.js";
 
@@ -8,10 +10,12 @@ export function documentKindLabel(kind: string): string {
   return Object.hasOwn(m.kinds, kind) ? m.kinds[kind]! : `${kind} (${m.unknownKind})`;
 }
 
-export function DocumentDetailPanel({ api, projectId, documentId, onClose }: {
-  api: DocumentDetailApi;
+export function DocumentDetailPanel({ api, projectId, documentId, canExport = false, onClose }: {
+  api: DocumentDetailApi & DocumentDownloadApi;
   projectId: string;
   documentId: string;
+  /** True when the bootstrap enables assets.export. */
+  canExport?: boolean;
   onClose: () => void;
 }) {
   const [session, setSession] = useState<{ controller: DocumentDetailController; key: string } | null>(null);
@@ -23,10 +27,16 @@ export function DocumentDetailPanel({ api, projectId, documentId, onClose }: {
     return () => controller.dispose();
   }, [api, projectId, documentId, key]);
   if (session === null || session.key !== key) return <p>{desktopMessages.loading}</p>;
-  return <DetailContent controller={session.controller} onClose={onClose} />;
+  return <DetailContent controller={session.controller} api={api} projectId={projectId} canExport={canExport} onClose={onClose} />;
 }
 
-function DetailContent({ controller, onClose }: { controller: DocumentDetailController; onClose: () => void }) {
+function DetailContent({ controller, api, projectId, canExport, onClose }: {
+  controller: DocumentDetailController;
+  api: DocumentDownloadApi;
+  projectId: string;
+  canExport: boolean;
+  onClose: () => void;
+}) {
   const { status, document, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   return (
     <aside aria-label={m.title}>
@@ -39,7 +49,12 @@ function DetailContent({ controller, onClose }: { controller: DocumentDetailCont
           <button type="button" onClick={() => void controller.load()}>{m.reload}</button>
         </>
       )}
-      {status === "ready" && document !== null && <DocumentFields document={document} />}
+      {status === "ready" && document !== null && (
+        <>
+          <DocumentFields document={document} />
+          {canExport && <DocumentDownload key={document.sourceRevisionId} api={api} projectId={projectId} document={document} />}
+        </>
+      )}
     </aside>
   );
 }
@@ -62,5 +77,34 @@ export function DocumentFields({ document }: { document: DocumentDto }) {
       <dt>{m.colCalcRun}</dt>
       <dd>{document.calcRunId ?? m.noValue}</dd>
     </dl>
+  );
+}
+
+export function DocumentDownload({ api, projectId, document }: { api: DocumentDownloadApi; projectId: string; document: DocumentDto }) {
+  const [controller, setController] = useState<DocumentDownloadController | null>(null);
+  useEffect(() => {
+    const next = new DocumentDownloadController(api, projectId, document.sourceRevisionId);
+    setController(next);
+    return () => next.dispose();
+  }, [api, projectId, document.sourceRevisionId]);
+  if (controller === null) return null;
+  return <DownloadControls controller={controller} state={document.state} />;
+}
+
+export function DownloadControls({ controller, state }: { controller: DocumentDownloadController; state: string }) {
+  const { status, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const ready = state === "READY";
+  return (
+    <div>
+      <button type="button" disabled={!ready || status === "saving"} onClick={() => void controller.download()}>
+        {dm.action}
+      </button>
+      {!ready && <p>{dm.notReady}</p>}
+      {status === "saving" && <p role="status">{dm.saving}</p>}
+      {status === "saved" && <p role="status">{dm.saved}</p>}
+      {status === "cancelled" && <p role="status">{dm.cancelled}</p>}
+      {status === "inProgress" && <p role="status">{dm.inProgress}</p>}
+      {status === "error" && <p role="alert">{dm.failed} ({error})</p>}
+    </div>
   );
 }

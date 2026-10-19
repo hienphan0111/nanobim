@@ -12,6 +12,7 @@ import { ProjectReferencesView } from "./project-references.js";
 import type { ProjectReferencesApi } from "./project-references-controller.js";
 import { DocumentDetailPanel } from "./document-detail.js";
 import type { DocumentDetailApi } from "./document-detail-controller.js";
+import type { DocumentDownloadApi } from "./document-download-controller.js";
 import { projectDocumentsMessages as m } from "./project-documents-messages.js";
 
 /** Label text (never colour alone); unknown future states render raw with a neutral label. */
@@ -24,9 +25,10 @@ export function formatPageCount(pageCount: number | undefined | null): string {
   return pageCount === undefined || pageCount === null ? m.noValue : String(pageCount);
 }
 
-export function ProjectDocumentsPage({ api, project }: {
-  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi;
+export function ProjectDocumentsPage({ api, project, bootstrap }: {
+  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi;
   project: PageProps["project"];
+  bootstrap?: Pick<PageProps["bootstrap"], "enabledMethods">;
 }) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
@@ -38,10 +40,10 @@ export function ProjectDocumentsPage({ api, project }: {
       </section>
     );
   }
-  return <ProjectDocumentsView key={current.projectId} api={api} projectId={current.projectId} />;
+  return <ProjectDocumentsView key={current.projectId} api={api} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} />;
 }
 
-export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi; projectId: string }) {
+export function ProjectDocumentsView({ api, projectId, canExport = false }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi; projectId: string; canExport?: boolean }) {
   const [session, setSession] = useState<{
     api: ProjectDocumentsApi;
     projectId: string;
@@ -59,16 +61,17 @@ export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocuments
   return (
     <>
       <ProjectModelsView api={api} projectId={projectId} />
-      <ProjectDocumentsContent controller={session.controller} api={api} projectId={projectId} />
+      <ProjectDocumentsContent controller={session.controller} api={api} projectId={projectId} canExport={canExport} />
       <ProjectReferencesView api={api} projectId={projectId} />
     </>
   );
 }
 
-function ProjectDocumentsContent({ controller, api, projectId }: {
+function ProjectDocumentsContent({ controller, api, projectId, canExport }: {
   controller: ProjectDocumentsController;
-  api: DocumentDetailApi;
+  api: DocumentDetailApi & DocumentDownloadApi;
   projectId: string;
+  canExport: boolean;
 }) {
   const { list, searchTooLong } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
@@ -114,6 +117,7 @@ function ProjectDocumentsContent({ controller, api, projectId }: {
           api={api}
           projectId={projectId}
           documentId={selectedId}
+          canExport={canExport}
           onClose={() => setSelectedId(null)}
         />
       )}
