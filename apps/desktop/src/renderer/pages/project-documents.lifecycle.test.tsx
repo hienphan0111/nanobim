@@ -2,6 +2,7 @@
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeEvents } from "../project-events.test-helpers.js";
 import { CurrentProjectStore } from "../current-project.js";
 import { ProjectDocumentsPage } from "./project-documents.js";
 import type { DocumentItem } from "./project-documents-controller.js";
@@ -46,10 +47,11 @@ function setup(enabledMethods: string[] = []) {
   const exportAsset = vi.fn();
   const api = { shared: { listDocuments, getDocument, listModels, listReferences }, assets: { export: exportAsset } };
   const project = new CurrentProjectStore();
+  const events = fakeEvents();
   const mount = () => act(async () => {
-    root.render(<StrictMode><ProjectDocumentsPage api={api} project={project} bootstrap={{ enabledMethods }} /></StrictMode>);
+    root.render(<StrictMode><ProjectDocumentsPage api={api} events={events} project={project} bootstrap={{ enabledMethods }} /></StrictMode>);
   });
-  return { listDocuments, getDocument, exportAsset, project, mount };
+  return { listDocuments, getDocument, exportAsset, project, mount, events };
 }
 
 function button(label: string): HTMLButtonElement {
@@ -162,5 +164,74 @@ describe("project documents lifecycle", () => {
     expect(exportAsset).toHaveBeenCalledTimes(1);
     expect(exportAsset).toHaveBeenCalledWith({ projectId: P, assetRevisionId: Q });
     expect(container.querySelector("aside")?.textContent).toContain("Đã lưu file.");
+  });
+
+  describe("source-change banner", () => {
+    const BANNER = "Tài liệu đã thay đổi";
+    const bannerButton = () => {
+      const found = container.querySelector('[role="status"] button');
+      if (!(found instanceof HTMLButtonElement)) throw new Error("Missing banner button");
+      return found;
+    };
+    const mountSelected = async (s: ReturnType<typeof setup>) => {
+      select(s.project, P);
+      s.listDocuments.mockResolvedValue(ok([doc("Doc")]));
+      await s.mount();
+    };
+
+    it("subscribes to the project and shows the banner only for source.* events of this project", async () => {
+      const s = setup();
+      await mountSelected(s);
+      expect(s.events.subscribe.mock.lastCall?.[0]).toEqual({ path: { projectId: P } });
+      await act(async () => s.events.emit({ eventId: "e1", type: "issue.created", projectId: P }));
+      await act(async () => s.events.emit({ eventId: "e2", type: "source.revoked", projectId: Q }));
+      expect(container.textContent).not.toContain(BANNER);
+      await act(async () => s.events.emit({ eventId: "e3", type: "source.revoked", projectId: P }));
+      expect(container.textContent).toContain(BANNER);
+    });
+
+    it("reloads the list once on click and hides the banner", async () => {
+      const s = setup();
+      await mountSelected(s);
+      await act(async () => s.events.emit({ eventId: "e1", type: "source.ready", projectId: P }));
+      const calls = s.listDocuments.mock.calls.length;
+      await act(async () => bannerButton().click());
+      expect(s.listDocuments.mock.calls.length).toBe(calls + 1);
+      expect(container.textContent).not.toContain(BANNER);
+    });
+
+    it("also reloads the open detail panel once", async () => {
+      const s = setup();
+      s.getDocument.mockResolvedValue({ result: doc("Doc") });
+      await mountSelected(s);
+      await act(async () => button("Mở").click());
+      const detailCalls = s.getDocument.mock.calls.length;
+      expect(detailCalls).toBeGreaterThan(0);
+      await act(async () => s.events.emit({ eventId: "e1", type: "source.revoked", projectId: P }));
+      const listCalls = s.listDocuments.mock.calls.length;
+      await act(async () => bannerButton().click());
+      expect(s.listDocuments.mock.calls.length).toBe(listCalls + 1);
+      expect(s.getDocument.mock.calls.length).toBe(detailCalls + 1);
+    });
+
+    it("keeps the list usable without a banner when subscribe rejects", async () => {
+      const s = setup();
+      s.events.subscribe.mockRejectedValue(new Error("nope"));
+      await mountSelected(s);
+      expect(container.textContent).toContain("Doc");
+      expect(container.textContent).not.toContain(BANNER);
+    });
+
+    it("unsubscribes the old project and subscribes for the new one on switch", async () => {
+      const s = setup();
+      await mountSelected(s);
+      const live = s.events.unsubscribes.at(-1)!;
+      expect(live).not.toHaveBeenCalled();
+      const before = s.events.subscribe.mock.calls.length;
+      await act(async () => select(s.project, Q));
+      expect(live).toHaveBeenCalledTimes(1);
+      expect(s.events.subscribe.mock.calls.length).toBeGreaterThan(before);
+      expect(s.events.subscribe.mock.lastCall?.[0]).toEqual({ path: { projectId: Q } });
+    });
   });
 });
