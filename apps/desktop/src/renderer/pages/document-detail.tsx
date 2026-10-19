@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { desktopMessages } from "../messages.js";
-import { DocumentDetailController, type DocumentDetailApi } from "./document-detail-controller.js";
+import { DocumentDetailController, type DocumentDetailApi, type DocumentDto } from "./document-detail-controller.js";
 import { documentDetailMessages as m } from "./document-detail-messages.js";
 import { documentStateLabel, formatPageCount } from "./project-documents.js";
 
@@ -44,7 +44,7 @@ function DetailContent({ controller, onClose }: { controller: DocumentDetailCont
   );
 }
 
-export function DocumentFields({ document }: { document: NonNullable<ReturnType<DocumentDetailController["getState"]>["document"]> }) {
+export function DocumentFields({ document }: { document: DocumentDto }) {
   return (
     <dl>
       <dt>{m.colCode}</dt>

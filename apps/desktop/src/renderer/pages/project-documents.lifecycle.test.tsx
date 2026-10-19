@@ -121,9 +121,10 @@ describe("project documents lifecycle", () => {
     const a = { ...doc("Doc A"), id: "da" };
     const b = { ...doc("Doc B"), id: "db", code: "B-02" };
     listDocuments.mockResolvedValue(ok([a, b]));
-    getDocument.mockImplementation(async ({ path }: { path: { documentId: string } }) => ({
-      result: path.documentId === "da" ? a : b,
-    }));
+    let releaseA!: () => void;
+    const aReply = new Promise<{ result: DocumentItem }>((resolve) => { releaseA = () => resolve({ result: a }); });
+    getDocument.mockImplementation(({ path }: { path: { documentId: string } }) =>
+      path.documentId === "da" ? aReply : Promise.resolve({ result: b }));
     await mount();
     const open = (code: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Mở ${code}"]`)!;
     await act(async () => open("A-01").click());
@@ -131,7 +132,11 @@ describe("project documents lifecycle", () => {
     expect(container.querySelector("aside")?.textContent).toContain("Chi tiết tài liệu");
     await act(async () => open("B-02").click());
     expect(getDocument).toHaveBeenLastCalledWith({ path: { projectId: P, documentId: "db" } });
+    // A's late reply lands after B was opened; its disposed controller must not touch the panel.
+    await act(async () => releaseA());
     expect(container.querySelectorAll("aside")).toHaveLength(1);
+    expect(container.querySelector("aside")?.textContent).toContain("Doc B");
+    expect(container.querySelector("aside")?.textContent).not.toContain("Doc A");
     listDocuments.mockResolvedValue(ok([doc("Q document", Q)]));
     await act(async () => select(project, Q));
     expect(container.querySelector("aside")).toBeNull();
