@@ -94,7 +94,7 @@ describe("IssueCreateController", () => {
 
   it("keeps input, shows the code, reuses the intent on retry and renews it after an edit", async () => {
     const { c, createIssue, onCreated } = setup();
-    createIssue.mockResolvedValueOnce({ error: { code: "IDEMPOTENCY_CONFLICT" } });
+    createIssue.mockResolvedValueOnce({ ok: false, statusCode: 503, error: { code: "IDEMPOTENCY_CONFLICT" } });
     createIssue.mockRejectedValueOnce(new Error("net"));
     createIssue.mockResolvedValue({ result: {} });
     fill(c);
@@ -107,6 +107,20 @@ describe("IssueCreateController", () => {
     await c.submit();
     expect(createIssue.mock.calls.map((x) => x[1].intentId)).toEqual(["intent-1", "intent-1", "intent-2"]);
     expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends the intent on a 4xx frame but keeps it after a 5xx frame or a thrown rejection", async () => {
+    const { c, createIssue } = setup();
+    createIssue.mockResolvedValueOnce({ ok: false, statusCode: 409, error: { code: "CONFLICT" } });
+    createIssue.mockResolvedValueOnce({ ok: false, statusCode: 503, error: { code: "UNAVAILABLE" } });
+    createIssue.mockRejectedValueOnce(new Error("net"));
+    createIssue.mockResolvedValue({ result: {} });
+    fill(c);
+    await c.submit();
+    await c.submit();
+    await c.submit();
+    await c.submit();
+    expect(createIssue.mock.calls.map((x) => x[1].intentId)).toEqual(["intent-1", "intent-2", "intent-2", "intent-2"]);
   });
 
   it("ignores a late reply after dispose", async () => {
