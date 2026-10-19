@@ -53,7 +53,7 @@ export class IssueTransitionController {
     private readonly newIntentId: () => string = () => globalThis.crypto.randomUUID(),
     /** Offline gate: false makes submit() a no-op that sends nothing. */
     private readonly canSubmit: () => boolean = () => true,
-) {}
+  ) {}
 
   getState = (): IssueTransitionState => this.state;
 

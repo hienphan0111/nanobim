@@ -41,7 +41,7 @@ export class IssueCreateController {
     private readonly newIntentId: () => string = () => globalThis.crypto.randomUUID(),
     /** Offline gate: false makes submit() a no-op that sends nothing. */
     private readonly canSubmit: () => boolean = () => true,
-) {
+  ) {
     this.state = {
       values: { title: "", description: "", severity: "MEDIUM", assigneeId: userId ?? "", dueDate: "" },
       fieldErrors: {},

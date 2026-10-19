@@ -11,7 +11,7 @@ const dto = (status = "TRIAGED"): IssueDto => ({
 });
 const errFrame = (statusCode: number, code: string) => ({ ok: false, statusCode, error: { code, message: "m" } });
 
-function make(etag: string | null = 'W/"e1"') {
+function make(etag: string | null = 'W/"e1"', canSubmit?: () => boolean) {
   const transitionIssue = vi.fn();
   const detail = {
     ifMatch: vi.fn(() => (etag === null ? undefined : { "If-Match": etag })),
@@ -19,11 +19,27 @@ function make(etag: string | null = 'W/"e1"') {
     reload: vi.fn(async () => {}),
   } satisfies TransitionDetail;
   let n = 0;
-  const c = new IssueTransitionController({ shared: { transitionIssue } }, detail, P, I, () => `intent-${++n}`);
+  const c = new IssueTransitionController({ shared: { transitionIssue } }, detail, P, I, () => `intent-${++n}`, canSubmit);
   return { c, transitionIssue, detail };
 }
 
 describe("IssueTransitionController", () => {
+  it("blocks direct submits without consuming an intent or changing the draft", async () => {
+    let allowed = false;
+    const { c, transitionIssue } = make(undefined, () => allowed);
+    transitionIssue.mockResolvedValue({ result: dto() });
+    c.edit({ action: "REASSIGN", note: "keep me", newAssigneeId: UUID });
+    const before = c.getState();
+    await c.submit();
+    expect(transitionIssue).not.toHaveBeenCalled();
+    expect(c.getState()).toBe(before);
+    allowed = true;
+    expect(transitionIssue).not.toHaveBeenCalled();
+    await c.submit();
+    expect(transitionIssue).toHaveBeenCalledTimes(1);
+    expect(transitionIssue).toHaveBeenCalledWith(expect.objectContaining({ body: { action: "REASSIGN", note: "keep me", newAssigneeId: UUID, evidenceRevisionIds: [] } }), { intentId: "intent-1" });
+  });
+
   it("shows field errors and sends nothing for an invalid body", async () => {
     const { c, transitionIssue } = make();
     c.edit({ note: "x".repeat(10001) });

@@ -69,6 +69,7 @@ describe("issue create form offline", () => {
     expect(container.textContent).not.toContain(cm.offline);
     expect(button(cm.submit).disabled).toBe(false);
     expect(form.querySelector("input")!.value).toBe("Crack");
+    expect(createIssue).not.toHaveBeenCalled();
     await submit(form);
     expect(createIssue).toHaveBeenCalledTimes(1);
   });
@@ -119,7 +120,53 @@ describe("issue detail forms offline", () => {
     expect(button(com.submit).disabled).toBe(false);
     expect(container.querySelector("textarea")!.value).toBe("keep");
     expect(container.querySelectorAll("textarea")[1]!.value).toBe("hello");
+    expect(transitionIssue).not.toHaveBeenCalled();
+    expect(addIssueComment).not.toHaveBeenCalled();
     for (const f of forms) await submit(f);
+    expect(transitionIssue).toHaveBeenCalledTimes(1);
+    expect(addIssueComment).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["success", "error"])("handles in-flight transition and comment %s replies after going offline", async (outcome) => {
+    let resolveTransition!: (value: unknown) => void;
+    let resolveComment!: (value: unknown) => void;
+    const getIssue = vi.fn().mockResolvedValue({ result: issue, etag: '"1"' });
+    const transitionIssue = vi.fn().mockReturnValue(new Promise((resolve) => { resolveTransition = resolve; }));
+    const addIssueComment = vi.fn().mockReturnValue(new Promise((resolve) => { resolveComment = resolve; }));
+    const api = { shared: { getIssue, transitionIssue, addIssueComment } };
+    await act(async () => root.render(
+      <Gate>{(d) => <IssueDetailPanel api={api} projectId={P} issueId={I} timezone="UTC" onClose={() => {}} offlineDecision={d} />}</Gate>,
+    ));
+    await type(container.querySelectorAll("textarea")[1]!, "hello");
+    for (const form of container.querySelectorAll("form")) await submit(form);
+    await setNet("offline");
+    for (const form of container.querySelectorAll("form")) await submit(form);
+    await act(async () => {
+      if (outcome === "success") {
+        getIssue.mockResolvedValue({ result: { ...issue, status: "TRIAGED" }, etag: '"2"' });
+        resolveTransition({ result: { ...issue, status: "TRIAGED" } });
+        resolveComment({ result: { id: "c1", issueId: I, authorId: U, text: "hello", attachmentRevisionIds: [], createdAt: issue.createdAt } });
+      } else {
+        resolveTransition({ error: { code: "OFFLINE_TEST_FAILURE" }, statusCode: 503 });
+        resolveComment({ error: { code: "OFFLINE_TEST_FAILURE" }, statusCode: 503 });
+      }
+    });
+    expect(button(tm.submit).disabled).toBe(true);
+    expect(button(com.submit).disabled).toBe(true);
+    if (outcome === "success") {
+      expect(container.querySelector("ul")?.textContent).toBe("hello");
+      expect(container.querySelectorAll("textarea")[1]!.value).toBe("");
+      expect(getIssue).toHaveBeenCalledTimes(3);
+    } else {
+      expect([...container.querySelectorAll('[role="alert"]')].map((el) => el.textContent)).toEqual([
+        expect.stringContaining("OFFLINE_TEST_FAILURE"),
+        expect.stringContaining("OFFLINE_TEST_FAILURE"),
+      ]);
+      expect(container.querySelectorAll("textarea")[1]!.value).toBe("hello");
+    }
+    await setNet("online");
+    expect(button(tm.submit).disabled).toBe(false);
+    expect(button(com.submit).disabled).toBe(false);
     expect(transitionIssue).toHaveBeenCalledTimes(1);
     expect(addIssueComment).toHaveBeenCalledTimes(1);
   });
@@ -143,6 +190,7 @@ describe("document download offline", () => {
     expect(exp).not.toHaveBeenCalled();
     await setNet("online");
     expect(button(dm.action).disabled).toBe(false);
+    expect(exp).not.toHaveBeenCalled();
     await act(async () => button(dm.action).click());
     expect(exp).toHaveBeenCalledTimes(1);
   });

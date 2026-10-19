@@ -8,18 +8,34 @@ const comment = (n: number, text = "hi") => ({
 });
 const errFrame = (statusCode: number, code: string) => ({ ok: false, statusCode, error: { code, message: "m" } });
 
-function make(etag: string | null = 'W/"e1"') {
+function make(etag: string | null = 'W/"e1"', canSubmit?: () => boolean) {
   const addIssueComment = vi.fn();
   const detail = {
     ifMatch: vi.fn(() => (etag === null ? undefined : { "If-Match": etag })),
     reload: vi.fn(async () => {}),
   } satisfies CommentDetail;
   let n = 0;
-  const c = new IssueCommentController({ shared: { addIssueComment } }, detail, P, I, () => `intent-${++n}`);
+  const c = new IssueCommentController({ shared: { addIssueComment } }, detail, P, I, () => `intent-${++n}`, canSubmit);
   return { c, addIssueComment, detail };
 }
 
 describe("IssueCommentController", () => {
+  it("blocks direct submits without consuming an intent or changing the draft", async () => {
+    let allowed = false;
+    const { c, addIssueComment } = make(undefined, () => allowed);
+    addIssueComment.mockResolvedValue({ result: comment(1) });
+    c.edit("keep me");
+    const before = c.getState();
+    await c.submit();
+    expect(addIssueComment).not.toHaveBeenCalled();
+    expect(c.getState()).toBe(before);
+    allowed = true;
+    expect(addIssueComment).not.toHaveBeenCalled();
+    await c.submit();
+    expect(addIssueComment).toHaveBeenCalledTimes(1);
+    expect(addIssueComment).toHaveBeenCalledWith(expect.objectContaining({ body: { text: "keep me", attachmentRevisionIds: [] } }), { intentId: "intent-1" });
+  });
+
   it("rejects empty, whitespace-only and over-long text without sending", async () => {
     const { c, addIssueComment } = make();
     for (const t of ["", "  \n ", "x".repeat(10001)]) {
