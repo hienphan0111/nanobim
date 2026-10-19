@@ -15,10 +15,10 @@ const note = (id: string, readAt: string | null) => ({
   readAt,
 });
 const noop = () => undefined;
-const render = (view: Partial<InboxViewState["inbox"]>, open = true) =>
+const render = (view: Partial<InboxViewState["inbox"]>, open = true, error: string | null = null) =>
   renderToStaticMarkup(
     <InboxView
-      view={{ inbox: { ...createInbox(), ...view }, loading: false, acking: [], error: null }}
+      view={{ inbox: { ...createInbox(), ...view }, loading: false, acking: [], error }}
       open={open}
       onToggle={noop}
       onLoadMore={noop}
@@ -28,6 +28,14 @@ const render = (view: Partial<InboxViewState["inbox"]>, open = true) =>
   );
 
 describe("InboxView", () => {
+  it("offers reload after a failed first page without claiming the inbox is empty", () => {
+    const html = render({}, true, "DEADLINE_EXCEEDED");
+    expect(html).toContain("Tải lại");
+    expect(html).toContain("role=\"alert\"");
+    expect(html).not.toContain("Không có thông báo.");
+    expect(html).not.toContain("Danh sách thông báo đã thay đổi");
+  });
+
   it("shows the unread count, items, per-item action and load more", () => {
     const html = render({ items: [note("a", null), note("b", "2026-01-02T00:00:00Z")], nextCursor: "c" });
     expect(html).toContain("Thông báo (1 chưa đọc)");

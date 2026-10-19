@@ -91,7 +91,8 @@ export class InboxController {
       this.set({ acking, error });
       return;
     }
-    const inbox = applyAck(this.state.inbox, acked);
+    const matchesRequest = typeof acked === "object" && acked !== null && "id" in acked && acked.id === notificationId;
+    const inbox = matchesRequest ? applyAck(this.state.inbox, acked) : this.state.inbox;
     const marked = inbox !== this.state.inbox;
     if (marked) this.intents.delete(notificationId);
     this.set({ acking, inbox, error: marked ? null : "invalidNotification" });

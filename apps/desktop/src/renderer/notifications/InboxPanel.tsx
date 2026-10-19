@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { BridgeApi } from "@mach-bim/desktop-preload";
 import { unreadLoadedCount } from "@mach-bim/settings-core";
 import { inboxMessages } from "../messages.js";
@@ -26,6 +26,7 @@ export function InboxView({
   onAck: (id: string) => void;
 }) {
   const { inbox, loading, acking, error } = view;
+  const canReload = inbox.needsReload || (error !== null && inbox.items.length === 0 && inbox.nextCursor === null);
   return (
     <section aria-label={inboxMessages.toggle}>
       <button type="button" aria-expanded={open} onClick={onToggle}>
@@ -34,14 +35,10 @@ export function InboxView({
       {open && (
         <div>
           {error !== null && <p role="alert">{inboxMessages.failed} ({error})</p>}
-          {inbox.needsReload && (
-            <>
-              <p>{inboxMessages.needsReload}</p>
-              <button type="button" disabled={loading} onClick={onReload}>{inboxMessages.reload}</button>
-            </>
-          )}
+          {inbox.needsReload && <p>{inboxMessages.needsReload}</p>}
+          {canReload && <button type="button" disabled={loading} onClick={onReload}>{inboxMessages.reload}</button>}
           {loading && <p>{inboxMessages.loading}</p>}
-          {!loading && !inbox.needsReload && inbox.items.length === 0 && <p>{inboxMessages.empty}</p>}
+          {!loading && !inbox.needsReload && error === null && inbox.items.length === 0 && <p>{inboxMessages.empty}</p>}
           <ul>
             {inbox.items.map((n) => (
               <li key={n.id}>
@@ -68,9 +65,18 @@ export function InboxView({
 
 /** Signed-in inbox. Mounted only while signed in, so unmount (sign-out) disposes the controller. */
 export function InboxPanel({ api }: { api: Pick<BridgeApi, "shared"> }) {
-  const controller = useMemo(() => new InboxController(api), [api]);
+  const [controller, setController] = useState<InboxController | null>(null);
+  useEffect(() => {
+    // Each effect setup owns a fresh controller, including StrictMode's setup replay.
+    const current = new InboxController(api);
+    setController(current);
+    return () => current.dispose();
+  }, [api]);
+  return controller === null ? null : <ConnectedInbox controller={controller} />;
+}
+
+function ConnectedInbox({ controller }: { controller: InboxController }) {
   const [open, setOpen] = useState(false);
-  useEffect(() => () => controller.dispose(), [controller]);
   const view = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   return (
     <InboxView

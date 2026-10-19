@@ -28,13 +28,62 @@ function setup() {
   let n = 0;
   const c = new InboxController(
     // Test double for the two bridge methods the controller uses.
-    { shared: { getNotifications, ackNotification } } as never,
+    { shared: { getNotifications, ackNotification } },
     () => `intent-${++n}`,
   );
   return { c, getNotifications, ackNotification };
 }
 
 describe("InboxController", () => {
+  it("retries a failed first page and a failed reload explicitly", async () => {
+    const { c, getNotifications } = setup();
+    getNotifications.mockResolvedValueOnce({ error: { code: "DEADLINE_EXCEEDED" } });
+    await c.open();
+    expect(c.getState().loading).toBe(false);
+    expect(c.getState().error).toBe("DEADLINE_EXCEEDED");
+    getNotifications.mockRejectedValueOnce(new Error("offline"));
+    await c.reload();
+    expect(c.getState().error).toBe("REQUEST_FAILED");
+    getNotifications.mockResolvedValueOnce(page(["a"], null));
+    await c.reload();
+    expect(c.getState().error).toBeNull();
+    expect(c.getState().inbox.items.map((i) => i.id)).toEqual([IDS.a]);
+    expect(getNotifications.mock.calls.map(([payload]) => payload)).toEqual([
+      { query: { limit: 50 } }, { query: { limit: 50 } }, { query: { limit: 50 } },
+    ]);
+  });
+
+  it("rejects an ack for a different notification and preserves the retry intent", async () => {
+    const { c, getNotifications, ackNotification } = setup();
+    getNotifications.mockResolvedValueOnce(page(["a", "b"], null));
+    await c.open();
+    ackNotification.mockResolvedValueOnce({ result: note("b", "2026-01-02T00:00:00Z") });
+    await c.ack(IDS.a!);
+    expect(unreadLoadedCount(c.getState().inbox)).toBe(2);
+    expect(c.getState().error).toBe("invalidNotification");
+    ackNotification.mockResolvedValueOnce({ result: note("a", "2026-01-02T00:00:00Z") });
+    await c.ack(IDS.a!);
+    expect(ackNotification.mock.calls[1]![1]).toEqual(ackNotification.mock.calls[0]![1]);
+    expect(unreadLoadedCount(c.getState().inbox)).toBe(1);
+  });
+
+  it("ignores an ack response after disposal without notifying subscribers", async () => {
+    const { c, getNotifications, ackNotification } = setup();
+    getNotifications.mockResolvedValueOnce(page(["a"], null));
+    await c.open();
+    const d = deferred<unknown>();
+    ackNotification.mockReturnValueOnce(d.promise);
+    const ack = c.ack(IDS.a!);
+    const before = c.getState();
+    const listener = vi.fn();
+    c.subscribe(listener);
+    c.dispose();
+    d.resolve({ result: note("a", "2026-01-02T00:00:00Z") });
+    await ack;
+    expect(c.getState()).toBe(before);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it("opens once with limit 50 and echoes nextCursor on load more", async () => {
     const { c, getNotifications } = setup();
     getNotifications.mockResolvedValueOnce(page(["a"], "cur1")).mockResolvedValueOnce(page(["b"], null));
