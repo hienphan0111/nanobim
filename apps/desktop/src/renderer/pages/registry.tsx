@@ -6,6 +6,7 @@ import type { CurrentProjectStore } from "../current-project.js";
 import { desktopMessages } from "../messages.js";
 import { ProjectCatalogPage } from "./project-catalog.js";
 import { IssueListPage } from "./issue-list.js";
+import { HistoryPage } from "./history.js";
 
 export interface PageProps {
   api: BridgeApi;
@@ -17,6 +18,7 @@ export interface PageProps {
 export const pageRegistry: Partial<Record<RouteId, ComponentType<PageProps>>> = {
   "project-management": ProjectCatalogPage,
   issues: IssueListPage,
+  history: HistoryPage,
 };
 
 export function PageOutlet({ route, ...props }: PageProps & { route: string }) {
