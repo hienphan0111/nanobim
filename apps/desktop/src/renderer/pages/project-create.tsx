@@ -53,17 +53,18 @@ function FormContent({
       <h3>{m.title}</h3>
       <label>
         {m.fieldCode}
-        <input value={values.code} onChange={(e) => controller.setField("code", e.target.value)} />
+        <input disabled={submitting} value={values.code} onChange={(e) => controller.setField("code", e.target.value)} />
       </label>
       {err("/code")}
       <label>
         {m.fieldName}
-        <input value={values.name} onChange={(e) => controller.setField("name", e.target.value)} />
+        <input disabled={submitting} value={values.name} onChange={(e) => controller.setField("name", e.target.value)} />
       </label>
       {err("/name")}
       <label>
         {m.fieldMode}
         <select
+          disabled={submitting}
           value={values.mode}
           onChange={(e) => {
             const mode = PROJECT_MODES.find((x) => x === e.target.value);
@@ -78,22 +79,22 @@ function FormContent({
       {err("/mode")}
       <label>
         {m.fieldTimezone}
-        <input value={values.timezone} onChange={(e) => controller.setField("timezone", e.target.value)} />
+        <input disabled={submitting} value={values.timezone} onChange={(e) => controller.setField("timezone", e.target.value)} />
       </label>
       {err("/timezone")}
       <label>
         {m.fieldPhase}
-        <input value={values.phase} onChange={(e) => controller.setField("phase", e.target.value)} />
+        <input disabled={submitting} value={values.phase} onChange={(e) => controller.setField("phase", e.target.value)} />
       </label>
       {err("/phase")}
       <label>
         {m.fieldStartDate}
-        <input value={values.startDate} placeholder="YYYY-MM-DD" onChange={(e) => controller.setField("startDate", e.target.value)} />
+        <input disabled={submitting} value={values.startDate} placeholder={m.datePlaceholder} onChange={(e) => controller.setField("startDate", e.target.value)} />
       </label>
       {err("/startDate")}
       <label>
         {m.fieldEndDate}
-        <input value={values.endDate} placeholder="YYYY-MM-DD" onChange={(e) => controller.setField("endDate", e.target.value)} />
+        <input disabled={submitting} value={values.endDate} placeholder={m.datePlaceholder} onChange={(e) => controller.setField("endDate", e.target.value)} />
       </label>
       {err("/endDate")}
       {err("/ownerId")}

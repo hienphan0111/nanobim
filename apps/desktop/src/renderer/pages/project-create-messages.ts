@@ -8,6 +8,7 @@ export const projectCreateMessages = {
   fieldPhase: "Giai đoạn (tùy chọn)",
   fieldStartDate: "Ngày bắt đầu (YYYY-MM-DD)",
   fieldEndDate: "Ngày kết thúc (YYYY-MM-DD)",
+  datePlaceholder: "YYYY-MM-DD",
   submit: "Tạo",
   submitting: "Đang tạo…",
   cancel: "Hủy",
