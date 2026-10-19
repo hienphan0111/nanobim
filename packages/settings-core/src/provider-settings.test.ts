@@ -52,6 +52,21 @@ describe("provider settings", () => {
     }
   });
 
+  it("rejects fractional cents without rejecting valid two-decimal budgets", () => {
+    for (const monthlyCostUsd of [0.000000001, 1.000000001, 0.001, -1, NaN, Infinity]) {
+      expect(save({ kind: "openai", defaultModel: "m", monthlyCostUsd })).toEqual({
+        ok: false,
+        errors: [{ path: "/monthlyCostUsd", code: "outOfRange" }],
+      });
+    }
+    for (const monthlyCostUsd of [0, 0.01, 0.29, 12.5, 100000000.01]) {
+      const r = save({ kind: "openai", defaultModel: "m", monthlyCostUsd });
+      expect(r.ok).toBe(true);
+      if (!r.ok) throw new Error("expected ok");
+      expect(r.payload.body.values).toContainEqual({ key: "provider.budget.monthlyCostUsd", value: monthlyCostUsd });
+    }
+  });
+
   it("reads settings and reports kind undefined when unset", () => {
     const r = save({ kind: "openai_compatible", baseUrl: "https://llm.test/v1", defaultModel: "m", monthlyTokens: 5, credentialRef: "ref:1" });
     if (!r.ok) throw new Error("expected ok");
@@ -71,6 +86,15 @@ describe("provider settings", () => {
     const p = buildProviderConnectionTestPayload({ scopeId, configHash: hash });
     expect(validate("connection-test-request", p.body)).toEqual({ ok: true });
     expect(p.body).toMatchObject({ kind: "PROVIDER", syntheticOnly: "REQUIRED", profileId: scopeId });
+  });
+
+  it("rejects connection tests without a valid saved hash and scope ID", () => {
+    for (const configHash of ["", "a".repeat(63), "A".repeat(64), "g".repeat(64)]) {
+      expect(() => buildProviderConnectionTestPayload({ scopeId, configHash }))
+        .toThrow("Invalid connection-test-request.json payload");
+    }
+    expect(() => buildProviderConnectionTestPayload({ scopeId: "invalid", configHash: hash }))
+      .toThrow("Invalid connection-test-request.json payload");
   });
 
   it("has no node: import", () => {

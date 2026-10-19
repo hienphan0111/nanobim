@@ -161,7 +161,8 @@ export function buildSaveProviderSettingsPayload(args: {
   if (tokens !== undefined && !(Number.isInteger(tokens) && tokens >= 0)) err("/monthlyTokens", "outOfRange");
 
   const cost = input.monthlyCostUsd;
-  if (cost !== undefined && !(Number.isFinite(cost) && cost >= 0 && Math.abs(cost * 100 - Math.round(cost * 100)) < 1e-6)) {
+  // Decimal round-trip avoids multiplication noise without admitting fractional cents.
+  if (cost !== undefined && !(Number.isFinite(cost) && cost >= 0 && Number(cost.toFixed(2)) === cost)) {
     err("/monthlyCostUsd", "outOfRange");
   }
 
@@ -199,8 +200,17 @@ export function buildProviderConnectionTestPayload(args: {
   scopeId: string;
   configHash: string;
 }): { path: { scopeId: string }; body: ProviderConnectionTestBody } {
+  const body: ProviderConnectionTestBody = {
+    configHash: args.configHash,
+    profileId: args.scopeId,
+    kind: "PROVIDER",
+    syntheticOnly: "REQUIRED",
+  };
+  if (!validate("connection-test-request", body).ok) {
+    throw new Error("Invalid connection-test-request.json payload");
+  }
   return {
     path: { scopeId: args.scopeId },
-    body: { configHash: args.configHash, profileId: args.scopeId, kind: "PROVIDER", syntheticOnly: "REQUIRED" },
+    body,
   };
 }
