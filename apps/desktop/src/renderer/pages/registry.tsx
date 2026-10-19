@@ -8,6 +8,7 @@ import { ProjectCatalogPage } from "./project-catalog.js";
 import { IssueListPage } from "./issue-list.js";
 import { FamilyCatalogPage } from "./family-catalog.js";
 import { HistoryPage } from "./history.js";
+import { ProjectDocumentsPage } from "./project-documents.js";
 
 export interface PageProps {
   api: BridgeApi;
@@ -21,6 +22,7 @@ export const pageRegistry: Partial<Record<RouteId, ComponentType<PageProps>>> = 
   issues: IssueListPage,
   families: FamilyCatalogPage,
   history: HistoryPage,
+  project: ProjectDocumentsPage,
 };
 
 export function PageOutlet({ route, ...props }: PageProps & { route: string }) {
