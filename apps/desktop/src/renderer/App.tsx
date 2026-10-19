@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useSyncExternalStore, useState } from "react";
 import { ROUTE_IDS } from "@mach-bim/app-routes";
 import { AuthController, type AuthViewState, type Bootstrap } from "./auth-controller.js";
+import { CurrentProjectStore } from "./current-project.js";
+import { InboxPanel } from "./notifications/InboxPanel.js";
+import { PageOutlet } from "./pages/registry.js";
 import { bootstrapErrorMessage, desktopMessages } from "./messages.js";
 
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: Bootstrap };
@@ -47,7 +50,7 @@ export function App() {
         <p>{desktopMessages.route}: {route}</p>
         {state.status === "loading" && <p>{desktopMessages.loading}</p>}
         {state.status === "error" && <p role="alert">{state.message}</p>}
-        {state.status === "ready" && <Ready initial={state.data} />}
+        {state.status === "ready" && <Ready initial={state.data} route={route} />}
       </main>
     </>
   );
@@ -83,13 +86,18 @@ export function AuthPanel({
   );
 }
 
-function Ready({ initial }: { initial: Bootstrap }) {
+export function Ready({ initial, route }: { initial: Bootstrap; route: string }) {
   const controller = useMemo(() => new AuthController(window.machBim, initial), [initial]);
+  const project = useMemo(() => new CurrentProjectStore(), []);
   useEffect(() => {
+    const stop = project.clearOnSignOut(controller);
     controller.resumeSignIn();
-    return () => controller.dispose();
-  }, [controller]);
-  const view = useSyncExternalStore(controller.subscribe, controller.getState);
+    return () => {
+      stop();
+      controller.dispose();
+    };
+  }, [controller, project]);
+  const view = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   return (
     <>
       <p>{desktopMessages.rendererSession}: {view.bootstrap.rendererSessionId}</p>
@@ -98,6 +106,12 @@ function Ready({ initial }: { initial: Bootstrap }) {
         onSignIn={() => void controller.signIn()}
         onSignOut={() => void controller.signOut()}
       />
+      {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} />}
+      {view.bootstrap.authState === "SIGNED_IN" && (
+        <section>
+          <PageOutlet route={route} api={window.machBim} bootstrap={view.bootstrap} project={project} />
+        </section>
+      )}
       <p>{desktopMessages.enabledMethods} ({view.bootstrap.enabledMethods.length}):</p>
       <ul>
         {view.bootstrap.enabledMethods.map((m) => (

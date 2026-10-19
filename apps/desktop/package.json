@@ -22,7 +22,10 @@
     "@mach-bim/desktop-auth": "*",
     "@mach-bim/desktop-policy": "*",
     "@mach-bim/desktop-preload": "*",
+    "@mach-bim/project-core": "*",
+    "@mach-bim/issue-core": "*",
     "@mach-bim/release-verify": "*",
+    "@mach-bim/settings-core": "*",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
@@ -35,6 +38,7 @@
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "6.1.2",
     "electron": "44.9.0",
+    "jsdom": "26.1.0",
     "vite": "8.3.4"
   }
 }

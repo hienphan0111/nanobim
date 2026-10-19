@@ -14,8 +14,90 @@ export const desktopMessages = {
   signingIn: "Đang đăng nhập…",
   signOut: "Đăng xuất",
   signInFailed: "Đăng nhập không thành công hoặc đã hết thời gian.",
+  pageUnavailable: "Trang này chưa khả dụng.",
+  refineFilters: "Đã đạt giới hạn kết quả. Hãy tinh chỉnh bộ lọc để thu hẹp danh sách.",
+  issueList: {
+    title: "Danh sách issue",
+    selectProject: "Chọn dự án",
+    selectProjectHint: "Hãy chọn một dự án để xem issue.",
+    views: "Chế độ xem",
+    viewAll: "Tất cả",
+    viewMine: "Việc của tôi",
+    viewCreated: "Tôi tạo",
+    viewAwaitingReview: "Chờ tôi review",
+    notSupported: "Chưa hỗ trợ",
+    filterStatus: "Trạng thái",
+    filterSeverity: "Mức độ",
+    anyOption: "Tất cả",
+    overdue: "Quá hạn",
+    search: "Tìm kiếm",
+    searchAction: "Tìm",
+    colTitle: "Tiêu đề",
+    colStatus: "Trạng thái",
+    colAssignee: "Người phụ trách",
+    colSource: "Nguồn",
+    colCreatedAt: "Ngày tạo",
+    loadMore: "Tải thêm",
+    empty: "Không có issue nào.",
+    loadFailed: "Không tải được danh sách issue.",
+    searchTooLong: "Từ khóa tìm kiếm quá dài (tối đa 200 ký tự).",
+    viewConflict: "Bộ lọc xung đột với chế độ xem đang chọn.",
+    unknownStatus: "Không xác định",
+    statuses: {
+      OPEN: "Mở",
+      TRIAGED: "Đã phân loại",
+      IN_PROGRESS: "Đang xử lý",
+      RESOLVED_PENDING_CHECK: "Đã xử lý, chờ kiểm tra",
+      CLOSED: "Đã đóng",
+      REOPENED: "Mở lại",
+    } as Readonly<Record<string, string>>,
+    severities: {
+      LOW: "Thấp",
+      MEDIUM: "Trung bình",
+      HIGH: "Cao",
+      CRITICAL: "Nghiêm trọng",
+    } as Readonly<Record<string, string>>,
+  },
   authFailed: "Thao tác xác thực không thành công.",
+  projectCatalog: {
+    title: "Quản lý dự án",
+    search: "Tìm theo tên hoặc mã",
+    status: "Trạng thái",
+    phase: "Giai đoạn",
+    memberOnly: "Chỉ dự án của tôi",
+    code: "Mã",
+    name: "Tên",
+    mode: "Chế độ",
+    archived: "Lưu trữ",
+    archivedLabel: "Đã lưu trữ",
+    activeLabel: "Đang hoạt động",
+    modeDesign: "Thiết kế",
+    modeModelFromDesign: "Dựng mô hình từ thiết kế",
+    loadMore: "Tải thêm",
+    select: "Chọn",
+    selected: "Đã chọn",
+    empty: "Không có dự án nào.",
+    queryTooLong: "Từ khóa tìm kiếm quá dài (tối đa 200 ký tự).",
+    denied: "Bạn không có quyền truy cập dự án này.",
+    failed: "Không thể tải danh mục dự án.",
+    actions: "Thao tác",
+  },
 } as const;
+
+const projectErrors: Readonly<Record<string, string>> = {
+  FORBIDDEN: desktopMessages.projectCatalog.denied,
+  ACCESS_DENIED: desktopMessages.projectCatalog.denied,
+  "403": desktopMessages.projectCatalog.denied,
+  UNAUTHENTICATED: "Phiên đăng nhập đã hết hạn.",
+  VALIDATION_FAILED: "Yêu cầu không hợp lệ.",
+  DEADLINE_EXCEEDED: "Yêu cầu đã hết thời gian chờ.",
+  INTERNAL: "Đã xảy ra lỗi nội bộ.",
+};
+
+/** Catalog text by error code; unknown codes get the generic message. Server text is never used. */
+export function projectErrorMessage(code: string): string {
+  return Object.hasOwn(projectErrors, code) ? projectErrors[code]! : desktopMessages.projectCatalog.failed;
+}
 
 const bridgeErrors: Readonly<Record<string, string>> = {
   CAPABILITY_NOT_ENABLED: "Tính năng chưa được bật.",
@@ -50,3 +132,20 @@ export function bootstrapErrorMessage(code: string): string {
     ? bridgeErrors[code]!
     : desktopMessages.bootstrapFailed;
 }
+
+export const inboxMessages = {
+  toggle: "Thông báo",
+  unread: "chưa đọc",
+  read: "Đã đọc",
+  unreadLabel: "Chưa đọc",
+  loadMore: "Tải thêm",
+  markRead: "Đánh dấu đã đọc",
+  reload: "Tải lại",
+  loading: "Đang tải…",
+  empty: "Không có thông báo.",
+  needsReload: "Danh sách thông báo đã thay đổi hoặc không hợp lệ. Hãy tải lại.",
+  failed: "Không thể xử lý thông báo.",
+  type: "Loại",
+  project: "Dự án",
+  createdAt: "Thời gian",
+} as const;
