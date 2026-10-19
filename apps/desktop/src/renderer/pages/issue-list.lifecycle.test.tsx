@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { act, StrictMode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CurrentProjectStore } from "../current-project.js";
+import { IssueListPage } from "./issue-list.js";
+import type { IssueItem } from "./issue-list-controller.js";
+
+const P = "11111111-1111-4111-8111-111111111111";
+const Q = "22222222-2222-4222-8222-222222222222";
+const U = "33333333-3333-4333-8333-333333333333";
+const issue = (title: string, projectId = P): IssueItem => ({
+  id: projectId,
+  projectId,
+  revision: 1,
+  status: "OPEN",
+  title,
+  assigneeId: U,
+  source: { kind: "GENERAL" },
+  createdAt: "2026-10-18T23:30:00Z",
+});
+const ok = (items: IssueItem[]) => ({ result: { items, nextCursor: null } });
+const select = (store: CurrentProjectStore, projectId: string) =>
+  store.select({ projectId, code: projectId, name: projectId, timezone: "Asia/Ho_Chi_Minh" });
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+function setup() {
+  const listIssues = vi.fn();
+  const api = { shared: { listIssues } };
+  const project = new CurrentProjectStore();
+  const mount = () => act(async () => {
+    root.render(<StrictMode><IssueListPage api={api} bootstrap={{ userId: U }} project={project} /></StrictMode>);
+  });
+  return { listIssues, project, mount };
+}
+
+function button(label: string): HTMLButtonElement {
+  const found = [...container.querySelectorAll("button")].find((b) => b.textContent === label);
+  if (!found) throw new Error(`Missing button: ${label}`);
+  return found;
+}
+
+describe("issue list lifecycle", () => {
+  it("loads and applies filters after Strict Mode replays effects", async () => {
+    const { listIssues, project, mount } = setup();
+    select(project, P);
+    listIssues.mockResolvedValue(ok([issue("Visible issue")]));
+    await mount();
+    expect(container.textContent).toContain("Visible issue");
+    expect(container.textContent).toContain("19/10/2026");
+    await act(async () => button("Việc của tôi").click());
+    expect(listIssues.mock.lastCall?.[0]).toEqual({ path: { projectId: P }, query: { assigneeId: U, limit: 50 } });
+    expect(container.textContent).toContain("Visible issue");
+  });
+
+  it("resets view and filters on project switch and drops late responses", async () => {
+    const { listIssues, project, mount } = setup();
+    select(project, P);
+    listIssues.mockResolvedValue(ok([]));
+    await mount();
+    await act(async () => button("Việc của tôi").click());
+    const overdue = container.querySelector('input[type="checkbox"]');
+    if (!(overdue instanceof HTMLInputElement)) throw new Error("Missing overdue checkbox");
+    let resolve!: (value: ReturnType<typeof ok>) => void;
+    listIssues.mockReturnValueOnce(new Promise<ReturnType<typeof ok>>((r) => { resolve = r; }));
+    await act(async () => overdue.click());
+    expect(listIssues.mock.lastCall?.[0].query).toEqual({ assigneeId: U, overdue: true, limit: 50 });
+    listIssues.mockResolvedValue(ok([issue("Q issue", Q)]));
+    await act(async () => select(project, Q));
+    expect(listIssues.mock.lastCall?.[0]).toEqual({ path: { projectId: Q }, query: { limit: 50 } });
+    await act(async () => resolve(ok([issue("Late P issue")])));
+    expect(container.textContent).toContain("Q issue");
+    expect(container.textContent).not.toContain("Late P issue");
+    expect(button("Tất cả").getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector('input:checked')).toBeNull();
+  });
+
+  it("makes no request when mounted without a project", async () => {
+    const { listIssues, mount } = setup();
+    await mount();
+    expect(listIssues).not.toHaveBeenCalled();
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("#/project-management");
+  });
+});
