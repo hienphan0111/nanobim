@@ -1,0 +1,107 @@
+import type { BridgeApi } from "@mach-bim/desktop-preload";
+import { validateIssueCreate, type Severity } from "@mach-bim/issue-core";
+
+export type IssueCreateApi = { shared: Pick<BridgeApi["shared"], "createIssue"> };
+
+export const CREATE_SEVERITIES: readonly Severity[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+
+export interface IssueCreateValues {
+  title: string;
+  description: string;
+  severity: Severity;
+  assigneeId: string;
+  /** YYYY-MM-DD or empty; a plain calendar date, never converted through local time. */
+  dueDate: string;
+}
+
+export interface IssueCreateState {
+  values: IssueCreateValues;
+  /** Schema error code per JSON-pointer path (e.g. "/title"); nothing is sent while non-empty. */
+  fieldErrors: Readonly<Record<string, string>>;
+  submitting: boolean;
+  /** Bridge/server error code of the last failed submit, or null. */
+  error: string | null;
+}
+
+/**
+ * Create-issue form for one project (GENERAL source). Create a new controller when the
+ * project changes; dispose() makes a late reply a no-op, so it never triggers `onCreated`.
+ */
+export class IssueCreateController {
+  private state: IssueCreateState;
+  private readonly listeners = new Set<() => void>();
+  private intent: { id: string; key: string } | null = null;
+  private disposed = false;
+
+  constructor(
+    private readonly api: IssueCreateApi,
+    private readonly projectId: string,
+    userId: string | null,
+    private readonly onCreated: () => void,
+    private readonly newIntentId: () => string = () => globalThis.crypto.randomUUID(),
+  ) {
+    this.state = {
+      values: { title: "", description: "", severity: "MEDIUM", assigneeId: userId ?? "", dueDate: "" },
+      fieldErrors: {},
+      submitting: false,
+      error: null,
+    };
+  }
+
+  getState = (): IssueCreateState => this.state;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  setField<K extends keyof IssueCreateValues>(field: K, value: IssueCreateValues[K]): void {
+    if (this.disposed || this.state.values[field] === value) return;
+    this.set({ values: { ...this.state.values, [field]: value }, fieldErrors: {}, error: null });
+  }
+
+  async submit(): Promise<void> {
+    if (this.disposed || this.state.submitting) return;
+    const { values } = this.state;
+    const body = {
+      title: values.title,
+      description: values.description,
+      severity: values.severity,
+      assigneeId: values.assigneeId,
+      source: { kind: "GENERAL" as const },
+      ...(values.dueDate === "" ? {} : { dueDate: values.dueDate }),
+    };
+    const checked = validateIssueCreate(body);
+    if (!checked.ok) {
+      const fieldErrors: Record<string, string> = {};
+      for (const e of checked.errors) fieldErrors[e.path] ??= e.code;
+      this.set({ fieldErrors, error: null });
+      return;
+    }
+    // Same body => same intentId, so a retry after a network/5xx error is deduped by the server.
+    const key = JSON.stringify(body);
+    if (this.intent === null || this.intent.key !== key) this.intent = { id: this.newIntentId(), key };
+    const intentId = this.intent.id;
+    this.set({ fieldErrors: {}, submitting: true, error: null });
+    let error: string | null = null;
+    try {
+      const frame = await this.api.shared.createIssue({ path: { projectId: this.projectId }, body }, { intentId });
+      if ("error" in frame) error = frame.error.code;
+    } catch (e) {
+      error = typeof e === "object" && e !== null && "code" in e && typeof e.code === "string" ? e.code : "REQUEST_FAILED";
+    }
+    if (this.disposed) return;
+    this.set({ submitting: false, error });
+    if (error === null) this.onCreated();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.listeners.clear();
+  }
+
+  private set(patch: Partial<IssueCreateState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const l of this.listeners) l();
+  }
+}

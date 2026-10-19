@@ -4,6 +4,9 @@ import { isInvalidCursorError } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
+import { IssueCreateForm } from "./issue-create.js";
+import type { IssueCreateApi } from "./issue-create-controller.js";
+import { issueCreateMessages } from "./issue-create-messages.js";
 import type { IssueDetailApi } from "./issue-detail-controller.js";
 import {
   fieldErrorMessage,
@@ -15,7 +18,7 @@ import {
 const m = desktopMessages.issueList;
 
 /** The list page also opens the detail panel, so it needs both reads. */
-export type IssueListPageApi = IssueListApi & IssueDetailApi;
+export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi;
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
 export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
@@ -110,7 +113,15 @@ export function IssueListView({
   if (session === null || session.api !== api || session.projectId !== projectId || session.userId !== userId) {
     return <p>{desktopMessages.loading}</p>;
   }
-  return <IssueListContent api={api} controller={session.controller} timezone={timezone} projectId={projectId} />;
+  return (
+    <IssueListContent
+      api={api}
+      controller={session.controller}
+      timezone={timezone}
+      projectId={projectId}
+      userId={userId}
+    />
+  );
 }
 
 function IssueListContent({
@@ -118,15 +129,18 @@ function IssueListContent({
   controller,
   timezone,
   projectId,
+  userId,
 }: {
   api: IssueListPageApi;
   controller: IssueListController;
   timezone: string;
   projectId: string;
+  userId: string | null;
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const { list, filters, view, fieldError } = state;
 
   const tab = (id: IssueView, label: string, enabled: boolean) => (
@@ -146,6 +160,21 @@ function IssueListContent({
   return (
     <section>
       <h2>{m.title}</h2>
+      <button type="button" disabled={creating} onClick={() => setCreating(true)}>
+        {issueCreateMessages.open}
+      </button>
+      {creating && (
+        <IssueCreateForm
+          api={api}
+          projectId={projectId}
+          userId={userId}
+          onCreated={() => {
+            setCreating(false);
+            void controller.reload();
+          }}
+          onCancel={() => setCreating(false)}
+        />
+      )}
       <div role="tablist" aria-label={m.views}>
         {tab("ALL", m.viewAll, true)}
         {tab("MINE", m.viewMine, controller.canSelect("MINE"))}

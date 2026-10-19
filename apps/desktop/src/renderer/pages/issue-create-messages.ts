@@ -1,0 +1,27 @@
+export const issueCreateMessages = {
+  open: "Tạo issue",
+  title: "Tạo issue mới",
+  fieldTitle: "Tiêu đề",
+  fieldDescription: "Mô tả",
+  fieldSeverity: "Mức độ",
+  fieldAssignee: "Người phụ trách (UUID)",
+  fieldDueDate: "Hạn xử lý (YYYY-MM-DD)",
+  submit: "Tạo",
+  submitting: "Đang tạo…",
+  cancel: "Hủy",
+  invalidField: "Giá trị không hợp lệ.",
+  fieldErrors: {
+    "/title": "Tiêu đề phải từ 1 đến 200 ký tự.",
+    "/description": "Mô tả tối đa 10000 ký tự.",
+    "/severity": "Mức độ không hợp lệ.",
+    "/assigneeId": "Người phụ trách phải là UUID hợp lệ.",
+    "/dueDate": "Hạn xử lý phải có dạng YYYY-MM-DD.",
+  } as Readonly<Record<string, string>>,
+  severities: {
+    LOW: "Thấp",
+    MEDIUM: "Trung bình",
+    HIGH: "Cao",
+    CRITICAL: "Nghiêm trọng",
+  } as Readonly<Record<string, string>>,
+  requestFailed: "Không tạo được issue.",
+} as const;
