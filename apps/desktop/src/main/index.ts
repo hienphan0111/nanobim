@@ -1,9 +1,11 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { lstat } from "node:fs/promises";
-import { app, dialog, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
+import { createReadStream } from "node:fs";
+import { lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { app, autoUpdater, dialog, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
 import { BrowserWindow } from "electron";
-import { FileHandleRegistry, FileIntentStore } from "@mach-bim/bridge-core";
+import { BRIDGE_VERSION, FileHandleRegistry, FileIntentStore } from "@mach-bim/bridge-core";
 import { AuthSession } from "@mach-bim/desktop-auth";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
@@ -15,10 +17,25 @@ import { createSafeStorageVault } from "./credential-vault.js";
 import { cspHeadersListener } from "./csp.js";
 import { loadDesktopConfig } from "./desktop-config.js";
 import { createAppDispatcher } from "./dispatcher.js";
+import { createEventStreamSource } from "./event-stream.js";
 import { createEventCancelHandler, noopSubscriptionSource } from "./events.js";
 import { parseAllowedHosts } from "./links-handler.js";
 import { createSessionIssuer } from "./session.js";
+import { createUpdater } from "./updater.js";
 import { createMainWindow, defaultPreloadPath } from "./window.js";
+
+async function* streamChunks(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = stream.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
 
 const INTENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
@@ -56,7 +73,24 @@ if (!app.requestSingleInstanceLock()) {
       vault: createSafeStorageVault({ dir: path.join(app.getPath("userData"), "vault"), crypto: safeStorage }),
       now: Date.now,
     });
+    // Session registry and event source exist before the controller so sign-out can close every stream.
+    const issuer = createSessionIssuer();
+    const eventSource = config
+      ? createEventStreamSource({
+          baseUrl: config.apiBaseUrl,
+          getAccessToken: () => authSession.getAccessToken(),
+          fetch: (url, init) => net.fetch(url, init),
+          registry: issuer.registry,
+          getSink: (sessionId) => {
+            const wc = mainWindow?.webContents;
+            return wc && !wc.isDestroyed() && issuer.registry.current(wc.id) === sessionId ? wc : undefined;
+          },
+          allowInsecureLoopback: !app.isPackaged,
+          log: (line) => console.warn(line),
+        })
+      : undefined;
     const controller = createAuthController({
+      disposers: eventSource ? [() => eventSource.closeAll()] : [],
       config,
       session: authSession,
       openBrowser: (url) => shell.openExternal(url),
@@ -71,7 +105,6 @@ if (!app.requestSingleInstanceLock()) {
       return intentStore;
     };
 
-    const issuer = createSessionIssuer();
     const fileHandles = new FileHandleRegistry();
     ipcMain.handle(BRIDGE_CHANNEL, createBridgeHandler(issuer.registry, createAppDispatcher(undefined, {
       createIntentStore,
@@ -79,6 +112,7 @@ if (!app.requestSingleInstanceLock()) {
       openExternal: (url) => shell.openExternal(url),
       allowedHosts: parseAllowedHosts(process.env["MACH_BIM_EXTERNAL_HOSTS"]),
       auth: { controller, session: authSession },
+      ...(eventSource ? { events: eventSource } : {}),
       ...(config
         ? {
             backend: {
@@ -88,6 +122,38 @@ if (!app.requestSingleInstanceLock()) {
             },
           }
         : {}),
+      exporter: {
+        showSaveDialog: (win, opts) => (win ? dialog.showSaveDialog(win, opts) : dialog.showSaveDialog(opts)),
+        fetch: (url, init) => net.fetch(url, init),
+        fs: {
+          openTemp: async (dir) => {
+            const file = path.join(dir, `.${randomUUID()}.part`);
+            const handle = await open(file, "wx");
+            return {
+              path: file,
+              // A single write may be partial; the hash covers every byte read, so all must land on disk.
+              write: async (chunk) => {
+                for (let offset = 0; offset < chunk.byteLength; ) {
+                  const { bytesWritten } = await handle.write(chunk, offset);
+                  offset += bytesWritten;
+                }
+              },
+              // Flush before the rename so a crash cannot leave a truncated file at the target path.
+              close: async () => {
+                try {
+                  await handle.sync();
+                } finally {
+                  await handle.close();
+                }
+              },
+            };
+          },
+          rename: (from, to) => rename(from, to),
+          unlink: (file) => unlink(file),
+        },
+        getWindow: () => mainWindow,
+        log: (line) => console.warn(line),
+      },
       assets: {
         showOpenDialog: (win, opts) => (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts)),
         lstat,
@@ -104,7 +170,7 @@ if (!app.requestSingleInstanceLock()) {
       event.preventDefault();
       void closing.close().finally(() => app.quit());
     });
-    ipcMain.handle(EVENT_CANCEL_CHANNEL, createEventCancelHandler(issuer.registry, noopSubscriptionSource));
+    ipcMain.handle(EVENT_CANCEL_CHANNEL, createEventCancelHandler(issuer.registry, eventSource ?? noopSubscriptionSource));
 
     mainWindow = createMainWindow({
       preloadPath: defaultPreloadPath(mainDir),
@@ -113,6 +179,33 @@ if (!app.requestSingleInstanceLock()) {
       reserveSessionId: issuer.reserve,
     });
     closeLifecycle.attach(mainWindow.webContents, mainWindow);
+
+    // Packaged builds only; without update config the updater is disabled and makes no network call.
+    if (app.isPackaged) {
+      const updater = createUpdater({
+        fetch: async (url) => {
+          const response = await net.fetch(url, { redirect: "error" });
+          return { ok: response.ok, status: response.status, body: response.body ? streamChunks(response.body) : null };
+        },
+        fs: {
+          mkdir: (dir, opts) => mkdir(dir, opts),
+          readdir: (dir) => readdir(dir),
+          rm: (target, opts) => rm(target, opts),
+          writeFile: (file, data) => writeFile(file, data),
+          createReadStream: (file) => createReadStream(file),
+        },
+        autoUpdater,
+        now: Date.now,
+        updatesDir: path.join(app.getPath("userData"), "updates"),
+        isPackaged: app.isPackaged,
+        installed: { desktopVersion: app.getVersion(), bridgeVersion: BRIDGE_VERSION, dbSchema: config?.dbSchema },
+        pinnedKeys: config?.releaseKeys ?? {},
+        trustedFeedHosts: config?.trustedFeedHosts ?? [],
+        manifestUrl: config?.updateManifestUrl ?? "",
+        log: (line) => console.warn(line),
+      });
+      void updater.checkOnce();
+    }
   });
   app.on("second-instance", () => {
     if (mainWindow?.isMinimized()) mainWindow.restore();

@@ -7,6 +7,7 @@ import {
   createDispatcher,
   systemClock,
 } from "@mach-bim/bridge-core";
+import { validate } from "@mach-bim/contracts";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeHandler, CapabilityPolicy, Dispatcher, IntentStore, ReleasePhase } from "@mach-bim/bridge-core";
 import type { AuthSession } from "@mach-bim/desktop-auth";
@@ -16,6 +17,10 @@ import type { BackendFetch } from "./backend-forwarder.js";
 import type { AuthController } from "./auth.js";
 import { createAssetsPickHandler } from "./assets-handler.js";
 import type { AssetsPickOptions } from "./assets-handler.js";
+import { createGetEventsHandler } from "./event-stream.js";
+import type { EventStreamSource } from "./event-stream.js";
+import { createAssetsExportHandler } from "./export-handler.js";
+import type { AssetsExportOptions } from "./export-handler.js";
 import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
 
@@ -50,6 +55,7 @@ export const FORWARDED_METHODS = [
   "shared.listFamilies",
   "shared.listQtoRows",
   "shared.getOperation",
+  "shared.listModels",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
@@ -68,8 +74,31 @@ export const FORWARDED_MUTATIONS = [
   "shared.archiveReference",
   "shared.saveSettings",
   "shared.testConnection",
+  "shared.manageMembers",
+  "shared.publishProjectConfig",
+  "shared.approveBasis",
+  "shared.approveReference",
+  "shared.createDocumentRevision",
+  "shared.bindModel",
+  "shared.startCheck",
+  "shared.startQto",
+  "shared.exportQto",
+  "shared.calculate",
+  "shared.sendChatMessage",
 ] as const satisfies readonly BridgeMethod[];
-const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS];
+/** Read forwarded through a dedicated handler that strips the license token. */
+const ENTITLEMENTS_METHOD = "shared.getEntitlements" satisfies BridgeMethod;
+const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, ENTITLEMENTS_METHOD];
+
+/**
+ * Validates the backend EntitlementPolicy, drops `licenseToken` and validates the remainder as an
+ * EntitlementSummary. The token is never stored; an invalid body yields undefined (500 INTERNAL).
+ */
+function toEntitlementSummary(body: unknown): unknown {
+  if (!validate("entitlement-policy", body).ok) return undefined;
+  const { licenseToken: _token, ...summary } = body as Record<string, unknown>;
+  return validate("entitlement-summary", summary).ok ? summary : undefined;
+}
 
 const AUTH_STATUS: Record<string, number> = {
   CAPABILITY_NOT_ENABLED: 403,
@@ -90,6 +119,10 @@ export interface AppDispatcherDeps {
   allowedHosts?: readonly string[];
   /** Without it `assets.pick` has no handler and answers CAPABILITY_NOT_ENABLED. */
   assets?: AssetsPickOptions<BrowserWindow>;
+  /** With `auth` and `backend`, registers `assets.export` (signed-in only). */
+  exporter?: Pick<AssetsExportOptions<BrowserWindow>, "showSaveDialog" | "fetch" | "fs" | "getWindow" | "now" | "log">;
+  /** With `auth` and `backend`, registers `shared.getEvents` (signed-in only). */
+  events?: EventStreamSource;
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
   auth?: { controller: AuthController; session: AuthSession };
   /** Persistent intent table; defaults to memory. A throwing factory makes mutations fail closed. */
@@ -122,10 +155,25 @@ const unavailableOpenExternal: OpenExternalOptions["openExternal"] = () => Promi
 export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, deps: AppDispatcherDeps = {}): Dispatcher {
   const { auth, backend } = deps;
   const forwarding = auth !== undefined && backend !== undefined;
+  const exportHandler =
+    forwarding && deps.exporter
+      ? createAssetsExportHandler({
+          ...deps.exporter,
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+        })
+      : undefined;
   const policy = (): CapabilityPolicy => {
     const authState = auth?.controller.authState() ?? "SIGNED_OUT";
     const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
     if (forwarding && authState === "SIGNED_IN") methods.push(...ALL_FORWARDED);
+    if (forwarding && deps.events && authState === "SIGNED_IN") methods.push("shared.getEvents");
+    if (exportHandler && authState === "SIGNED_IN") methods.push("assets.export");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
   };
   const bootstrapOf = (rendererSessionId: string) => {
@@ -159,15 +207,18 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     await auth?.controller.signOut();
     return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
   };
-  const forwarder =
-    forwarding
-      ? createBackendForwarder({
-          baseUrl: backend.baseUrl,
-          getAccessToken: () => auth.session.getAccessToken(),
-          fetch: backend.fetch,
-          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
-        })
-      : undefined;
+  const forwarderOptions = forwarding
+    ? {
+        baseUrl: backend.baseUrl,
+        getAccessToken: () => auth.session.getAccessToken(),
+        fetch: backend.fetch,
+        ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+      }
+    : undefined;
+  const forwarder = forwarderOptions ? createBackendForwarder(forwarderOptions) : undefined;
+  const entitlements = forwarderOptions
+    ? createBackendForwarder({ ...forwarderOptions, transformSuccess: toEntitlementSummary })
+    : undefined;
   return createDispatcher({
     policy,
     intentStore: openIntentStore(deps.createIntentStore, deps.log),
@@ -180,11 +231,14 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     handlers: {
       "desktop.bootstrap": bootstrap,
       ...(auth ? { "auth.signIn": signIn, "auth.signOut": signOut } : {}),
-      ...(forwarder ? Object.fromEntries(ALL_FORWARDED.map((m) => [m, forwarder])) : {}),
+      ...(forwarder ? Object.fromEntries([...FORWARDED_METHODS, ...FORWARDED_MUTATIONS].map((m) => [m, forwarder])) : {}),
+      ...(entitlements ? { [ENTITLEMENTS_METHOD]: entitlements } : {}),
       "links.openExternal": createOpenExternalHandler({
         openExternal: deps.openExternal ?? unavailableOpenExternal,
         allowedHosts: deps.allowedHosts,
       }),
+      ...(forwarding && deps.events ? { "shared.getEvents": createGetEventsHandler(deps.events) } : {}),
+      ...(exportHandler ? { "assets.export": exportHandler } : {}),
       ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),
     },
   });

@@ -3,6 +3,9 @@ import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import type { MakerSquirrelConfig } from "@electron-forge/maker-squirrel";
 import type { ForgeConfig } from "@electron-forge/shared-types";
 import { REQUIRED_FUSES } from "@mach-bim/desktop-policy";
+import { SQUIRREL_PACKAGE_NAME } from "./src/main/squirrel-package";
+
+export { SQUIRREL_PACKAGE_NAME };
 
 export const SIGN_CERT_FILE_ENV = "MACH_BIM_SIGN_CERT_FILE";
 export const SIGN_CERT_PASSWORD_ENV = "MACH_BIM_SIGN_CERT_PASSWORD";
@@ -46,14 +49,14 @@ function ignoreFromApp(path: string): boolean {
 export function buildForgeConfig(env: Env): ForgeConfig {
   return {
     outDir: "out",
-    packagerConfig: { name: "MachBIM", asar: true, ignore: ignoreFromApp },
+    packagerConfig: { name: SQUIRREL_PACKAGE_NAME, asar: true, ignore: ignoreFromApp },
     makers: [
       {
         name: "@electron-forge/maker-squirrel",
         platforms: ["win32"],
         config: {
           // The scoped npm workspace name is not a valid NuGet package ID.
-          name: "MachBIM",
+          name: SQUIRREL_PACKAGE_NAME,
           authors: "Mach BIM",
           description: "Mach BIM desktop application",
           ...buildSigningOptions(env),
