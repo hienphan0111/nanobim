@@ -2,17 +2,25 @@ import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generat
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
 import { createFixtures, MOCK_SESSION_ID, MOCK_USER_ID } from "./fixtures.js";
-import type { Fixtures } from "./fixtures.js";
+import type { Fixtures, MockIssueRecord } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
 
 export type MockErrorStatus = 403 | 422 | 500;
-export type MockErrorMethod = "listProjects" | "listIssues" | "getNotifications";
+export type MockErrorMethod =
+  | "listProjects"
+  | "listIssues"
+  | "getNotifications"
+  | "getIssue"
+  | "readAudit"
+  | "listFamilies"
+  | "listDocuments"
+  | "listDevices";
 
 export interface MockBridgeOptions {
   /** Simulated latency per call in milliseconds. */
   latencyMs?: number;
-  /** Every list call (projects, issues, notifications) fails with this status until the flag is removed. */
+  /** Every list call (projects, issues, notifications, audit, families, documents, devices) fails with this status until the flag is removed. */
   errorStatus?: MockErrorStatus;
   /** Limits `errorStatus` to one list method. */
   errorMethod?: MockErrorMethod;
@@ -63,6 +71,39 @@ function page<T>(rows: readonly T[], query: Query): { items: T[]; nextCursor: st
 const matchesText = (q: unknown, ...fields: string[]): boolean =>
   typeof q !== "string" || q === "" || fields.some((f) => f.toLowerCase().includes(q.toLowerCase()));
 
+/** Keyset cursor: base64 of the id of the last row served. */
+const encodeKeyCursor = (id: string): string => btoa(`k:${id}`);
+
+function decodeKeyCursor(cursor: string | undefined): string | null | undefined {
+  if (cursor === undefined) return undefined;
+  try {
+    const match = /^k:(.+)$/.exec(atob(cursor));
+    return match ? match[1]! : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Pages rows ordered by a stable key: resumes after the row whose id the cursor names. */
+function keysetPage<T extends { id: string }>(
+  rows: readonly T[],
+  query: Query,
+): { items: T[]; nextCursor: string | null } | null {
+  const after = decodeKeyCursor(query["cursor"] as string | undefined);
+  if (after === null) return null;
+  let start = 0;
+  if (after !== undefined) {
+    const at = rows.findIndex((r) => r.id === after);
+    if (at < 0) return null;
+    start = at + 1;
+  }
+  const requested = typeof query["limit"] === "number" ? query["limit"] : DEFAULT_LIMIT;
+  const limit = Math.max(1, Math.min(MAX_LIMIT, requested));
+  const items = rows.slice(start, start + limit);
+  const last = items[items.length - 1];
+  return { items, nextCursor: last && start + limit < rows.length ? encodeKeyCursor(last.id) : null };
+}
+
 type Shared = BridgeApi["shared"];
 type Payload<N extends keyof Shared> = Parameters<Shared[N]>[0];
 
@@ -99,6 +140,14 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   /** Set by signIn: the next bootstrap reports SIGNED_IN, mimicking the main process. */
   let signInPending = false;
   const notifications = data.notifications.map((n) => ({ ...n }));
+  /** Mutable copy: transitions and new issues must not leak into the shared fixtures. */
+  const issuesByProject = new Map<string, MockIssueRecord[]>(
+    [...data.issuesByProject].map(([id, records]) => [id, records.map((r) => ({ ...r, issue: { ...r.issue } }))]),
+  );
+  let createdIssueCount = 0;
+  let commentCount = 0;
+  /** intentId -> first successful frame, with a fingerprint of the request it answered. */
+  const intents = new Map<string, { fingerprint: string; frame: unknown }>();
 
   const delay = (): Promise<void> => (latencyMs > 0 ? new Promise((r) => setTimeout(r, latencyMs)) : Promise.resolve());
 
@@ -108,11 +157,16 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     rendererSessionId: sessionId,
     method,
   });
-  const ok = <M extends BridgeMethod>(method: M, result: BridgeResult<M>): BridgeResponse<M> => ({
+  const ok = <M extends BridgeMethod>(
+    method: M,
+    result: BridgeResult<M>,
+    extra: { statusCode?: number; etag?: string } = {},
+  ): BridgeResponse<M> => ({
     ...base(method),
     ok: true,
-    statusCode: 200,
+    statusCode: extra.statusCode ?? 200,
     result,
+    ...(extra.etag !== undefined ? { etag: extra.etag } : {}),
   });
   const fail = <M extends BridgeMethod>(
     method: M,
@@ -139,7 +193,20 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       "auth.signIn",
       "auth.signOut",
       ...(authState === "SIGNED_IN"
-        ? (["shared.listProjects", "shared.listIssues", "shared.getNotifications", "shared.ackNotification"] as const)
+        ? ([
+            "shared.listProjects",
+            "shared.listIssues",
+            "shared.getNotifications",
+            "shared.ackNotification",
+            "shared.getIssue",
+            "shared.transitionIssue",
+            "shared.addIssueComment",
+            "shared.createIssue",
+            "shared.readAudit",
+            "shared.listFamilies",
+            "shared.listDocuments",
+            "shared.listDevices",
+          ] as const)
         : []),
     ],
   });
@@ -204,7 +271,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const denied = unauthenticated(method) ?? injected(method, "listIssues");
     if (denied) return denied;
     const query: Query = payload.query ?? {};
-    const records = data.issuesByProject.get(payload.path.projectId);
+    const records = issuesByProject.get(payload.path.projectId);
     if (!records) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
     const rows = records
       .filter((r) => matchesText(query["q"], r.issue.title))
@@ -241,6 +308,185 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return ok(method, { ...found });
   };
 
+  const etagOf = (issue: { id: string; revision: number }): string => `W/"${issue.id}-${issue.revision}"`;
+
+  const findIssue = (projectId: string, issueId: string): MockIssueRecord | undefined =>
+    issuesByProject.get(projectId)?.find((r) => r.issue.id === issueId);
+
+  /** Replays the first success of an intentId; a different request under it conflicts. */
+  const withIntent = async <M extends BridgeMethod>(
+    method: M,
+    intentId: string | undefined,
+    request: unknown,
+    run: () => BridgeResponse<M>,
+  ): Promise<BridgeResponse<M>> => {
+    const fingerprint = JSON.stringify([method, request]);
+    const seen = intentId === undefined ? undefined : intents.get(intentId);
+    if (seen) {
+      return seen.fingerprint === fingerprint
+        ? (seen.frame as BridgeResponse<M>)
+        : fail(method, 409, "IDEMPOTENCY_CONFLICT", "intentId reused with a different body (mock).");
+    }
+    const frame = run();
+    if (intentId !== undefined && frame.ok) intents.set(intentId, { fingerprint, frame });
+    return frame;
+  };
+
+  /** If-Match gate shared by the issue mutations: missing -> 428, stale -> 409. */
+  const checkIfMatch = <M extends BridgeMethod>(method: M, header: unknown, record: MockIssueRecord): BridgeResponse<M> | null => {
+    const sent = (header as { "If-Match"?: string } | undefined)?.["If-Match"];
+    if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
+    if (sent !== etagOf(record.issue)) return fail(method, 409, "PRECONDITION_FAILED", "The issue changed; reload it (mock).");
+    return null;
+  };
+
+  const getIssue = async (payload: Payload<"getIssue">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getIssue">> => {
+    const method = "shared.getIssue";
+    await delay();
+    const denied = unauthenticated(method) ?? injected(method, "getIssue");
+    if (denied) return denied;
+    const record = findIssue(payload.path.projectId, payload.path.issueId);
+    if (!record) return fail(method, 404, "NOT_FOUND", "Unknown issue (mock).");
+    return ok(method, { ...record.issue }, { etag: etagOf(record.issue) });
+  };
+
+  const ACTION_STATUS = {
+    TRIAGE: "TRIAGED",
+    START: "IN_PROGRESS",
+    SUBMIT: "RESOLVED_PENDING_CHECK",
+    VERIFY_CLOSE: "CLOSED",
+    REOPEN: "REOPENED",
+  } as const;
+
+  const transitionIssue = async (payload: Payload<"transitionIssue">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.transitionIssue">> => {
+    const method = "shared.transitionIssue";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { projectId, issueId } = payload.path;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      const record = findIssue(projectId, issueId);
+      if (!record) return fail(method, 404, "NOT_FOUND", "Unknown issue (mock).");
+      const rejected = checkIfMatch(method, payload.header, record);
+      if (rejected) return rejected;
+      const { action, newAssigneeId } = payload.body;
+      // Any action is accepted: the server owns transition legality.
+      if (action !== "REASSIGN") record.issue.status = ACTION_STATUS[action];
+      if (action === "REASSIGN" && newAssigneeId) record.issue.assigneeId = newAssigneeId;
+      record.issue.revision += 1;
+      return ok(method, { ...record.issue }, { etag: etagOf(record.issue) });
+    });
+  };
+
+  const addIssueComment = async (payload: Payload<"addIssueComment">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.addIssueComment">> => {
+    const method = "shared.addIssueComment";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { projectId, issueId } = payload.path;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      const record = findIssue(projectId, issueId);
+      if (!record) return fail(method, 404, "NOT_FOUND", "Unknown issue (mock).");
+      const rejected = checkIfMatch(method, payload.header, record);
+      if (rejected) return rejected;
+      commentCount += 1;
+      return ok(
+        method,
+        {
+          id: `00000000-0000-4000-8000-${String(commentCount).padStart(12, "0")}`,
+          issueId,
+          authorId: MOCK_USER_ID,
+          text: payload.body.text,
+          attachmentRevisionIds: [...payload.body.attachmentRevisionIds],
+          createdAt: new Date().toISOString(),
+        },
+        { statusCode: 201 },
+      );
+    });
+  };
+
+  const createIssue = async (payload: Payload<"createIssue">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createIssue">> => {
+    const method = "shared.createIssue";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { projectId } = payload.path;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      const records = issuesByProject.get(projectId);
+      if (!records) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      createdIssueCount += 1;
+      const issue = {
+        id: `00000000-0000-4000-8000-${(0xc0000000 + createdIssueCount).toString(16).padStart(12, "0")}`,
+        projectId,
+        revision: 1,
+        status: "OPEN" as const,
+        title: payload.body.title,
+        assigneeId: payload.body.assigneeId,
+        source: { kind: "GENERAL" as const },
+        createdAt: new Date().toISOString(),
+      };
+      // Newest first, matching the seeded order (createdAt descending).
+      records.unshift({ issue, severity: payload.body.severity, discipline: "ARCH", overdue: false });
+      return ok(method, { ...issue }, { statusCode: 201, etag: etagOf(issue) });
+    });
+  };
+
+  const readAudit = async (payload: Payload<"readAudit">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.readAudit">> => {
+    const method = "shared.readAudit";
+    await delay();
+    const denied = unauthenticated(method) ?? injected(method, "readAudit");
+    if (denied) return denied;
+    const events = data.auditByProject.get(payload.path.projectId);
+    if (!events) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    const query: Query = payload.query ?? {};
+    const rows = events.filter((e) => matchesText(query["q"], e.action, e.actorId, e.entityId, e.outcome));
+    const result = keysetPage(rows, query);
+    return result ? ok(method, result) : invalidCursor(method);
+  };
+
+  const listFamilies = async (payload: Payload<"listFamilies">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listFamilies">> => {
+    const method = "shared.listFamilies";
+    await delay();
+    const denied = unauthenticated(method) ?? injected(method, "listFamilies");
+    if (denied) return denied;
+    const query: Query = payload.query ?? {};
+    const rows = data.families
+      .filter((f) => matchesText(query["q"], f.name, f.category, ...f.types.map((t) => t.name)))
+      .filter((f) => !query["status"] || f.qaState === query["status"])
+      .filter((f) => !query["catalogId"] || f.catalogId === query["catalogId"])
+      .filter((f) => !query["typeId"] || f.types.some((t) => t.id === query["typeId"]));
+    const result = page(rows, query);
+    return result ? ok(method, result) : invalidCursor(method);
+  };
+
+  const listDocuments = async (payload: Payload<"listDocuments">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listDocuments">> => {
+    const method = "shared.listDocuments";
+    await delay();
+    const denied = unauthenticated(method) ?? injected(method, "listDocuments");
+    if (denied) return denied;
+    const docs = data.documentsByProject.get(payload.path.projectId);
+    if (!docs) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    const query: Query = payload.query ?? {};
+    const rows = docs
+      .filter((d) => matchesText(query["q"], d.code, d.name))
+      .filter((d) => !query["status"] || d.state === query["status"]);
+    const result = page(rows, query);
+    return result ? ok(method, result) : invalidCursor(method);
+  };
+
+  const listDevices = async (payload: Payload<"listDevices">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listDevices">> => {
+    const method = "shared.listDevices";
+    await delay();
+    const denied = unauthenticated(method) ?? injected(method, "listDevices");
+    if (denied) return denied;
+    const query: Query = payload.query ?? {};
+    const rows = data.devices
+      .filter((d) => !query["status"] || d.status === query["status"])
+      .filter((d) => !query["userId"] || d.userId === query["userId"]);
+    const result = page(rows, query);
+    return result ? ok(method, result) : invalidCursor(method);
+  };
+
   const events: EventApi = {
     // Mock mode never emits events; the unsubscribe function is a no-op.
     subscribe: () => Promise.resolve(() => undefined),
@@ -253,7 +499,21 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     ...fallback,
     desktop: { ...fallback.desktop, bootstrap },
     auth: { ...fallback.auth, signIn, signOut },
-    shared: { ...fallback.shared, listProjects, listIssues, getNotifications, ackNotification },
+    shared: {
+      ...fallback.shared,
+      listProjects,
+      listIssues,
+      getNotifications,
+      ackNotification,
+      getIssue,
+      transitionIssue,
+      addIssueComment,
+      createIssue,
+      readAudit,
+      listFamilies,
+      listDocuments,
+      listDevices,
+    },
     events,
   } satisfies Window["machBim"];
 }

@@ -3,6 +3,10 @@ import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-regi
 export type MockProject = BridgeResult<"shared.listProjects">["items"][number];
 export type MockIssue = BridgeResult<"shared.listIssues">["items"][number];
 export type MockNotification = BridgeResult<"shared.getNotifications">["items"][number];
+export type MockAuditEvent = BridgeResult<"shared.readAudit">["items"][number];
+export type MockFamily = BridgeResult<"shared.listFamilies">["items"][number];
+export type MockDocument = BridgeResult<"shared.listDocuments">["items"][number];
+export type MockDevice = BridgeResult<"shared.listDevices">["items"][number];
 
 /** Fixed so "Việc của tôi" works on every run. */
 export const MOCK_USER_ID = "00000000-0000-4000-8000-00000000a001";
@@ -29,10 +33,25 @@ export interface Fixtures {
   projects: readonly MockProjectRecord[];
   issuesByProject: ReadonlyMap<string, readonly MockIssueRecord[]>;
   notifications: readonly MockNotification[];
+  /** Newest first. */
+  auditByProject: ReadonlyMap<string, readonly MockAuditEvent[]>;
+  families: readonly MockFamily[];
+  documentsByProject: ReadonlyMap<string, readonly MockDocument[]>;
+  devices: readonly MockDevice[];
 }
 
 const PROJECT_COUNT = 120;
 const NOTIFICATION_COUNT = 30;
+const AUDIT_PER_PROJECT = 150;
+const FAMILY_COUNT = 90;
+const MAX_DOCUMENTS = 40;
+const AUDIT_ACTIONS = ["issue.create", "issue.transition", "issue.comment", "document.upload", "member.add"] as const;
+const AUDIT_OUTCOMES = ["SUCCESS", "SUCCESS", "SUCCESS", "DENIED", "FAILED"] as const;
+const FAMILY_CATEGORIES = ["Doors", "Windows", "Walls", "Pipes", "Ducts", "Columns"] as const;
+const FAMILY_QA = ["PENDING", "APPROVED", "REJECTED"] as const;
+const DOCUMENT_KINDS = ["DRAWING", "PDF", "STATIC_REPORT", "CALCULATION_REPORT"] as const;
+const DOCUMENT_STATES = ["PROCESSING", "READY", "REJECTED"] as const;
+const DEVICE_STATUSES = ["ACTIVE", "EXPIRED", "REVOKED"] as const;
 const DISCIPLINES = ["ARCH", "STRUCT", "MEP", "CIVIL"] as const;
 const PHASES = ["Concept", "Schematic", "Detailed", "Construction"] as const;
 const ZONES = ["Asia/Ho_Chi_Minh", "Asia/Bangkok", "UTC"] as const;
@@ -126,5 +145,75 @@ export function createFixtures(seed = 143): Fixtures {
     });
   }
 
-  return { projects, issuesByProject, notifications };
+  // Separate generators keep the project/issue/notification data above unchanged.
+  const extra = prng(seed + 1);
+  const choose = <T,>(list: readonly T[]): T => list[Math.floor(extra() * list.length)]!;
+
+  const auditByProject = new Map<string, readonly MockAuditEvent[]>();
+  const documentsByProject = new Map<string, readonly MockDocument[]>();
+  projects.forEach(({ project }, i) => {
+    const events: MockAuditEvent[] = [];
+    for (let k = 0; k < AUDIT_PER_PROJECT; k += 1) {
+      events.push({
+        id: uuid(0x7000 + i, k),
+        projectId: project.id,
+        actorId: uuid(0x2000, Math.floor(extra() * 7)),
+        action: choose(AUDIT_ACTIONS),
+        entityId: uuid(0x3000 + i, Math.floor(extra() * 40)),
+        entityRevision: 1 + Math.floor(extra() * 5),
+        outcome: choose(AUDIT_OUTCOMES),
+        correlationId: uuid(0x8000 + i, k),
+        occurredAt: iso(-(k * 17 + i)),
+      });
+    }
+    auditByProject.set(project.id, events);
+
+    const docs: MockDocument[] = [];
+    const docCount = Math.floor(extra() * (MAX_DOCUMENTS + 1));
+    for (let k = 0; k < docCount; k += 1) {
+      const kind = choose(DOCUMENT_KINDS);
+      docs.push({
+        id: uuid(0x9000 + i, k),
+        projectId: project.id,
+        code: `DOC-${String(i + 1).padStart(3, "0")}-${String(k + 1).padStart(2, "0")}`,
+        name: `Tài liệu mẫu ${i + 1}-${k + 1}`,
+        kind,
+        sourceRevisionId: uuid(0xa000 + i, k),
+        calcRunId: kind === "CALCULATION_REPORT" ? uuid(0xb000 + i, k) : null,
+        ...(extra() < 0.7 ? { pageCount: 1 + Math.floor(extra() * 60) } : {}),
+        ownerId: uuid(0x2000, k % 7),
+        revision: 1 + Math.floor(extra() * 4),
+        state: choose(DOCUMENT_STATES),
+      });
+    }
+    documentsByProject.set(project.id, docs);
+  });
+
+  const families: MockFamily[] = [];
+  for (let f = 0; f < FAMILY_COUNT; f += 1) {
+    const typeCount = 1 + Math.floor(extra() * 6);
+    families.push({
+      id: uuid(0xc000, f),
+      revisionId: uuid(0xd000, f),
+      catalogId: uuid(0xe000, f % 5),
+      name: `Họ mẫu ${f + 1}`,
+      category: choose(FAMILY_CATEGORIES),
+      types: Array.from({ length: typeCount }, (_, t) => ({ id: uuid(0xf000 + f, t), name: `Loại ${f + 1}.${t + 1}` })),
+      qaState: choose(FAMILY_QA),
+      revitMajor: 2023 + (f % 3),
+    });
+  }
+
+  const devices: MockDevice[] = DEVICE_STATUSES.map((status, d) => ({
+    deviceId: uuid(0x10000, d),
+    userId: MOCK_USER_ID,
+    tenantId: uuid(0x11000, 0),
+    status,
+    lastSeen: iso(-(d * 1440 + 5)),
+    hostname: `may-mau-${d + 1}`,
+    osBuild: `10.0.${22000 + d}`,
+    agentBuildHash: uuid(0x12000, d).replaceAll("-", "").repeat(2),
+  }));
+
+  return { projects, issuesByProject, notifications, auditByProject, families, documentsByProject, devices };
 }
