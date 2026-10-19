@@ -1,0 +1,21 @@
+import type { ComponentType } from "react";
+import type { RouteId } from "@mach-bim/app-routes";
+import type { BridgeApi } from "@mach-bim/desktop-preload";
+import type { Bootstrap } from "../auth-controller.js";
+import type { CurrentProjectStore } from "../current-project.js";
+import { desktopMessages } from "../messages.js";
+
+export interface PageProps {
+  api: BridgeApi;
+  bootstrap: Bootstrap;
+  project: CurrentProjectStore;
+}
+
+/** Page issues register their component here; unregistered routes show the placeholder. */
+export const pageRegistry: Partial<Record<RouteId, ComponentType<PageProps>>> = {};
+
+export function PageOutlet({ route, ...props }: PageProps & { route: string }) {
+  const Page = Object.hasOwn(pageRegistry, route) ? pageRegistry[route as RouteId] : undefined;
+  if (!Page) return <p>{desktopMessages.pageUnavailable}</p>;
+  return <Page {...props} />;
+}

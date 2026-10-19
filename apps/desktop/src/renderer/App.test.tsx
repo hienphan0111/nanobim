@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App, AuthPanel } from "./App.js";
+import { App, AuthPanel, Ready } from "./App.js";
 import type { AuthViewState, Bootstrap } from "./auth-controller.js";
+import { CurrentProjectStore } from "./current-project.js";
 import { authErrorMessage, bootstrapErrorMessage } from "./messages.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -64,5 +65,14 @@ describe("desktop messages", () => {
     expect(html).toContain("Đăng xuất</button>");
     expect(html).toContain("u-1");
     expect(html).not.toContain("Đăng nhập</button>");
+  });
+
+  it("shows the placeholder outlet for an unregistered route only when signed in", () => {
+    vi.stubGlobal("window", { location: { hash: "#/qto" }, machBim: {} });
+    const signedIn = renderToStaticMarkup(<Ready initial={view("SIGNED_IN", []).bootstrap} route="qto" />);
+    expect(signedIn).toContain("Trang này chưa khả dụng.");
+    const signedOut = renderToStaticMarkup(<Ready initial={view("SIGNED_OUT", []).bootstrap} route="qto" />);
+    expect(signedOut).not.toContain("Trang này chưa khả dụng.");
+    expect(new CurrentProjectStore().getState()).toBeNull();
   });
 });
