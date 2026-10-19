@@ -1,0 +1,18 @@
+export const deviceListMessages = {
+  title: "Thiết bị",
+  statusFilter: "Trạng thái",
+  anyStatus: "Tất cả",
+  colHostname: "Tên máy",
+  colOsBuild: "Bản dựng hệ điều hành",
+  colStatus: "Trạng thái",
+  colLastSeen: "Lần cuối hoạt động",
+  colAgentBuild: "Bản dựng agent",
+  statusActive: "ACTIVE",
+  statusExpired: "EXPIRED",
+  statusRevoked: "REVOKED",
+  terminal: "(không thể khôi phục)",
+  empty: "Chưa có thiết bị nào.",
+  loadMore: "Tải thêm",
+  reload: "Tải lại",
+  failed: "Không thể tải danh sách thiết bị.",
+} as const;

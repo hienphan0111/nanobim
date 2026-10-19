@@ -1,0 +1,82 @@
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { isInvalidCursorError } from "../keyset-list.js";
+import { desktopMessages } from "../messages.js";
+import { DEVICE_STATUSES, DeviceListController, type DeviceStatus } from "./device-list-controller.js";
+import { deviceListMessages as t } from "./device-list-messages.js";
+import type { PageProps } from "./registry.js";
+
+const statusLabel: Record<DeviceStatus, string> = {
+  ACTIVE: t.statusActive,
+  EXPIRED: t.statusExpired,
+  REVOKED: t.statusRevoked,
+};
+
+export function DeviceListPage({ api }: PageProps) {
+  const controller = useMemo(() => new DeviceListController(api.shared), [api]);
+  useEffect(() => {
+    // No dispose: StrictMode replays the effect on the same controller, and load() restarts the epoch.
+    void controller.load();
+  }, [controller]);
+  const { status, list } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+
+  return (
+    <section aria-labelledby="device-list-title">
+      <h2 id="device-list-title">{t.title}</h2>
+      <label>
+        {t.statusFilter}
+        <select
+          value={status ?? ""}
+          onChange={(e) => void controller.setStatus(DEVICE_STATUSES.find((s) => s === e.target.value) ?? null)}
+        >
+          <option value="">{t.anyStatus}</option>
+          {DEVICE_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {statusLabel[s]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {list.error !== null && <p role="alert">{t.failed}</p>}
+      {isInvalidCursorError(list.error) && (
+        <button type="button" onClick={() => void controller.load()}>
+          {t.reload}
+        </button>
+      )}
+      {list.notice !== null && <p role="status">{list.notice}</p>}
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{t.colHostname}</th>
+            <th scope="col">{t.colOsBuild}</th>
+            <th scope="col">{t.colStatus}</th>
+            <th scope="col">{t.colLastSeen}</th>
+            <th scope="col">{t.colAgentBuild}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.items.map((d) => (
+            <tr key={d.id}>
+              <td>{d.hostname}</td>
+              <td>{d.osBuild}</td>
+              <td>
+                {statusLabel[d.status]}
+                {d.status === "REVOKED" && <> {t.terminal}</>}
+              </td>
+              <td>{new Date(d.lastSeen).toLocaleString()}</td>
+              <td>
+                <code>{d.agentBuildHash.slice(0, 12)}</code>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!list.loading && list.error === null && list.items.length === 0 && <p>{t.empty}</p>}
+      {list.loading && <p>{desktopMessages.loading}</p>}
+      {list.nextCursor !== null && !list.capped && (
+        <button type="button" disabled={list.loading} onClick={() => void controller.loadMore()}>
+          {t.loadMore}
+        </button>
+      )}
+    </section>
+  );
+}
