@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { desktopMessages } from "../messages.js";
-import { formatCreatedAt, statusLabel } from "./issue-list.js";
+import { formatCreatedAt, statusIcon, statusLabel } from "./issue-list.js";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
 
@@ -55,7 +55,10 @@ function DetailContent({
             <dt>{m.colTitle}</dt>
             <dd>{issue.title}</dd>
             <dt>{m.colStatus}</dt>
-            <dd>{statusLabel(issue.status)}</dd>
+            <dd>
+              <span aria-hidden="true">{statusIcon(issue.status)} </span>
+              {statusLabel(issue.status)}
+            </dd>
             <dt>{m.colAssignee}</dt>
             <dd>{issue.assigneeId}</dd>
             <dt>{m.colSource}</dt>

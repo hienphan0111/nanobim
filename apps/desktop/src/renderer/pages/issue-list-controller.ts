@@ -5,7 +5,7 @@ import { KeysetListController, type KeysetFrame, type KeysetListState } from "..
 import { desktopMessages } from "../messages.js";
 
 export type IssueItem = BridgeResult<"shared.listIssues">["items"][number];
-export type IssueListApi = { shared: Pick<BridgeApi["shared"], "listIssues" | "getIssue"> };
+export type IssueListApi = { shared: Pick<BridgeApi["shared"], "listIssues"> };
 
 export const ISSUE_PAGE_SIZE = 50;
 

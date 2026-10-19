@@ -4,6 +4,7 @@ import { isInvalidCursorError } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
+import type { IssueDetailApi } from "./issue-detail-controller.js";
 import {
   fieldErrorMessage,
   IssueListController,
@@ -12,6 +13,9 @@ import {
 } from "./issue-list-controller.js";
 
 const m = desktopMessages.issueList;
+
+/** The list page also opens the detail panel, so it needs both reads. */
+export type IssueListPageApi = IssueListApi & IssueDetailApi;
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
 export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
@@ -24,6 +28,11 @@ const STATUS_ICONS: Readonly<Record<string, string>> = {
   CLOSED: "●",
   REOPENED: "↺",
 };
+
+/** Icon shown next to the status label; "?" for unknown server codes. */
+export function statusIcon(status: string): string {
+  return STATUS_ICONS[status] ?? "?";
+}
 
 /** Label text (never colour alone); unknown server codes render raw with a neutral label. */
 export function statusLabel(status: string): string {
@@ -49,7 +58,7 @@ export function formatCreatedAt(iso: string, timeZone: string): string {
 }
 
 export function IssueListPage({ api, bootstrap, project }: {
-  api: IssueListApi;
+  api: IssueListPageApi;
   bootstrap: Pick<PageProps["bootstrap"], "userId">;
   project: PageProps["project"];
 }) {
@@ -80,13 +89,13 @@ export function IssueListView({
   projectId,
   timezone,
 }: {
-  api: IssueListApi;
+  api: IssueListPageApi;
   userId: string | null;
   projectId: string;
   timezone: string;
 }) {
   const [session, setSession] = useState<{
-    api: IssueListApi;
+    api: IssueListPageApi;
     projectId: string;
     userId: string | null;
     controller: IssueListController;
@@ -110,7 +119,7 @@ function IssueListContent({
   timezone,
   projectId,
 }: {
-  api: IssueListApi;
+  api: IssueListPageApi;
   controller: IssueListController;
   timezone: string;
   projectId: string;
@@ -253,7 +262,7 @@ export function IssueTable({
               )}
             </td>
             <td>
-              <span aria-hidden="true">{STATUS_ICONS[i.status] ?? "?"} </span>
+              <span aria-hidden="true">{statusIcon(i.status)} </span>
               {statusLabel(i.status)}
             </td>
             <td>{i.assigneeId}</td>

@@ -125,4 +125,33 @@ describe("issue list lifecycle", () => {
     await act(async () => select(project, Q));
     expect(container.querySelector("aside")).toBeNull();
   });
+
+  it("shows the server error code and a Tải lại button in the panel, and retries only on click", async () => {
+    const { listIssues, getIssue, project, mount } = setup();
+    select(project, P);
+    listIssues.mockResolvedValue(ok([issue("Nứt tường")]));
+    getIssue.mockResolvedValue({ error: { code: "NOT_FOUND" } });
+    await mount();
+    await act(async () => button("Nứt tường").click());
+    const panel = () => container.querySelector("aside");
+    expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain("NOT_FOUND");
+    const calls = getIssue.mock.calls.length;
+    await act(async () => {});
+    expect(getIssue.mock.calls.length).toBe(calls);
+    getIssue.mockResolvedValue({ result: issue("Nứt tường"), etag: '"1"' });
+    await act(async () => button("Tải lại").click());
+    expect(getIssue.mock.calls.length).toBe(calls + 1);
+    expect(panel()?.querySelector('[role="alert"]')).toBeNull();
+    expect(panel()?.textContent).toContain("○ Mở");
+  });
+
+  it("says editing is unavailable when the read carries no etag", async () => {
+    const { listIssues, getIssue, project, mount } = setup();
+    select(project, P);
+    listIssues.mockResolvedValue(ok([issue("Nứt tường")]));
+    getIssue.mockResolvedValue({ result: issue("Nứt tường") });
+    await mount();
+    await act(async () => button("Nứt tường").click());
+    expect(container.querySelector("aside")?.textContent).toContain("ETag");
+  });
 });
