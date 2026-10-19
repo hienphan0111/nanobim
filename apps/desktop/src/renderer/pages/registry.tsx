@@ -11,6 +11,7 @@ import { FamilyCatalogPage } from "./family-catalog.js";
 import { HistoryPage } from "./history.js";
 import { ProjectDocumentsPage } from "./project-documents.js";
 import { DeviceListPage } from "./device-list.js";
+import { LicenseStatusSection } from "./license-status.js";
 
 export interface PageProps {
   api: BridgeApi;
@@ -21,6 +22,15 @@ export interface PageProps {
   offlineDecision?: OfflineDecision;
 }
 
+function AppSettingsPage({ api, bootstrap }: PageProps) {
+  return (
+    <>
+      <LicenseStatusSection api={api} bootstrap={bootstrap} />
+      <DeviceListPage api={api} />
+    </>
+  );
+}
+
 /** Page issues register their component here; unregistered routes show the placeholder. */
 export const pageRegistry: Partial<Record<RouteId, ComponentType<PageProps>>> = {
   "project-management": ProjectCatalogPage,
@@ -28,7 +38,7 @@ export const pageRegistry: Partial<Record<RouteId, ComponentType<PageProps>>> = 
   families: FamilyCatalogPage,
   history: HistoryPage,
   project: ProjectDocumentsPage,
-  "app-settings": DeviceListPage,
+  "app-settings": AppSettingsPage,
 };
 
 export function PageOutlet({ route, ...props }: PageProps & { route: string }) {
