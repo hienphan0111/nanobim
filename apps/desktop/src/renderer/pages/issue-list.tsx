@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { IssueView } from "@mach-bim/issue-core";
+import { ProjectEventsController } from "../project-events.js";
 import { isInvalidCursorError } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
@@ -18,6 +19,8 @@ import {
 } from "./issue-list-controller.js";
 
 const m = desktopMessages.issueList;
+
+const LIVE_EVENT_TYPES = ["issue.created", "issue.assigned", "issue.transitioned"] as const;
 
 /** The list page also opens the detail panel, so it needs both reads. */
 export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi;
@@ -62,8 +65,9 @@ export function formatCreatedAt(iso: string, timeZone: string): string {
   }
 }
 
-export function IssueListPage({ api, bootstrap, project }: {
+export function IssueListPage({ api, events, bootstrap, project }: {
   api: IssueListPageApi;
+  events: PageProps["events"];
   bootstrap: Pick<PageProps["bootstrap"], "userId">;
   project: PageProps["project"];
 }) {
@@ -81,6 +85,7 @@ export function IssueListPage({ api, bootstrap, project }: {
     <IssueListView
       key={current.projectId}
       api={api}
+      events={events}
       userId={bootstrap.userId}
       projectId={current.projectId}
       timezone={current.timezone}
@@ -90,11 +95,13 @@ export function IssueListPage({ api, bootstrap, project }: {
 
 export function IssueListView({
   api,
+  events,
   userId,
   projectId,
   timezone,
 }: {
   api: IssueListPageApi;
+  events: PageProps["events"];
   userId: string | null;
   projectId: string;
   timezone: string;
@@ -119,6 +126,7 @@ export function IssueListView({
     <IssueListContent
       api={api}
       controller={session.controller}
+      events={events}
       timezone={timezone}
       projectId={projectId}
       userId={userId}
@@ -129,17 +137,25 @@ export function IssueListView({
 function IssueListContent({
   api,
   controller,
+  events,
   timezone,
   projectId,
   userId,
 }: {
   api: IssueListPageApi;
   controller: IssueListController;
+  events: PageProps["events"];
   timezone: string;
   projectId: string;
   userId: string | null;
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const [live, setLive] = useState<ProjectEventsController | null>(null);
+  useEffect(() => {
+    const next = new ProjectEventsController(events, projectId, LIVE_EVENT_TYPES);
+    setLive(next);
+    return () => next.dispose();
+  }, [events, projectId]);
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -175,6 +191,15 @@ function IssueListContent({
             void controller.reload();
           }}
           onCancel={() => setCreating(false)}
+        />
+      )}
+      {live !== null && (
+        <IssueChangedBanner
+          live={live}
+          onReload={async () => {
+            await controller.reload();
+            live.acknowledge();
+          }}
         />
       )}
       <div role="tablist" aria-label={m.views}>
@@ -259,6 +284,19 @@ function IssueListContent({
         />
       )}
     </section>
+  );
+}
+
+function IssueChangedBanner({ live, onReload }: { live: ProjectEventsController; onReload: () => Promise<void> }) {
+  const { pending } = useSyncExternalStore(live.subscribe, live.getState, live.getState);
+  if (!pending) return null;
+  return (
+    <p role="status">
+      {m.eventsChanged}{" "}
+      <button type="button" onClick={() => void onReload()}>
+        {m.reload}
+      </button>
+    </p>
   );
 }
 

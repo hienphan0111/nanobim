@@ -17,6 +17,7 @@ export const desktopMessages = {
   pageUnavailable: "Trang này chưa khả dụng.",
   refineFilters: "Đã đạt giới hạn kết quả. Hãy tinh chỉnh bộ lọc để thu hẹp danh sách.",
   issueList: {
+    eventsChanged: "Danh sách issue đã thay đổi.",
     title: "Danh sách issue",
     selectProject: "Chọn dự án",
     selectProjectHint: "Hãy chọn một dự án để xem issue.",

@@ -6,6 +6,7 @@ import { createBridgeApi } from "@mach-bim/desktop-preload";
 import { CurrentProjectStore } from "../current-project.js";
 import { desktopMessages } from "../messages.js";
 import { ProjectCatalogPage } from "./project-catalog.js";
+import { fakeEvents } from "../project-events.test-helpers.js";
 import { projectCreateMessages as m } from "./project-create-messages.js";
 
 let container: HTMLDivElement;
@@ -34,7 +35,7 @@ describe("project catalog reload", () => {
     const selection = project.getState();
     await act(async () => root.render(
       <StrictMode>
-        <ProjectCatalogPage api={api} project={project} bootstrap={{
+        <ProjectCatalogPage events={fakeEvents()} api={api} project={project} bootstrap={{
           bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "00000000-0000-4000-8000-000000000001",
           authState: "SIGNED_IN", userId: "00000000-0000-4000-8000-000000000002",
           agentState: "OFFLINE", enabledMethods: ["shared.listProjects", "shared.createProject"],
@@ -75,7 +76,7 @@ describe("project catalog reload", () => {
     await act(async () => {
       root.render(
         <StrictMode>
-          <ProjectCatalogPage api={api as never} bootstrap={{ userId: null, enabledMethods: ["shared.listProjects"] } as never} project={new CurrentProjectStore()} />
+          <ProjectCatalogPage events={fakeEvents()} api={api as never} bootstrap={{ userId: null, enabledMethods: ["shared.listProjects"] } as never} project={new CurrentProjectStore()} />
         </StrictMode>,
       );
     });
