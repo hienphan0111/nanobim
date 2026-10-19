@@ -4,6 +4,8 @@ import { formatCreatedAt, statusIcon, statusLabel } from "./issue-list.js";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
 import { IssueTransitionController, type IssueTransitionApi } from "./issue-transition-controller.js";
 import { IssueTransitionForm } from "./issue-transition.js";
+import { IssueCommentController, type IssueCommentApi } from "./issue-comment-controller.js";
+import { IssueCommentForm } from "./issue-comment.js";
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
 
 export function IssueDetailPanel({
@@ -13,7 +15,7 @@ export function IssueDetailPanel({
   timezone,
   onClose,
 }: {
-  api: IssueDetailApi & IssueTransitionApi;
+  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi;
   projectId: string;
   issueId: string;
   timezone: string;
@@ -22,13 +24,16 @@ export function IssueDetailPanel({
   const [controllers, setControllers] = useState<{
     detail: IssueDetailController;
     transition: IssueTransitionController;
+    comment: IssueCommentController;
   } | null>(null);
   useEffect(() => {
     const detail = new IssueDetailController(api, projectId, issueId);
     const transition = new IssueTransitionController(api, detail, projectId, issueId);
-    setControllers({ detail, transition });
+    const comment = new IssueCommentController(api, detail, projectId, issueId);
+    setControllers({ detail, transition, comment });
     void detail.load();
     return () => {
+      comment.dispose();
       transition.dispose();
       detail.dispose();
     };
@@ -38,6 +43,7 @@ export function IssueDetailPanel({
     <DetailContent
       controller={controllers.detail}
       transition={controllers.transition}
+      comment={controllers.comment}
       timezone={timezone}
       onClose={onClose}
     />
@@ -47,11 +53,13 @@ export function IssueDetailPanel({
 function DetailContent({
   controller,
   transition,
+  comment,
   timezone,
   onClose,
 }: {
   controller: IssueDetailController;
   transition: IssueTransitionController;
+  comment: IssueCommentController;
   timezone: string;
   onClose: () => void;
 }) {
@@ -91,6 +99,9 @@ function DetailContent({
       )}
       {issue !== null && status !== "error" && (
         <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} />
+      )}
+      {issue !== null && status !== "error" && (
+        <IssueCommentForm controller={comment} canSubmit={status === "ready" && controller.ifMatch() !== undefined} />
       )}
     </aside>
   );

@@ -9,6 +9,7 @@ import type { IssueCreateApi } from "./issue-create-controller.js";
 import { issueCreateMessages } from "./issue-create-messages.js";
 import type { IssueDetailApi } from "./issue-detail-controller.js";
 import type { IssueTransitionApi } from "./issue-transition-controller.js";
+import type { IssueCommentApi } from "./issue-comment-controller.js";
 import {
   fieldErrorMessage,
   IssueListController,
@@ -19,7 +20,7 @@ import {
 const m = desktopMessages.issueList;
 
 /** The list page also opens the detail panel, so it needs both reads. */
-export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi;
+export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi;
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
 export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;

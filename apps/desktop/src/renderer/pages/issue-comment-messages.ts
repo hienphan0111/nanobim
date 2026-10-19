@@ -1,0 +1,12 @@
+export const issueCommentMessages = {
+  title: "Bình luận",
+  text: "Nội dung bình luận",
+  submit: "Gửi bình luận",
+  submitting: "Đang gửi…",
+  reload: "Tải lại",
+  textInvalid: "Nội dung phải từ 1 đến 10000 ký tự.",
+  posted: "Đã gửi trong phiên này",
+  conflict: "Issue đã thay đổi hoặc thiếu ETag. Hãy tải lại rồi gửi lại.",
+  failed: "Không thể gửi bình luận.",
+  requestFailed: "Yêu cầu không hoàn tất. Có thể gửi lại.",
+} as const;
