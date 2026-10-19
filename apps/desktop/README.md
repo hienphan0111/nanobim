@@ -1,19 +1,34 @@
 # @mach-bim/desktop
 
-Minimal Electron shell that wires the `packages/*` libraries so a P0 PoC can run.
-Business UI, packaging, signing, the updater, fuses, sign-in wiring and the agent pipe are separate issues.
-`src/main/credential-vault.ts` exports `createSafeStorageVault` (DPAPI via injected `safeStorage`); it is not yet wired into `index.ts`.
+Electron desktop app: a hardened main process, a preload that exposes only `window.machBim`, and a React renderer.
 
-- `src/main` – single-instance lock, `app://mach-bim` protocol (serves only `dist/renderer`), one hardened `BrowserWindow`
-  (`SECURE_WEB_PREFERENCES` + preload + `--renderer-session-id`), CSP from `buildCsp`, navigation/`window.open` policy,
-  and the `desktop.bootstrap`-only bridge dispatcher. Every other method answers `CAPABILITY_NOT_ENABLED`.
-- `src/preload` – exposes only `window.machBim` (bridge API + `events`); never raw `ipcRenderer`.
-- `src/renderer` – React page: nav bar from `ROUTE_IDS` (changes only the URL hash).
+## What main does
+
+- Single-instance lock, the `app://mach-bim` protocol (serves only `dist/renderer`), one hardened `BrowserWindow`
+  (`SECURE_WEB_PREFERENCES` + preload + `--renderer-session-id`), CSP from `buildCsp`, navigation/`window.open` policy.
+- **Bridge dispatcher** with auth: `desktop.bootstrap`, `auth.signIn` and `auth.signOut` (Keycloak PKCE flow, tokens kept in the
+  DPAPI-backed credential vault). Methods outside the enabled set answer `CAPABILITY_NOT_ENABLED`.
+- **Forwarded `shared.*` methods** go to the backend at `apiBaseUrl` once signed in.
+- **SSE relay**: `shared.getEvents` subscriptions are relayed from the backend event stream to the renderer; `events` in the preload cancels them.
+- `assets.pick`, `assets.export` (save dialog + download) and `links.openExternal` (only hosts in `MACH_BIM_EXTERNAL_HOSTS`).
+- **Close lifecycle**: the window close is coordinated with the renderer's dirty state before the app quits.
+- **Updater**: packaged builds only, and disabled (no network call) unless `updateManifestUrl`, `trustedFeedHosts` and `releaseKeys` are all configured.
 
 Main is bundled with Vite (SSR build, `electron` and Node built-ins external) rather than emitted by `tsc`, because the
 workspace packages ship TypeScript sources that Node cannot load directly. `tsc` is used for type checking.
 
-## Run locally (Windows)
+## What the renderer shows
+
+- **Signed out** (or sign-in not configured / failed): the app version, the renderer session id, a sign-in button and the localized error.
+  While `AUTHENTICATING` it polls `desktop.bootstrap` until main reports the result.
+- **Signed in**: the user id, a sign-out button, the route navigation and the pages:
+  the **project catalog** (search, filters, load-more, archived projects cannot be selected), the **issue list** of the selected project
+  (saved views such as "Việc của tôi", server-side filters, load-more) and the **notification inbox** (load-more, idempotent mark-as-read).
+  Pages render only when `bootstrap.authState === "SIGNED_IN"`.
+
+Labels and errors use the Vietnamese message catalog; server error text is never shown.
+
+## Run the real app
 
 The repo's `.npmrc` sets `ELECTRON_SKIP_BINARY_DOWNLOAD=1`, so `npm install` does not fetch the Electron binary. Download it once:
 
@@ -23,22 +38,57 @@ node node_modules\electron\install.js
 npm run start -w @mach-bim/desktop
 ```
 
-`start` builds renderer, preload and main, then runs `electron .`.
+`start` builds renderer, preload and main, then runs `electron .`. Without a sign-in config the app starts signed out and sign-in is disabled.
 
-## What the page shows
+## Sign in for real
 
-App version, the current route (hash), the renderer session id issued by main, and the list of `enabledMethods`
-returned by `desktop.bootstrap` for the signed-out policy. If the bridge call fails, an error message is shown instead.
-Labels and errors use the Vietnamese message catalog; route ids and method names remain diagnostic values.
+Sign-in needs an `https` Keycloak (DEC2-04) and the backend API. Provide `desktop-config.json` in the Electron user-data directory,
+or point `MACH_BIM_DESKTOP_CONFIG` at a file elsewhere:
+
+| Field | Meaning |
+| --- | --- |
+| `issuer` | IdP issuer URL (`https` only) |
+| `authorizationEndpoint` | IdP authorization endpoint (`https` only) |
+| `tokenEndpoint` | IdP token endpoint (`https` only) |
+| `clientId` | public OAuth client id |
+| `scopes` | non-empty array of scopes |
+| `apiBaseUrl` | backend base URL (no credentials, query or fragment) |
+| `updateManifestUrl`, `trustedFeedHosts`, `releaseKeys`, `dbSchema` | optional update settings; the updater stays disabled unless the first three are valid |
+
+- All IdP URLs must be `https`. `apiBaseUrl` must be `https` too, except that `http://127.0.0.1` (not `localhost`) is accepted
+  **only when the app is unpackaged**.
+- A missing or invalid config logs one redacted line and leaves sign-in disabled.
+- `MACH_BIM_EXTERNAL_HOSTS` is a comma-separated allow-list of hosts that `links.openExternal` may open.
+
+## Mock mode (development only)
+
+To look at and click through the UI without Keycloak or the backend, run the real renderer in a browser against a fake `window.machBim`:
+
+```powershell
+npm run dev:mock -w @mach-bim/desktop
+```
+
+The page signs in through the mock and shows the project catalog (120 synthetic projects, some archived), the issue list
+(0-80 issues per project) and the inbox (30 notifications), with a 250 ms latency so loading states are visible.
+Data is synthetic and deterministic.
+
+| Query flag | Effect |
+| --- | --- |
+| `?mockError=403` / `422` / `500` | every list call (projects, issues, notifications) fails with that status and an error body until the flag is removed; after a 422 the catalog and issue list show "Tải lại" |
+| `?mockErrorMethod=listProjects` / `listIssues` / `getNotifications` | limits `mockError` to that one method |
+| `?mockSignedOut=1` | start signed out |
+
+Mock mode lives in `dev/` with its own `vite.mock.config.ts`. It is type-checked and tested, but **never shipped**: it is not part
+of `build`, `package` or `make`, nothing in `src/` imports it, and a test asserts the production renderer bundle contains no mock code.
+Electron main is not mocked.
 
 ## Versions
 
-`electron`, `vite`, `react`, `react-dom` and `@vitejs/plugin-react` are pinned to exact versions. DEC2-14 (exact pins) is
-still open and may change them. React is on 18.x as specified by the issue.
+`electron`, `vite`, `react`, `react-dom` and `@vitejs/plugin-react` are pinned to exact versions (DEC2-14, closed). React is on 18.x.
 
 ## Scripts
 
-`build`, `start`, `typecheck`, `test`. The test suite runs a real build and checks the preload and renderer bundles for `node:` specifiers.
+`build`, `start`, `dev:mock`, `typecheck`, `test`. The test suite runs a real build and checks the preload and renderer bundles for `node:` specifiers and mock code.
 
 ## Packaging
 

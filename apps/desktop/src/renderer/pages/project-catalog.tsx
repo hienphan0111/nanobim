@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { isInvalidCursorError } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
 import { ProjectCatalogController } from "./project-catalog-controller.js";
 import type { PageProps } from "./registry.js";
@@ -51,6 +52,11 @@ export function ProjectCatalogPage({ api, project }: PageProps) {
         </label>
       </form>
       {state.errorMessage !== null && <p role="alert">{state.errorMessage}</p>}
+      {isInvalidCursorError(list.error) && (
+        <button type="button" onClick={() => void controller.reload()}>
+          {t.reload}
+        </button>
+      )}
       {list.notice !== null && <p role="status">{list.notice}</p>}
       <table>
         <thead>

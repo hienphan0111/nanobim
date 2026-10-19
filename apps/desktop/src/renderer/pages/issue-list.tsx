@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { IssueView } from "@mach-bim/issue-core";
+import { isInvalidCursorError } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import {
@@ -178,6 +179,11 @@ function IssueListContent({ controller, timezone }: { controller: IssueListContr
         {fieldError !== null && <p role="alert">{fieldErrorMessage(fieldError)}</p>}
       </form>
       {list.error !== null && <p role="alert">{m.loadFailed} ({list.error})</p>}
+      {isInvalidCursorError(list.error) && (
+        <button type="button" onClick={() => void controller.reload()}>
+          {m.reload}
+        </button>
+      )}
       {fieldError === null && (
         <>
           <IssueTable items={list.items} timezone={timezone} />

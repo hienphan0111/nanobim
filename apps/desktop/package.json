@@ -10,6 +10,7 @@
     "build:preload": "vite build --config vite.preload.config.ts",
     "build:main": "vite build --config vite.main.config.ts",
     "start": "npm run build && electron .",
+    "dev:mock": "vite --config vite.mock.config.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.main.json",
     "test": "vitest run",
     "package": "npm run build && electron-forge package",

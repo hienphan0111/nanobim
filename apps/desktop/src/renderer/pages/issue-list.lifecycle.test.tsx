@@ -88,6 +88,19 @@ describe("issue list lifecycle", () => {
     expect(container.querySelector('input:checked')).toBeNull();
   });
 
+  it("shows Tải lại after a 422 and reload() reissues the request", async () => {
+    const { listIssues, project, mount } = setup();
+    select(project, P);
+    listIssues.mockResolvedValue({ statusCode: 422, error: { code: "UNPROCESSABLE_ENTITY" } });
+    await mount();
+    const calls = listIssues.mock.calls.length;
+    listIssues.mockResolvedValue(ok([issue("Recovered issue")]));
+    await act(async () => button("Tải lại").click());
+    expect(listIssues.mock.calls.length).toBe(calls + 1);
+    expect(container.textContent).toContain("Recovered issue");
+    expect(container.textContent).not.toContain("Tải lại");
+  });
+
   it("makes no request when mounted without a project", async () => {
     const { listIssues, mount } = setup();
     await mount();

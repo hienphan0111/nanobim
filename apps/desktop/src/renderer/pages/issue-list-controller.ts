@@ -88,6 +88,11 @@ export class IssueListController {
     return this.apply();
   }
 
+  /** Reloads with the current view and filters; the explicit recovery after a rejected cursor (422). */
+  reload(): Promise<void> {
+    return this.apply();
+  }
+
   setView(view: IssueView): Promise<void> {
     if (!this.canSelect(view)) return Promise.resolve();
     this.view = view;
