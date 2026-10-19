@@ -2,6 +2,7 @@
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeEvents } from "../project-events.test-helpers.js";
 import { CurrentProjectStore } from "../current-project.js";
 import { ProjectDocumentsPage } from "./project-documents.js";
 import type { ModelItem } from "./project-models-controller.js";
@@ -42,7 +43,7 @@ function setup() {
   const api = { shared: { listDocuments, getDocument: vi.fn(), listModels, listReferences }, assets: { export: vi.fn() } };
   const project = new CurrentProjectStore();
   const mount = () => act(async () => {
-    root.render(<StrictMode><ProjectDocumentsPage api={api} project={project} /></StrictMode>);
+    root.render(<StrictMode><ProjectDocumentsPage api={api} events={fakeEvents()} project={project} /></StrictMode>);
   });
   return { listModels, project, mount };
 }

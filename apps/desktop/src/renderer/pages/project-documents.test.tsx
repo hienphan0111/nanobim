@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { fakeEvents } from "../project-events.test-helpers.js";
 import { CurrentProjectStore } from "../current-project.js";
 import { DocumentTable, ProjectDocumentsPage, documentStateLabel, formatPageCount } from "./project-documents.js";
 import type { DocumentItem } from "./project-documents-controller.js";
@@ -20,7 +21,7 @@ const base: DocumentItem = {
 describe("project documents markup", () => {
   it("prompts to select a project and makes no call", () => {
     const api = { shared: { listDocuments: vi.fn(), getDocument: vi.fn(), listModels: vi.fn(), listReferences: vi.fn() }, assets: { export: vi.fn() } };
-    const html = renderToStaticMarkup(<ProjectDocumentsPage api={api} project={new CurrentProjectStore()} />);
+    const html = renderToStaticMarkup(<ProjectDocumentsPage api={api} events={fakeEvents()} project={new CurrentProjectStore()} />);
     expect(html).toContain("Chọn dự án");
     expect(api.shared.listDocuments).not.toHaveBeenCalled();
     expect(api.shared.listModels).not.toHaveBeenCalled();

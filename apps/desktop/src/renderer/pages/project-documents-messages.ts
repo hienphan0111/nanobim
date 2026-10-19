@@ -16,6 +16,7 @@ export const projectDocumentsMessages = {
   noValue: "—",
   empty: "Chưa có tài liệu nào.",
   loadFailed: "Không tải được danh sách tài liệu.",
+  documentsChanged: "Tài liệu đã thay đổi — hãy tải lại.",
   reload: "Tải lại",
   loadMore: "Tải thêm",
   unknownState: "Không xác định",

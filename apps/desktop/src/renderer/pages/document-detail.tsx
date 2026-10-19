@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { desktopMessages } from "../messages.js";
 import { DocumentDetailController, type DocumentDetailApi, type DocumentDto } from "./document-detail-controller.js";
 import { DocumentDownloadController, type DocumentDownloadApi } from "./document-download-controller.js";
@@ -10,12 +10,14 @@ export function documentKindLabel(kind: string): string {
   return Object.hasOwn(m.kinds, kind) ? m.kinds[kind]! : `${kind} (${m.unknownKind})`;
 }
 
-export function DocumentDetailPanel({ api, projectId, documentId, canExport = false, onClose }: {
+export function DocumentDetailPanel({ api, projectId, documentId, canExport = false, reloadToken = 0, onClose }: {
   api: DocumentDetailApi & DocumentDownloadApi;
   projectId: string;
   documentId: string;
   /** True when the bootstrap enables assets.export. */
   canExport?: boolean;
+  /** Bumping this re-queries the open document (explicit reload from the changed-documents banner). */
+  reloadToken?: number;
   onClose: () => void;
 }) {
   const [session, setSession] = useState<{ controller: DocumentDetailController; key: string } | null>(null);
@@ -26,6 +28,12 @@ export function DocumentDetailPanel({ api, projectId, documentId, canExport = fa
     void controller.load();
     return () => controller.dispose();
   }, [api, projectId, documentId, key]);
+  const loadedToken = useRef(reloadToken);
+  useEffect(() => {
+    if (loadedToken.current === reloadToken) return;
+    loadedToken.current = reloadToken;
+    if (session !== null && session.key === key) void session.controller.load();
+  }, [reloadToken, session, key]);
   if (session === null || session.key !== key) return <p>{desktopMessages.loading}</p>;
   return <DetailContent controller={session.controller} api={api} projectId={projectId} canExport={canExport} onClose={onClose} />;
 }
