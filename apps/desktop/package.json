@@ -22,6 +22,7 @@
     "@mach-bim/desktop-auth": "*",
     "@mach-bim/desktop-policy": "*",
     "@mach-bim/desktop-preload": "*",
+    "@mach-bim/issue-core": "*",
     "@mach-bim/release-verify": "*",
     "react": "18.3.1",
     "react-dom": "18.3.1"

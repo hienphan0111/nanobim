@@ -1,0 +1,206 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import type { IssueView } from "@mach-bim/issue-core";
+import { desktopMessages } from "../messages.js";
+import type { PageProps } from "./registry.js";
+import {
+  fieldErrorMessage,
+  IssueListController,
+  type IssueItem,
+} from "./issue-list-controller.js";
+
+const m = desktopMessages.issueList;
+
+export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
+export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
+
+const STATUS_ICONS: Readonly<Record<string, string>> = {
+  OPEN: "○",
+  TRIAGED: "◇",
+  IN_PROGRESS: "◐",
+  RESOLVED_PENDING_CHECK: "◑",
+  CLOSED: "●",
+  REOPENED: "↺",
+};
+
+/** Label text (never colour alone); unknown server codes render raw with a neutral label. */
+export function statusLabel(status: string): string {
+  return Object.hasOwn(m.statuses, status) ? m.statuses[status]! : `${status} (${m.unknownStatus})`;
+}
+
+/** Date in the project's timezone (dd/mm/yyyy), never the OS zone. */
+export function formatCreatedAt(iso: string, timeZone: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  try {
+    return new Intl.DateTimeFormat("vi-VN", {
+      timeZone,
+      calendar: "gregory",
+      numberingSystem: "latn",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(date);
+  } catch {
+    return iso;
+  }
+}
+
+export function IssueListPage({ api, bootstrap, project }: PageProps) {
+  const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
+  if (current === null) {
+    return (
+      <section>
+        <h2>{m.title}</h2>
+        <p>{m.selectProjectHint}</p>
+        <a href="#/project-management">{m.selectProject}</a>
+      </section>
+    );
+  }
+  return (
+    <IssueListView
+      key={current.projectId}
+      api={api}
+      userId={bootstrap.userId}
+      projectId={current.projectId}
+      timezone={current.timezone}
+    />
+  );
+}
+
+export function IssueListView({
+  api,
+  userId,
+  projectId,
+  timezone,
+}: {
+  api: PageProps["api"];
+  userId: string | null;
+  projectId: string;
+  timezone: string;
+}) {
+  const controller = useMemo(() => new IssueListController(api, projectId, userId), [api, projectId, userId]);
+  useEffect(() => {
+    void controller.load();
+    return () => controller.dispose();
+  }, [controller]);
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const [q, setQ] = useState("");
+  const { list, filters, view, fieldError } = state;
+
+  const tab = (id: IssueView, label: string, enabled: boolean) => (
+    <button
+      key={id}
+      type="button"
+      role="tab"
+      aria-selected={view === id}
+      disabled={!enabled}
+      title={enabled ? undefined : id === "MINE" ? undefined : m.notSupported}
+      onClick={() => void controller.setView(id)}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <section>
+      <h2>{m.title}</h2>
+      <div role="tablist" aria-label={m.views}>
+        {tab("ALL", m.viewAll, true)}
+        {tab("MINE", m.viewMine, controller.canSelect("MINE"))}
+        {tab("CREATED", m.viewCreated, false)}
+        {tab("AWAITING_MY_REVIEW", m.viewAwaitingReview, false)}
+      </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void controller.setFilters({ q });
+        }}
+      >
+        <label>
+          {m.filterStatus}
+          <select
+            value={filters.status ?? ""}
+            onChange={(e) => void controller.setFilters({ status: e.target.value || undefined })}
+          >
+            <option value="">{m.anyOption}</option>
+            {ISSUE_STATUSES.map((s) => (
+              <option key={s} value={s}>{statusLabel(s)}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {m.filterSeverity}
+          <select
+            value={filters.severity ?? ""}
+            onChange={(e) =>
+              void controller.setFilters({ severity: (e.target.value || undefined) as typeof filters.severity })
+            }
+          >
+            <option value="">{m.anyOption}</option>
+            {ISSUE_SEVERITIES.map((s) => (
+              <option key={s} value={s}>{m.severities[s]}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={filters.overdue === true}
+            onChange={(e) => void controller.setFilters({ overdue: e.target.checked })}
+          />
+          {m.overdue}
+        </label>
+        <label>
+          {m.search}
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+        <button type="submit">{m.searchAction}</button>
+        {fieldError !== null && <p role="alert">{fieldErrorMessage(fieldError)}</p>}
+      </form>
+      {list.error !== null && <p role="alert">{m.loadFailed} ({list.error})</p>}
+      {fieldError === null && (
+        <>
+          <IssueTable items={list.items} timezone={timezone} />
+          {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
+          {list.notice !== null && <p>{list.notice}</p>}
+          {list.loading && <p>{desktopMessages.loading}</p>}
+          {list.nextCursor !== null && !list.capped && (
+            <button type="button" disabled={list.loading} onClick={() => void controller.loadMore()}>
+              {m.loadMore}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export function IssueTable({ items, timezone }: { items: readonly IssueItem[]; timezone: string }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{m.colTitle}</th>
+          <th scope="col">{m.colStatus}</th>
+          <th scope="col">{m.colAssignee}</th>
+          <th scope="col">{m.colSource}</th>
+          <th scope="col">{m.colCreatedAt}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((i) => (
+          <tr key={i.id}>
+            <td>{i.title}</td>
+            <td>
+              <span aria-hidden="true">{STATUS_ICONS[i.status] ?? "?"} </span>
+              {statusLabel(i.status)}
+            </td>
+            <td>{i.assigneeId}</td>
+            <td>{i.source.kind}</td>
+            <td>{formatCreatedAt(i.createdAt, timezone)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
