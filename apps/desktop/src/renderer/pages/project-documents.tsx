@@ -1,9 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { isInvalidCursorError } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import {
-  MAX_SEARCH_LENGTH,
   ProjectDocumentsController,
   type DocumentItem,
   type ProjectDocumentsApi,
@@ -75,7 +73,7 @@ function ProjectDocumentsContent({ controller }: { controller: ProjectDocumentsC
         {searchTooLong && <p role="alert">{m.searchTooLong}</p>}
       </form>
       {list.error !== null && <p role="alert">{m.loadFailed} ({list.error})</p>}
-      {isInvalidCursorError(list.error) && (
+      {list.error !== null && (
         <button type="button" onClick={() => void controller.reload()}>
           {m.reload}
         </button>

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
-import { DocumentTable, ProjectDocumentsPage, formatPageCount } from "./project-documents.js";
+import { DocumentTable, ProjectDocumentsPage, documentStateLabel, formatPageCount } from "./project-documents.js";
 import type { DocumentItem } from "./project-documents-controller.js";
 
 const base: DocumentItem = {
@@ -34,12 +34,13 @@ describe("project documents markup", () => {
   });
 
   it("labels states and keeps unknown ones raw", () => {
-    const states = ["PROCESSING", "READY", "REJECTED", "ARCHIVED"];
+    const states = ["PROCESSING", "READY", "REJECTED"] as const;
     const html = renderToStaticMarkup(
-      <DocumentTable items={states.map((state, n) => ({ ...base, id: `d${n}`, state: state as never }))} />,
+      <DocumentTable items={states.map((state, n) => ({ ...base, id: `d${n}`, state }))} />,
     );
-    for (const label of ["Đang xử lý", "Sẵn sàng", "Bị từ chối", "ARCHIVED (Không xác định)"]) {
+    for (const label of ["Đang xử lý", "Sẵn sàng", "Bị từ chối"]) {
       expect(html).toContain(label);
     }
+    expect(documentStateLabel("ARCHIVED")).toBe("ARCHIVED (Không xác định)");
   });
 });
