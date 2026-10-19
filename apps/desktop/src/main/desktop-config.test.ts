@@ -75,3 +75,29 @@ describe("loadDesktopConfig", () => {
     }
   });
 });
+
+describe("parseDesktopConfig update fields", () => {
+  const update = {
+    updateManifestUrl: "https://updates.example/manifest.json",
+    trustedFeedHosts: ["updates.example"],
+    releaseKeys: { "release-1": "PEM" },
+    dbSchema: 3,
+  };
+
+  it("keeps complete update settings", () => {
+    expect(parseDesktopConfig({ ...good, ...update }, prod)).toEqual({ ...good, ...update });
+  });
+
+  it.each([
+    ["http manifest url", { updateManifestUrl: "http://updates.example/m.json" }],
+    ["empty hosts", { trustedFeedHosts: [] }],
+    ["no keys", { releaseKeys: {} }],
+    ["non-string key", { releaseKeys: { a: 1 } }],
+    ["missing hosts", { trustedFeedHosts: undefined }],
+  ])("drops the feed settings for %s but keeps sign-in", (_name, patch) => {
+    const config = parseDesktopConfig({ ...good, ...update, ...patch }, prod);
+    expect(config).toMatchObject(good);
+    expect(config?.updateManifestUrl).toBeUndefined();
+    expect(config?.releaseKeys).toBeUndefined();
+  });
+});

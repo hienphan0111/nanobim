@@ -1,9 +1,10 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { lstat } from "node:fs/promises";
-import { app, dialog, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
+import { createReadStream } from "node:fs";
+import { lstat, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { app, autoUpdater, dialog, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
 import { BrowserWindow } from "electron";
-import { FileHandleRegistry, FileIntentStore } from "@mach-bim/bridge-core";
+import { BRIDGE_VERSION, FileHandleRegistry, FileIntentStore } from "@mach-bim/bridge-core";
 import { AuthSession } from "@mach-bim/desktop-auth";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
@@ -18,7 +19,21 @@ import { createAppDispatcher } from "./dispatcher.js";
 import { createEventCancelHandler, noopSubscriptionSource } from "./events.js";
 import { parseAllowedHosts } from "./links-handler.js";
 import { createSessionIssuer } from "./session.js";
+import { createUpdater } from "./updater.js";
 import { createMainWindow, defaultPreloadPath } from "./window.js";
+
+async function* streamChunks(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = stream.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
 
 const INTENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const mainDir = path.dirname(fileURLToPath(import.meta.url));
@@ -113,6 +128,33 @@ if (!app.requestSingleInstanceLock()) {
       reserveSessionId: issuer.reserve,
     });
     closeLifecycle.attach(mainWindow.webContents, mainWindow);
+
+    // Packaged builds only; without update config the updater is disabled and makes no network call.
+    if (app.isPackaged) {
+      const updater = createUpdater({
+        fetch: async (url) => {
+          const response = await net.fetch(url, { redirect: "error" });
+          return { ok: response.ok, status: response.status, body: response.body ? streamChunks(response.body) : null };
+        },
+        fs: {
+          mkdir: (dir, opts) => mkdir(dir, opts),
+          readdir: (dir) => readdir(dir),
+          rm: (target, opts) => rm(target, opts),
+          writeFile: (file, data) => writeFile(file, data),
+          createReadStream: (file) => createReadStream(file),
+        },
+        autoUpdater,
+        now: Date.now,
+        updatesDir: path.join(app.getPath("userData"), "updates"),
+        isPackaged: app.isPackaged,
+        installed: { desktopVersion: app.getVersion(), bridgeVersion: BRIDGE_VERSION, dbSchema: config?.dbSchema },
+        pinnedKeys: config?.releaseKeys ?? {},
+        trustedFeedHosts: config?.trustedFeedHosts ?? [],
+        manifestUrl: config?.updateManifestUrl ?? "",
+        log: (line) => console.warn(line),
+      });
+      void updater.checkOnce();
+    }
   });
   app.on("second-instance", () => {
     if (mainWindow?.isMinimized()) mainWindow.restore();
