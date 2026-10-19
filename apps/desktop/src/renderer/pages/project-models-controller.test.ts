@@ -4,7 +4,7 @@ import { ProjectModelsController, type ModelItem } from "./project-models-contro
 const P = "11111111-1111-4111-8111-111111111111";
 const Q = "22222222-2222-4222-8222-222222222222";
 
-const doc = (id: string, projectId = P): ModelItem => ({
+const model = (id: string, projectId = P): ModelItem => ({
   id,
   projectId,
   documentKey: id,
@@ -24,8 +24,8 @@ function setup(projectId = P) {
 describe("ProjectModelsController", () => {
   it("sends limit 50 first, passes nextCursor verbatim, null ends the list", async () => {
     const { c, listModels } = setup();
-    listModels.mockResolvedValueOnce(ok([doc("a")], "cur=="));
-    listModels.mockResolvedValueOnce(ok([doc("b")]));
+    listModels.mockResolvedValueOnce(ok([model("a")], "cur=="));
+    listModels.mockResolvedValueOnce(ok([model("b")]));
     await c.load();
     await c.loadMore();
     expect(listModels.mock.calls[0]![0]).toEqual({ path: { projectId: P }, query: { limit: 50 } });
@@ -37,7 +37,7 @@ describe("ProjectModelsController", () => {
 
   it("drops items of another project", async () => {
     const { c, listModels } = setup();
-    listModels.mockResolvedValue(ok([doc("a"), doc("x", Q)]));
+    listModels.mockResolvedValue(ok([model("a"), model("x", Q)]));
     await c.load();
     expect(c.getState().list.items.map((d) => d.id)).toEqual(["a"]);
   });
@@ -48,30 +48,41 @@ describe("ProjectModelsController", () => {
     listModels.mockReturnValue(new Promise((r) => (resolve = r)));
     const p = c.load();
     c.dispose();
-    resolve(ok([doc("a")]));
+    resolve(ok([model("a")]));
     await p;
     expect(c.getState().list.items).toEqual([]);
   });
 
-  it("search sends q; over 200 chars sends nothing", async () => {
+  it("trims search, accepts 200 characters, and blocks every request above the limit", async () => {
     const { c, listModels } = setup();
     listModels.mockResolvedValue(ok([]));
-    await c.setSearch("abc");
+    await c.setSearch("  abc  ");
     expect(listModels.mock.calls[0]![0].query).toEqual({ limit: 50, q: "abc" });
+    await c.setSearch("x".repeat(200));
+    expect(listModels.mock.lastCall?.[0].query).toEqual({ limit: 50, q: "x".repeat(200) });
     await c.setSearch("x".repeat(201));
-    expect(listModels).toHaveBeenCalledTimes(1);
+    await c.load();
+    await c.reload();
+    await c.loadMore();
+    expect(listModels).toHaveBeenCalledTimes(2);
     expect(c.getState().searchTooLong).toBe(true);
+    await c.setSearch("   ");
+    expect(c.getState().searchTooLong).toBe(false);
+    expect(listModels.mock.lastCall?.[0].query).toEqual({ limit: 50 });
   });
 
   it("422 clears the list and reload recovers", async () => {
     const { c, listModels } = setup();
-    listModels.mockResolvedValueOnce(ok([doc("a")], "c"));
+    listModels.mockResolvedValueOnce(ok([model("a")], "c"));
     listModels.mockResolvedValueOnce({ statusCode: 422, error: { code: "INVALID_CURSOR" } });
-    listModels.mockResolvedValueOnce(ok([doc("a")]));
+    listModels.mockResolvedValueOnce(ok([model("a")]));
     await c.load();
     await c.loadMore();
     expect(c.getState().list.error).toBe("INVALID_CURSOR");
+    expect(c.getState().list.items).toEqual([]);
+    expect(c.getState().list.nextCursor).toBeNull();
     await c.reload();
+    expect(listModels.mock.lastCall?.[0]).toEqual({ path: { projectId: P }, query: { limit: 50 } });
     expect(c.getState().list.error).toBeNull();
     expect(c.getState().list.items).toHaveLength(1);
   });
