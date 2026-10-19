@@ -18,7 +18,7 @@ export interface KeysetPage<Item> {
 
 export type KeysetFrame<Item> =
   | { result: KeysetPage<Item> }
-  | { error: { code: string; message?: string } };
+  | { statusCode?: number; error: { code: string; message?: string } };
 
 export interface KeysetListState<Item> {
   items: readonly Item[];
@@ -58,7 +58,11 @@ export class KeysetListController<Item extends { id: string }, Payload> {
     private readonly fetchPage: (payload: Payload) => Promise<KeysetFrame<Item>>,
     private readonly payloadFor: (cursor: string | null) => Payload,
     private readonly maxItems = MAX_LOADED_ITEMS,
-  ) {}
+  ) {
+    if (!Number.isInteger(maxItems) || maxItems < 1 || maxItems > MAX_LOADED_ITEMS) {
+      throw new RangeError(`maxItems must be an integer between 1 and ${MAX_LOADED_ITEMS}`);
+    }
+  }
 
   getState = (): KeysetListState<Item> => this.state;
 
@@ -106,7 +110,7 @@ export class KeysetListController<Item extends { id: string }, Payload> {
     if (failed || !frame) return this.set({ loading: false, error: "INTERNAL" });
     if ("error" in frame) {
       const code = frame.error.code;
-      if (INVALID_CURSOR_CODES.has(code)) {
+      if (frame.statusCode === 422 || INVALID_CURSOR_CODES.has(code)) {
         this.started = false;
         return this.set({ items: [], nextCursor: null, loading: false, error: code, exhausted: false, capped: false, notice: null });
       }
@@ -115,14 +119,20 @@ export class KeysetListController<Item extends { id: string }, Payload> {
     this.started = true;
     const seen = new Set(this.state.items.map((i) => i.id));
     const merged = [...this.state.items];
+    let truncated = false;
     for (const item of frame.result.items) {
       if (seen.has(item.id)) continue;
+      if (merged.length === this.maxItems) {
+        truncated = true;
+        break;
+      }
       seen.add(item.id);
       merged.push(item);
     }
     const next = frame.result.nextCursor;
-    const end = next === null || next === "";
-    const capped = !end && merged.length >= this.maxItems;
+    // Even a final server page is incomplete locally if the item cap dropped rows.
+    const end = !truncated && (next === null || next === "");
+    const capped = truncated || (!end && merged.length >= this.maxItems);
     this.set({
       items: merged,
       nextCursor: end ? null : next,

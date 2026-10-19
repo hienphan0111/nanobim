@@ -103,6 +103,21 @@ describe("KeysetListController", () => {
     expect(c.getState()).toMatchObject({ error: "INTERNAL", loading: false });
   });
 
+  it("requires reload after a 422 frame regardless of its error code", async () => {
+    const { c, fetchPage } = setup();
+    fetchPage.mockResolvedValueOnce(page(["a"], "c1"));
+    await c.reload();
+    const rejected = { statusCode: 422, error: { code: "VALIDATION_FAILED" } };
+    fetchPage.mockResolvedValueOnce(rejected);
+    await c.loadMore();
+    expect(c.getState()).toMatchObject({ items: [], nextCursor: null, error: "VALIDATION_FAILED", loading: false });
+    await c.loadMore();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    fetchPage.mockResolvedValueOnce(page(["b"], null));
+    await c.reload();
+    expect(c.getState().items).toEqual([{ id: "b" }]);
+  });
+
   it("makes no state change or listener call after dispose", async () => {
     const { c, fetchPage } = setup();
     const d = deferred<KeysetFrame<Item>>();
@@ -129,5 +144,24 @@ describe("KeysetListController", () => {
     expect(s.notice).toContain("tinh chỉnh bộ lọc");
     await c.loadMore();
     expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["c2", null, ""])("bounds a page crossing the cap with nextCursor %s", async (nextCursor) => {
+    const { c, fetchPage } = setup(3);
+    fetchPage.mockResolvedValueOnce(page(["a", "b"], "c1"));
+    fetchPage.mockResolvedValueOnce(page(["b", "c", "d"], nextCursor));
+    await c.reload();
+    await c.loadMore();
+    expect(c.getState()).toMatchObject({ items: [{ id: "a" }, { id: "b" }, { id: "c" }], capped: true, exhausted: false });
+    expect(c.getState().notice).toContain("tinh chỉnh bộ lọc");
+    await c.loadMore();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    fetchPage.mockResolvedValueOnce(page(["z"], null));
+    await c.reload();
+    expect(c.getState()).toMatchObject({ items: [{ id: "z" }], capped: false, exhausted: true, notice: null });
+  });
+
+  it.each([0, -1, 1.5, 2001, Infinity, NaN])("rejects an invalid item limit %s", (maxItems) => {
+    expect(() => setup(maxItems)).toThrow(RangeError);
   });
 });
