@@ -6,7 +6,6 @@ export const issueTransitionMessages = {
   submit: "Gửi",
   submitting: "Đang gửi…",
   reload: "Tải lại",
-  noEtag: "Không thể gửi: máy chủ không trả về ETag.",
   fieldInvalid: "Giá trị không hợp lệ",
   actions: {
     TRIAGE: "Phân loại",

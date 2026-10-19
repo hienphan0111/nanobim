@@ -90,6 +90,10 @@ export class IssueTransitionController {
     this.set({ ...this.state, submitting: true, fieldErrors: {}, failure: null });
     let failure: IssueTransitionState["failure"] = null;
     let issue: IssueDto | null = null;
+    // Only a lost reply or a 5xx may be retried under the same intent; any other verdict
+    // ends it. Main binds the intent to the payload, so reusing it after a reload with a
+    // new If-Match would be refused as IDEMPOTENCY_CONFLICT.
+    let intentEnded = true;
     try {
       const frame = await this.api.shared.transitionIssue(
         {
@@ -103,16 +107,18 @@ export class IssueTransitionController {
         const d = describeTransitionError(frame);
         const conflict = frame.statusCode === 409 || frame.statusCode === 428;
         failure = { messageKey: conflict ? "issue.transition.conflict" : d.messageKey, code: d.code, conflict };
+        intentEnded = frame.statusCode < 500;
       } else {
         issue = frame.result;
       }
     } catch {
       failure = { messageKey: "requestFailed", code: null, conflict: false };
+      intentEnded = false;
     }
     if (this.disposed) return;
+    if (intentEnded) this.intentId = null;
     this.set({ ...this.state, submitting: false, failure });
     if (issue !== null) {
-      this.intentId = null;
       this.detail.applyIssue(issue);
       await this.detail.reload();
     }

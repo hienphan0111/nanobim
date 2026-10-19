@@ -11,7 +11,7 @@ export function IssueTransitionForm({
   canSubmit,
 }: {
   controller: IssueTransitionController;
-  /** False when the last read carried no ETag. */
+  /** False while the detail is loading or its last read carried no ETag (the panel explains the latter). */
   canSubmit: boolean;
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
@@ -57,7 +57,6 @@ export function IssueTransitionForm({
           {fieldError("newAssigneeId") && <p role="alert">{m.newAssigneeId}: {m.fieldInvalid}</p>}
         </>
       )}
-      {!canSubmit && <p>{m.noEtag}</p>}
       <button type="submit" disabled={s.submitting || !canSubmit}>
         {s.submitting ? m.submitting : m.submit}
       </button>

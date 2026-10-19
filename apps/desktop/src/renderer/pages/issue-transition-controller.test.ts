@@ -77,6 +77,16 @@ describe("IssueTransitionController", () => {
     expect(ids).toEqual(["intent-1", "intent-1", "intent-2", "intent-3"]);
   });
 
+  it("starts a new intent after a 4xx verdict so a resubmit after reload is not an idempotency conflict", async () => {
+    const { c, transitionIssue } = make();
+    transitionIssue.mockResolvedValueOnce(errFrame(409, "STALE")).mockResolvedValueOnce(errFrame(403, "FORBIDDEN_ROLE"));
+    await c.submit();
+    await c.reload();
+    await c.submit();
+    const ids = transitionIssue.mock.calls.map((call) => call[1].intentId);
+    expect(ids).toEqual(["intent-1", "intent-2"]);
+  });
+
   it("keeps the note and makes no second call on 409 and 428", async () => {
     for (const status of [409, 428]) {
       const { c, transitionIssue, detail } = make();
