@@ -61,6 +61,21 @@ describe("IssueCreateController", () => {
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
+  it("sends dueDate unchanged on a machine with a negative UTC offset", async () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    try {
+      expect(new Date(2026, 11, 31).getTimezoneOffset()).toBeGreaterThan(0);
+      const { c, createIssue } = setup();
+      createIssue.mockResolvedValue({ result: {} });
+      fill(c);
+      c.setField("dueDate", "2026-12-31");
+      await c.submit();
+      expect(createIssue.mock.calls[0]![0].body.dueDate).toBe("2026-12-31");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("omits dueDate when blank", async () => {
     const { c, createIssue } = setup();
     createIssue.mockResolvedValue({ result: {} });
