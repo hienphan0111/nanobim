@@ -2,7 +2,10 @@
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LicenseStatusController } from "./license-status-controller.js";
+import { createBridgeApi } from "@mach-bim/desktop-preload";
+import { CurrentProjectStore } from "../current-project.js";
+import { fakeEvents } from "../project-events.test-helpers.js";
+import { LicenseStatusController, type LicenseStatusApi } from "./license-status-controller.js";
 import { LicenseStatusSection } from "./license-status.js";
 import example from "../../../../../docs/prd/contracts/examples/entitlement-summary.json";
 import { pageRegistry, type PageProps } from "./registry.js";
@@ -23,13 +26,14 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 const enabled = { enabledMethods: ["shared.getEntitlements"] };
 const button = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Tải lại");
-async function mount(getEntitlements: unknown, bootstrap = enabled) {
-  const api = { shared: { getEntitlements } } as never;
+async function mount(getEntitlements: LicenseStatusApi["getEntitlements"], bootstrap = enabled) {
+  const api = { shared: { getEntitlements } };
   await act(async () => {
     root.render(
       <StrictMode>
@@ -49,13 +53,18 @@ describe("LicenseStatusSection", () => {
     expect(text).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(text).toContain("core");
     expect(text).toContain("cad-to-bim");
+    expect(text).toContain("quantities");
+    expect(text).toContain("Đã bật");
+    expect(text).toContain("Đã tắt");
     expect(text).toContain("MODULE_NOT_LICENSED");
     expect(text).toContain("SEAT_LIMIT_XYZ");
     expect(text).toContain("DEC2-18");
   });
 
-  it("hides the interim note when interim is not true", async () => {
+  it("rejects interim false under the current schema and hides the note", async () => {
     await mount(vi.fn().mockResolvedValue({ result: { ...summary, interim: false } }));
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("core");
     expect(container.textContent).not.toContain("DEC2-18");
   });
 
@@ -82,10 +91,41 @@ describe("LicenseStatusSection", () => {
     expect(container.innerHTML).toBe("");
   });
 
+  it.each(["unmount", "capability removal"])("disposes the controller on %s and ignores a late reply", async (action) => {
+    const dispose = vi.spyOn(LicenseStatusController.prototype, "dispose");
+    let resolve!: (value: unknown) => void;
+    const getEntitlements = vi.fn().mockReturnValue(new Promise((r) => { resolve = r; }));
+    await mount(getEntitlements);
+    dispose.mockClear();
+    const calls = getEntitlements.mock.calls.length;
+    if (action === "unmount") {
+      await act(async () => root.render(null));
+    } else {
+      await mount(getEntitlements, { enabledMethods: [] });
+    }
+    expect(dispose).toHaveBeenCalledTimes(1);
+    const controller = dispose.mock.contexts[0];
+    if (!(controller instanceof LicenseStatusController)) throw new Error("Missing disposed controller");
+    const state = controller.getState();
+    await act(async () => resolve({ result: summary }));
+    expect(controller.getState()).toBe(state);
+    expect(container.innerHTML).toBe("");
+    expect(getEntitlements).toHaveBeenCalledTimes(calls);
+  });
+
   it("app-settings page keeps the device list when the section is hidden", async () => {
     const Page = pageRegistry["app-settings"]!;
     const listDevices = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
-    const props = { api: { shared: { listDevices } }, bootstrap: { enabledMethods: [] } } as unknown as PageProps;
+    const baseApi = createBridgeApi({ invoke: vi.fn() }, { rendererSessionId: "00000000-0000-4000-8000-000000000001" });
+    const props: PageProps = {
+      api: { ...baseApi, shared: { ...baseApi.shared, listDevices } },
+      bootstrap: {
+        bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "00000000-0000-4000-8000-000000000001",
+        authState: "SIGNED_OUT", userId: null, agentState: "OFFLINE", enabledMethods: [],
+      },
+      events: fakeEvents(),
+      project: new CurrentProjectStore(),
+    };
     await act(async () => root.render(<Page {...props} />));
     expect(listDevices).toHaveBeenCalled();
     expect(container.textContent).toContain("Thiết bị");
@@ -96,7 +136,7 @@ describe("LicenseStatusSection", () => {
 describe("LicenseStatusController", () => {
   it("drops replies after dispose and from superseded loads", async () => {
     const pending: Array<(v: unknown) => void> = [];
-    const api = { getEntitlements: vi.fn(() => new Promise((r) => pending.push(r))) } as never;
+    const api: LicenseStatusApi = { getEntitlements: vi.fn().mockImplementation(() => new Promise((r) => pending.push(r))) };
     const c = new LicenseStatusController(api);
     const first = c.load();
     const second = c.load();
