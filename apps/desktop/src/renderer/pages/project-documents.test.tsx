@@ -19,7 +19,8 @@ const base: DocumentItem = {
 
 describe("project documents markup", () => {
   it("prompts to select a project and makes no call", () => {
-    const api = { shared: { listDocuments: vi.fn() } };
+    const api = { shared: { listDocuments: vi.fn(), listModels: vi.fn() } };
+    expect(api.shared.listModels).not.toHaveBeenCalled();
     const html = renderToStaticMarkup(<ProjectDocumentsPage api={api} project={new CurrentProjectStore()} />);
     expect(html).toContain("Chọn dự án");
     expect(api.shared.listDocuments).not.toHaveBeenCalled();
