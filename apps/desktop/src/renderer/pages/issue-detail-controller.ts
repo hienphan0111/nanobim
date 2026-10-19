@@ -41,6 +41,12 @@ export class IssueDetailController {
     return this.etags.ifMatchFor(this.resource());
   }
 
+  /** Shows a mutation's returned issue right away; the ETag still comes from the following reload. */
+  applyIssue(issue: IssueDto): void {
+    if (this.disposed || issue.id !== this.issueId || issue.projectId !== this.projectId) return;
+    this.set({ ...this.state, issue });
+  }
+
   load(): Promise<void> {
     return this.run();
   }

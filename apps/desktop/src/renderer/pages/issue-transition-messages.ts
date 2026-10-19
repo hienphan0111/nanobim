@@ -1,0 +1,26 @@
+export const issueTransitionMessages = {
+  title: "Chuyển trạng thái",
+  action: "Hành động",
+  note: "Ghi chú",
+  newAssigneeId: "Người phụ trách mới (UUID)",
+  submit: "Gửi",
+  submitting: "Đang gửi…",
+  reload: "Tải lại",
+  noEtag: "Không thể gửi: máy chủ không trả về ETag.",
+  fieldInvalid: "Giá trị không hợp lệ",
+  actions: {
+    TRIAGE: "Phân loại",
+    START: "Bắt đầu",
+    SUBMIT: "Nộp",
+    VERIFY_CLOSE: "Xác minh và đóng",
+    REOPEN: "Mở lại",
+    REASSIGN: "Giao lại",
+  },
+  errors: {
+    "issue.transition.forbidden": "Bạn không có quyền thực hiện hành động này.",
+    "issue.transition.conflict": "Issue đã thay đổi hoặc thiếu ETag. Hãy tải lại rồi gửi lại.",
+    "issue.transition.invalid": "Máy chủ từ chối dữ liệu gửi lên.",
+    "issue.transition.failed": "Không thể thực hiện chuyển trạng thái.",
+  },
+  requestFailed: "Yêu cầu không hoàn tất. Có thể gửi lại.",
+} as const;

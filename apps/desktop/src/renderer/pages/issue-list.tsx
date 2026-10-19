@@ -5,6 +5,7 @@ import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
 import type { IssueDetailApi } from "./issue-detail-controller.js";
+import type { IssueTransitionApi } from "./issue-transition-controller.js";
 import {
   fieldErrorMessage,
   IssueListController,
@@ -15,7 +16,7 @@ import {
 const m = desktopMessages.issueList;
 
 /** The list page also opens the detail panel, so it needs both reads. */
-export type IssueListPageApi = IssueListApi & IssueDetailApi;
+export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueTransitionApi;
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
 export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;

@@ -17,7 +17,7 @@ const base: IssueItem = {
 
 describe("issue list markup", () => {
   it("prompts to select a project, links to project-management and makes no call", () => {
-    const api = { shared: { listIssues: vi.fn(), getIssue: vi.fn() } };
+    const api = { shared: { listIssues: vi.fn(), getIssue: vi.fn(), transitionIssue: vi.fn() } };
     const html = renderToStaticMarkup(
       <IssueListPage api={api} bootstrap={{ userId: "u" }} project={new CurrentProjectStore()} />,
     );
