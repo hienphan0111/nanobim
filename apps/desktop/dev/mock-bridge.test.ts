@@ -159,6 +159,12 @@ describe("mock bridge frames", () => {
     // @ts-expect-error a project list handler result must not be assignable to the issue list type
     const wrong: ReturnType<typeof bridge.shared.listIssues> = bridge.shared.listProjects({});
     void wrong.catch(() => undefined);
+    const mismatched = {
+      ...bridge,
+      // @ts-expect-error a handler whose result type belongs to another method fails the bridge type check
+      shared: { ...bridge.shared, listIssues: bridge.shared.listProjects },
+    } satisfies Window["machBim"];
+    void mismatched;
   });
 
   it("rejects a malformed cursor with 422", async () => {
