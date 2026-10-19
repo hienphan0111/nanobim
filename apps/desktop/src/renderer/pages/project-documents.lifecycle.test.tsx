@@ -38,17 +38,18 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function setup() {
+function setup(enabledMethods: string[] = []) {
   const listDocuments = vi.fn();
   const listModels = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
   const listReferences = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
   const getDocument = vi.fn();
-  const api = { shared: { listDocuments, getDocument, listModels, listReferences }, assets: { export: vi.fn() } };
+  const exportAsset = vi.fn();
+  const api = { shared: { listDocuments, getDocument, listModels, listReferences }, assets: { export: exportAsset } };
   const project = new CurrentProjectStore();
   const mount = () => act(async () => {
-    root.render(<StrictMode><ProjectDocumentsPage api={api} project={project} /></StrictMode>);
+    root.render(<StrictMode><ProjectDocumentsPage api={api} project={project} bootstrap={{ enabledMethods }} /></StrictMode>);
   });
-  return { listDocuments, getDocument, project, mount };
+  return { listDocuments, getDocument, exportAsset, project, mount };
 }
 
 function button(label: string): HTMLButtonElement {
@@ -140,5 +141,26 @@ describe("project documents lifecycle", () => {
     listDocuments.mockResolvedValue(ok([doc("Q document", Q)]));
     await act(async () => select(project, Q));
     expect(container.querySelector("aside")).toBeNull();
+  });
+
+  it.each([
+    [[], false],
+    [["assets.export"], true],
+  ])("shows the source download only when enabledMethods is %j", async (enabledMethods, shown) => {
+    const { listDocuments, getDocument, exportAsset, project, mount } = setup(enabledMethods);
+    select(project, P);
+    const a = { ...doc("Doc A"), id: "da", sourceRevisionId: Q };
+    listDocuments.mockResolvedValue(ok([a]));
+    getDocument.mockResolvedValue({ result: a });
+    await mount();
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Mở A-01"]')!.click());
+    const download = [...container.querySelectorAll<HTMLButtonElement>("aside button")].find((b) => b.textContent === "Tải xuống bản gốc");
+    expect(download !== undefined).toBe(shown);
+    if (!download) return;
+    exportAsset.mockResolvedValue({ result: { cancelled: false, saved: true } });
+    await act(async () => download.click());
+    expect(exportAsset).toHaveBeenCalledTimes(1);
+    expect(exportAsset).toHaveBeenCalledWith({ projectId: P, assetRevisionId: Q });
+    expect(container.querySelector("aside")?.textContent).toContain("Đã lưu file.");
   });
 });
