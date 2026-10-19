@@ -18,7 +18,6 @@ export const projectReferencesMessages = {
   reload: "Tải lại",
   loadMore: "Tải thêm",
   unknownState: "Không xác định",
-  unknownCategory: "Không xác định",
   published: "Đã xuất bản",
   notPublished: "Chưa xuất bản",
   states: {
