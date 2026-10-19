@@ -32,7 +32,7 @@ export interface ProjectCatalogState {
 /** Framework-free state for the project catalog page; rows keep the server order. */
 export class ProjectCatalogController {
   private listState: ProjectListState = initialProjectListState();
-  private readonly list: KeysetListController<ProjectItem, ListPayload>;
+  private list: KeysetListController<ProjectItem, ListPayload>;
   private readonly listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queryError: string | null = null;
@@ -40,13 +40,10 @@ export class ProjectCatalogController {
   private unsubscribe: () => void;
 
   constructor(
-    api: { listProjects: ListProjects },
+    private readonly api: { listProjects: ListProjects },
     private readonly project: CurrentProjectStore,
   ) {
-    this.list = new KeysetListController<ProjectItem, ListPayload>(
-      (payload) => api.listProjects(payload),
-      (cursor) => toListProjectsPayload(nextProjectPage(this.listState, cursor)),
-    );
+    this.list = this.createList();
     this.snapshot = this.build();
     this.unsubscribe = this.list.subscribe(() => this.publish());
   }
@@ -58,11 +55,19 @@ export class ProjectCatalogController {
     return () => this.listeners.delete(listener);
   };
 
+  /** A fresh request lifecycle for each effect setup, including StrictMode replay. */
+  start(): Promise<void> {
+    this.resetList();
+    return this.reload();
+  }
+
   reload(): Promise<void> {
-    return this.list.reload();
+    this.cancelPending();
+    return this.apply();
   }
 
   loadMore(): Promise<void> {
+    if (this.timer !== undefined || this.queryError !== null) return Promise.resolve();
     return this.list.loadMore();
   }
 
@@ -76,9 +81,17 @@ export class ProjectCatalogController {
   /** Debounced variant for typing in the search box. */
   setSearch(q: string): void {
     this.cancelPending();
+    // Keep the draft before scheduling so another filter cannot discard it.
+    this.listState = setProjectFilter(this.listState, "q", q);
+    this.validateQuery();
+    if (this.queryError !== null) {
+      this.resetList();
+      return;
+    }
+    this.publish();
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.setFilter("q", q);
+      void this.apply();
     }, SEARCH_DEBOUNCE_MS);
   }
 
@@ -97,13 +110,33 @@ export class ProjectCatalogController {
   }
 
   private apply(): Promise<void> {
-    const invalid = validateProjectListState(this.listState).length > 0;
-    this.queryError = invalid ? desktopMessages.projectCatalog.queryTooLong : null;
-    if (invalid) {
-      this.publish();
+    this.validateQuery();
+    if (this.queryError !== null) {
+      this.resetList();
       return Promise.resolve();
     }
     return this.list.reload();
+  }
+
+  private validateQuery(): void {
+    this.queryError = validateProjectListState(this.listState).some((error) => error.code === "maxLength")
+      ? desktopMessages.projectCatalog.queryTooLong
+      : null;
+  }
+
+  private createList(): KeysetListController<ProjectItem, ListPayload> {
+    return new KeysetListController<ProjectItem, ListPayload>(
+      (payload) => this.api.listProjects(payload),
+      (cursor) => toListProjectsPayload(nextProjectPage(this.listState, cursor)),
+    );
+  }
+
+  private resetList(): void {
+    this.unsubscribe();
+    this.list.dispose();
+    this.list = this.createList();
+    this.unsubscribe = this.list.subscribe(() => this.publish());
+    this.publish();
   }
 
   private cancelPending(): void {

@@ -1,3 +1,4 @@
+import { createBridgeApi } from "@mach-bim/desktop-preload";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { desktopMessages } from "../messages.js";
@@ -6,9 +7,15 @@ import { PageOutlet, pageRegistry } from "./registry.js";
 import { ProjectCatalogPage } from "./project-catalog.js";
 
 describe("ProjectCatalogPage", () => {
-  const api = { shared: { listProjects: async () => ({ error: { code: "INTERNAL" } }) } } as never;
+  const api = createBridgeApi({ invoke: async () => { throw new Error("SSR must not request data"); } }, {
+    rendererSessionId: "00000000-0000-4000-8000-000000000001",
+  });
   const html = renderToStaticMarkup(
-    <ProjectCatalogPage api={api} project={new CurrentProjectStore()} bootstrap={{} as never} />,
+    <ProjectCatalogPage api={api} project={new CurrentProjectStore()} bootstrap={{
+      bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "00000000-0000-4000-8000-000000000001",
+      authState: "SIGNED_IN", userId: "00000000-0000-4000-8000-000000000002",
+      agentState: "OFFLINE", enabledMethods: ["shared.listProjects"],
+    }} />,
   );
 
   it("renders the filters, the table headers and no page index or total", () => {

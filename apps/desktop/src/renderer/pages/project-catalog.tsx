@@ -8,7 +8,7 @@ const t = desktopMessages.projectCatalog;
 export function ProjectCatalogPage({ api, project }: PageProps) {
   const controller = useMemo(() => new ProjectCatalogController(api.shared, project), [api, project]);
   useEffect(() => {
-    void controller.reload();
+    void controller.start();
     return () => controller.dispose();
   }, [controller]);
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
