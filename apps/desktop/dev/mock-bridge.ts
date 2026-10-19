@@ -85,15 +85,16 @@ function decodeKeyCursor(cursor: string | undefined): string | null | undefined 
 }
 
 /** Pages rows ordered by a stable key: resumes after the row whose id the cursor names. */
-function keysetPage<T extends { id: string }>(
+function keysetPage<T>(
   rows: readonly T[],
   query: Query,
+  key: (row: T) => string,
 ): { items: T[]; nextCursor: string | null } | null {
   const after = decodeKeyCursor(query["cursor"] as string | undefined);
   if (after === null) return null;
   let start = 0;
   if (after !== undefined) {
-    const at = rows.findIndex((r) => r.id === after);
+    const at = rows.findIndex((r) => key(r) === after);
     if (at < 0) return null;
     start = at + 1;
   }
@@ -101,7 +102,20 @@ function keysetPage<T extends { id: string }>(
   const limit = Math.max(1, Math.min(MAX_LIMIT, requested));
   const items = rows.slice(start, start + limit);
   const last = items[items.length - 1];
-  return { items, nextCursor: last && start + limit < rows.length ? encodeKeyCursor(last.id) : null };
+  return { items, nextCursor: last && start + limit < rows.length ? encodeKeyCursor(key(last)) : null };
+}
+
+/** JSON object member order is irrelevant to mutation identity; array order is significant. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const members = Object.entries(value)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => a < b ? -1 : 1)
+      .map(([name, item]) => `${JSON.stringify(name)}:${canonicalJson(item)}`);
+    return `{${members.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
 }
 
 type Shared = BridgeApi["shared"];
@@ -146,7 +160,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   );
   let createdIssueCount = 0;
   let commentCount = 0;
-  /** intentId -> first successful frame, with a fingerprint of the request it answered. */
+  /** intentId -> first frame, with a fingerprint of the request it answered. */
   const intents = new Map<string, { fingerprint: string; frame: unknown }>();
 
   const delay = (): Promise<void> => (latencyMs > 0 ? new Promise((r) => setTimeout(r, latencyMs)) : Promise.resolve());
@@ -174,11 +188,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     code: string,
     message: string,
     retryable = false,
+    details?: Record<string, unknown>,
   ): BridgeResponse<M> => ({
     ...base(method),
     ok: false,
     statusCode,
-    error: { code, message, correlationId: randomUUID(), retryable },
+    error: { code, message, correlationId: randomUUID(), retryable, ...(details ? { details } : {}) },
   });
 
   const bootstrapResult = (): BridgeResult<"desktop.bootstrap"> => ({
@@ -313,14 +328,14 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const findIssue = (projectId: string, issueId: string): MockIssueRecord | undefined =>
     issuesByProject.get(projectId)?.find((r) => r.issue.id === issueId);
 
-  /** Replays the first success of an intentId; a different request under it conflicts. */
+  /** Replays the first result of an intentId; a different request under it conflicts. */
   const withIntent = async <M extends BridgeMethod>(
     method: M,
     intentId: string | undefined,
     request: unknown,
     run: () => BridgeResponse<M>,
   ): Promise<BridgeResponse<M>> => {
-    const fingerprint = JSON.stringify([method, request]);
+    const fingerprint = canonicalJson([method, request]);
     const seen = intentId === undefined ? undefined : intents.get(intentId);
     if (seen) {
       return seen.fingerprint === fingerprint
@@ -328,15 +343,17 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         : fail(method, 409, "IDEMPOTENCY_CONFLICT", "intentId reused with a different body (mock).");
     }
     const frame = run();
-    if (intentId !== undefined && frame.ok) intents.set(intentId, { fingerprint, frame });
+    if (intentId !== undefined) intents.set(intentId, { fingerprint, frame });
     return frame;
   };
 
   /** If-Match gate shared by the issue mutations: missing -> 428, stale -> 409. */
-  const checkIfMatch = <M extends BridgeMethod>(method: M, header: unknown, record: MockIssueRecord): BridgeResponse<M> | null => {
-    const sent = (header as { "If-Match"?: string } | undefined)?.["If-Match"];
+  const checkIfMatch = <M extends BridgeMethod>(method: M, header: Partial<Payload<"transitionIssue">["header"]> | undefined, record: MockIssueRecord): BridgeResponse<M> | null => {
+    const sent = header?.["If-Match"];
     if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
-    if (sent !== etagOf(record.issue)) return fail(method, 409, "PRECONDITION_FAILED", "The issue changed; reload it (mock).");
+    if (sent !== etagOf(record.issue)) {
+      return fail(method, 409, "PRECONDITION_FAILED", "The issue changed; reload it (mock).", false, { currentRevision: record.issue.revision });
+    }
     return null;
   };
 
@@ -440,7 +457,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (!events) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
     const query: Query = payload.query ?? {};
     const rows = events.filter((e) => matchesText(query["q"], e.action, e.actorId, e.entityId, e.outcome));
-    const result = keysetPage(rows, query);
+    const result = keysetPage(rows, query, (event) => event.id);
     return result ? ok(method, result) : invalidCursor(method);
   };
 
@@ -455,7 +472,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       .filter((f) => !query["status"] || f.qaState === query["status"])
       .filter((f) => !query["catalogId"] || f.catalogId === query["catalogId"])
       .filter((f) => !query["typeId"] || f.types.some((t) => t.id === query["typeId"]));
-    const result = page(rows, query);
+    const result = keysetPage(rows, query, (family) => family.id);
     return result ? ok(method, result) : invalidCursor(method);
   };
 
@@ -470,7 +487,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const rows = docs
       .filter((d) => matchesText(query["q"], d.code, d.name))
       .filter((d) => !query["status"] || d.state === query["status"]);
-    const result = page(rows, query);
+    const result = keysetPage(rows, query, (document) => document.id);
     return result ? ok(method, result) : invalidCursor(method);
   };
 
@@ -483,7 +500,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const rows = data.devices
       .filter((d) => !query["status"] || d.status === query["status"])
       .filter((d) => !query["userId"] || d.userId === query["userId"]);
-    const result = page(rows, query);
+    const result = keysetPage(rows, query, (device) => device.deviceId);
     return result ? ok(method, result) : invalidCursor(method);
   };
 

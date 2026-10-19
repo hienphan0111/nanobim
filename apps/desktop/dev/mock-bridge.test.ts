@@ -203,6 +203,8 @@ describe("mock bridge issue workflow and project pages", () => {
     const stale = await transition({ "If-Match": etag }, "i-2")(bridge);
     expectValid(stale);
     expect(stale).toMatchObject({ ok: false, statusCode: 409 });
+    if (!ok.ok) throw new Error("expected successful transition");
+    expect(stale).toMatchObject({ error: { details: { currentRevision: ok.result.revision } } });
     const missing = await transition({} as { "If-Match": string }, "i-3")(bridge);
     expectValid(missing);
     expect(missing).toMatchObject({ ok: false, statusCode: 428 });
@@ -216,10 +218,15 @@ describe("mock bridge issue workflow and project pages", () => {
     const comment = await bridge.shared.addIssueComment({ path, header: { "If-Match": etag }, body }, { intentId: "c-1" });
     expectValid(comment);
     expect(comment).toMatchObject({ ok: true, result: { authorId: MOCK_USER_ID, issueId } });
+    expect(await bridge.shared.addIssueComment({ path, header: { "If-Match": etag }, body }, { intentId: "c-1" })).toEqual(comment);
+    const conflict = await bridge.shared.addIssueComment({ path, header: { "If-Match": etag }, body: { ...body, text: "changed" } }, { intentId: "c-1" });
+    expectValid(conflict);
+    expect(conflict).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
     const bad = await bridge.shared.addIssueComment({ path, header: { "If-Match": "W/\"x\"" }, body }, { intentId: "c-2" });
     expectValid(bad);
     expect(bad).toMatchObject({ ok: false, statusCode: 409 });
     const none = await bridge.shared.addIssueComment({ path, header: {} as { "If-Match": string }, body }, { intentId: "c-3" });
+    expectValid(none);
     expect(none).toMatchObject({ ok: false, statusCode: 428 });
   });
 
@@ -234,6 +241,54 @@ describe("mock bridge issue workflow and project pages", () => {
     expect(other).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
   });
 
+  it("replays equivalent bodies regardless of object property order", async () => {
+    const bridge = make();
+    const header = { "If-Match": etagOf(await bridge.shared.getIssue({ path })) };
+    const first = await transition(header, "reordered")(bridge);
+    const replay = await bridge.shared.transitionIssue({
+      path: { issueId, projectId }, header,
+      body: { evidenceRevisionIds: [], note: "n", action: "START" },
+    }, { intentId: "reordered" });
+    expectValid(replay);
+    expect(replay).toEqual(first);
+  });
+
+  it("retains failed intent results and rejects a changed body after failure", async () => {
+    const bridge = make();
+    const header = { "If-Match": 'W/"stale"' };
+    const first = await transition(header, "failed")(bridge);
+    expectValid(first);
+    expect(first).toMatchObject({ ok: false, statusCode: 409 });
+    expect(await transition(header, "failed")(bridge)).toEqual(first);
+    const changed = await transition(header, "failed", "changed")(bridge);
+    expectValid(changed);
+    expect(changed).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+  });
+
+  it("resumes new lists after the last key when earlier rows disappear", async () => {
+    const data = createFixtures();
+    const families = [...data.families];
+    const documentsByProject = new Map([...data.documentsByProject].map(([id, rows]) => [id, [...rows]]));
+    const devices = [...data.devices];
+    const bridge = make({ fixtures: { ...data, families, documentsByProject, devices } });
+    const documentProject = [...documentsByProject].find(([, rows]) => rows.length >= 3)!;
+    const cases = [
+      { rows: families, call: (cursor?: string) => bridge.shared.listFamilies({ query: { limit: 2, ...(cursor ? { cursor } : {}) } }) },
+      { rows: documentProject[1], call: (cursor?: string) => bridge.shared.listDocuments({ path: { projectId: documentProject[0] }, query: { limit: 2, ...(cursor ? { cursor } : {}) } }) },
+      { rows: devices, call: (cursor?: string) => bridge.shared.listDevices({ query: { limit: 2, ...(cursor ? { cursor } : {}) } }) },
+    ];
+    for (const { rows, call } of cases) {
+      const expectedNext = rows[2];
+      const first = await call();
+      expectValid(first);
+      if (!first.ok || !first.result.nextCursor) throw new Error("expected next page");
+      rows.shift();
+      const next = await call(first.result.nextCursor);
+      expectValid(next);
+      expect(next.ok && next.result.items[0]).toEqual(expectedNext);
+    }
+  });
+
   it("appends a GENERAL issue with createIssue and replays it", async () => {
     const bridge = make();
     const request = {
@@ -245,6 +300,9 @@ describe("mock bridge issue workflow and project pages", () => {
     expectValid(created);
     expect(created).toMatchObject({ ok: true, result: { title: "Mới", source: { kind: "GENERAL" } } });
     expect(await bridge.shared.createIssue(request, { intentId: "new-1" })).toEqual(created);
+    const conflict = await bridge.shared.createIssue({ ...request, body: { ...request.body, title: "Changed" } }, { intentId: "new-1" });
+    expectValid(conflict);
+    expect(conflict).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
     const list = await bridge.shared.listIssues({ path: { projectId }, query: { q: "Mới" } });
     expect(list).toMatchObject({ ok: true, result: { items: [{ title: "Mới" }] } });
   });
