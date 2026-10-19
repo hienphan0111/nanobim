@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
 import { IssueListPage } from "./issue-list.js";
+import { fakeEvents } from "../project-events.test-helpers.js";
 import type { IssueItem } from "./issue-list-controller.js";
 
 const P = "11111111-1111-4111-8111-111111111111";
@@ -42,10 +43,11 @@ function setup() {
   const getIssue = vi.fn();
   const api = { shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), addIssueComment: vi.fn() } };
   const project = new CurrentProjectStore();
+  const events = fakeEvents();
   const mount = () => act(async () => {
-    root.render(<StrictMode><IssueListPage api={api} bootstrap={{ userId: U }} project={project} /></StrictMode>);
+    root.render(<StrictMode><IssueListPage api={api} events={events} bootstrap={{ userId: U }} project={project} /></StrictMode>);
   });
-  return { listIssues, getIssue, project, mount };
+  return { listIssues, getIssue, project, mount, events };
 }
 
 function button(label: string): HTMLButtonElement {
@@ -153,5 +155,44 @@ describe("issue list lifecycle", () => {
     await mount();
     await act(async () => button("Nứt tường").click());
     expect(container.querySelector("aside")?.textContent).toContain("ETag");
+  });
+
+  it("shows the banner only when pending; clicking reloads once and hides it", async () => {
+    const { listIssues, project, mount, events } = setup();
+    select(project, P);
+    listIssues.mockResolvedValue(ok([]));
+    await mount();
+    expect(container.textContent).not.toContain("Issues changed");
+    await act(async () => events.emit({ eventId: "e1", type: "issue.created", projectId: P }));
+    expect(container.textContent).toContain("Issues changed — reload");
+    const calls = listIssues.mock.calls.length;
+    const banner = container.querySelector('[role="status"] button');
+    if (!(banner instanceof HTMLButtonElement)) throw new Error("Missing banner button");
+    await act(async () => banner.click());
+    expect(listIssues.mock.calls.length).toBe(calls + 1);
+    expect(container.textContent).not.toContain("Issues changed");
+  });
+
+  it("keeps working without a banner when subscribe rejects", async () => {
+    const { listIssues, project, mount, events } = setup();
+    select(project, P);
+    events.subscribe.mockRejectedValue(new Error("nope"));
+    listIssues.mockResolvedValue(ok([issue("Still here")]));
+    await mount();
+    expect(container.textContent).toContain("Still here");
+    expect(container.textContent).not.toContain("Issues changed");
+  });
+
+  it("disposes the old subscription and subscribes for the new project on switch", async () => {
+    const { listIssues, project, mount, events } = setup();
+    select(project, P);
+    listIssues.mockResolvedValue(ok([]));
+    await mount();
+    const first = events.unsubscribes[0]!;
+    const before = events.subscribe.mock.calls.length;
+    await act(async () => select(project, Q));
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(events.subscribe.mock.calls.length).toBeGreaterThan(before);
+    expect(events.subscribe.mock.lastCall?.[0]).toEqual({ path: { projectId: Q } });
   });
 });

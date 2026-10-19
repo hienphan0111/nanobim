@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import type { RouteId } from "@mach-bim/app-routes";
-import type { BridgeApi } from "@mach-bim/desktop-preload";
+import type { BridgeApi, EventApi } from "@mach-bim/desktop-preload";
 import type { Bootstrap } from "../auth-controller.js";
 import type { CurrentProjectStore } from "../current-project.js";
 import { desktopMessages } from "../messages.js";
@@ -13,6 +13,7 @@ import { DeviceListPage } from "./device-list.js";
 
 export interface PageProps {
   api: BridgeApi;
+  events: EventApi;
   bootstrap: Bootstrap;
   project: CurrentProjectStore;
 }

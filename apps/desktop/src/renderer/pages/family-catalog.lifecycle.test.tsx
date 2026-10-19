@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
 import { familyCatalogMessages as t } from "./family-catalog-messages.js";
 import { FamilyCatalogPage } from "./family-catalog.js";
+import { fakeEvents } from "../project-events.test-helpers.js";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -37,7 +38,7 @@ describe("family catalog lifecycle", () => {
     await act(async () => {
       root.render(
         <StrictMode>
-          <FamilyCatalogPage api={{ shared: { listFamilies } } as never} bootstrap={{} as never} project={new CurrentProjectStore()} />
+          <FamilyCatalogPage events={fakeEvents()} api={{ shared: { listFamilies } } as never} bootstrap={{} as never} project={new CurrentProjectStore()} />
         </StrictMode>,
       );
     });
@@ -55,7 +56,7 @@ describe("family catalog lifecycle", () => {
     await act(async () => {
       root.render(
         <StrictMode>
-          <FamilyCatalogPage api={{ shared: { listFamilies } } as never} bootstrap={{} as never} project={new CurrentProjectStore()} />
+          <FamilyCatalogPage events={fakeEvents()} api={{ shared: { listFamilies } } as never} bootstrap={{} as never} project={new CurrentProjectStore()} />
         </StrictMode>,
       );
     });

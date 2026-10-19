@@ -109,7 +109,7 @@ export function Ready({ initial, route }: { initial: Bootstrap; route: string })
       {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} />}
       {view.bootstrap.authState === "SIGNED_IN" && (
         <section>
-          <PageOutlet route={route} api={window.machBim} bootstrap={view.bootstrap} project={project} />
+          <PageOutlet route={route} api={window.machBim} events={window.machBim.events} bootstrap={view.bootstrap} project={project} />
         </section>
       )}
       <p>{desktopMessages.enabledMethods} ({view.bootstrap.enabledMethods.length}):</p>
