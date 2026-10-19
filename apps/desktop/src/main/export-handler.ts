@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
-import { dirname } from "node:path";
-import { BackendRequestError, buildBackendRequest } from "@mach-bim/bridge-core";
-import type { BridgeCommand, BridgeHandler, HandlerOutcome } from "@mach-bim/bridge-core";
+import { basename, dirname } from "node:path";
+import { BackendRequestError, buildBackendRequest, effectiveDeadline, systemClock } from "@mach-bim/bridge-core";
+import type { BridgeCommand, BridgeHandler, DeadlineClock, HandlerOutcome } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import { sanitizeFilename } from "@mach-bim/desktop-policy";
 import type { BackendFetch } from "./backend-forwarder.js";
+import { exportMessages } from "./messages.js";
+
+/** The handler answers this long before the bridge deadline so the renderer never sees a 504. */
+export const EXPORT_DEADLINE_MARGIN_MS = 2000;
 
 /** Default size cap; downloads larger than the configured cap are aborted. */
 export const MAX_EXPORT_BYTES = 2 * 1024 * 1024 * 1024;
@@ -28,6 +32,13 @@ export interface DownloadFetchInit {
   signal: AbortSignal;
 }
 
+export interface ExportDrain {
+  /** Number of exports still running. */
+  running(): number;
+  /** Aborts every running export and resolves once each finished its cleanup. */
+  abortAll(): Promise<void>;
+}
+
 export interface AssetsExportOptions<W> {
   showSaveDialog: (
     window: W | undefined,
@@ -45,6 +56,14 @@ export interface AssetsExportOptions<W> {
   fs: ExportFs;
   getWindow: () => W | undefined;
   now?: () => number;
+  /** Timer for the early-return point; defaults to the system clock. */
+  clock?: DeadlineClock;
+  /** Native OS notification for the outcome of an export that outlived its bridge call. */
+  notify?: (notification: { body: string }) => void;
+  /** Registers an abort callback (sign-out, quit); returns its unsubscribe. */
+  subscribeAbort?: (abort: () => void) => () => void;
+  /** Receives the drain used on quit. */
+  registerDrain?: (drain: ExportDrain) => void;
   /** Dev only: permits an `http://127.0.0.1` download URL. */
   allowInsecureLoopback?: boolean;
   log?: (line: string) => void;
@@ -114,6 +133,16 @@ async function streamToTemp(body: ReadableStream<Uint8Array>, temp: ExportTempFi
   return { kind: "ok", sha256: hash.digest("hex") };
 }
 
+/** Localized failure reason by error code; any other code gets `exportMessages.failed`. */
+const FAILURE_REASONS: Readonly<Record<string, string>> = {
+  CHECKSUM_MISMATCH: exportMessages.checksumMismatch,
+  GRANT_EXPIRED: exportMessages.grantExpired,
+  DOWNLOAD_FAILED: exportMessages.network,
+};
+
+const isSaved = (result: unknown): boolean =>
+  typeof result === "object" && result !== null && "saved" in result && result.saved === true;
+
 /**
  * Exports a source revision: signed grant from the backend, user-chosen save path, streamed and
  * hash-verified download into a temp file beside it, then an atomic rename. The signed URL stays in main.
@@ -124,7 +153,7 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
   const log = options.log ?? (() => undefined);
   const maxBytes = options.maxBytes ?? MAX_EXPORT_BYTES;
 
-  const fetchGrant = async (command: BridgeCommand, token: string, ids: { projectId: string; assetRevisionId: string }) => {
+  const fetchGrant = async (command: BridgeCommand, token: string, ids: { projectId: string; assetRevisionId: string }, signal: AbortSignal) => {
     const request = buildBackendRequest(
       {
         ...command,
@@ -141,6 +170,9 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
     );
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), command.timeoutMs);
+    const onAbort = () => controller.abort();
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
     try {
       const response = await options.backend.fetch(request.url, {
         method: request.method,
@@ -156,10 +188,11 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
       return { status: 200, body: await readSmallJson(response) } as const;
     } finally {
       clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
     }
   };
 
-  const run = async (command: BridgeCommand): Promise<HandlerOutcome> => {
+  const run = async (command: BridgeCommand, signal: AbortSignal, progress: { fileName?: string }): Promise<HandlerOutcome> => {
     const token = options.backend.getAccessToken();
     if (token === undefined || token === "") return fail(403, "CAPABILITY_NOT_ENABLED", "Method is not enabled");
     const projectId = command.payload["projectId"];
@@ -170,14 +203,17 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
 
     let fetched;
     try {
-      fetched = await fetchGrant(command, token, { projectId, assetRevisionId });
+      fetched = await fetchGrant(command, token, { projectId, assetRevisionId }, signal);
     } catch (error) {
+      if (signal.aborted) return fail(499, "CANCELLED", "Export was cancelled");
       if (error instanceof BackendRequestError && error.code === "INVALID_PAYLOAD") {
         return fail(400, "VALIDATION_FAILED", "Command failed validation");
       }
       // Error text can embed the URL or headers; never forward it.
       return internal();
     }
+    // A late grant response after sign-out or quit is ignored.
+    if (signal.aborted) return fail(499, "CANCELLED", "Export was cancelled");
     if (fetched.status !== 200) {
       if (fetched.status === 401 || fetched.status === 403) return fail(fetched.status, "FORBIDDEN", "Download was denied");
       if (fetched.status === 404) return fail(404, "NOT_FOUND", "Revision not found");
@@ -191,16 +227,23 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
     if (!Number.isFinite(expiresAt)) return invalidResponse();
     if (expiresAt <= now()) return fail(409, "GRANT_EXPIRED", "Download grant has expired", true);
 
+    if (signal.aborted) return fail(499, "CANCELLED", "Export was cancelled");
     const picked = await options.showSaveDialog(options.getWindow(), { defaultPath: sanitizeFilename(assetRevisionId) });
     const target = picked.filePath;
     if (picked.canceled || target === undefined || target === "") {
       return { ok: true, statusCode: 200, result: { cancelled: true, saved: false } };
     }
+    progress.fileName = basename(target);
+    if (signal.aborted) return fail(499, "CANCELLED", "Export was cancelled");
 
     let temp: ExportTempFile | undefined;
     let outcome: HandlerOutcome;
+    let cleanup: () => void = () => undefined;
     try {
       const controller = new AbortController();
+      const onAbort = () => controller.abort();
+      signal.addEventListener("abort", onAbort, { once: true });
+      cleanup = () => signal.removeEventListener("abort", onAbort);
       const response = await options.fetch(grant.downloadUrl, { method: "GET", redirect: "error", signal: controller.signal });
       if (!response.ok || response.body === null) {
         await response.body?.cancel().catch(() => undefined);
@@ -213,14 +256,27 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
         outcome = fail(413, "IPC_LIMIT_EXCEEDED", "Download exceeds the size limit");
       } else if (streamed.sha256 !== grant.sha256) {
         outcome = fail(502, "CHECKSUM_MISMATCH", "Downloaded file failed verification");
+      } else if (signal.aborted) {
+        outcome = fail(499, "CANCELLED", "Export was cancelled");
       } else {
         await temp.close();
-        await options.fs.rename(temp.path, target);
-        return { ok: true, statusCode: 200, result: { cancelled: false, saved: true } };
+        // close() flushes asynchronously; a cancel that landed meanwhile must not reach the target.
+        if (signal.aborted) {
+          outcome = fail(499, "CANCELLED", "Export was cancelled");
+        } else {
+          await options.fs.rename(temp.path, target);
+          return { ok: true, statusCode: 200, result: { cancelled: false, saved: true } };
+        }
       }
     } catch {
-      log("Export failed");
-      outcome = fail(502, "DOWNLOAD_FAILED", "Download failed", true);
+      if (signal.aborted) {
+        outcome = fail(499, "CANCELLED", "Export was cancelled");
+      } else {
+        log("Export failed");
+        outcome = fail(502, "DOWNLOAD_FAILED", "Download failed", true);
+      }
+    } finally {
+      cleanup();
     }
     if (temp) {
       const stale = temp;
@@ -230,19 +286,59 @@ export function createAssetsExportHandler<W>(options: AssetsExportOptions<W>): B
     return outcome;
   };
 
+  const notifyOutcome = (outcome: HandlerOutcome, fileName: string | undefined, signal: AbortSignal): void => {
+    // An aborted export (sign-out, quit) never notifies.
+    if (signal.aborted || !options.notify) return;
+    if (outcome.ok) {
+      if (isSaved(outcome.result) && fileName !== undefined) options.notify({ body: exportMessages.saved(fileName) });
+      return;
+    }
+    const code = outcome.error.code;
+    const reason = Object.hasOwn(FAILURE_REASONS, code) ? FAILURE_REASONS[code]! : exportMessages.failed;
+    options.notify({ body: fileName !== undefined ? `${exportMessages.failedPrefix(fileName)} ${reason}` : reason });
+  };
+
+  const running = new Map<string, { controller: AbortController; settled: Promise<unknown> }>();
+  const abortAll = async (): Promise<void> => {
+    const entries = [...running.values()];
+    for (const entry of entries) entry.controller.abort();
+    await Promise.all(entries.map((entry) => entry.settled));
+  };
+  options.subscribeAbort?.(() => {
+    for (const entry of running.values()) entry.controller.abort();
+  });
+  options.registerDrain?.({ running: () => running.size, abortAll });
+  const clock = options.clock ?? systemClock;
+
   return async (command) => {
     const session = command.rendererSessionId;
     if (busySessions.has(session)) {
       return fail(429, "IPC_LIMIT_EXCEEDED", "An export is already in progress", true);
     }
     busySessions.add(session);
-    try {
-      return await run(command);
-    } catch {
+    const controller = new AbortController();
+    const progress: { fileName?: string } = {};
+    const task: Promise<HandlerOutcome> = run(command, controller.signal, progress).catch(() => {
       log("Export failed");
       return internal();
-    } finally {
+    });
+    const settled = task.finally(() => {
       busySessions.delete(session);
+      running.delete(session);
+    });
+    running.set(session, { controller, settled });
+
+    const waitMs = Math.max(0, effectiveDeadline(command.timeoutMs, true) - EXPORT_DEADLINE_MARGIN_MS);
+    let timer: unknown;
+    const early = new Promise<"running">((resolve) => {
+      timer = clock.setTimeout(() => resolve("running"), waitMs);
+    });
+    const first = await Promise.race([settled, early]);
+    if (first !== "running") {
+      clock.clearTimeout(timer);
+      return first;
     }
+    void settled.then((outcome) => notifyOutcome(outcome, progress.fileName, controller.signal));
+    return fail(409, "EXPORT_IN_PROGRESS", exportMessages.inProgress);
   };
 }
