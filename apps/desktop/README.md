@@ -74,7 +74,8 @@ Data is synthetic and deterministic.
 
 | Query flag | Effect |
 | --- | --- |
-| `?mockError=403` / `422` / `500` | the next list call (projects, issues, notifications) fails with that status and an error body |
+| `?mockError=403` / `422` / `500` | every list call (projects, issues, notifications) fails with that status and an error body until the flag is removed; after a 422 the catalog and issue list show "Tải lại" |
+| `?mockErrorMethod=listProjects` / `listIssues` / `getNotifications` | limits `mockError` to that one method |
 | `?mockSignedOut=1` | start signed out |
 
 Mock mode lives in `dev/` with its own `vite.mock.config.ts`. It is type-checked and tested, but **never shipped**: it is not part

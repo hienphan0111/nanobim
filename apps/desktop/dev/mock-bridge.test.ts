@@ -126,14 +126,32 @@ describe("mock bridge frames", () => {
     [403, "FORBIDDEN"],
     [422, "UNPROCESSABLE_ENTITY"],
     [500, "INTERNAL"],
-  ] as const)("injects a %i error on the next list call only", async (status, code) => {
+  ] as const)("injects a sticky %i error on every list call", async (status, code) => {
     const bridge = make({ errorStatus: status });
-    const failed = await bridge.shared.listProjects({});
-    expectValid(failed);
-    expect(failed).toMatchObject({ ok: false, statusCode: status, error: { code } });
-    const retry = await bridge.shared.listProjects({});
-    expectValid(retry);
-    expect(retry.ok).toBe(true);
+    for (let i = 0; i < 2; i += 1) {
+      for (const frame of [
+        await bridge.shared.listProjects({}),
+        await bridge.shared.listIssues({ path: { projectId: "00000000-0000-4000-8000-000000000001" } }),
+        await bridge.shared.getNotifications({}),
+      ]) {
+        expectValid(frame);
+        expect(frame).toMatchObject({ ok: false, statusCode: status, error: { code } });
+      }
+    }
+  });
+
+  it("limits an injected error to errorMethod", async () => {
+    const bridge = make({ errorStatus: 500, errorMethod: "listIssues" });
+    expect((await bridge.shared.listProjects({})).ok).toBe(true);
+    expect((await bridge.shared.getNotifications({})).ok).toBe(true);
+    expect(await bridge.shared.listIssues({ path: { projectId: "00000000-0000-4000-8000-000000000001" } })).toMatchObject({ ok: false });
+  });
+
+  it("keeps handler types tied to the bridge types", () => {
+    const bridge = make();
+    // @ts-expect-error a project list handler result must not be assignable to the issue list type
+    const wrong: ReturnType<typeof bridge.shared.listIssues> = bridge.shared.listProjects({});
+    void wrong.catch(() => undefined);
   });
 
   it("rejects a malformed cursor with 422", async () => {

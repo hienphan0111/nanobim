@@ -11,6 +11,9 @@ const INVALID_CURSOR_CODES: ReadonlySet<string> = new Set([
   "422",
 ]);
 
+/** True when the error code means the cursor was rejected and the list needs an explicit reload. */
+export const isInvalidCursorError = (code: string | null): boolean => code !== null && INVALID_CURSOR_CODES.has(code);
+
 export interface KeysetPage<Item> {
   items: readonly Item[];
   nextCursor: string | null;
