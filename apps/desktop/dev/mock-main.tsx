@@ -1,7 +1,7 @@
 import { createMockBridge } from "./mock-bridge.js";
 import { readMockErrorOptions } from "./mock-url.js";
 
-// Development only: ?mockError=403|422|500 fails every list call (optionally ?mockErrorMethod=listProjects|listIssues|getNotifications), ?mockSignedOut=1 starts signed out.
+// Development only: ?mockError=403|422|500 fails every list call (optionally ?mockErrorMethod=listProjects|listIssues|getNotifications|getIssue|readAudit|listFamilies|listDocuments|listDevices), ?mockSignedOut=1 starts signed out.
 const params = new URLSearchParams(window.location.search);
 window.machBim = createMockBridge({
   readErrorOptions: readMockErrorOptions,

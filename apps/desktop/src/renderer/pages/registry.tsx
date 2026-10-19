@@ -6,6 +6,10 @@ import type { CurrentProjectStore } from "../current-project.js";
 import { desktopMessages } from "../messages.js";
 import { ProjectCatalogPage } from "./project-catalog.js";
 import { IssueListPage } from "./issue-list.js";
+import { FamilyCatalogPage } from "./family-catalog.js";
+import { HistoryPage } from "./history.js";
+import { ProjectDocumentsPage } from "./project-documents.js";
+import { DeviceListPage } from "./device-list.js";
 
 export interface PageProps {
   api: BridgeApi;
@@ -17,6 +21,10 @@ export interface PageProps {
 export const pageRegistry: Partial<Record<RouteId, ComponentType<PageProps>>> = {
   "project-management": ProjectCatalogPage,
   issues: IssueListPage,
+  families: FamilyCatalogPage,
+  history: HistoryPage,
+  project: ProjectDocumentsPage,
+  "app-settings": DeviceListPage,
 };
 
 export function PageOutlet({ route, ...props }: PageProps & { route: string }) {

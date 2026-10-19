@@ -173,3 +173,207 @@ describe("mock bridge frames", () => {
     expect(frame).toMatchObject({ ok: false, statusCode: 422 });
   });
 });
+
+describe("mock bridge issue workflow and project pages", () => {
+  const fixtures = createFixtures();
+  const withIssues = fixtures.projects.find((p) => (fixtures.issuesByProject.get(p.project.id)?.length ?? 0) > 0)!.project;
+  const projectId = withIssues.id;
+  const issueId = fixtures.issuesByProject.get(projectId)![0]!.issue.id;
+  const path = { projectId, issueId };
+  const transition = (header: { "If-Match": string }, intentId: string, note = "n") =>
+    (bridge: ReturnType<typeof make>) =>
+      bridge.shared.transitionIssue(
+        { path, header, body: { action: "START", note, evidenceRevisionIds: [] } },
+        { intentId },
+      );
+  const etagOf = (frame: { ok: boolean; etag?: string }) => {
+    if (!frame.ok || frame.etag === undefined) throw new Error("expected etag");
+    return frame.etag;
+  };
+
+  it("gates transitions on If-Match: current succeeds, stale 409, missing 428", async () => {
+    const bridge = make();
+    const got = await bridge.shared.getIssue({ path });
+    expectValid(got);
+    const etag = etagOf(got);
+    const ok = await transition({ "If-Match": etag }, "i-1")(bridge);
+    expectValid(ok);
+    expect(ok).toMatchObject({ ok: true, result: { status: "IN_PROGRESS" } });
+    expect(etagOf(ok)).not.toBe(etag);
+    const stale = await transition({ "If-Match": etag }, "i-2")(bridge);
+    expectValid(stale);
+    expect(stale).toMatchObject({ ok: false, statusCode: 409 });
+    if (!ok.ok) throw new Error("expected successful transition");
+    expect(stale).toMatchObject({ error: { details: { currentRevision: ok.result.revision } } });
+    const missing = await transition({} as { "If-Match": string }, "i-3")(bridge);
+    expectValid(missing);
+    expect(missing).toMatchObject({ ok: false, statusCode: 428 });
+    expect(etagOf(await bridge.shared.getIssue({ path }))).toBe(etagOf(ok));
+  });
+
+  it("applies the same If-Match rule to comments and authors them as the mock user", async () => {
+    const bridge = make();
+    const etag = etagOf(await bridge.shared.getIssue({ path }));
+    const body = { text: "hi", attachmentRevisionIds: [] };
+    const comment = await bridge.shared.addIssueComment({ path, header: { "If-Match": etag }, body }, { intentId: "c-1" });
+    expectValid(comment);
+    expect(comment).toMatchObject({ ok: true, result: { authorId: MOCK_USER_ID, issueId } });
+    expect(await bridge.shared.addIssueComment({ path, header: { "If-Match": etag }, body }, { intentId: "c-1" })).toEqual(comment);
+    const conflict = await bridge.shared.addIssueComment({ path, header: { "If-Match": etag }, body: { ...body, text: "changed" } }, { intentId: "c-1" });
+    expectValid(conflict);
+    expect(conflict).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+    const bad = await bridge.shared.addIssueComment({ path, header: { "If-Match": "W/\"x\"" }, body }, { intentId: "c-2" });
+    expectValid(bad);
+    expect(bad).toMatchObject({ ok: false, statusCode: 409 });
+    const none = await bridge.shared.addIssueComment({ path, header: {} as { "If-Match": string }, body }, { intentId: "c-3" });
+    expectValid(none);
+    expect(none).toMatchObject({ ok: false, statusCode: 428 });
+  });
+
+  it("replays by intentId and conflicts on a different body", async () => {
+    const bridge = make();
+    const etag = etagOf(await bridge.shared.getIssue({ path }));
+    const first = await transition({ "If-Match": etag }, "same")(bridge);
+    const again = await transition({ "If-Match": etag }, "same")(bridge);
+    expect(again).toEqual(first);
+    const other = await transition({ "If-Match": etag }, "same", "different")(bridge);
+    expectValid(other);
+    expect(other).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+  });
+
+  it("replays equivalent bodies regardless of object property order", async () => {
+    const bridge = make();
+    const header = { "If-Match": etagOf(await bridge.shared.getIssue({ path })) };
+    const first = await transition(header, "reordered")(bridge);
+    const replay = await bridge.shared.transitionIssue({
+      path: { issueId, projectId }, header,
+      body: { evidenceRevisionIds: [], note: "n", action: "START" },
+    }, { intentId: "reordered" });
+    expectValid(replay);
+    expect(replay).toEqual(first);
+  });
+
+  it("retains failed intent results and rejects a changed body after failure", async () => {
+    const bridge = make();
+    const header = { "If-Match": 'W/"stale"' };
+    const first = await transition(header, "failed")(bridge);
+    expectValid(first);
+    expect(first).toMatchObject({ ok: false, statusCode: 409 });
+    expect(await transition(header, "failed")(bridge)).toEqual(first);
+    const changed = await transition(header, "failed", "changed")(bridge);
+    expectValid(changed);
+    expect(changed).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+  });
+
+  it("resumes new lists after the last key when earlier rows disappear", async () => {
+    const data = createFixtures();
+    const families = [...data.families];
+    const documentsByProject = new Map([...data.documentsByProject].map(([id, rows]) => [id, [...rows]]));
+    const devices = [...data.devices];
+    const bridge = make({ fixtures: { ...data, families, documentsByProject, devices } });
+    const documentProject = [...documentsByProject].find(([, rows]) => rows.length >= 3)!;
+    const cases = [
+      { rows: families, call: (cursor?: string) => bridge.shared.listFamilies({ query: { limit: 2, ...(cursor ? { cursor } : {}) } }) },
+      { rows: documentProject[1], call: (cursor?: string) => bridge.shared.listDocuments({ path: { projectId: documentProject[0] }, query: { limit: 2, ...(cursor ? { cursor } : {}) } }) },
+      { rows: devices, call: (cursor?: string) => bridge.shared.listDevices({ query: { limit: 2, ...(cursor ? { cursor } : {}) } }) },
+    ];
+    for (const { rows, call } of cases) {
+      const expectedNext = rows[2];
+      const first = await call();
+      expectValid(first);
+      if (!first.ok || !first.result.nextCursor) throw new Error("expected next page");
+      rows.shift();
+      const next = await call(first.result.nextCursor);
+      expectValid(next);
+      expect(next.ok && next.result.items[0]).toEqual(expectedNext);
+    }
+  });
+
+  it("appends a GENERAL issue with createIssue and replays it", async () => {
+    const bridge = make();
+    const request = {
+      path: { projectId },
+      header: {},
+      body: { title: "Mới", description: "d", severity: "LOW" as const, assigneeId: MOCK_USER_ID, source: { kind: "GENERAL" as const } },
+    };
+    const created = await bridge.shared.createIssue(request, { intentId: "new-1" });
+    expectValid(created);
+    expect(created).toMatchObject({ ok: true, result: { title: "Mới", source: { kind: "GENERAL" } } });
+    expect(await bridge.shared.createIssue(request, { intentId: "new-1" })).toEqual(created);
+    const conflict = await bridge.shared.createIssue({ ...request, body: { ...request.body, title: "Changed" } }, { intentId: "new-1" });
+    expectValid(conflict);
+    expect(conflict).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+    const list = await bridge.shared.listIssues({ path: { projectId }, query: { q: "Mới" } });
+    expect(list).toMatchObject({ ok: true, result: { items: [{ title: "Mới" }] } });
+  });
+
+  it("pages the audit log by keyset: 150 unique ids, then null, and honours q", async () => {
+    const bridge = make();
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    let last: string | null = "unset";
+    do {
+      const frame = await bridge.shared.readAudit({ path: { projectId }, query: { limit: 50, ...(cursor ? { cursor } : {}) } });
+      expectValid(frame);
+      if (!frame.ok) throw new Error("unexpected error frame");
+      ids.push(...frame.result.items.map((e) => e.id));
+      last = frame.result.nextCursor;
+      cursor = last ?? undefined;
+    } while (cursor);
+    expect(ids).toHaveLength(150);
+    expect(new Set(ids).size).toBe(150);
+    expect(last).toBeNull();
+    const found = await bridge.shared.readAudit({ path: { projectId }, query: { q: "issue.comment", limit: 100 } });
+    expect(found.ok && found.result.items.length > 0 && found.result.items.every((e) => e.action === "issue.comment")).toBe(true);
+    expect(await bridge.shared.readAudit({ path: { projectId }, query: { cursor: "bad" } })).toMatchObject({ statusCode: 422 });
+  });
+
+  it("serves 90 families, bounded documents and 3 devices, all valid", async () => {
+    const bridge = make();
+    let total = 0;
+    let cursor: string | undefined;
+    do {
+      const frame = await bridge.shared.listFamilies({ query: { limit: 100, ...(cursor ? { cursor } : {}) } });
+      expectValid(frame);
+      if (!frame.ok) throw new Error("unexpected error frame");
+      total += frame.result.items.length;
+      for (const f of frame.result.items) expect(f.types.length).toBeGreaterThanOrEqual(1);
+      cursor = frame.result.nextCursor ?? undefined;
+    } while (cursor);
+    expect(total).toBe(90);
+    const states = new Set(fixtures.families.map((f) => f.qaState));
+    expect(states.size).toBeGreaterThan(1);
+
+    const counts = fixtures.projects.map((p) => fixtures.documentsByProject.get(p.project.id)!.length);
+    expect(Math.min(...counts)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...counts)).toBeLessThanOrEqual(40);
+    const docs = await bridge.shared.listDocuments({ path: { projectId }, query: { limit: 100 } });
+    expectValid(docs);
+    const all = fixtures.projects.flatMap((p) => fixtures.documentsByProject.get(p.project.id)!);
+    expect(all.some((d) => d.pageCount === undefined)).toBe(true);
+    expect(new Set(all.map((d) => d.kind)).size).toBeGreaterThan(1);
+
+    const devices = await bridge.shared.listDevices({});
+    expectValid(devices);
+    expect(devices.ok && devices.result.items.map((d) => d.status).sort()).toEqual(["ACTIVE", "EXPIRED", "REVOKED"]);
+    expect(devices.ok && devices.result.items.every((d) => d.userId === MOCK_USER_ID)).toBe(true);
+  });
+
+  it("injects errors into the new read methods with valid frames", async () => {
+    const calls = {
+      getIssue: (b: ReturnType<typeof make>) => b.shared.getIssue({ path }),
+      readAudit: (b: ReturnType<typeof make>) => b.shared.readAudit({ path: { projectId } }),
+      listFamilies: (b: ReturnType<typeof make>) => b.shared.listFamilies({}),
+      listDocuments: (b: ReturnType<typeof make>) => b.shared.listDocuments({ path: { projectId } }),
+      listDevices: (b: ReturnType<typeof make>) => b.shared.listDevices({}),
+    } as const;
+    for (const [name, call] of Object.entries(calls) as [keyof typeof calls, (typeof calls)[keyof typeof calls]][]) {
+      for (const status of [403, 422, 500] as const) {
+        const frame = await call(make({ errorStatus: status, errorMethod: name }));
+        expectValid(frame);
+        expect(frame).toMatchObject({ ok: false, statusCode: status });
+      }
+      expect((await call(make({ errorStatus: 500, errorMethod: "listProjects" }))).ok).toBe(true);
+    }
+  });
+});

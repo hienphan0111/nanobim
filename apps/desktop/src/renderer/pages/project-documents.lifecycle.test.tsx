@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { act, StrictMode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CurrentProjectStore } from "../current-project.js";
+import { ProjectDocumentsPage } from "./project-documents.js";
+import type { DocumentItem } from "./project-documents-controller.js";
+
+const P = "11111111-1111-4111-8111-111111111111";
+const Q = "22222222-2222-4222-8222-222222222222";
+const doc = (name: string, projectId = P): DocumentItem => ({
+  id: projectId,
+  projectId,
+  code: "A-01",
+  name,
+  kind: "PDF",
+  sourceRevisionId: P,
+  calcRunId: null,
+  ownerId: P,
+  revision: 1,
+  state: "READY",
+});
+const ok = (items: DocumentItem[], nextCursor: string | null = null) => ({ result: { items, nextCursor } });
+const select = (store: CurrentProjectStore, projectId: string) =>
+  store.select({ projectId, code: projectId, name: projectId, timezone: "Asia/Ho_Chi_Minh" });
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+function setup() {
+  const listDocuments = vi.fn();
+  const api = { shared: { listDocuments } };
+  const project = new CurrentProjectStore();
+  const mount = () => act(async () => {
+    root.render(<StrictMode><ProjectDocumentsPage api={api} project={project} /></StrictMode>);
+  });
+  return { listDocuments, project, mount };
+}
+
+function button(label: string): HTMLButtonElement {
+  const found = [...container.querySelectorAll("button")].find((b) => b.textContent === label);
+  if (!found) throw new Error(`Missing button: ${label}`);
+  return found;
+}
+
+describe("project documents lifecycle", () => {
+  it("waits for project selection and loads after Strict Mode replays effects", async () => {
+    const { listDocuments, project, mount } = setup();
+    await mount();
+    expect(listDocuments).not.toHaveBeenCalled();
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("#/project-management");
+    listDocuments.mockResolvedValue(ok([doc("Selected document")]));
+    await act(async () => select(project, P));
+    expect(listDocuments.mock.calls[0]?.[0]).toEqual({ path: { projectId: P }, query: { limit: 50 } });
+    expect(container.textContent).toContain("Selected document");
+  });
+
+  it("drops a late page on project switch and clears the page when selection is cleared", async () => {
+    const { listDocuments, project, mount } = setup();
+    select(project, P);
+    listDocuments.mockResolvedValue(ok([doc("P document")], "opaque=="));
+    await mount();
+    let resolve!: (value: ReturnType<typeof ok>) => void;
+    listDocuments.mockReturnValueOnce(new Promise<ReturnType<typeof ok>>((r) => { resolve = r; }));
+    await act(async () => button("Tải thêm").click());
+    expect(listDocuments.mock.lastCall?.[0]).toEqual({ path: { projectId: P }, query: { limit: 50, cursor: "opaque==" } });
+    listDocuments.mockResolvedValue(ok([doc("Q document", Q)]));
+    await act(async () => select(project, Q));
+    expect(listDocuments.mock.lastCall?.[0]).toEqual({ path: { projectId: Q }, query: { limit: 50 } });
+    await act(async () => resolve(ok([doc("Late P document")])));
+    expect(container.textContent).toContain("Q document");
+    expect(container.textContent).not.toContain("P document");
+    expect(container.textContent).not.toContain("Tải thêm");
+    const calls = listDocuments.mock.calls.length;
+    await act(async () => project.clear());
+    expect(container.textContent).not.toContain("Q document");
+    expect(listDocuments).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each([
+    [422, "INVALID_CURSOR"],
+    [422, "VALIDATION_FAILED"],
+    [403, "FORBIDDEN"],
+    [500, "INTERNAL"],
+  ])("offers explicit recovery for HTTP %i with code %s", async (statusCode, code) => {
+    const { listDocuments, project, mount } = setup();
+    select(project, P);
+    listDocuments.mockResolvedValue(ok([doc("Original document")], "cursor"));
+    await mount();
+    listDocuments.mockResolvedValue({ statusCode, error: { code } });
+    await act(async () => button("Tải thêm").click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(code);
+    if (statusCode === 422) expect(container.querySelectorAll("tbody tr")).toHaveLength(0);
+    const calls = listDocuments.mock.calls.length;
+    listDocuments.mockResolvedValue(ok([doc("Recovered document")]));
+    await act(async () => button("Tải lại").click());
+    expect(listDocuments).toHaveBeenCalledTimes(calls + 1);
+    expect(listDocuments.mock.lastCall?.[0]).toEqual({ path: { projectId: P }, query: { limit: 50 } });
+    expect(container.textContent).toContain("Recovered document");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).not.toContain("Tải lại");
+  });
+});
