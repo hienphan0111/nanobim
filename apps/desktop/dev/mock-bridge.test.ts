@@ -53,15 +53,22 @@ describe("mock bridge frames", () => {
 
   it("includes archived projects and honours q and memberOnly", async () => {
     const bridge = make();
-    const { ids } = await allProjects(bridge, 200);
+    const { ids } = await allProjects(bridge, 100);
     const archived = createFixtures().projects.filter((p) => p.project.archived);
     expect(archived.length).toBeGreaterThan(0);
     expect(ids).toHaveLength(120);
     const found = await bridge.shared.listProjects({ query: { q: "PRJ-007" } });
     expectValid(found);
     expect(found.ok && found.result.items.map((p) => p.code)).toEqual(["PRJ-007"]);
-    const members = await bridge.shared.listProjects({ query: { memberOnly: true, limit: 200 } });
+    const members = await bridge.shared.listProjects({ query: { memberOnly: true, limit: 100 } });
     expect(members.ok && members.result.items.length).toBe(60);
+  });
+
+  it("caps a project page at the contract maximum of 100", async () => {
+    const frame = await make().shared.listProjects({ query: { limit: 200 } });
+    expectValid(frame);
+    expect(frame.ok && frame.result.items).toHaveLength(100);
+    expect(frame.ok && frame.result.nextCursor).not.toBeNull();
   });
 
   it("serves issues covering every status and severity with filters", async () => {

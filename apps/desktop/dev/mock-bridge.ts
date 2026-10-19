@@ -16,6 +16,8 @@ export interface MockBridgeOptions {
   errorStatus?: MockErrorStatus;
   /** Limits `errorStatus` to one list method. */
   errorMethod?: MockErrorMethod;
+  /** Overrides static error options on each list call (used by the mock page's URL flags). */
+  readErrorOptions?: () => Pick<MockBridgeOptions, "errorStatus" | "errorMethod">;
   /** Start in SIGNED_OUT instead of SIGNED_IN. */
   signedOut?: boolean;
   rendererSessionId?: string;
@@ -25,7 +27,7 @@ export interface MockBridgeOptions {
 
 export const DEFAULT_LATENCY_MS = 250;
 const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
+const MAX_LIMIT = 100;
 
 const ERROR_BODIES: Readonly<Record<MockErrorStatus, { code: string; message: string; retryable: boolean }>> = {
   403: { code: "FORBIDDEN", message: "Access denied (mock).", retryable: false },
@@ -93,7 +95,6 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const sessionId = options.rendererSessionId ?? MOCK_SESSION_ID;
   const randomUUID = options.randomUUID ?? (() => globalThis.crypto.randomUUID());
   const data = options.fixtures ?? createFixtures();
-  const errorStatus = options.errorStatus;
   let authState: AuthState = options.signedOut ? "SIGNED_OUT" : "SIGNED_IN";
   /** Set by signIn: the next bootstrap reports SIGNED_IN, mimicking the main process. */
   let signInPending = false;
@@ -145,7 +146,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
 
   /** Sticky injected error: every matching list call fails while the flag is set. */
   const injected = <M extends BridgeMethod>(method: M, name: MockErrorMethod): BridgeResponse<M> | null => {
-    if (errorStatus === undefined || (options.errorMethod !== undefined && options.errorMethod !== name)) return null;
+    const { errorStatus, errorMethod } = options.readErrorOptions?.() ?? options;
+    if (errorStatus === undefined || (errorMethod !== undefined && errorMethod !== name)) return null;
     const body = ERROR_BODIES[errorStatus];
     return fail(method, errorStatus, body.code, body.message, body.retryable);
   };
