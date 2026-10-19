@@ -13,6 +13,21 @@ const make = () => {
 const err = (statusCode: number, code: string) => ({ statusCode, error: { code } });
 
 describe("DocumentDownloadController", () => {
+  it("blocks direct downloads without changing state, then sends once on manual retry", async () => {
+    let allowed = false;
+    const exp = vi.fn().mockResolvedValue({ result: { cancelled: false, saved: true } });
+    const c = new DocumentDownloadController({ assets: { export: exp } }, "p1", "rev9", () => allowed);
+    const before = c.getState();
+    await c.download();
+    expect(exp).not.toHaveBeenCalled();
+    expect(c.getState()).toBe(before);
+    allowed = true;
+    expect(exp).not.toHaveBeenCalled();
+    await c.download();
+    expect(exp).toHaveBeenCalledTimes(1);
+    expect(c.getState().status).toBe("saved");
+  });
+
   it("sends exactly projectId and the source revision id", async () => {
     const { c, exp } = make();
     exp.mockResolvedValue({ result: { cancelled: false, saved: true } });

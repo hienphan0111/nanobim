@@ -21,5 +21,6 @@ export const issueTransitionMessages = {
     "issue.transition.invalid": "Máy chủ từ chối dữ liệu gửi lên.",
     "issue.transition.failed": "Không thể thực hiện chuyển trạng thái.",
   },
+  offline: "Đang ngoại tuyến: thay đổi chưa được gửi. Nội dung vẫn được giữ nguyên, hãy gửi lại khi có mạng.",
   requestFailed: "Yêu cầu không hoàn tất. Có thể gửi lại.",
 } as const;

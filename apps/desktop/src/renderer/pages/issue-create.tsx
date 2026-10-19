@@ -5,6 +5,7 @@ import {
   IssueCreateController,
   type IssueCreateApi,
 } from "./issue-create-controller.js";
+import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { issueCreateMessages as m } from "./issue-create-messages.js";
 
 export function IssueCreateForm({
@@ -13,25 +14,28 @@ export function IssueCreateForm({
   userId,
   onCreated,
   onCancel,
+  offlineDecision,
 }: {
   api: IssueCreateApi;
   projectId: string;
   userId: string | null;
   onCreated: () => void;
   onCancel: () => void;
+  offlineDecision?: OfflineDecision;
 }) {
+  const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
   const [controller, setController] = useState<IssueCreateController | null>(null);
   useEffect(() => {
-    const c = new IssueCreateController(api, projectId, userId, onCreated);
+    const c = new IssueCreateController(api, projectId, userId, onCreated, undefined, canSubmit);
     setController(c);
     return () => c.dispose();
     // onCreated is captured once per form instance (the list page remounts it per open).
-  }, [api, projectId, userId]);
+  }, [api, projectId, userId, canSubmit]);
   if (controller === null) return <p>{desktopMessages.loading}</p>;
-  return <FormContent controller={controller} onCancel={onCancel} />;
+  return <FormContent controller={controller} onCancel={onCancel} blocked={blocked} />;
 }
 
-function FormContent({ controller, onCancel }: { controller: IssueCreateController; onCancel: () => void }) {
+function FormContent({ controller, onCancel, blocked }: { controller: IssueCreateController; onCancel: () => void; blocked: boolean }) {
   const { values, fieldErrors, submitting, error } = useSyncExternalStore(
     controller.subscribe,
     controller.getState,
@@ -84,7 +88,8 @@ function FormContent({ controller, onCancel }: { controller: IssueCreateControll
       </label>
       {err("/dueDate")}
       {error !== null && <p role="alert">{m.requestFailed} ({error})</p>}
-      <button type="submit" disabled={submitting}>{submitting ? m.submitting : m.submit}</button>
+      {blocked && <p role="status">{m.offline}</p>}
+      <button type="submit" disabled={submitting || blocked}>{submitting ? m.submitting : m.submit}</button>
       <button type="button" onClick={onCancel}>{m.cancel}</button>
     </form>
   );

@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { IssueView } from "@mach-bim/issue-core";
 import { ProjectEventsController } from "../project-events.js";
 import { isInvalidCursorError } from "../keyset-list.js";
+import type { OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
@@ -65,11 +66,12 @@ export function formatCreatedAt(iso: string, timeZone: string): string {
   }
 }
 
-export function IssueListPage({ api, events, bootstrap, project }: {
+export function IssueListPage({ api, events, bootstrap, project, offlineDecision }: {
   api: IssueListPageApi;
   events: PageProps["events"];
   bootstrap: Pick<PageProps["bootstrap"], "userId">;
   project: PageProps["project"];
+  offlineDecision?: OfflineDecision;
 }) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
@@ -89,6 +91,7 @@ export function IssueListPage({ api, events, bootstrap, project }: {
       userId={bootstrap.userId}
       projectId={current.projectId}
       timezone={current.timezone}
+      offlineDecision={offlineDecision}
     />
   );
 }
@@ -99,12 +102,14 @@ export function IssueListView({
   userId,
   projectId,
   timezone,
+  offlineDecision,
 }: {
   api: IssueListPageApi;
   events: PageProps["events"];
   userId: string | null;
   projectId: string;
   timezone: string;
+  offlineDecision?: OfflineDecision;
 }) {
   const [session, setSession] = useState<{
     api: IssueListPageApi;
@@ -130,6 +135,7 @@ export function IssueListView({
       timezone={timezone}
       projectId={projectId}
       userId={userId}
+      offlineDecision={offlineDecision}
     />
   );
 }
@@ -141,6 +147,7 @@ function IssueListContent({
   timezone,
   projectId,
   userId,
+  offlineDecision,
 }: {
   api: IssueListPageApi;
   controller: IssueListController;
@@ -148,6 +155,7 @@ function IssueListContent({
   timezone: string;
   projectId: string;
   userId: string | null;
+  offlineDecision?: OfflineDecision;
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [live, setLive] = useState<ProjectEventsController | null>(null);
@@ -191,6 +199,7 @@ function IssueListContent({
             void controller.reload();
           }}
           onCancel={() => setCreating(false)}
+          offlineDecision={offlineDecision}
         />
       )}
       {live !== null && (
@@ -280,6 +289,7 @@ function IssueListContent({
           projectId={projectId}
           issueId={openId}
           timezone={timezone}
+          offlineDecision={offlineDecision}
           onClose={() => setOpenId(null)}
         />
       )}

@@ -13,6 +13,7 @@ export const desktopMessages = {
   signIn: "Đăng nhập",
   signingIn: "Đang đăng nhập…",
   signOut: "Đăng xuất",
+  offlineBanner: "Mất kết nối mạng. Các thao tác với máy chủ bị chặn cho đến khi có mạng trở lại.",
   signInFailed: "Đăng nhập không thành công hoặc đã hết thời gian.",
   pageUnavailable: "Trang này chưa khả dụng.",
   refineFilters: "Đã đạt giới hạn kết quả. Hãy tinh chỉnh bộ lọc để thu hẹp danh sách.",

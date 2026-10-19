@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import { formatCreatedAt, statusIcon, statusLabel } from "./issue-list.js";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
@@ -14,13 +15,16 @@ export function IssueDetailPanel({
   issueId,
   timezone,
   onClose,
+  offlineDecision,
 }: {
   api: IssueDetailApi & IssueTransitionApi & IssueCommentApi;
   projectId: string;
   issueId: string;
   timezone: string;
   onClose: () => void;
+  offlineDecision?: OfflineDecision;
 }) {
+  const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
   const [controllers, setControllers] = useState<{
     detail: IssueDetailController;
     transition: IssueTransitionController;
@@ -28,8 +32,8 @@ export function IssueDetailPanel({
   } | null>(null);
   useEffect(() => {
     const detail = new IssueDetailController(api, projectId, issueId);
-    const transition = new IssueTransitionController(api, detail, projectId, issueId);
-    const comment = new IssueCommentController(api, detail, projectId, issueId);
+    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit);
+    const comment = new IssueCommentController(api, detail, projectId, issueId, undefined, canSubmit);
     setControllers({ detail, transition, comment });
     void detail.load();
     return () => {
@@ -37,7 +41,7 @@ export function IssueDetailPanel({
       transition.dispose();
       detail.dispose();
     };
-  }, [api, projectId, issueId]);
+  }, [api, projectId, issueId, canSubmit]);
   if (controllers === null) return <p>{desktopMessages.loading}</p>;
   return (
     <DetailContent
@@ -45,6 +49,7 @@ export function IssueDetailPanel({
       transition={controllers.transition}
       comment={controllers.comment}
       timezone={timezone}
+      blocked={blocked}
       onClose={onClose}
     />
   );
@@ -55,12 +60,14 @@ function DetailContent({
   transition,
   comment,
   timezone,
+  blocked,
   onClose,
 }: {
   controller: IssueDetailController;
   transition: IssueTransitionController;
   comment: IssueCommentController;
   timezone: string;
+  blocked: boolean;
   onClose: () => void;
 }) {
   const { status, issue, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
@@ -98,10 +105,10 @@ function DetailContent({
         </>
       )}
       {issue !== null && status !== "error" && (
-        <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} />
+        <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
       )}
       {issue !== null && status !== "error" && (
-        <IssueCommentForm controller={comment} canSubmit={status === "ready" && controller.ifMatch() !== undefined} />
+        <IssueCommentForm controller={comment} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
       )}
     </aside>
   );

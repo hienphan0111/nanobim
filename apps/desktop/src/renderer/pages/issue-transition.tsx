@@ -9,10 +9,13 @@ import { issueTransitionMessages as m } from "./issue-transition-messages.js";
 export function IssueTransitionForm({
   controller,
   canSubmit,
+  blocked = false,
 }: {
   controller: IssueTransitionController;
   /** False while the detail is loading or its last read carried no ETag (the panel explains the latter). */
   canSubmit: boolean;
+  /** Offline decision for ISSUE_MUTATION is "not allowed". */
+  blocked?: boolean;
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const fieldError = (path: string) =>
@@ -57,7 +60,8 @@ export function IssueTransitionForm({
           {fieldError("newAssigneeId") && <p role="alert">{m.newAssigneeId}: {m.fieldInvalid}</p>}
         </>
       )}
-      <button type="submit" disabled={s.submitting || !canSubmit}>
+      {blocked && <p role="status">{m.offline}</p>}
+      <button type="submit" disabled={s.submitting || !canSubmit || blocked}>
         {s.submitting ? m.submitting : m.submit}
       </button>
       {s.failure !== null && (

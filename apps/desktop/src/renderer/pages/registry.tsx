@@ -3,6 +3,7 @@ import type { RouteId } from "@mach-bim/app-routes";
 import type { BridgeApi, EventApi } from "@mach-bim/desktop-preload";
 import type { Bootstrap } from "../auth-controller.js";
 import type { CurrentProjectStore } from "../current-project.js";
+import type { OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import { ProjectCatalogPage } from "./project-catalog.js";
 import { IssueListPage } from "./issue-list.js";
@@ -10,12 +11,24 @@ import { FamilyCatalogPage } from "./family-catalog.js";
 import { HistoryPage } from "./history.js";
 import { ProjectDocumentsPage } from "./project-documents.js";
 import { DeviceListPage } from "./device-list.js";
+import { LicenseStatusSection } from "./license-status.js";
 
 export interface PageProps {
   api: BridgeApi;
   events: EventApi;
   bootstrap: Bootstrap;
   project: CurrentProjectStore;
+  /** Network/token action matrix for the current auth state; pages that ignore it keep working. */
+  offlineDecision?: OfflineDecision;
+}
+
+function AppSettingsPage({ api, bootstrap }: PageProps) {
+  return (
+    <>
+      <LicenseStatusSection api={api} bootstrap={bootstrap} />
+      <DeviceListPage api={api} />
+    </>
+  );
 }
 
 /** Page issues register their component here; unregistered routes show the placeholder. */
@@ -25,7 +38,7 @@ export const pageRegistry: Partial<Record<RouteId, ComponentType<PageProps>>> = 
   families: FamilyCatalogPage,
   history: HistoryPage,
   project: ProjectDocumentsPage,
-  "app-settings": DeviceListPage,
+  "app-settings": AppSettingsPage,
 };
 
 export function PageOutlet({ route, ...props }: PageProps & { route: string }) {

@@ -1,0 +1,18 @@
+export const licenseStatusMessages = {
+  title: "Giấy phép",
+  state: "Trạng thái",
+  stateActive: "Đang hiệu lực",
+  stateGrace: "Thời gian ân hạn",
+  stateExpired: "Đã hết hạn",
+  stateNoSeat: "Không còn chỗ (seat)",
+  exp: "Hết hạn",
+  checkedAt: "Kiểm tra lần cuối",
+  timeZone: "Múi giờ",
+  modules: "Mô-đun",
+  moduleEnabled: "Đã bật",
+  moduleDisabled: "Đã tắt",
+  reason: "Lý do",
+  interim: "Giá trị tạm thời (interim), đang chờ chốt thương mại DEC2-18.",
+  reload: "Tải lại",
+  failed: "Không thể tải thông tin giấy phép.",
+} as const;

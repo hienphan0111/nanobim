@@ -23,5 +23,6 @@ export const issueCreateMessages = {
     HIGH: "Cao",
     CRITICAL: "Nghiêm trọng",
   } as Readonly<Record<string, string>>,
+  offline: "Đang ngoại tuyến: thay đổi chưa được gửi. Nội dung vẫn được giữ nguyên, hãy gửi lại khi có mạng.",
   requestFailed: "Không tạo được issue.",
 } as const;
