@@ -3,6 +3,13 @@ import type { IssueView } from "@mach-bim/issue-core";
 import { isInvalidCursorError } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
+import { IssueDetailPanel } from "./issue-detail.js";
+import { IssueCreateForm } from "./issue-create.js";
+import type { IssueCreateApi } from "./issue-create-controller.js";
+import { issueCreateMessages } from "./issue-create-messages.js";
+import type { IssueDetailApi } from "./issue-detail-controller.js";
+import type { IssueTransitionApi } from "./issue-transition-controller.js";
+import type { IssueCommentApi } from "./issue-comment-controller.js";
 import {
   fieldErrorMessage,
   IssueListController,
@@ -11,6 +18,9 @@ import {
 } from "./issue-list-controller.js";
 
 const m = desktopMessages.issueList;
+
+/** The list page also opens the detail panel, so it needs both reads. */
+export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi;
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
 export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
@@ -23,6 +33,11 @@ const STATUS_ICONS: Readonly<Record<string, string>> = {
   CLOSED: "●",
   REOPENED: "↺",
 };
+
+/** Icon shown next to the status label; "?" for unknown server codes. */
+export function statusIcon(status: string): string {
+  return STATUS_ICONS[status] ?? "?";
+}
 
 /** Label text (never colour alone); unknown server codes render raw with a neutral label. */
 export function statusLabel(status: string): string {
@@ -48,7 +63,7 @@ export function formatCreatedAt(iso: string, timeZone: string): string {
 }
 
 export function IssueListPage({ api, bootstrap, project }: {
-  api: IssueListApi;
+  api: IssueListPageApi;
   bootstrap: Pick<PageProps["bootstrap"], "userId">;
   project: PageProps["project"];
 }) {
@@ -79,13 +94,13 @@ export function IssueListView({
   projectId,
   timezone,
 }: {
-  api: IssueListApi;
+  api: IssueListPageApi;
   userId: string | null;
   projectId: string;
   timezone: string;
 }) {
   const [session, setSession] = useState<{
-    api: IssueListApi;
+    api: IssueListPageApi;
     projectId: string;
     userId: string | null;
     controller: IssueListController;
@@ -100,12 +115,34 @@ export function IssueListView({
   if (session === null || session.api !== api || session.projectId !== projectId || session.userId !== userId) {
     return <p>{desktopMessages.loading}</p>;
   }
-  return <IssueListContent controller={session.controller} timezone={timezone} />;
+  return (
+    <IssueListContent
+      api={api}
+      controller={session.controller}
+      timezone={timezone}
+      projectId={projectId}
+      userId={userId}
+    />
+  );
 }
 
-function IssueListContent({ controller, timezone }: { controller: IssueListController; timezone: string }) {
+function IssueListContent({
+  api,
+  controller,
+  timezone,
+  projectId,
+  userId,
+}: {
+  api: IssueListPageApi;
+  controller: IssueListController;
+  timezone: string;
+  projectId: string;
+  userId: string | null;
+}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const { list, filters, view, fieldError } = state;
 
   const tab = (id: IssueView, label: string, enabled: boolean) => (
@@ -125,6 +162,21 @@ function IssueListContent({ controller, timezone }: { controller: IssueListContr
   return (
     <section>
       <h2>{m.title}</h2>
+      <button type="button" disabled={creating} onClick={() => setCreating(true)}>
+        {issueCreateMessages.open}
+      </button>
+      {creating && (
+        <IssueCreateForm
+          api={api}
+          projectId={projectId}
+          userId={userId}
+          onCreated={() => {
+            setCreating(false);
+            void controller.reload();
+          }}
+          onCancel={() => setCreating(false)}
+        />
+      )}
       <div role="tablist" aria-label={m.views}>
         {tab("ALL", m.viewAll, true)}
         {tab("MINE", m.viewMine, controller.canSelect("MINE"))}
@@ -186,7 +238,7 @@ function IssueListContent({ controller, timezone }: { controller: IssueListContr
       )}
       {fieldError === null && (
         <>
-          <IssueTable items={list.items} timezone={timezone} />
+          <IssueTable items={list.items} timezone={timezone} onOpen={setOpenId} />
           {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
           {list.notice !== null && <p>{list.notice}</p>}
           {list.loading && <p>{desktopMessages.loading}</p>}
@@ -197,11 +249,28 @@ function IssueListContent({ controller, timezone }: { controller: IssueListContr
           )}
         </>
       )}
+      {openId !== null && (
+        <IssueDetailPanel
+          api={api}
+          projectId={projectId}
+          issueId={openId}
+          timezone={timezone}
+          onClose={() => setOpenId(null)}
+        />
+      )}
     </section>
   );
 }
 
-export function IssueTable({ items, timezone }: { items: readonly IssueItem[]; timezone: string }) {
+export function IssueTable({
+  items,
+  timezone,
+  onOpen,
+}: {
+  items: readonly IssueItem[];
+  timezone: string;
+  onOpen?: (issueId: string) => void;
+}) {
   return (
     <table>
       <thead>
@@ -216,9 +285,15 @@ export function IssueTable({ items, timezone }: { items: readonly IssueItem[]; t
       <tbody>
         {items.map((i) => (
           <tr key={i.id}>
-            <td>{i.title}</td>
             <td>
-              <span aria-hidden="true">{STATUS_ICONS[i.status] ?? "?"} </span>
+              {onOpen === undefined ? (
+                i.title
+              ) : (
+                <button type="button" onClick={() => onOpen(i.id)}>{i.title}</button>
+              )}
+            </td>
+            <td>
+              <span aria-hidden="true">{statusIcon(i.status)} </span>
               {statusLabel(i.status)}
             </td>
             <td>{i.assigneeId}</td>
