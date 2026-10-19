@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { evaluateAction, type ActionDecision, type OfflineAction, type OfflineState } from "@mach-bim/offline-core";
 
 export type NetworkEventType = "online" | "offline";
@@ -87,4 +87,20 @@ export function useOfflineDecision(store: NetworkStatusStore | null, authState: 
     if (store === null || state === null) return undefined;
     return (action: OfflineAction) => evaluateAction(action, { ...store.offlineState(authState), online: state.online });
   }, [store, authState, state]);
+}
+
+/**
+ * Gate for one action. `blocked` drives the disabled button and reason; `canSubmit` is a stable
+ * predicate for controllers that always reads the latest decision. An unknown decision allows.
+ */
+export function useActionGate(
+  decision: OfflineDecision | undefined,
+  action: OfflineAction,
+): { blocked: boolean; canSubmit: () => boolean } {
+  const latest = useRef(decision);
+  useEffect(() => {
+    latest.current = decision;
+  });
+  const canSubmit = useCallback(() => latest.current?.(action).allowed !== false, [action]);
+  return { blocked: decision?.(action).allowed === false, canSubmit };
 }

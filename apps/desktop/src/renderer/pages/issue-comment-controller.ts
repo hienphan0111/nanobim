@@ -39,7 +39,9 @@ export class IssueCommentController {
     private readonly projectId: string,
     private readonly issueId: string,
     private readonly newIntentId: () => string = () => globalThis.crypto.randomUUID(),
-  ) {}
+    /** Offline gate: false makes submit() a no-op that sends nothing. */
+    private readonly canSubmit: () => boolean = () => true,
+) {}
 
   getState = (): IssueCommentState => this.state;
 
@@ -55,7 +57,7 @@ export class IssueCommentController {
   }
 
   async submit(): Promise<void> {
-    if (this.disposed || this.state.submitting) return;
+    if (this.disposed || this.state.submitting || !this.canSubmit()) return;
     const body = { text: this.state.text.trim(), attachmentRevisionIds: [] as string[] };
     if (!validate("issue-comment-create", body).ok) {
       this.set({ ...this.state, textInvalid: true, failure: null });

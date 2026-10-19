@@ -21,6 +21,8 @@ export class DocumentDownloadController {
     private readonly api: DocumentDownloadApi,
     private readonly projectId: string,
     private readonly sourceRevisionId: string,
+    /** Offline gate: false makes download() a no-op that sends nothing. */
+    private readonly canSubmit: () => boolean = () => true,
   ) {}
 
   getState = (): DocumentDownloadState => this.state;
@@ -31,7 +33,7 @@ export class DocumentDownloadController {
   };
 
   async download(): Promise<void> {
-    if (this.disposed || this.state.status === "saving") return;
+    if (this.disposed || this.state.status === "saving" || !this.canSubmit()) return;
     this.set({ status: "saving", error: null });
     let next: DocumentDownloadState;
     try {

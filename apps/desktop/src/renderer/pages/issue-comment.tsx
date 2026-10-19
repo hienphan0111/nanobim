@@ -5,10 +5,13 @@ import { issueCommentMessages as m } from "./issue-comment-messages.js";
 export function IssueCommentForm({
   controller,
   canSubmit,
+  blocked = false,
 }: {
   controller: IssueCommentController;
   /** False while the detail is loading or its last read carried no ETag. */
   canSubmit: boolean;
+  /** Offline decision for ISSUE_MUTATION is "not allowed". */
+  blocked?: boolean;
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   return (
@@ -26,7 +29,8 @@ export function IssueCommentForm({
           <textarea value={s.text} disabled={s.submitting} onChange={(e) => controller.edit(e.target.value)} />
         </label>
         {s.textInvalid && <p role="alert">{m.text}: {m.textInvalid}</p>}
-        <button type="submit" disabled={s.submitting || !canSubmit}>
+        {blocked && <p role="status">{m.offline}</p>}
+        <button type="submit" disabled={s.submitting || !canSubmit || blocked}>
           {s.submitting ? m.submitting : m.submit}
         </button>
         {s.failure !== null && (

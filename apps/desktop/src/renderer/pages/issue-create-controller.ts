@@ -39,7 +39,9 @@ export class IssueCreateController {
     userId: string | null,
     private readonly onCreated: () => void,
     private readonly newIntentId: () => string = () => globalThis.crypto.randomUUID(),
-  ) {
+    /** Offline gate: false makes submit() a no-op that sends nothing. */
+    private readonly canSubmit: () => boolean = () => true,
+) {
     this.state = {
       values: { title: "", description: "", severity: "MEDIUM", assigneeId: userId ?? "", dueDate: "" },
       fieldErrors: {},
@@ -61,7 +63,7 @@ export class IssueCreateController {
   }
 
   async submit(): Promise<void> {
-    if (this.disposed || this.state.submitting) return;
+    if (this.disposed || this.state.submitting || !this.canSubmit()) return;
     const { values } = this.state;
     const body = {
       title: values.title,

@@ -135,3 +135,18 @@ describe("IssueCreateController", () => {
     expect(onCreated).not.toHaveBeenCalled();
   });
 });
+
+describe("IssueCreateController canSubmit guard", () => {
+  it("sends nothing while canSubmit is false, then sends once", async () => {
+    const createIssue = vi.fn().mockResolvedValue({ result: {}, statusCode: 201 });
+    let allowed = false;
+    const c = new IssueCreateController({ shared: { createIssue } }, "p", "33333333-3333-4333-8333-333333333333", () => {}, undefined, () => allowed);
+    c.setField("title", "t");
+    await c.submit();
+    expect(createIssue).not.toHaveBeenCalled();
+    expect(c.getState().values.title).toBe("t");
+    allowed = true;
+    await c.submit();
+    expect(createIssue).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import { DocumentDetailController, type DocumentDetailApi, type DocumentDto } from "./document-detail-controller.js";
 import { DocumentDownloadController, type DocumentDownloadApi } from "./document-download-controller.js";
@@ -10,7 +11,7 @@ export function documentKindLabel(kind: string): string {
   return Object.hasOwn(m.kinds, kind) ? m.kinds[kind]! : `${kind} (${m.unknownKind})`;
 }
 
-export function DocumentDetailPanel({ api, projectId, documentId, canExport = false, reloadToken = 0, onClose }: {
+export function DocumentDetailPanel({ api, projectId, documentId, canExport = false, reloadToken = 0, offlineDecision, onClose }: {
   api: DocumentDetailApi & DocumentDownloadApi;
   projectId: string;
   documentId: string;
@@ -18,6 +19,7 @@ export function DocumentDetailPanel({ api, projectId, documentId, canExport = fa
   canExport?: boolean;
   /** Bumping this re-queries the open document (explicit reload from the changed-documents banner). */
   reloadToken?: number;
+  offlineDecision?: OfflineDecision;
   onClose: () => void;
 }) {
   const [session, setSession] = useState<{ controller: DocumentDetailController; key: string } | null>(null);
@@ -35,14 +37,15 @@ export function DocumentDetailPanel({ api, projectId, documentId, canExport = fa
     if (session !== null && session.key === key) void session.controller.load();
   }, [reloadToken, session, key]);
   if (session === null || session.key !== key) return <p>{desktopMessages.loading}</p>;
-  return <DetailContent controller={session.controller} api={api} projectId={projectId} canExport={canExport} onClose={onClose} />;
+  return <DetailContent controller={session.controller} api={api} projectId={projectId} canExport={canExport} offlineDecision={offlineDecision} onClose={onClose} />;
 }
 
-function DetailContent({ controller, api, projectId, canExport, onClose }: {
+function DetailContent({ controller, api, projectId, canExport, offlineDecision, onClose }: {
   controller: DocumentDetailController;
   api: DocumentDownloadApi;
   projectId: string;
   canExport: boolean;
+  offlineDecision?: OfflineDecision;
   onClose: () => void;
 }) {
   const { status, document, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
@@ -60,7 +63,7 @@ function DetailContent({ controller, api, projectId, canExport, onClose }: {
       {status === "ready" && document !== null && (
         <>
           <DocumentFields document={document} />
-          {canExport && <DocumentDownload key={document.sourceRevisionId} api={api} projectId={projectId} document={document} />}
+          {canExport && <DocumentDownload key={document.sourceRevisionId} api={api} projectId={projectId} document={document} offlineDecision={offlineDecision} />}
         </>
       )}
     </aside>
@@ -88,26 +91,28 @@ export function DocumentFields({ document }: { document: DocumentDto }) {
   );
 }
 
-export function DocumentDownload({ api, projectId, document }: { api: DocumentDownloadApi; projectId: string; document: DocumentDto }) {
+export function DocumentDownload({ api, projectId, document, offlineDecision }: { api: DocumentDownloadApi; projectId: string; document: DocumentDto; offlineDecision?: OfflineDecision }) {
+  const { blocked, canSubmit } = useActionGate(offlineDecision, "DOWNLOAD_NEW_BYTES");
   const [controller, setController] = useState<DocumentDownloadController | null>(null);
   useEffect(() => {
-    const next = new DocumentDownloadController(api, projectId, document.sourceRevisionId);
+    const next = new DocumentDownloadController(api, projectId, document.sourceRevisionId, canSubmit);
     setController(next);
     return () => next.dispose();
-  }, [api, projectId, document.sourceRevisionId]);
+  }, [api, projectId, document.sourceRevisionId, canSubmit]);
   if (controller === null) return null;
-  return <DownloadControls controller={controller} state={document.state} />;
+  return <DownloadControls controller={controller} state={document.state} blocked={blocked} />;
 }
 
-export function DownloadControls({ controller, state }: { controller: DocumentDownloadController; state: string }) {
+export function DownloadControls({ controller, state, blocked = false }: { controller: DocumentDownloadController; state: string; blocked?: boolean }) {
   const { status, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const ready = state === "READY";
   return (
     <div>
-      <button type="button" disabled={!ready || status === "saving"} onClick={() => void controller.download()}>
+      <button type="button" disabled={!ready || status === "saving" || blocked} onClick={() => void controller.download()}>
         {dm.action}
       </button>
       {!ready && <p>{dm.notReady}</p>}
+      {blocked && <p role="status">{dm.offline}</p>}
       {status === "saving" && <p role="status">{dm.saving}</p>}
       {status === "saved" && <p role="status">{dm.saved}</p>}
       {status === "cancelled" && <p role="status">{dm.cancelled}</p>}

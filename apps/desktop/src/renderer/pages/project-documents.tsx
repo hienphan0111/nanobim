@@ -10,6 +10,7 @@ import { ProjectModelsView } from "./project-models.js";
 import type { ProjectModelsApi } from "./project-models-controller.js";
 import { ProjectReferencesView } from "./project-references.js";
 import type { ProjectReferencesApi } from "./project-references-controller.js";
+import type { OfflineDecision } from "../network-status.js";
 import { DocumentDetailPanel } from "./document-detail.js";
 import type { DocumentDetailApi } from "./document-detail-controller.js";
 import type { DocumentDownloadApi } from "./document-download-controller.js";
@@ -28,11 +29,12 @@ export function formatPageCount(pageCount: number | undefined | null): string {
   return pageCount === undefined || pageCount === null ? m.noValue : String(pageCount);
 }
 
-export function ProjectDocumentsPage({ api, events, project, bootstrap }: {
+export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineDecision }: {
   api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi;
   events: PageProps["events"];
   project: PageProps["project"];
   bootstrap?: Pick<PageProps["bootstrap"], "enabledMethods">;
+  offlineDecision?: OfflineDecision;
 }) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
@@ -44,10 +46,10 @@ export function ProjectDocumentsPage({ api, events, project, bootstrap }: {
       </section>
     );
   }
-  return <ProjectDocumentsView key={current.projectId} api={api} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} />;
+  return <ProjectDocumentsView key={current.projectId} api={api} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} offlineDecision={offlineDecision} />;
 }
 
-export function ProjectDocumentsView({ api, events, projectId, canExport = false }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi; events: PageProps["events"]; projectId: string; canExport?: boolean }) {
+export function ProjectDocumentsView({ api, events, projectId, canExport = false, offlineDecision }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi; events: PageProps["events"]; projectId: string; canExport?: boolean; offlineDecision?: OfflineDecision }) {
   const [session, setSession] = useState<{
     api: ProjectDocumentsApi;
     projectId: string;
@@ -71,18 +73,19 @@ export function ProjectDocumentsView({ api, events, projectId, canExport = false
   return (
     <>
       <ProjectModelsView api={api} projectId={projectId} />
-      <ProjectDocumentsContent controller={session.controller} live={live} api={api} projectId={projectId} canExport={canExport} />
+      <ProjectDocumentsContent controller={session.controller} live={live} api={api} projectId={projectId} canExport={canExport} offlineDecision={offlineDecision} />
       <ProjectReferencesView api={api} projectId={projectId} />
     </>
   );
 }
 
-function ProjectDocumentsContent({ controller, live, api, projectId, canExport }: {
+function ProjectDocumentsContent({ controller, live, api, projectId, canExport, offlineDecision }: {
   controller: ProjectDocumentsController;
   live: ProjectEventsController | null;
   api: DocumentDetailApi & DocumentDownloadApi;
   projectId: string;
   canExport: boolean;
+  offlineDecision?: OfflineDecision;
 }) {
   const { list, searchTooLong } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
@@ -139,6 +142,7 @@ function ProjectDocumentsContent({ controller, live, api, projectId, canExport }
           projectId={projectId}
           documentId={selectedId}
           canExport={canExport}
+          offlineDecision={offlineDecision}
           reloadToken={detailReloads}
           onClose={() => setSelectedId(null)}
         />
