@@ -32,7 +32,7 @@ describe("project models markup", () => {
   });
 
   it("makes no model request without a selected project", () => {
-    const api = { shared: { listDocuments: vi.fn(), listModels: vi.fn() } };
+    const api = { shared: { listDocuments: vi.fn(), listModels: vi.fn(), listReferences: vi.fn() } };
     const html = renderToStaticMarkup(<ProjectDocumentsPage api={api} project={new CurrentProjectStore()} />);
     expect(html).toContain("Chọn dự án");
     expect(api.shared.listModels).not.toHaveBeenCalled();
