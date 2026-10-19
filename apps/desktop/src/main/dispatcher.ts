@@ -17,6 +17,8 @@ import type { BackendFetch } from "./backend-forwarder.js";
 import type { AuthController } from "./auth.js";
 import { createAssetsPickHandler } from "./assets-handler.js";
 import type { AssetsPickOptions } from "./assets-handler.js";
+import { createAssetsExportHandler } from "./export-handler.js";
+import type { AssetsExportOptions } from "./export-handler.js";
 import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
 
@@ -115,6 +117,8 @@ export interface AppDispatcherDeps {
   allowedHosts?: readonly string[];
   /** Without it `assets.pick` has no handler and answers CAPABILITY_NOT_ENABLED. */
   assets?: AssetsPickOptions<BrowserWindow>;
+  /** With `auth` and `backend`, registers `assets.export` (signed-in only). */
+  exporter?: Pick<AssetsExportOptions<BrowserWindow>, "showSaveDialog" | "fetch" | "fs" | "getWindow" | "now" | "log">;
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
   auth?: { controller: AuthController; session: AuthSession };
   /** Persistent intent table; defaults to memory. A throwing factory makes mutations fail closed. */
@@ -147,10 +151,24 @@ const unavailableOpenExternal: OpenExternalOptions["openExternal"] = () => Promi
 export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, deps: AppDispatcherDeps = {}): Dispatcher {
   const { auth, backend } = deps;
   const forwarding = auth !== undefined && backend !== undefined;
+  const exportHandler =
+    forwarding && deps.exporter
+      ? createAssetsExportHandler({
+          ...deps.exporter,
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+        })
+      : undefined;
   const policy = (): CapabilityPolicy => {
     const authState = auth?.controller.authState() ?? "SIGNED_OUT";
     const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
     if (forwarding && authState === "SIGNED_IN") methods.push(...ALL_FORWARDED);
+    if (exportHandler && authState === "SIGNED_IN") methods.push("assets.export");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
   };
   const bootstrapOf = (rendererSessionId: string) => {
@@ -214,6 +232,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
         openExternal: deps.openExternal ?? unavailableOpenExternal,
         allowedHosts: deps.allowedHosts,
       }),
+      ...(exportHandler ? { "assets.export": exportHandler } : {}),
       ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),
     },
   });

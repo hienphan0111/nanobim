@@ -1,7 +1,8 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createReadStream } from "node:fs";
-import { lstat, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { app, autoUpdater, dialog, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
 import { BrowserWindow } from "electron";
 import { BRIDGE_VERSION, FileHandleRegistry, FileIntentStore } from "@mach-bim/bridge-core";
@@ -103,6 +104,27 @@ if (!app.requestSingleInstanceLock()) {
             },
           }
         : {}),
+      exporter: {
+        showSaveDialog: (win, opts) => (win ? dialog.showSaveDialog(win, opts) : dialog.showSaveDialog(opts)),
+        fetch: (url, init) => net.fetch(url, init),
+        fs: {
+          openTemp: async (dir) => {
+            const file = path.join(dir, `.${randomUUID()}.part`);
+            const handle = await open(file, "wx");
+            return {
+              path: file,
+              write: async (chunk) => {
+                await handle.write(chunk);
+              },
+              close: () => handle.close(),
+            };
+          },
+          rename: (from, to) => rename(from, to),
+          unlink: (file) => unlink(file),
+        },
+        getWindow: () => mainWindow,
+        log: (line) => console.warn(line),
+      },
       assets: {
         showOpenDialog: (win, opts) => (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts)),
         lstat,
