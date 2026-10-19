@@ -42,12 +42,13 @@ function setup() {
   const listDocuments = vi.fn();
   const listModels = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
   const listReferences = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
-  const api = { shared: { listDocuments, listModels, listReferences } };
+  const getDocument = vi.fn();
+  const api = { shared: { listDocuments, getDocument, listModels, listReferences } };
   const project = new CurrentProjectStore();
   const mount = () => act(async () => {
     root.render(<StrictMode><ProjectDocumentsPage api={api} project={project} /></StrictMode>);
   });
-  return { listDocuments, project, mount };
+  return { listDocuments, getDocument, project, mount };
 }
 
 function button(label: string): HTMLButtonElement {
@@ -112,5 +113,27 @@ describe("project documents lifecycle", () => {
     expect(container.textContent).toContain("Recovered document");
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.textContent).not.toContain("Tải lại");
+  });
+
+  it("opens a detail panel per row, replaces it on another row and hides it on project change", async () => {
+    const { listDocuments, getDocument, project, mount } = setup();
+    select(project, P);
+    const a = { ...doc("Doc A"), id: "da" };
+    const b = { ...doc("Doc B"), id: "db", code: "B-02" };
+    listDocuments.mockResolvedValue(ok([a, b]));
+    getDocument.mockImplementation(async ({ path }: { path: { documentId: string } }) => ({
+      result: path.documentId === "da" ? a : b,
+    }));
+    await mount();
+    const open = (code: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Mở ${code}"]`)!;
+    await act(async () => open("A-01").click());
+    expect(getDocument).toHaveBeenLastCalledWith({ path: { projectId: P, documentId: "da" } });
+    expect(container.querySelector("aside")?.textContent).toContain("Chi tiết tài liệu");
+    await act(async () => open("B-02").click());
+    expect(getDocument).toHaveBeenLastCalledWith({ path: { projectId: P, documentId: "db" } });
+    expect(container.querySelectorAll("aside")).toHaveLength(1);
+    listDocuments.mockResolvedValue(ok([doc("Q document", Q)]));
+    await act(async () => select(project, Q));
+    expect(container.querySelector("aside")).toBeNull();
   });
 });

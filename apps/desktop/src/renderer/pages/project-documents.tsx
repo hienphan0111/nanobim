@@ -10,6 +10,8 @@ import { ProjectModelsView } from "./project-models.js";
 import type { ProjectModelsApi } from "./project-models-controller.js";
 import { ProjectReferencesView } from "./project-references.js";
 import type { ProjectReferencesApi } from "./project-references-controller.js";
+import { DocumentDetailPanel } from "./document-detail.js";
+import type { DocumentDetailApi } from "./document-detail-controller.js";
 import { projectDocumentsMessages as m } from "./project-documents-messages.js";
 
 /** Label text (never colour alone); unknown future states render raw with a neutral label. */
@@ -23,7 +25,7 @@ export function formatPageCount(pageCount: number | undefined | null): string {
 }
 
 export function ProjectDocumentsPage({ api, project }: {
-  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi;
+  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi;
   project: PageProps["project"];
 }) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
@@ -39,7 +41,7 @@ export function ProjectDocumentsPage({ api, project }: {
   return <ProjectDocumentsView key={current.projectId} api={api} projectId={current.projectId} />;
 }
 
-export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi; projectId: string }) {
+export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi; projectId: string }) {
   const [session, setSession] = useState<{
     api: ProjectDocumentsApi;
     projectId: string;
@@ -57,15 +59,20 @@ export function ProjectDocumentsView({ api, projectId }: { api: ProjectDocuments
   return (
     <>
       <ProjectModelsView api={api} projectId={projectId} />
-      <ProjectDocumentsContent controller={session.controller} />
+      <ProjectDocumentsContent controller={session.controller} api={api} projectId={projectId} />
       <ProjectReferencesView api={api} projectId={projectId} />
     </>
   );
 }
 
-function ProjectDocumentsContent({ controller }: { controller: ProjectDocumentsController }) {
+function ProjectDocumentsContent({ controller, api, projectId }: {
+  controller: ProjectDocumentsController;
+  api: DocumentDetailApi;
+  projectId: string;
+}) {
   const { list, searchTooLong } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   return (
     <section>
       <h2>{m.title}</h2>
@@ -90,7 +97,7 @@ function ProjectDocumentsContent({ controller }: { controller: ProjectDocumentsC
       )}
       {!searchTooLong && (
         <>
-          <DocumentTable items={list.items} />
+          <DocumentTable items={list.items} onOpen={setSelectedId} />
           {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
           {list.notice !== null && <p>{list.notice}</p>}
           {list.loading && <p>{desktopMessages.loading}</p>}
@@ -101,11 +108,20 @@ function ProjectDocumentsContent({ controller }: { controller: ProjectDocumentsC
           )}
         </>
       )}
+      {selectedId !== null && (
+        <DocumentDetailPanel
+          key={selectedId}
+          api={api}
+          projectId={projectId}
+          documentId={selectedId}
+          onClose={() => setSelectedId(null)}
+        />
+      )}
     </section>
   );
 }
 
-export function DocumentTable({ items }: { items: readonly DocumentItem[] }) {
+export function DocumentTable({ items, onOpen }: { items: readonly DocumentItem[]; onOpen?: (documentId: string) => void }) {
   return (
     <table>
       <thead>
@@ -116,6 +132,7 @@ export function DocumentTable({ items }: { items: readonly DocumentItem[] }) {
           <th scope="col">{m.colPageCount}</th>
           <th scope="col">{m.colRevision}</th>
           <th scope="col">{m.colState}</th>
+          {onOpen && <th scope="col">{m.colActions}</th>}
         </tr>
       </thead>
       <tbody>
@@ -127,6 +144,11 @@ export function DocumentTable({ items }: { items: readonly DocumentItem[] }) {
             <td>{formatPageCount(d.pageCount)}</td>
             <td>{d.revision}</td>
             <td>{documentStateLabel(d.state)}</td>
+            {onOpen && (
+              <td>
+                <button type="button" aria-label={`${m.open} ${d.code}`} onClick={() => onOpen(d.id)}>{m.open}</button>
+              </td>
+            )}
           </tr>
         ))}
       </tbody>

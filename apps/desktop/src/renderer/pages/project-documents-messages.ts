@@ -11,6 +11,8 @@ export const projectDocumentsMessages = {
   colPageCount: "Số trang",
   colRevision: "Phiên bản",
   colState: "Trạng thái",
+  colActions: "Thao tác",
+  open: "Mở",
   noValue: "—",
   empty: "Chưa có tài liệu nào.",
   loadFailed: "Không tải được danh sách tài liệu.",
