@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { checkUpgrade, verifyArtifact, verifyManifest } from "@mach-bim/release-verify";
 import type { ReleaseManifest } from "@mach-bim/release-verify";
-import { SQUIRREL_PACKAGE_NAME } from "./squirrel-package.js";
+import { SQUIRREL_PACKAGE_NAME, squirrelVersion } from "./squirrel-package.js";
 
 export const MAX_MANIFEST_BYTES = 1024 * 1024;
 export const MAX_SIGNATURE_BYTES = 4 * 1024;
@@ -115,7 +115,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     const desktop = manifest.artifacts.find((a) => a.role === "DESKTOP");
     if (!desktop || !/^[0-9A-Za-z-]+$/.test(manifest.releaseId)) throw new Failure("MANIFEST_MALFORMED");
     const stagingDir = path.join(deps.updatesDir, manifest.releaseId);
-    const fileName = `${SQUIRREL_PACKAGE_NAME}-${desktop.version}-full.nupkg`;
+    const fileName = `${SQUIRREL_PACKAGE_NAME}-${squirrelVersion(desktop.version)}-full.nupkg`;
     if (/[\\/]/.test(fileName)) throw new Failure("MANIFEST_MALFORMED");
     const file = path.join(stagingDir, fileName);
 

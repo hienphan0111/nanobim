@@ -1,7 +1,7 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createUpdater, MAX_MANIFEST_BYTES } from "./updater.js";
+import { createUpdater, MAX_MANIFEST_BYTES, MAX_SIGNATURE_BYTES } from "./updater.js";
 import type { AutoUpdaterLike, UpdaterDeps, UpdaterResponse } from "./updater.js";
 import { SQUIRREL_PACKAGE_NAME } from "./squirrel-package.js";
 
@@ -43,13 +43,14 @@ interface Setup {
   manifest?: Record<string, unknown>;
   manifestBytes?: Uint8Array;
   signer?: typeof pair.privateKey;
+  signature?: Uint8Array;
   artifact?: Uint8Array;
   deps?: Partial<UpdaterDeps>;
 }
 
 function setup(o: Setup = {}) {
   const manifestBytes = o.manifestBytes ?? Buffer.from(JSON.stringify(o.manifest ?? buildManifest("1.1.0")));
-  const signature = sign(null, Buffer.from(JSON.stringify(o.manifest ?? buildManifest("1.1.0"))), o.signer ?? pair.privateKey);
+  const signature = o.signature ?? sign(null, Buffer.from(JSON.stringify(o.manifest ?? buildManifest("1.1.0"))), o.signer ?? pair.privateKey);
   const files = new Map<string, Uint8Array | string>();
   const dirs = new Set<string>([path.join(UPDATES, "old-release")]);
   const urls: string[] = [];
@@ -129,6 +130,26 @@ describe("createUpdater", () => {
       expect(x.urls).not.toContain(ARTIFACT_URL);
       expect(x.autoUpdater.setFeedURL).not.toHaveBeenCalled();
     }
+  });
+
+  it("names the staged package with the Squirrel maker's NuGet version for prereleases", async () => {
+    const t = setup({ manifest: buildManifest("1.1.0-beta.1+sha.5") });
+    expect(await t.updater.checkOnce()).toEqual({ status: "STAGED", releaseId: RELEASE_ID, version: "1.1.0-beta.1+sha.5" });
+    const name = `${SQUIRREL_PACKAGE_NAME}-1.1.0-beta1-full.nupkg`;
+    expect(t.files.has(path.join(STAGING, name))).toBe(true);
+    expect(t.files.get(path.join(STAGING, "RELEASES"))).toContain(` ${name} `);
+  });
+
+  it("does not fetch a signature from an untrusted host", async () => {
+    const t = setup({ manifest: buildManifest("1.1.0", undefined, (m) => (m["detachedSignatureUrl"] = "https://evil.test/manifest.sig")) });
+    expect(await t.updater.checkOnce()).toEqual({ status: "FAILED", code: "URL_HOST_UNTRUSTED" });
+    expect(t.urls).toEqual([MANIFEST_URL]);
+  });
+
+  it("rejects an oversized signature without fetching the artifact", async () => {
+    const t = setup({ signature: Buffer.alloc(MAX_SIGNATURE_BYTES + 1) });
+    expect(await t.updater.checkOnce()).toEqual({ status: "FAILED", code: "SIGNATURE_TOO_LARGE" });
+    expect(t.urls).toEqual([MANIFEST_URL, SIG_URL]);
   });
 
   it("rejects a manifest host that is not trusted", async () => {
