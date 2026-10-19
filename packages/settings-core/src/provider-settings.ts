@@ -52,7 +52,7 @@ export type ProviderErrorCode =
 
 export type ProviderFieldError = { path: string; code: ProviderErrorCode };
 
-export type SettingsUpdateBody = {
+export type TenantSettingsUpdateBody = {
   scope: "TENANT";
   values: { key: string; value: string | number | boolean | null }[];
   credentialRefs: string[];
@@ -61,7 +61,7 @@ export type SettingsUpdateBody = {
 export type SaveProviderSettingsResult =
   | {
       ok: true;
-      payload: { path: { scopeId: string }; header: { "If-Match": string }; body: SettingsUpdateBody };
+      payload: { path: { scopeId: string }; header: { "If-Match": string }; body: TenantSettingsUpdateBody };
     }
   | { ok: false; errors: ProviderFieldError[] };
 
@@ -174,7 +174,7 @@ export function buildSaveProviderSettingsPayload(args: {
 
   if (errors.length > 0 || !isProviderKind(kind)) return { ok: false, errors };
 
-  const values: SettingsUpdateBody["values"] = [{ key: "provider.kind", value: kind }];
+  const values: TenantSettingsUpdateBody["values"] = [{ key: "provider.kind", value: kind }];
   if (kind === "openai_compatible" && typeof baseUrl === "string") {
     values.push({ key: "provider.baseUrl", value: baseUrl });
   }
@@ -185,7 +185,7 @@ export function buildSaveProviderSettingsPayload(args: {
   if (tokens !== undefined) values.push({ key: "provider.budget.monthlyTokens", value: tokens });
   if (cost !== undefined) values.push({ key: "provider.budget.monthlyCostUsd", value: cost });
 
-  const body: SettingsUpdateBody = {
+  const body: TenantSettingsUpdateBody = {
     scope: "TENANT",
     values,
     credentialRefs: ref !== undefined && ref !== "" ? [ref] : [],
