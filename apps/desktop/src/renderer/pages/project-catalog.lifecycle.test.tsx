@@ -27,7 +27,7 @@ describe("project catalog reload", () => {
     await act(async () => {
       root.render(
         <StrictMode>
-          <ProjectCatalogPage api={api as never} bootstrap={{} as never} project={new CurrentProjectStore()} />
+          <ProjectCatalogPage api={api as never} bootstrap={{ userId: null, enabledMethods: ["shared.listProjects"] } as never} project={new CurrentProjectStore()} />
         </StrictMode>,
       );
     });
