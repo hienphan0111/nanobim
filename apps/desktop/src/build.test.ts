@@ -34,6 +34,28 @@ describe("build output", () => {
   });
 });
 
+describe("mock mode isolation", () => {
+  it("keeps mock code out of the production renderer bundle", () => {
+    const assets = dist("renderer", "assets");
+    for (const name of readdirSync(assets)) {
+      const code = readFileSync(path.join(assets, name), "utf8");
+      expect(code, name).not.toContain("createMockBridge");
+      expect(code, name).not.toContain("mockError");
+    }
+  });
+
+  it("never imports from dev/ inside src/", () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(dir, e.name)] : [],
+      );
+    for (const file of walk(path.join(root, "src"))) {
+      if (file === fileURLToPath(import.meta.url)) continue;
+      expect(readFileSync(file, "utf8"), file).not.toMatch(/(?:from|import)\s*\(?\s*["'][^"']*\/dev\//);
+    }
+  });
+});
+
 describe("built main bundle", () => {
   it("answers a valid desktop.bootstrap with a contract-valid success frame", async () => {
     const handlers = new Map<string, (event: unknown, arg: unknown) => Promise<unknown>>();

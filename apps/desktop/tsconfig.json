@@ -6,5 +6,5 @@
     "types": ["node"],
     "jsx": "react-jsx"
   },
-  "include": ["src", "vite.*.ts", "forge.config.ts"]
+  "include": ["src", "dev", "vite.*.ts", "forge.config.ts"]
 }
