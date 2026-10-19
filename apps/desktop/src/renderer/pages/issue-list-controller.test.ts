@@ -19,7 +19,7 @@ const ok = (items: IssueItem[], nextCursor: string | null = null) => ({ result: 
 
 function setup(projectId = P, userId: string | null = U) {
   const listIssues = vi.fn();
-  const c = new IssueListController({ shared: { listIssues } } as never, projectId, userId);
+  const c = new IssueListController({ shared: { listIssues } }, projectId, userId);
   return { c, listIssues };
 }
 
@@ -72,6 +72,27 @@ describe("IssueListController", () => {
     await c.setFilters({ q: "x".repeat(201) });
     expect(listIssues).not.toHaveBeenCalled();
     expect(c.getState().fieldError).toBe("SEARCH_TOO_LONG");
+  });
+
+  it("blocks load-more while a field error is active and restarts after correction", async () => {
+    const { c, listIssues } = setup();
+    listIssues.mockResolvedValue(ok([issue("a")], "old-cursor"));
+    await c.load();
+    await c.setFilters({ q: "x".repeat(201) });
+    await c.loadMore();
+    expect(listIssues).toHaveBeenCalledTimes(1);
+    await c.setFilters({ q: "wall" });
+    expect(c.getState().fieldError).toBeNull();
+    expect(listIssues.mock.lastCall?.[0]).toEqual({ path: { projectId: P }, query: { q: "wall", limit: 50 } });
+  });
+
+  it("reports a view conflict without sending a request", async () => {
+    const { c, listIssues } = setup();
+    listIssues.mockResolvedValue(ok([]));
+    await c.setFilters({ assigneeId: Q });
+    await c.setView("MINE");
+    expect(c.getState().fieldError).toBe("VIEW_CONFLICT");
+    expect(listIssues).toHaveBeenCalledTimes(1);
   });
 
   it("discards a late page after dispose (project switch) and foreign-project items", async () => {

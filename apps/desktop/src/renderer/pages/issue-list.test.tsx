@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
-import { formatCreatedAt, IssueListPage, IssueTable, statusLabel } from "./issue-list.js";
+import { formatCreatedAt, IssueListPage, IssueTable } from "./issue-list.js";
 import type { IssueItem } from "./issue-list-controller.js";
 
 const base: IssueItem = {
@@ -19,7 +19,7 @@ describe("issue list markup", () => {
   it("prompts to select a project, links to project-management and makes no call", () => {
     const api = { shared: { listIssues: vi.fn() } };
     const html = renderToStaticMarkup(
-      <IssueListPage api={api as never} bootstrap={{ userId: "u" } as never} project={new CurrentProjectStore()} />,
+      <IssueListPage api={api} bootstrap={{ userId: "u" }} project={new CurrentProjectStore()} />,
     );
     expect(html).toContain("Chọn dự án");
     expect(html).toContain('href="#/project-management"');
@@ -31,7 +31,9 @@ describe("issue list markup", () => {
     const html = renderToStaticMarkup(
       <IssueTable items={statuses.map((status, n) => ({ ...base, id: `i${n}`, status: status as never }))} timezone="UTC" />,
     );
-    for (const s of statuses) expect(html).toContain(statusLabel(s));
+    for (const label of ["Mở", "Đã phân loại", "Đang xử lý", "Đã xử lý, chờ kiểm tra", "Đã đóng", "Mở lại"]) {
+      expect(html).toContain(label);
+    }
     expect(html).toContain("WEIRD (Không xác định)");
     expect(html).toContain("Đã đóng");
   });

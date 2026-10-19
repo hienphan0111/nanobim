@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { IssueView } from "@mach-bim/issue-core";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import {
   fieldErrorMessage,
   IssueListController,
+  type IssueListApi,
   type IssueItem,
 } from "./issue-list-controller.js";
 
@@ -45,7 +46,11 @@ export function formatCreatedAt(iso: string, timeZone: string): string {
   }
 }
 
-export function IssueListPage({ api, bootstrap, project }: PageProps) {
+export function IssueListPage({ api, bootstrap, project }: {
+  api: IssueListApi;
+  bootstrap: Pick<PageProps["bootstrap"], "userId">;
+  project: PageProps["project"];
+}) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
     return (
@@ -73,16 +78,31 @@ export function IssueListView({
   projectId,
   timezone,
 }: {
-  api: PageProps["api"];
+  api: IssueListApi;
   userId: string | null;
   projectId: string;
   timezone: string;
 }) {
-  const controller = useMemo(() => new IssueListController(api, projectId, userId), [api, projectId, userId]);
+  const [session, setSession] = useState<{
+    api: IssueListApi;
+    projectId: string;
+    userId: string | null;
+    controller: IssueListController;
+  } | null>(null);
   useEffect(() => {
+    // Each effect setup owns its controller, including Strict Mode's effect replay.
+    const controller = new IssueListController(api, projectId, userId);
+    setSession({ api, projectId, userId, controller });
     void controller.load();
     return () => controller.dispose();
-  }, [controller]);
+  }, [api, projectId, userId]);
+  if (session === null || session.api !== api || session.projectId !== projectId || session.userId !== userId) {
+    return <p>{desktopMessages.loading}</p>;
+  }
+  return <IssueListContent controller={session.controller} timezone={timezone} />;
+}
+
+function IssueListContent({ controller, timezone }: { controller: IssueListController; timezone: string }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
   const { list, filters, view, fieldError } = state;
@@ -94,7 +114,7 @@ export function IssueListView({
       role="tab"
       aria-selected={view === id}
       disabled={!enabled}
-      title={enabled ? undefined : id === "MINE" ? undefined : m.notSupported}
+      title={!enabled && id !== "MINE" ? m.notSupported : undefined}
       onClick={() => void controller.setView(id)}
     >
       {label}

@@ -5,6 +5,7 @@ import { KeysetListController, type KeysetFrame, type KeysetListState } from "..
 import { desktopMessages } from "../messages.js";
 
 export type IssueItem = BridgeResult<"shared.listIssues">["items"][number];
+export type IssueListApi = { shared: Pick<BridgeApi["shared"], "listIssues"> };
 
 export const ISSUE_PAGE_SIZE = 50;
 
@@ -46,7 +47,7 @@ export class IssueListController {
   private disposed = false;
 
   constructor(
-    api: Pick<BridgeApi, "shared">,
+    api: IssueListApi,
     private readonly projectId: string,
     private readonly userId: string | null,
   ) {
@@ -104,6 +105,7 @@ export class IssueListController {
   }
 
   loadMore(): Promise<void> {
+    if (this.fieldError !== null) return Promise.resolve();
     return this.list.loadMore();
   }
 
