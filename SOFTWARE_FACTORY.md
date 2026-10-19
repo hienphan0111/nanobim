@@ -225,7 +225,7 @@ Sửa trực tiếp `.sandcastle/factory.config.mts`, hoặc đặt biến môi 
 | `FACTORY_IMPLEMENT_ITERATIONS` | 50 | Lượt agent tối đa cho implementer |
 | `FACTORY_FIX_ATTEMPTS` / `FACTORY_FIX_ITERATIONS` | 2 / 5 | Số lần fix sau gate đỏ, số lượt agent mỗi lần |
 | `FACTORY_IDLE_TIMEOUT` | 600 | Giây không có output thì huỷ run |
-| `FACTORY_GATES` | `npm run typecheck --if-present;;npm run lint --if-present;;npm test --if-present` | Lệnh gate, ngăn cách bằng `;;` |
+| `FACTORY_GATES` | `npm run typecheck --if-present;;npm run lint --if-present;;npm test --if-present` + gate Python + gate C# | Lệnh gate, ngăn cách bằng `;;`. Gate Python (`uv sync --frozen`, `ruff`, `mypy`, `pytest` trong `apps/backend`) chỉ chạy khi có `apps/backend/pyproject.toml`; gate C# (`dotnet test agent/NanoBIM.Agent.sln`) chỉ chạy khi có file `.sln` đó. `doctor` chỉ đếm gate thực sự chạy |
 | `FACTORY_REVIEW` | `true` | Bật/tắt AI review |
 | `FACTORY_MERGE_MODE` | `local` | `local` hoặc `pr` |
 | `FACTORY_RELEASE` / `FACTORY_RELEASE_BUMP` | `false` / `patch` | Bước release và kiểu bump (`none`, `patch`, `minor`) |
@@ -252,7 +252,7 @@ FACTORY_COPY_TO_WORKTREE=.venv
 - **Report**: `.sandcastle/reports/run-<timestamp>.md` và `.json` — bảng từng issue (trạng thái, số commit, token, thời gian, link PR hoặc lý do lỗi), danh sách issue bị chặn mỗi round, token của từng stage.
 - **Log agent**: `.sandcastle/logs/` — mỗi lần chạy agent một file; đường dẫn in ra sau mỗi stage và nằm trong report.
 - **Session Claude**: Sandcastle sao chép session JSONL về host, nên có thể `claude --resume <id>` để hỏi agent "tại sao làm thế".
-- **Worktree**: `.sandcastle/worktrees/` — branch đang dở hoặc có thay đổi chưa commit; `git worktree list` để xem.
+- **Worktree**: `.sandcastle/worktrees/` — branch đang dở hoặc có thay đổi chưa commit; `git worktree list` để xem. Thư mục worktree mà git không còn theo dõi (Windows hay để sót sau khi đóng sandbox) được build tự xoá trước khi tạo sandbox mới và sau khi đóng; worktree được giữ vì có thay đổi chưa commit thì không bị đụng.
 - `--verbose` stream toàn bộ output agent ra terminal thay vì file (tiện khi debug một issue).
 
 ---

@@ -4,6 +4,8 @@ import {
   type Sandbox,
   type SandboxRunResult,
 } from "@ai-hero/sandcastle";
+import { existsSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import { log } from "../log.mts";
 import { addUsage, emptyUsage, usageOf } from "../report.mts";
@@ -18,7 +20,7 @@ import {
   tail,
   type FactoryContext,
 } from "../runtime.mts";
-import { shq } from "../shell.mts";
+import { sh, shq } from "../shell.mts";
 import { parseTagged, TagOutputError } from "../structured.mts";
 import type { BuildOutcome, BuildStatus, IssueRef, Usage } from "../types.mts";
 
@@ -44,6 +46,32 @@ async function runGates(sandbox: Sandbox, gates: readonly string[]): Promise<Gat
     }
   }
   return { ok: true };
+}
+
+/**
+ * On Windows, closing a sandbox can drop the git worktree but leave its directory
+ * (locked or long-path files), and the next build of that branch then fails with
+ * "already exists". Delete the directory only when git no longer tracks it, so a
+ * worktree preserved for uncommitted work is never touched.
+ */
+async function clearStaleWorktree(branch: string): Promise<void> {
+  const name = branch.replaceAll("/", "-");
+  const dir = resolve(process.cwd(), ".sandcastle", "worktrees", name);
+  if (!existsSync(dir)) return;
+  const list = await sh("git", ["worktree", "list", "--porcelain"]);
+  if (list.code !== 0) return;
+  const norm = (p: string): string =>
+    process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p);
+  const tracked = list.stdout
+    .split(/\r?\n/)
+    .some((line) => line.startsWith("worktree ") && norm(line.slice(9).trim()) === norm(dir));
+  if (tracked) return;
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    log.warn(`removed stale worktree directory ${join(".sandcastle", "worktrees", name)}`);
+  } catch (e) {
+    log.warn(`could not remove stale worktree directory ${dir}: ${describeError(e)}`);
+  }
 }
 
 /** Leave a note on the issue. Body goes over stdin so long text is safe. */
@@ -113,6 +141,7 @@ export async function buildIssue(ctx: FactoryContext, issue: IssueRef): Promise<
 
   let sandbox: Sandbox | undefined;
   try {
+    await clearStaleWorktree(issue.branch);
     sandbox = await createSandbox({
       branch: issue.branch,
       sandbox: makeProvider(cfg),
@@ -284,6 +313,8 @@ export async function buildIssue(ctx: FactoryContext, issue: IssueRef): Promise<
       });
       if (closed?.preservedWorktreePath) {
         log.warn(`${tag} worktree preserved (uncommitted changes): ${closed.preservedWorktreePath}`);
+      } else if (closed) {
+        await clearStaleWorktree(issue.branch);
       }
     }
   }

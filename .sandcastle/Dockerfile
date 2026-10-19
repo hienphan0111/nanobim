@@ -22,6 +22,23 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
   && apt-get update && apt-get install -y gh \
   && rm -rf /var/lib/apt/lists/*
 
+# Backend (apps/backend): uv installs the pinned Python and the locked deps per project.
+RUN pip3 install --no-cache-dir --break-system-packages "uv>=0.9,<1"
+
+# PostgreSQL server binaries so backend integration tests can start a throwaway
+# cluster (initdb/pg_ctl) as the agent user; no service runs in the image.
+RUN apt-get update && apt-get install -y postgresql \
+  && rm -rf /var/lib/apt/lists/*
+ENV PATH="/usr/lib/postgresql/15/bin:$PATH"
+
+# Agent and Revit add-in (agent/): .NET 8 SDK. Windows-only targets build with
+# EnableWindowsTargeting; Revit itself never runs here.
+RUN curl -fsSL https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -o /tmp/ms.deb \
+  && dpkg -i /tmp/ms.deb && rm /tmp/ms.deb \
+  && apt-get update && apt-get install -y dotnet-sdk-8.0 \
+  && rm -rf /var/lib/apt/lists/*
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+
 # Install Codex CLI. Pinned, and must stay >= 0.153.0 (the floor for
 # gpt-6-astra) and in step with the host CLI that writes the auth.json this
 # image reads through the bind-mounted CODEX_HOME.
