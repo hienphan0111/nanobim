@@ -40,7 +40,7 @@ afterEach(async () => {
 function setup() {
   const listIssues = vi.fn();
   const getIssue = vi.fn();
-  const api = { shared: { listIssues, getIssue, createIssue: vi.fn() } };
+  const api = { shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn() } };
   const project = new CurrentProjectStore();
   const mount = () => act(async () => {
     root.render(<StrictMode><IssueListPage api={api} bootstrap={{ userId: U }} project={project} /></StrictMode>);

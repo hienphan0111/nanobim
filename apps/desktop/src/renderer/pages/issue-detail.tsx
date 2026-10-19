@@ -2,6 +2,8 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { desktopMessages } from "../messages.js";
 import { formatCreatedAt, statusIcon, statusLabel } from "./issue-list.js";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
+import { IssueTransitionController, type IssueTransitionApi } from "./issue-transition-controller.js";
+import { IssueTransitionForm } from "./issue-transition.js";
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
 
 export function IssueDetailPanel({
@@ -11,29 +13,45 @@ export function IssueDetailPanel({
   timezone,
   onClose,
 }: {
-  api: IssueDetailApi;
+  api: IssueDetailApi & IssueTransitionApi;
   projectId: string;
   issueId: string;
   timezone: string;
   onClose: () => void;
 }) {
-  const [controller, setController] = useState<IssueDetailController | null>(null);
+  const [controllers, setControllers] = useState<{
+    detail: IssueDetailController;
+    transition: IssueTransitionController;
+  } | null>(null);
   useEffect(() => {
-    const c = new IssueDetailController(api, projectId, issueId);
-    setController(c);
-    void c.load();
-    return () => c.dispose();
+    const detail = new IssueDetailController(api, projectId, issueId);
+    const transition = new IssueTransitionController(api, detail, projectId, issueId);
+    setControllers({ detail, transition });
+    void detail.load();
+    return () => {
+      transition.dispose();
+      detail.dispose();
+    };
   }, [api, projectId, issueId]);
-  if (controller === null) return <p>{desktopMessages.loading}</p>;
-  return <DetailContent controller={controller} timezone={timezone} onClose={onClose} />;
+  if (controllers === null) return <p>{desktopMessages.loading}</p>;
+  return (
+    <DetailContent
+      controller={controllers.detail}
+      transition={controllers.transition}
+      timezone={timezone}
+      onClose={onClose}
+    />
+  );
 }
 
 function DetailContent({
   controller,
+  transition,
   timezone,
   onClose,
 }: {
   controller: IssueDetailController;
+  transition: IssueTransitionController;
   timezone: string;
   onClose: () => void;
 }) {
@@ -70,6 +88,9 @@ function DetailContent({
           </dl>
           {controller.ifMatch() === undefined && <p>{m.editingUnavailable}</p>}
         </>
+      )}
+      {issue !== null && status !== "error" && (
+        <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} />
       )}
     </aside>
   );
