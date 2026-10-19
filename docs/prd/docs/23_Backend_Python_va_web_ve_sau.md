@@ -68,3 +68,38 @@ W1 có riêng two-tenant authorization, reconnect, revoke, agent offline, wrong-
 ## Dispatch Revit ở P5 và relay web về sau
 
 P5 desktop dùng main/agent đã xác thực để gửi ChangeSet/approval token tới add-in; worker Python không gọi Revit API. Đường đi và claims của approval token đã chốt ở chương22 (DEC2-19); task C P5 khóa schema token và cách cập nhật trạng thái job/receipt trên shared backend, thử mất kết nối trước/sau commit, và reconcile theo intent đã lưu. Executor kiểm tra lại quyền/epoch/hash/expiry dù UI đang mở. Device relay dành cho trình duyệt thuộc W1, không phải dependency của đường desktop P5.
+
+## Contract backend còn thiếu cho desktop client (19/10/2026)
+
+Desktop client đã implement mọi phần không phụ thuộc backend. Các mục dưới đây là việc backend phải khóa trước hoặc trong task C tương ứng; tên operation/field là đề xuất của client, backend được đổi tên nhưng phải khóa trong contract trước khi implement. Mỗi thay đổi contract cập nhật cùng lúc `openapi.yaml`, `operation-catalog.csv`, schema, example, bundle, bridge method (nếu renderer gọi), `counts.json`, sinh lại TS/Python/C# và chạy `validation/validate_package.py`.
+
+| ID | Thiếu | Client bị chặn | Backend phải làm | Đạt khi |
+|---|---|---|---|---|
+| BE-GAP-01 | Cách tìm `scopeId` cho scope USER/DEVICE/TENANT/PROJECT của `getSettings`/`saveSettings`/`testConnection` | Trang cài đặt, AI provider (DEC2-08) | Trả `settingsScopeIds` `{user, device, tenant}` trong `desktop-bootstrap.json` và `settingsScopeId` trong `project.json`; hoặc thêm operation resolve scope | Client gọi `/settings/{scopeId}` không cần đoán; scope sai/không có quyền trả 403/404 theo error map |
+| BE-GAP-02 | Operation lưu và xoay API key provider thành `credentialRef` | Nhập API key cho `openai_compatible`, `anthropic`, `openai` | Thêm `putProviderCredential` (POST, Idempotency-Key): nhận key một lần, lưu vault backend, trả `credentialRef` opaque; key không bao giờ xuất hiện trong response, `values`, log, export | Sentinel test: key không có trong mọi response/log; `saveSettings` chỉ chấp nhận `credentialRef` hiện hành của tenant |
+| BE-GAP-03 | Danh sách run và nghĩa của `job.resultRef` (hiện chỉ `string`) | Trang finding và QTO (`listQtoRows`, `exportQto` cần `runId`) | Thêm `listCheckRuns`, `listQtoRuns` (keyset, limit 1–100, mới nhất trước), hoặc quy định `resultRef` là `{kind, id}` có `kind` RUN | Từ một job SUCCEEDED, client lấy được `runId` mà không parse chuỗi |
+| BE-GAP-04 | ETag cho từng reference: `reference-list.json`, `project-reference.json` không có `etag` | Nút duyệt/lưu trữ reference (`approveReference`, `archiveReference` yêu cầu If-Match) | Thêm `etag` vào mỗi item của list, hoặc thêm `getReference` trả success-frame `etag` (cùng quy ước #118) | Approve với etag từ list thành công; etag cũ trả 409, thiếu trả 428 |
+| BE-GAP-05 | Bridge method nối file handle của `assets.pick` với upload bytes | Upload tài liệu (`createUploadIntent`/`finalizeUpload` đã có) | Thêm bridge method `assets.upload` `{fileHandle, uploadIntentId}`: main tự đọc file và PUT bytes theo upload intent, renderer không thấy path/URL ký sẵn; trả `{uploadId, sha256, bytes}` | Upload qua bridge rồi `finalizeUpload` khớp checksum; handle hết hạn trả lỗi typed |
+| BE-GAP-06 | Tổng số bản ghi: list không có `total`, không có operation đếm | Trang tổng quan dự án | Thêm `getProjectSummary` trả đếm issue theo status, finding mở, tài liệu, job đang chạy; đếm theo ACL hiện hành | Số đếm khớp list cùng filter cho cùng actor |
+| BE-GAP-07 | `qto-row-list.json` thiếu `filterHash` | Export QTO FILTERED_ROWS (R2-QTO-02) | Server tính và trả `filterHash` trong list; `exportQto` từ chối hash không khớp | Client gửi lại `filterHash` nhận được; filter đổi thì export cũ bị từ chối |
+
+Contract chưa khóa đang chặn task client:
+
+| Task client | Backend cần khóa | Hiện trạng 18/10/2026 |
+|---|---|---|
+| W2-WRITE-01-I (change-core) | `previewChange`, `getChange` | DESIGN_CATALOG_ONLY |
+| W2-CAD-02-I (cad-core) | `startCadImport`, `approveTransform`, `reviewCandidates`, schema TransformVersion; DEC2-09 | DESIGN_CATALOG_ONLY, chưa có schema |
+| W2-CORE-01-I (compatibility matrix) | W2-CORE-01-C: `expectedAdapterBuildHash`, `unsupportedReason` trong `desktop-release-manifest.json` | Chỉ có `artifacts[].revitMajor` |
+| W2-QTO-02-I (QTO export scope) | BE-GAP-07 | Chưa có |
+| W2-MODEL-06-I (stale/diff run) | W2-MODEL-06-C: `RunComparisonContext`, `staleReasons`, `RUN_SCOPE_INCOMPATIBLE` | Không schema nào có |
+| W2-DESIGN-08-I (dependency graph) | W2-DESIGN-08-C: DTO dependency và trạng thái stale trong `calculation-run.json` | Chưa có |
+| Device enroll/rotate/revoke trong main | Frame request/reply của agent pipe; enroll là bước nội bộ của main sau đăng nhập, `agentBuildHash` lấy từ agent đã xác thực peer (chương22) | Chưa khóa |
+
+Quy ước client đã implement, backend phải giữ đúng:
+
+- `If-Match` gửi nguyên chuỗi `etag` của success frame; client không dựng hay phân tích. Thiếu trả 428, cũ trả 409.
+- Main sinh `Idempotency-Key` từ actor + `intentId`. Cùng key cùng body trả lại kết quả đầu tiên; cùng key khác body trả 409 `IDEMPOTENCY_CONFLICT`.
+- Client chỉ dùng lại key khi mất phản hồi hoặc 5xx; mọi 4xx kết thúc intent.
+- Bridge `timeoutMs` ≤ 60 000; việc dài hơn trả `jobId`. `assets.export` chưa có event kết quả nên client báo qua thông báo hệ điều hành; muốn đổi phải thêm event export vào contract.
+- Key settings AI do client đề xuất: `provider.kind`, `provider.baseUrl`, `provider.model.default`, `provider.egress.projectDocuments`, `provider.budget.monthlyTokens`, `provider.budget.monthlyCostUsd`; không key nào là secret.
+- Renderer không nhận `credential.token`, `licenseToken`, URL ký sẵn, đường dẫn đầy đủ hay `userId` trong danh sách thiết bị; backend không được dựa vào việc renderer gửi chúng.
