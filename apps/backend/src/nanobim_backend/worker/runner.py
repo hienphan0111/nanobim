@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 
-from nanobim_backend.app import lease_sweeper, leases
+from nanobim_backend.app import idempotency, lease_sweeper, leases
 from nanobim_backend.app.messages import INTERNAL_ERROR, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, UnitOfWork
 from nanobim_backend.domain.jobs import JobState
@@ -109,6 +109,7 @@ class JobRunner:
         self._authorization = authorization
         self.worker_id = worker_id or uuid.uuid4()
         self._last_sweep: float | None = None
+        self._last_purge: float | None = None
 
     def sweep_if_due(self) -> lease_sweeper.SweepResult | None:
         """Sweep expired leases when the configured interval has elapsed since the last sweep."""
@@ -139,6 +140,26 @@ class JobRunner:
             )
         return result
 
+    def purge_idempotency_if_due(self) -> int | None:
+        """Purge one batch of expired idempotency records when the interval has elapsed."""
+        now = time.monotonic()
+        if (
+            self._last_purge is not None
+            and now - self._last_purge < self._settings.idempotency_purge_interval_seconds
+        ):
+            return None
+        self._last_purge = now
+        try:
+            purged = idempotency.purge_expired(
+                self._uow_factory(), self._settings.idempotency_purge_limit
+            )
+        except Exception as exc:
+            log.error("idempotency purge failed: %s (%s)", type(exc).__name__, INTERNAL_ERROR)
+            return None
+        if purged:
+            log.info("purged expired idempotency records: %d", purged)
+        return purged
+
     def run_once(self, handler_registry: Mapping[str, Handler]) -> bool:
         """Claim and process at most one job; ``True`` when a job was claimed.
 
@@ -146,6 +167,7 @@ class JobRunner:
         failed by the authorization re-check); call again to reach the next job.
         """
         self.sweep_if_due()
+        self.purge_idempotency_if_due()
         lease = leases.claim_next(
             self._uow_factory(),
             self.worker_id,

@@ -9,6 +9,7 @@ from dataclasses import MISSING, dataclass, field
 
 ENV_PREFIX = "NANOBIM_"
 MIN_CURSOR_SECRET_BYTES = 32
+MIN_IDEMPOTENCY_RETENTION_DAYS = 7
 
 
 class ConfigError(Exception):
@@ -34,6 +35,8 @@ class Settings:
     object_store_secret_key: str | None = field(default=None, repr=False)
     object_store_region: str = "us-east-1"
     idempotency_retention_days: int = 7
+    idempotency_purge_interval_seconds: float = 300.0
+    idempotency_purge_limit: int = 500
     lock_timeout_seconds: float = 10.0
     job_lease_seconds: float = 60.0
     job_heartbeat_seconds: float = 20.0
@@ -81,14 +84,26 @@ class Settings:
             raise ConfigError(
                 (ENV_PREFIX + "JOB_RETRY_CAP_SECONDS", ENV_PREFIX + "JOB_RETRY_BASE_SECONDS")
             )
+        retention_days = int(
+            _positive(env, "idempotency_retention_days", int, cls.idempotency_retention_days)
+        )
+        if retention_days < MIN_IDEMPOTENCY_RETENTION_DAYS:
+            raise ConfigError((ENV_PREFIX + "IDEMPOTENCY_RETENTION_DAYS",))
         return cls(
             **values,
             contracts_dir=contracts_dir or None,
             object_store_access_key=access_key or None,
             object_store_secret_key=secret_key or None,
             object_store_region=region or cls.object_store_region,
-            idempotency_retention_days=int(
-                _positive(env, "idempotency_retention_days", int, cls.idempotency_retention_days)
+            idempotency_retention_days=retention_days,
+            idempotency_purge_interval_seconds=_positive(
+                env,
+                "idempotency_purge_interval_seconds",
+                float,
+                cls.idempotency_purge_interval_seconds,
+            ),
+            idempotency_purge_limit=int(
+                _positive(env, "idempotency_purge_limit", int, cls.idempotency_purge_limit)
             ),
             lock_timeout_seconds=_positive(
                 env, "lock_timeout_seconds", float, cls.lock_timeout_seconds

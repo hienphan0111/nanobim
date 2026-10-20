@@ -254,8 +254,8 @@ class IdempotencyRepository(Protocol):
         headers: Mapping[str, str],
     ) -> None: ...
 
-    def purge(self, now: datetime) -> int:
-        """Delete records expired at ``now``; return the number removed."""
+    def purge(self, limit: int) -> int:
+        """Delete at most ``limit`` records expired by the database clock; return the count."""
         ...
 
 

@@ -42,7 +42,17 @@ _STORE = text(
       AND idem_key = :key
     """
 )
-_PURGE = text("DELETE FROM idempotency_records WHERE expires_at <= :now")
+_PURGE = text(
+    """
+    DELETE FROM idempotency_records
+    WHERE ctid IN (
+        SELECT ctid FROM idempotency_records
+        WHERE expires_at <= now()
+        LIMIT :limit
+        FOR UPDATE SKIP LOCKED
+    )
+    """
+)
 
 
 def _key_params(record: IdempotencyRecordKey) -> dict[str, object]:
@@ -118,7 +128,8 @@ class SqlIdempotencyRepository:
             },
         )
 
-    def purge(self, now: datetime) -> int:
+    def purge(self, limit: int) -> int:
+        # Expiry uses the database clock so worker clock skew cannot purge a record early.
         # Textual DELETE returns a CursorResult; Session.execute types it as base Result.
-        deleted: int = self._session.execute(_PURGE, {"now": now}).rowcount  # type: ignore[attr-defined]
+        deleted: int = self._session.execute(_PURGE, {"limit": limit}).rowcount  # type: ignore[attr-defined]
         return deleted
