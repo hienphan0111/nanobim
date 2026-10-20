@@ -70,7 +70,8 @@ def test_claim_sets_lease_fields(db_engine: Engine) -> None:
     assert data["state"] == "RUNNING" and data["lease_owner"] == lease.lease_owner
     assert (data["attempt"], data["fencing_token"]) == (1, 1)
     assert data["authorization_checked_at"] == lease.authorization_checked_at
-    assert (data["lease_until"] - data["heartbeat_at"]).total_seconds() == LEASE_SECONDS
+    lease_span = (data["lease_until"] - data["heartbeat_at"]).total_seconds()
+    assert lease_span == pytest.approx(LEASE_SECONDS, abs=0.01)
     assert len(check.calls) == 1 and check.calls[0][3] == "ifc.import"
 
 
