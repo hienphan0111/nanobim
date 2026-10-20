@@ -7,9 +7,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import TracebackType
-from typing import Protocol, Self
+from typing import Any, Protocol, Self
 
 from nanobim_backend.domain.jobs import JobSpec
+from nanobim_backend.domain.leases import ClaimedJob, Lease
 
 
 class LockTimeout(Exception):
@@ -63,6 +64,36 @@ class OutboxRepository(Protocol):
     ) -> None: ...
 
 
+class AuthorizationCheck(Protocol):
+    def still_allowed(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, actor_id: uuid.UUID, job_kind: str
+    ) -> bool:
+        """Whether ``actor_id`` may still run ``job_kind`` in the project right now."""
+        ...
+
+
+class LeaseRepository(Protocol):
+    """Lease persistence. All time comparisons use the database statement clock."""
+
+    def claim_candidate(self, worker_id: uuid.UUID, lease_seconds: float) -> ClaimedJob | None:
+        """Lock and lease the next due QUEUED job (one row); not yet authorization-checked."""
+        ...
+
+    def mark_authorized(self, claimed: ClaimedJob, lease_seconds: float) -> Lease:
+        """Stamp ``authorization_checked_at`` and restart the lease from the statement clock."""
+        ...
+
+    def fail_authorization_revoked(self, claimed: ClaimedJob, error: Mapping[str, Any]) -> None: ...
+
+    def heartbeat(self, lease: Lease) -> Lease:
+        """Extend the lease; raises ``LeaseLost`` unless the caller holds the current token."""
+        ...
+
+    def fenced_update(self, lease: Lease, **changes: Any) -> None:
+        """Write ``changes`` under the fencing token; raises ``LeaseLost`` on zero rows."""
+        ...
+
+
 class IdempotencyRepository(Protocol):
     def reserve(
         self,
@@ -105,6 +136,9 @@ class UnitOfWork(Protocol):
 
     @property
     def idempotency(self) -> IdempotencyRepository: ...
+
+    @property
+    def leases(self) -> LeaseRepository: ...
 
     def __enter__(self) -> Self: ...
 

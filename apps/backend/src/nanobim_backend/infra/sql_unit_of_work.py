@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
 from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepository
+from nanobim_backend.infra.leases import SqlLeaseRepository
 
 
 class SqlUnitOfWork:
@@ -39,6 +40,10 @@ class SqlUnitOfWork:
     @property
     def idempotency(self) -> SqlIdempotencyRepository:
         return SqlIdempotencyRepository(self.session)
+
+    @property
+    def leases(self) -> SqlLeaseRepository:
+        return SqlLeaseRepository(self.session)
 
     def __enter__(self) -> Self:
         if self._session is not None:

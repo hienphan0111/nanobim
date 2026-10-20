@@ -13,6 +13,7 @@ IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
 IDEMPOTENCY_IN_PROGRESS = "IDEMPOTENCY_IN_PROGRESS"
 PRECONDITION_REQUIRED = "PRECONDITION_REQUIRED"
 PRECONDITION_FAILED_STALE = "PRECONDITION_FAILED_STALE"
+JOB_AUTHORIZATION_REVOKED = "JOB_AUTHORIZATION_REVOKED"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -40,6 +41,7 @@ MESSAGES = MappingProxyType(
         IDEMPOTENCY_IN_PROGRESS: "Yêu cầu trùng khóa đang được xử lý. Vui lòng thử lại sau.",
         PRECONDITION_REQUIRED: "Thiếu tiêu đề If-Match cho thao tác thay đổi.",
         PRECONDITION_FAILED_STALE: "Dữ liệu đã thay đổi. Vui lòng tải lại rồi thử lại.",
+        JOB_AUTHORIZATION_REVOKED: "Quyền chạy tác vụ đã bị thu hồi.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
