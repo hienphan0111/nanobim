@@ -15,7 +15,7 @@ from nanobim_backend.app.ports import (
     ResultRepository,
     SweepRepository,
 )
-from nanobim_backend.domain.jobs import JobSpec, RetryClass
+from nanobim_backend.domain.jobs import JobSpec, JobState, RetryClass
 
 SPEC = JobSpec("ifc.import", RetryClass.IDEMPOTENT_READ, 3)
 
@@ -31,6 +31,16 @@ class FakeJobs:
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
     ) -> Mapping[str, Any] | None:
         return next((r for r in self.rows if r["id"] == job_id), None)
+
+    def lock_job(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, Any] | None:
+        return self.get_job(tenant_id, project_id, job_id)
+
+    def apply_cancel(
+        self, job_id: uuid.UUID, state: JobState, reason: str, *, bump_fencing_token: bool
+    ) -> Mapping[str, Any]:
+        raise NotImplementedError
 
 
 class FakeOutbox:
