@@ -68,7 +68,7 @@ def test_checker_rejects_missing_tag() -> None:
     assert image_problems(load_compose("services:\n  db:\n    image: postgres\n")) != []
 
 
-def test_checker_ignores_registry_port() -> None:
+def test_checker_rejects_untagged_image_behind_registry_port() -> None:
     text = "services:\n  db:\n    image: localhost:5000/postgres\n"
     assert image_problems(load_compose(text)) != []
 
@@ -122,6 +122,7 @@ def test_env_example_covers_every_variable(compose: dict[str, Any]) -> None:
 def test_realm_desktop_client_is_public_with_pkce() -> None:
     realm = json.loads((DEPLOY / "keycloak" / "realm-dev.json").read_text(encoding="utf-8"))
     assert realm["realm"] == "nanobim-dev"
+    assert realm["sslRequired"] != "none"  # DEC2-04: HTTPS is mandatory for the issuer
     (client,) = [c for c in realm["clients"] if c["clientId"] == "nanobim-desktop"]
     assert client["publicClient"] is True
     assert client["attributes"]["pkce.code.challenge.method"] == "S256"

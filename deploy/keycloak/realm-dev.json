@@ -1,7 +1,7 @@
 {
   "realm": "nanobim-dev",
   "enabled": true,
-  "sslRequired": "none",
+  "sslRequired": "external",
   "clients": [
     {
       "clientId": "nanobim-desktop",
