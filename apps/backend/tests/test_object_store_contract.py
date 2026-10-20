@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import logging
 from collections.abc import Iterator
 
 import boto3
 import pytest
+from botocore.stub import Stubber
 from moto.server import ThreadedMotoServer
 
 from nanobim_backend.app.ports import ChecksumMismatch, ObjectNotFound, ObjectStore
@@ -108,3 +110,43 @@ def test_secret_never_in_settings_repr_or_logs(
     assert SECRET not in str(settings)
     assert SECRET not in repr(store)
     assert SECRET not in caplog.text
+
+
+# moto neither rejects a wrong ``ChecksumSHA256`` nor reports the stored one, so the server-side
+# paths below are driven through a stubbed client (no network).
+
+
+def _stubbed() -> tuple[S3ObjectStore, Stubber]:
+    client = boto3.client(
+        "s3", region_name="us-east-1", aws_access_key_id="ak", aws_secret_access_key=SECRET
+    )
+    return S3ObjectStore(client, BUCKET), Stubber(client)
+
+
+def test_s3_put_server_rejecting_digest_raises_checksum_mismatch() -> None:
+    store, stub = _stubbed()
+    stub.add_client_error("put_object", service_error_code="BadDigest", http_status_code=400)
+    with stub, pytest.raises(ChecksumMismatch):
+        store.put("srv/a", b"x", _sha(b"x"))
+    stub.assert_no_pending_responses()
+
+
+def test_s3_put_stored_checksum_mismatch_deletes_object_and_raises() -> None:
+    store, stub = _stubbed()
+    wrong = base64.b64encode(hashlib.sha256(b"other").digest()).decode("ascii")
+    stub.add_response("put_object", {"ChecksumSHA256": wrong})
+    stub.add_response("delete_object", {}, {"Bucket": BUCKET, "Key": "srv/b"})
+    with stub, pytest.raises(ChecksumMismatch):
+        store.put("srv/b", b"x", _sha(b"x"))
+    stub.assert_no_pending_responses()
+
+
+def test_s3_put_reads_checksum_from_head_when_put_omits_it() -> None:
+    store, stub = _stubbed()
+    wrong = base64.b64encode(hashlib.sha256(b"other").digest()).decode("ascii")
+    stub.add_response("put_object", {})
+    stub.add_response("head_object", {"ChecksumSHA256": wrong})
+    stub.add_response("delete_object", {}, {"Bucket": BUCKET, "Key": "srv/c"})
+    with stub, pytest.raises(ChecksumMismatch):
+        store.put("srv/c", b"x", _sha(b"x"))
+    stub.assert_no_pending_responses()

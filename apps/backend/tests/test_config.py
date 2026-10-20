@@ -49,3 +49,29 @@ def test_invalid_idempotency_setting_names_variable(
     with pytest.raises(ConfigError) as info:
         Settings.from_env(env)
     assert info.value.variables == (variable,)
+
+
+def test_object_store_credentials_and_region_default_to_unset_and_us_east_1(
+    settings: Settings,
+) -> None:
+    assert settings.object_store_access_key is None
+    assert settings.object_store_secret_key is None
+    assert settings.object_store_region == "us-east-1"
+
+
+def test_object_store_region_read_from_env(env: dict[str, str]) -> None:
+    env["NANOBIM_OBJECT_STORE_REGION"] = "ap-southeast-1"
+    assert Settings.from_env(env).object_store_region == "ap-southeast-1"
+
+
+@pytest.mark.parametrize(
+    "variable", ["NANOBIM_OBJECT_STORE_ACCESS_KEY", "NANOBIM_OBJECT_STORE_SECRET_KEY"]
+)
+def test_object_store_credentials_must_be_set_together(env: dict[str, str], variable: str) -> None:
+    env[variable] = "only-one"
+    with pytest.raises(ConfigError) as info:
+        Settings.from_env(env)
+    assert info.value.variables == (
+        "NANOBIM_OBJECT_STORE_ACCESS_KEY",
+        "NANOBIM_OBJECT_STORE_SECRET_KEY",
+    )
