@@ -48,7 +48,7 @@ def package_violations(package: str, forbidden: tuple[str, ...]) -> list[str]:
         module_package = ".".join(path.parent.relative_to(SRC.parent).parts)
         found.extend(
             f"{path.relative_to(SRC).as_posix()}: {m}"
-            for m in violations(path.read_text(), forbidden, module_package)
+            for m in violations(path.read_text(encoding="utf-8"), forbidden, module_package)
         )
     return found
 
@@ -90,7 +90,7 @@ def test_checker_flags_relative_layer_imports(
     root = tmp_path / "nanobim_backend"
     path = root / relative_path
     path.parent.mkdir(parents=True)
-    path.write_text(source)
+    path.write_text(source, encoding="utf-8")
     monkeypatch.setattr(__name__ + ".SRC", root)
     assert f"{relative_path}: {forbidden_module}" in package_violations("domain", DOMAIN_FORBIDDEN)
 

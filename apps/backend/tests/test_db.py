@@ -93,20 +93,22 @@ def test_create_app_does_not_connect_to_database() -> None:
 def test_server_is_stopped_after_session(pytester: pytest.Pytester, fail_test: bool) -> None:
     if shutil.which("initdb") is None:
         pytest.skip("initdb not on PATH; backend DB tests skipped")
-    pytester.makeconftest(Path(__file__).with_name("conftest.py").read_text())
+    pytester.makeconftest(Path(__file__).with_name("conftest.py").read_text(encoding="utf-8"))
     pytester.makepyfile(
         f"""
         from pathlib import Path
 
         def test_it(pg_url: str) -> None:
-            Path("url.txt").write_text(pg_url)
+            Path("url.txt").write_text(pg_url, encoding="utf-8")
             assert not {fail_test}
         """
     )
     pytester.syspathinsert(Path(__file__).resolve().parent.parent / "src")
     result = pytester.runpytest_subprocess()
     result.assert_outcomes(passed=int(not fail_test), failed=int(fail_test))
-    port = int(pytester.path.joinpath("url.txt").read_text().split(":")[-1].split("/")[0])
+    port = int(
+        pytester.path.joinpath("url.txt").read_text(encoding="utf-8").split(":")[-1].split("/")[0]
+    )
     probe = subprocess.run(
         [shutil.which("pg_isready") or "pg_isready", "-h", "127.0.0.1", "-p", str(port)],
         capture_output=True,
