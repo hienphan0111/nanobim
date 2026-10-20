@@ -3,6 +3,7 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
+from unittest.mock import Mock, patch
 
 import pytest
 from fastapi import Depends
@@ -226,7 +227,7 @@ def seed(engine: Engine, expired: int, unexpired: int) -> None:
                     (tenant_id, actor_id, operation_id, idem_key, request_hash, expires_at)
                 SELECT 't1', 'a', 'op', gen_random_uuid(), '\\x00'::bytea,
                        now() + CASE WHEN n <= :expired THEN interval '-1 second'
-                                    ELSE interval '1 second' END
+                                    ELSE interval '1 day' END
                 FROM generate_series(1, :total) AS n
                 """
             ),
@@ -262,8 +263,28 @@ def test_purge_runs_in_bounded_batches(db_engine: Engine) -> None:
 
 def test_purge_keeps_unexpired_by_database_clock(db_engine: Engine) -> None:
     seed(db_engine, expired=0, unexpired=1)
-    # The repository takes no clock, so a worker clock set ahead cannot matter.
-    assert purge_expired(SqlUnitOfWork(db_engine), 500) == 0
+    with SqlUnitOfWork(db_engine) as uow:
+        # PostgreSQL now() is fixed for this transaction, avoiding a wall-clock race.
+        database_now: datetime = uow.session.execute(text("SELECT now()")).scalar_one()
+        uow.session.execute(
+            text("UPDATE idempotency_records SET expires_at = now() + interval '1 second'")
+        )
+        clock = Mock(wraps=datetime)
+        clock.now.return_value = database_now + timedelta(days=30)
+        with patch("nanobim_backend.infra.idempotency_repo.datetime", clock):
+            assert uow.idempotency.purge(500) == 0
+    assert remaining(db_engine) == 1
+
+
+def test_purge_use_case_ignores_process_clock(db_engine: Engine) -> None:
+    seed(db_engine, expired=1, unexpired=1)
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = datetime.now(UTC) + timedelta(days=30)
+    with (
+        patch("nanobim_backend.app.idempotency.datetime", clock),
+        patch("nanobim_backend.infra.idempotency_repo.datetime", clock),
+    ):
+        assert purge_expired(SqlUnitOfWork(db_engine), 500) == 1
     assert remaining(db_engine) == 1
 
 
@@ -272,8 +293,11 @@ def test_concurrent_purges_do_not_block_or_double_delete(db_engine: Engine) -> N
     with SqlUnitOfWork(db_engine) as holder:
         first = holder.idempotency.purge(40)  # uncommitted: its rows stay locked
         assert first == 40
-        second = purge_expired(SqlUnitOfWork(db_engine), 500)  # must skip, not wait
-        assert second == 60
+        with SqlUnitOfWork(db_engine) as other:
+            # A missing SKIP LOCKED must fail promptly rather than hang the test suite.
+            other.session.execute(text("SET LOCAL lock_timeout = '1s'"))
+            second = other.idempotency.purge(500)
+            assert second == 60
     assert first + second == 100
     assert remaining(db_engine) == 3
 
