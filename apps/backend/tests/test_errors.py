@@ -120,10 +120,54 @@ def test_unknown_route_uses_envelope(settings: Settings) -> None:
     assert_envelope(TestClient(build(settings)).get("/missing"), 404)
 
 
-def test_client_correlation_id_ignored(settings: Settings) -> None:
+def test_valid_client_correlation_id_is_kept(settings: Settings) -> None:
     client_id = str(uuid.uuid4())
-    resp = TestClient(build(settings)).get("/conflict", headers={CORRELATION_HEADER: client_id})
-    assert assert_envelope(resp, 409)["correlationId"] != client_id
+    client = TestClient(build(settings))
+    for path, status in (("/missing", 404), ("/boom", 500)):
+        resp = client.get(path, headers={CORRELATION_HEADER: client_id})
+        assert assert_envelope(resp, status)["correlationId"] == client_id
+        assert resp.headers[CORRELATION_HEADER] == client_id
+
+
+def test_500_log_uses_kept_client_id(settings: Settings, caplog: pytest.LogCaptureFixture) -> None:
+    client_id = str(uuid.uuid4())
+    with caplog.at_level(logging.ERROR):
+        resp = TestClient(build(settings)).get("/boom", headers={CORRELATION_HEADER: client_id})
+    assert f"correlationId={resp.headers[CORRELATION_HEADER]} " in caplog.text
+    assert client_id in caplog.text
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "abc",
+        str(uuid.uuid4()).upper(),
+        "{" + str(uuid.uuid4()) + "}",
+        "urn:uuid:" + str(uuid.uuid4()),
+        uuid.uuid4().hex,
+        "",
+        "a" * 10_240,
+    ],
+)
+def test_invalid_client_correlation_id_is_replaced(settings: Settings, bad: str) -> None:
+    resp = TestClient(build(settings)).get("/conflict", headers={CORRELATION_HEADER: bad})
+    new = assert_envelope(resp, 409)["correlationId"]
+    assert new != bad
+    assert str(uuid.UUID(new)) == new
+
+
+def test_duplicated_client_correlation_id_is_replaced(settings: Settings) -> None:
+    ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+    resp = TestClient(build(settings)).get(
+        "/conflict", headers=[(CORRELATION_HEADER, i) for i in ids]
+    )
+    assert assert_envelope(resp, 409)["correlationId"] not in ids
+
+
+def test_requests_without_header_get_distinct_ids(settings: Settings) -> None:
+    client = TestClient(build(settings))
+    ids = {assert_envelope(client.get("/conflict"), 409)["correlationId"] for _ in range(2)}
+    assert len(ids) == 2
 
 
 def test_concurrent_requests_get_distinct_ids(settings: Settings) -> None:
