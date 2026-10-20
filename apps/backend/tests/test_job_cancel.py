@@ -9,7 +9,7 @@ from sqlalchemy import Engine, text
 
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.jobs import accept_job, request_job_cancel
-from nanobim_backend.app.leases import claim_next
+from nanobim_backend.app.leases import claim_next, finish
 from nanobim_backend.domain.jobs import (
     AlreadyTerminal,
     CancelAlreadyRequested,
@@ -22,10 +22,12 @@ from nanobim_backend.domain.jobs import (
 )
 from nanobim_backend.domain.leases import CancelAtCheckpoint, Lease, LeaseLost
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.jobs_repo import SqlOutboxRepository
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from nanobim_backend.worker.runner import JobContext, JobRunner
 
 SPEC = JobSpec("ifc.import", RetryClass.IDEMPOTENT_READ, 3)
+SIDE_EFFECT_SPEC = JobSpec("ifc.import", RetryClass.NEVER, 1, commits_side_effect=True)
 TENANT, PROJECT = uuid.uuid4(), uuid.uuid4()
 
 
@@ -40,8 +42,8 @@ def _no_queued_jobs(db_engine: Engine) -> None:
         conn.execute(text("UPDATE jobs SET state = 'CANCELLED' WHERE state = 'QUEUED'"))
 
 
-def make_job(engine: Engine) -> uuid.UUID:
-    return accept_job(SqlUnitOfWork(engine), TENANT, PROJECT, uuid.uuid4(), SPEC, uuid.uuid4())
+def make_job(engine: Engine, spec: JobSpec = SPEC) -> uuid.UUID:
+    return accept_job(SqlUnitOfWork(engine), TENANT, PROJECT, uuid.uuid4(), spec, uuid.uuid4())
 
 
 def cancel(engine: Engine, job_id: uuid.UUID, reason: str = "stop") -> dict[str, Any]:
@@ -252,16 +254,45 @@ def test_finished_commit_wins_over_later_cancel(db_engine: Engine, settings: Set
     assert outbox_topics(db_engine, job_id).count("job.partial") == 1
 
 
+def test_side_effect_commit_then_cancel_ends_succeeded_with_effect_kept(
+    db_engine: Engine, settings: Settings
+) -> None:
+    job_id = make_job(db_engine, SIDE_EFFECT_SPEC)
+
+    def handler(ctx: JobContext) -> None:
+        with ctx.committing(), SqlUnitOfWork(db_engine) as uow:
+            uow.outbox.insert_outbox(
+                uuid.uuid4(), TENANT, PROJECT, "test.effect", {"jobId": str(job_id)}
+            )
+        cancel(db_engine, job_id, "after commit")
+        ctx.checkpoint()
+
+    runner = JobRunner(lambda: SqlUnitOfWork(db_engine), settings, Allow())
+    assert runner.run_once({"ifc.import": handler})
+    final = row(db_engine, job_id)
+    assert final["state"] == "SUCCEEDED"
+    assert final["cancel_reason"] == "after commit"
+    topics = outbox_topics(db_engine, job_id)
+    assert "test.effect" in topics
+    assert topics.count("job.succeeded") == 1 and "job.cancelled" not in topics
+
+
 def test_nested_committing_keeps_outer_protection(db_engine: Engine) -> None:
     job_id = make_job(db_engine)
-    ctx = context(db_engine, claim(db_engine))
+    lease = claim(db_engine)
+    ctx = context(db_engine, lease)
     cancel(db_engine, job_id)
-    with ctx.committing():
+    outer = SqlUnitOfWork(db_engine)
+    with ctx.committing(), outer:
+        outer.leases.fenced_update(lease, progress=0.5)
         with ctx.committing():
             ctx.checkpoint()
-        ctx.checkpoint()  # outer block still active
+        ctx.checkpoint()  # outer block still active: must not cancel and roll it back
         assert ctx.commit_outcome is None
     assert ctx.commit_outcome is JobState.SUCCEEDED
+    final = row(db_engine, job_id)
+    assert final["progress"] == 0.5
+    assert final["state"] == "CANCEL_REQUESTED"
 
 
 def test_checkpoint_cancel_writes_one_cancelled_outbox_row(
@@ -279,14 +310,19 @@ def test_checkpoint_cancel_writes_one_cancelled_outbox_row(
     assert outbox_topics(db_engine, job_id).count("job.cancelled") == 1
 
 
-def test_cancel_transition_and_outbox_are_atomic(db_engine: Engine) -> None:
+def test_cancel_transition_and_outbox_are_atomic(
+    db_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     job_id = make_job(db_engine)
     lease = claim(db_engine)
     cancel(db_engine, job_id)
-    uow = SqlUnitOfWork(db_engine)
-    with pytest.raises(RuntimeError), uow:
-        uow.leases.fenced_update(lease, state="CANCELLED")
+
+    def fail_outbox(*args: object) -> None:
         raise RuntimeError("forced")
+
+    monkeypatch.setattr(SqlOutboxRepository, "insert_outbox", fail_outbox)
+    with pytest.raises(RuntimeError):
+        finish(SqlUnitOfWork(db_engine), lease, JobState.CANCELLED, "job.cancelled")
     assert row(db_engine, job_id)["state"] == "CANCEL_REQUESTED"
     assert "job.cancelled" not in outbox_topics(db_engine, job_id)
 

@@ -178,6 +178,13 @@ class JobRunner:
         except Exception as exc:
             if context.commit_outcome is not None:
                 # The commit happened; its outcome stands, whatever came after.
+                log.warning(
+                    "handler raised after its commit for job %s attempt %d token %d: %s",
+                    lease.job_id,
+                    lease.attempt,
+                    lease.fencing_token,
+                    type(exc).__name__,
+                )
                 self._finish(context, lease, context.commit_outcome)
             else:
                 self._fail(context, lease, type(exc).__name__)
