@@ -72,6 +72,9 @@ def decode_cursor(secret: str | bytes, token: str, binding: CursorBinding) -> tu
         )
     except (binascii.Error, ValueError):
         raise CursorInvalid("cursor is not base64url") from None
+    # Reject padding, the standard alphabet, and aliases with nonzero unused pad bits.
+    if base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii") != token:
+        raise CursorInvalid("cursor is not canonical base64url")
     if len(raw) <= _TAG_BYTES:
         raise CursorInvalid("cursor is truncated")
     payload, tag = raw[:-_TAG_BYTES], raw[-_TAG_BYTES:]

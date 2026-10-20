@@ -49,7 +49,8 @@ def test_valid_cursor(client: TestClient) -> None:
     assert client.get("/items", params={"cursor": token}).json()["position"] == ["a", "b"]
 
 
-def test_bad_cursor(client: TestClient) -> None:
-    r = client.get("/items", params={"cursor": "garbage"})
+@pytest.mark.parametrize("cursor", ["garbage", "", "x" * 10_240])
+def test_bad_cursor(client: TestClient, cursor: str) -> None:
+    r = client.get("/items", params={"cursor": cursor})
     assert r.status_code == 422
     assert r.json()["code"] == "CURSOR_INVALID"

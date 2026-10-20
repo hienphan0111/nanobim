@@ -56,6 +56,32 @@ def test_flipped_character_rejected() -> None:
             decode_cursor(SECRET, flipped, BINDING)
 
 
+@pytest.mark.parametrize("position", [("a",), ("ab",), ("abc",)])
+def test_every_last_character_change_rejected(position: tuple[str, ...]) -> None:
+    token = encode_cursor(SECRET, BINDING, position)
+    # Changing unused base64 pad bits must not create another accepted spelling.
+    for character in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_":
+        if character != token[-1]:
+            with pytest.raises(CursorInvalid):
+                decode_cursor(SECRET, token[:-1] + character, BINDING)
+
+
+def test_padded_token_rejected() -> None:
+    token = encode_cursor(SECRET, BINDING, ("a", "b"))
+    padded = token + "=" * (-len(token) % 4)
+    assert padded != token
+    with pytest.raises(CursorInvalid):
+        decode_cursor(SECRET, padded, BINDING)
+
+
+def test_standard_base64_alphabet_rejected() -> None:
+    token = _token()
+    standard = token.replace("-", "+").replace("_", "/")
+    assert standard != token
+    with pytest.raises(CursorInvalid):
+        decode_cursor(SECRET, standard, BINDING)
+
+
 @pytest.mark.parametrize("bad", ["", "!!!not base64!!!", "x" * 10_240, "é" * 10, "AAAA"])
 def test_garbage_rejected(bad: str) -> None:
     with pytest.raises(CursorInvalid):

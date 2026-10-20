@@ -32,7 +32,7 @@ def page_params(
         raise _bad_limit("minimum")
     if value > MAX_LIMIT:
         raise _bad_limit("maximum")
-    return PageParams(value, cursor or None)
+    return PageParams(value, cursor)
 
 
 def _bad_limit(code: str) -> AppError:
