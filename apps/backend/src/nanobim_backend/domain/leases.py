@@ -17,6 +17,14 @@ class LeaseLost(Exception):
         super().__init__(f"lease lost for job {job_id}")
 
 
+class CancelAtCheckpoint(Exception):
+    """Raised by a worker checkpoint when a cancel was requested for the running job."""
+
+    def __init__(self, job_id: uuid.UUID) -> None:
+        self.job_id = job_id
+        super().__init__(f"cancel requested for job {job_id}")
+
+
 @dataclass(frozen=True)
 class ClaimedJob:
     """A job just leased to a worker, before its authorization re-check."""
@@ -51,6 +59,8 @@ class Lease:
     kind: str
     lease_seconds: float
     correlation_id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
 
     def to_contract(self) -> dict[str, object]:
         """Exactly the ``worker-lease.json`` properties."""

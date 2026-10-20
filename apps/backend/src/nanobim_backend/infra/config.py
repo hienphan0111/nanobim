@@ -28,6 +28,9 @@ class Settings:
     oidc_issuer: str
     oidc_audience: str
     contracts_dir: str | None = None
+    object_store_access_key: str | None = field(default=None, repr=False)
+    object_store_secret_key: str | None = field(default=None, repr=False)
+    object_store_region: str = "us-east-1"
     idempotency_retention_days: int = 7
     lock_timeout_seconds: float = 10.0
     job_lease_seconds: float = 60.0
@@ -36,6 +39,7 @@ class Settings:
     job_sweep_limit: int = 100
     job_retry_base_seconds: float = 5.0
     job_retry_cap_seconds: float = 300.0
+    job_staging_retention_hours: float = 24.0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -54,6 +58,13 @@ class Settings:
         if missing:
             raise ConfigError(tuple(missing))
         contracts_dir = env.get(ENV_PREFIX + "CONTRACTS_DIR", "").strip()
+        access_key = env.get(ENV_PREFIX + "OBJECT_STORE_ACCESS_KEY", "").strip()
+        secret_key = env.get(ENV_PREFIX + "OBJECT_STORE_SECRET_KEY", "").strip()
+        if bool(access_key) != bool(secret_key):
+            raise ConfigError(
+                (ENV_PREFIX + "OBJECT_STORE_ACCESS_KEY", ENV_PREFIX + "OBJECT_STORE_SECRET_KEY")
+            )
+        region = env.get(ENV_PREFIX + "OBJECT_STORE_REGION", "").strip()
         lease = _positive(env, "job_lease_seconds", float, cls.job_lease_seconds)
         beat = _positive(env, "job_heartbeat_seconds", float, cls.job_heartbeat_seconds)
         if not beat < lease / 2:
@@ -69,6 +80,9 @@ class Settings:
         return cls(
             **values,
             contracts_dir=contracts_dir or None,
+            object_store_access_key=access_key or None,
+            object_store_secret_key=secret_key or None,
+            object_store_region=region or cls.object_store_region,
             idempotency_retention_days=int(
                 _positive(env, "idempotency_retention_days", int, cls.idempotency_retention_days)
             ),
@@ -83,6 +97,9 @@ class Settings:
             job_sweep_limit=int(_positive(env, "job_sweep_limit", int, cls.job_sweep_limit)),
             job_retry_base_seconds=retry_base,
             job_retry_cap_seconds=retry_cap,
+            job_staging_retention_hours=_positive(
+                env, "job_staging_retention_hours", float, cls.job_staging_retention_hours
+            ),
         )
 
 

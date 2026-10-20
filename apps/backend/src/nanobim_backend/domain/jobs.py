@@ -57,6 +57,8 @@ class JobSpec:
     kind: str
     retry_class: RetryClass
     max_attempts: int
+    # A handler that commits a side effect finishes the commit once it starts (cancel loses).
+    commits_side_effect: bool = False
 
     def __post_init__(self) -> None:
         if not is_registered_kind(self.kind):
@@ -65,3 +67,37 @@ class JobSpec:
             raise ValueError(f"max_attempts must be {MIN_ATTEMPTS}..{MAX_ATTEMPTS}")
         if self.retry_class is not RetryClass.IDEMPOTENT_READ and self.max_attempts != 1:
             raise ValueError("max_attempts must be 1 unless retry_class is IDEMPOTENT_READ")
+
+
+@dataclass(frozen=True)
+class CancelledNow:
+    """Nothing had started: the job is cancelled directly (the fencing token is bumped)."""
+
+
+@dataclass(frozen=True)
+class CancelRequested:
+    """Work is running: the worker honours the request at its next checkpoint."""
+
+
+@dataclass(frozen=True)
+class CancelAlreadyRequested:
+    """A cancel is already pending; repeating it changes nothing."""
+
+
+@dataclass(frozen=True)
+class AlreadyTerminal:
+    state: JobState
+
+
+CancelOutcome = CancelledNow | CancelRequested | CancelAlreadyRequested | AlreadyTerminal
+
+
+def request_cancel(state: JobState) -> CancelOutcome:
+    """Decide what a cancel request does to a job in ``state``."""
+    if state is JobState.QUEUED:
+        return CancelledNow()
+    if state is JobState.RUNNING:
+        return CancelRequested()
+    if state is JobState.CANCEL_REQUESTED:
+        return CancelAlreadyRequested()
+    return AlreadyTerminal(state)

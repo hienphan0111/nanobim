@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nanobim_backend.domain.jobs import JobSpec
+from nanobim_backend.domain.jobs import JobSpec, JobState
 
 _INSERT_JOB = text(
     """
@@ -28,6 +28,18 @@ _INSERT_OUTBOX = text(
 # Scoped by tenant and project so a job id alone never reads across tenants (SEC-1).
 _GET_JOB = text(
     "SELECT * FROM jobs WHERE id = :id AND tenant_id = :tenant AND project_id = :project"
+)
+_LOCK_JOB = text(_GET_JOB.text + " FOR UPDATE")
+# Only a QUEUED -> CANCELLED move bumps the token: it fences out any claim that raced the cancel.
+_APPLY_CANCEL = text(
+    """
+    UPDATE jobs SET state = :state, cancel_reason = :reason,
+           cancel_requested_at = clock_timestamp(),
+           fencing_token = fencing_token + :bump,
+           updated_at = clock_timestamp()
+    WHERE id = :id
+    RETURNING *
+    """
 )
 
 
@@ -71,6 +83,41 @@ class SqlJobRepository:
             .first()
         )
         return dict(row) if row else None
+
+    def lock_job(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, object] | None:
+        row = (
+            self._session.execute(
+                _LOCK_JOB, {"id": job_id, "tenant": tenant_id, "project": project_id}
+            )
+            .mappings()
+            .first()
+        )
+        return dict(row) if row else None
+
+    def apply_cancel(
+        self,
+        job_id: uuid.UUID,
+        state: JobState,
+        reason: str,
+        *,
+        bump_fencing_token: bool,
+    ) -> Mapping[str, object]:
+        row = (
+            self._session.execute(
+                _APPLY_CANCEL,
+                {
+                    "id": job_id,
+                    "state": state.value,
+                    "reason": reason,
+                    "bump": int(bump_fencing_token),
+                },
+            )
+            .mappings()
+            .one()
+        )
+        return dict(row)
 
 
 class SqlOutboxRepository:

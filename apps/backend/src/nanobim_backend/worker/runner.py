@@ -9,12 +9,14 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 
 from nanobim_backend.app import lease_sweeper, leases
 from nanobim_backend.app.messages import INTERNAL_ERROR, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, UnitOfWork
-from nanobim_backend.domain.leases import Lease, LeaseLost
+from nanobim_backend.domain.jobs import JobState
+from nanobim_backend.domain.leases import CancelAtCheckpoint, Lease, LeaseLost
 from nanobim_backend.infra.config import Settings
 
 log = logging.getLogger(__name__)
@@ -33,6 +35,8 @@ class JobContext:
         self._interval = heartbeat_seconds
         # Monotonic time only paces how often we call the DB; validity is decided by the DB clock.
         self._last_beat = time.monotonic()
+        self._commit_depth = 0
+        self._commit_outcome: JobState | None = None
 
     @property
     def lease(self) -> Lease:
@@ -45,10 +49,49 @@ class JobContext:
             self._last_beat = time.monotonic()
         return self._lease
 
+    @property
+    def commit_outcome(self) -> JobState | None:
+        """The outcome of a completed commit step; the runner publishes it as the final state."""
+        return self._commit_outcome
+
+    def checkpoint(self) -> None:
+        """Raise ``CancelAtCheckpoint`` if a cancel was requested; ``LeaseLost`` if not the holder.
+
+        Handlers choose where checkpoints go; nothing interrupts them in between. Inside
+        ``committing()`` and after a commit completed a checkpoint does nothing: a commit is
+        never cut short and a finished commit wins over a later cancel.
+        """
+        if self._commit_depth > 0 or self._commit_outcome is not None:
+            return
+        state = leases.read_state(self._uow_factory(), self._lease)
+        if state is JobState.CANCEL_REQUESTED:
+            raise CancelAtCheckpoint(self._lease.job_id)
+
+    @contextmanager
+    def committing(self, outcome: JobState = JobState.SUCCEEDED) -> Iterator[None]:
+        """Mark a commit step. Blocks nest: only the outermost clean exit records ``outcome``
+        (``SUCCEEDED`` or ``PARTIAL``), which the runner then publishes with a fenced update."""
+        if outcome not in _COMMIT_OUTCOMES:
+            raise ValueError("a commit outcome must be SUCCEEDED or PARTIAL")
+        self._commit_depth += 1
+        try:
+            yield
+        finally:
+            self._commit_depth -= 1
+        if self._commit_depth == 0:
+            self._commit_outcome = outcome
+
     def fenced_update(self, **changes: object) -> None:
         """Write progress/state under the current fencing token; raises ``LeaseLost``."""
         leases.fenced_update(self._uow_factory(), self._lease, **changes)
 
+
+_COMMIT_OUTCOMES = frozenset({JobState.SUCCEEDED, JobState.PARTIAL})
+_OUTCOME_TOPICS = {
+    JobState.SUCCEEDED: "job.succeeded",
+    JobState.PARTIAL: "job.partial",
+    JobState.CANCELLED: "job.cancelled",
+}
 
 Handler = Callable[[JobContext], None]
 
@@ -123,6 +166,8 @@ class JobRunner:
         context = JobContext(self._uow_factory, lease, self._settings.job_heartbeat_seconds)
         try:
             handler(context)
+        except CancelAtCheckpoint:
+            self._finish(context, lease, JobState.CANCELLED)
         except LeaseLost:
             log.warning(
                 "lease lost for job %s attempt %d token %d; abandoning it",
@@ -131,8 +176,29 @@ class JobRunner:
                 lease.fencing_token,
             )
         except Exception as exc:
-            self._fail(context, lease, type(exc).__name__)
+            if context.commit_outcome is not None:
+                # The commit happened; its outcome stands, whatever came after.
+                log.warning(
+                    "handler raised after its commit for job %s attempt %d token %d: %s",
+                    lease.job_id,
+                    lease.attempt,
+                    lease.fencing_token,
+                    type(exc).__name__,
+                )
+                self._finish(context, lease, context.commit_outcome)
+            else:
+                self._fail(context, lease, type(exc).__name__)
+        else:
+            if context.commit_outcome is not None:
+                self._finish(context, lease, context.commit_outcome)
         return True
+
+    def _finish(self, context: JobContext, lease: Lease, state: JobState) -> None:
+        log.info("job %s ends %s, token %d", lease.job_id, state.value, lease.fencing_token)
+        try:
+            leases.finish(self._uow_factory(), context.lease, state, _OUTCOME_TOPICS[state])
+        except LeaseLost:
+            log.warning("lease lost for job %s while recording %s", lease.job_id, state.value)
 
     def _fail(self, context: JobContext, lease: Lease, exc_class: str) -> None:
         log.error(
