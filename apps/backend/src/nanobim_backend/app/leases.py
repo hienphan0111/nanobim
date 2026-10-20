@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 from nanobim_backend.app.messages import JOB_AUTHORIZATION_REVOKED, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, UnitOfWork
@@ -60,6 +59,6 @@ def heartbeat(uow: UnitOfWork, lease: Lease) -> Lease:
         return uow.leases.heartbeat(lease)
 
 
-def fenced_update(uow: UnitOfWork, lease: Lease, **changes: Any) -> None:
+def fenced_update(uow: UnitOfWork, lease: Lease, **changes: object) -> None:
     with uow:
         uow.leases.fenced_update(lease, **changes)

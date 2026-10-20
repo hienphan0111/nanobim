@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import TracebackType
-from typing import Any, Protocol, Self
+from typing import Protocol, Self
 
 from nanobim_backend.domain.jobs import JobSpec
 from nanobim_backend.domain.leases import ClaimedJob, Lease
@@ -83,13 +83,15 @@ class LeaseRepository(Protocol):
         """Stamp ``authorization_checked_at`` and restart the lease from the statement clock."""
         ...
 
-    def fail_authorization_revoked(self, claimed: ClaimedJob, error: Mapping[str, Any]) -> None: ...
+    def fail_authorization_revoked(
+        self, claimed: ClaimedJob, error: Mapping[str, object]
+    ) -> None: ...
 
     def heartbeat(self, lease: Lease) -> Lease:
         """Extend the lease; raises ``LeaseLost`` unless the caller holds the current token."""
         ...
 
-    def fenced_update(self, lease: Lease, **changes: Any) -> None:
+    def fenced_update(self, lease: Lease, **changes: object) -> None:
         """Write ``changes`` under the fencing token; raises ``LeaseLost`` on zero rows."""
         ...
 

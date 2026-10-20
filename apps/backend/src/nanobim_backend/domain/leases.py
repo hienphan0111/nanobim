@@ -5,7 +5,6 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
 from nanobim_backend.domain.jobs import RetryClass
 
@@ -53,7 +52,7 @@ class Lease:
     lease_seconds: float
     correlation_id: uuid.UUID
 
-    def to_contract(self) -> dict[str, Any]:
+    def to_contract(self) -> dict[str, object]:
         """Exactly the ``worker-lease.json`` properties."""
         return {
             "jobId": str(self.job_id),

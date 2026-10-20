@@ -10,7 +10,6 @@ import logging
 import time
 import uuid
 from collections.abc import Callable, Mapping
-from typing import Any
 
 from nanobim_backend.app import leases
 from nanobim_backend.app.messages import INTERNAL_ERROR, message_for
@@ -46,7 +45,7 @@ class JobContext:
             self._last_beat = time.monotonic()
         return self._lease
 
-    def fenced_update(self, **changes: Any) -> None:
+    def fenced_update(self, **changes: object) -> None:
         """Write progress/state under the current fencing token; raises ``LeaseLost``."""
         leases.fenced_update(self._uow_factory(), self._lease, **changes)
 

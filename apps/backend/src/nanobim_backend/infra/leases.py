@@ -26,6 +26,7 @@ _HOLDER = (
     "id = :job AND fencing_token = :token AND lease_owner = :owner"
     " AND state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until > clock_timestamp()"
 )
+_LOCK_HOLDER = text(f"SELECT id FROM jobs WHERE {_HOLDER} FOR UPDATE")
 _LEASE_COLUMNS = (
     "id, tenant_id, project_id, requested_by, kind, correlation_id, lease_owner, lease_until,"
     " heartbeat_at, attempt, fencing_token, max_attempts, retry_class, authorization_checked_at"
@@ -153,41 +154,45 @@ class SqlLeaseRepository:
             correlation_id=claimed.correlation_id,
         )
 
-    def fail_authorization_revoked(self, claimed: ClaimedJob, error: Mapping[str, Any]) -> None:
+    def fail_authorization_revoked(self, claimed: ClaimedJob, error: Mapping[str, object]) -> None:
         self._session.execute(
             _FAIL_REVOKED,
             {"job": claimed.job_id, "token": claimed.fencing_token, "error": error},
         )
 
     def heartbeat(self, lease: Lease) -> Lease:
-        row = (
-            self._session.execute(
-                _HEARTBEAT,
-                {
-                    "job": lease.job_id,
-                    "token": lease.fencing_token,
-                    "owner": lease.lease_owner,
-                    "secs": lease.lease_seconds,
-                },
-            )
-            .mappings()
-            .first()
-        )
+        params = {
+            "job": lease.job_id,
+            "token": lease.fencing_token,
+            "owner": lease.lease_owner,
+            "secs": lease.lease_seconds,
+        }
+        self._lock_holder(lease, params)
+        row = self._session.execute(_HEARTBEAT, params).mappings().first()
         if row is None:
             raise LeaseLost(lease.job_id)
         return _lease(dict(row), lease.lease_seconds)
 
-    def fenced_update(self, lease: Lease, **changes: Any) -> None:
+    def _lock_holder(self, lease: Lease, params: Mapping[str, object]) -> None:
+        # UPDATE can evaluate its WHERE before waiting for an unchanged locked row.
+        # Acquire the lock first, then let the UPDATE recheck expiry with a fresh clock.
+        if self._session.execute(_LOCK_HOLDER, params).first() is None:
+            raise LeaseLost(lease.job_id)
+
+    def fenced_update(self, lease: Lease, **changes: object) -> None:
         if not changes or set(changes) - FENCED_COLUMNS:
             raise ValueError(f"changes must be a non-empty subset of {sorted(FENCED_COLUMNS)}")
-        params: dict[str, Any] = {
+        params: dict[str, object] = {
             "job": lease.job_id,
             "token": lease.fencing_token,
             "owner": lease.lease_owner,
         }
+        self._lock_holder(lease, params)
         assignments = ["updated_at = clock_timestamp()"]
         for column, value in changes.items():
             if column == "state":
+                if not isinstance(value, str):
+                    raise ValueError("state must be a JobState value")
                 value = JobState(value).value
             if column == "error":
                 assignments.append("error = CAST(:v_error AS jsonb)")

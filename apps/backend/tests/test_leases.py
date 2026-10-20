@@ -144,6 +144,58 @@ def test_heartbeat_after_db_expiry_is_lost(db_engine: Engine) -> None:
     assert row(db_engine, job_id) == before
 
 
+@pytest.mark.parametrize("action", ["heartbeat", "fenced_update"])
+def test_lease_expiring_during_row_lock_wait_is_lost(db_engine: Engine, action: str) -> None:
+    job_id = make_job(db_engine)
+    lease = claim_next(SqlUnitOfWork(db_engine), uuid.uuid4(), 1.0, FakeCheck())
+    assert lease is not None
+    before = row(db_engine, job_id)
+    errors: list[BaseException] = []
+
+    def writer() -> None:
+        try:
+            if action == "heartbeat":
+                heartbeat(SqlUnitOfWork(db_engine), lease)
+            else:
+                fenced_update(SqlUnitOfWork(db_engine), lease, state="SUCCEEDED")
+        except BaseException as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=writer)
+    try:
+        with db_engine.begin() as blocker:
+            # Lock without updating: an UPDATE that already passed its WHERE
+            # predicate will not re-evaluate it when this lock is released.
+            blocker.execute(text("SELECT id FROM jobs WHERE id = :i FOR UPDATE"), {"i": job_id})
+            thread.start()
+            deadline = time.monotonic() + 5
+            while True:
+                waiting = blocker.execute(
+                    text(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                        "WHERE wait_event_type = 'Lock' AND query LIKE '%jobs%' "
+                        "AND pid <> pg_backend_pid())"
+                    )
+                ).scalar()
+                if waiting:
+                    break
+                assert time.monotonic() < deadline, "writer never reached the row lock"
+                # pg_stat_activity snapshots are cached within a transaction.
+                blocker.execute(text("SELECT pg_stat_clear_snapshot()"))
+                time.sleep(0.01)
+            while blocker.execute(
+                text("SELECT :expiry > clock_timestamp()"), {"expiry": lease.lease_until}
+            ).scalar():
+                assert time.monotonic() < deadline, "lease did not expire"
+                time.sleep(0.01)
+    finally:
+        if thread.ident is not None:
+            thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert len(errors) == 1 and isinstance(errors[0], LeaseLost)
+    assert row(db_engine, job_id) == before
+
+
 def test_heartbeat_ignores_worker_clock(db_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     job_id = make_job(db_engine)
     lease = claim(db_engine)
