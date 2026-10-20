@@ -68,10 +68,23 @@ async function clearStaleWorktree(branch: string): Promise<void> {
   if (tracked) return;
   try {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
-    log.warn(`removed stale worktree directory ${join(".sandcastle", "worktrees", name)}`);
   } catch (e) {
-    log.warn(`could not remove stale worktree directory ${dir}: ${describeError(e)}`);
+    // Node cannot unlink Linux symlinks created inside the container; PowerShell can.
+    const ps =
+      process.platform === "win32"
+        ? await sh("powershell", [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            `Remove-Item -LiteralPath '${dir.replaceAll("'", "''")}' -Recurse -Force`,
+          ])
+        : undefined;
+    if (ps?.code !== 0 || existsSync(dir)) {
+      log.warn(`could not remove stale worktree directory ${dir}: ${describeError(e)}`);
+      return;
+    }
   }
+  log.warn(`removed stale worktree directory ${join(".sandcastle", "worktrees", name)}`);
 }
 
 /** Leave a note on the issue. Body goes over stdin so long text is safe. */
