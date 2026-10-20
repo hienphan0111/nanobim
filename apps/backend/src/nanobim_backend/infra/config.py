@@ -36,6 +36,7 @@ class Settings:
     job_sweep_limit: int = 100
     job_retry_base_seconds: float = 5.0
     job_retry_cap_seconds: float = 300.0
+    job_staging_retention_hours: float = 24.0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -83,6 +84,9 @@ class Settings:
             job_sweep_limit=int(_positive(env, "job_sweep_limit", int, cls.job_sweep_limit)),
             job_retry_base_seconds=retry_base,
             job_retry_cap_seconds=retry_cap,
+            job_staging_retention_hours=_positive(
+                env, "job_staging_retention_hours", float, cls.job_staging_retention_hours
+            ),
         )
 
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import TracebackType
@@ -15,6 +15,60 @@ from nanobim_backend.domain.leases import ClaimedJob, ExpiredJob, Lease
 
 class LockTimeout(Exception):
     """A row lock was not granted within the bounded wait."""
+
+
+class ChecksumMismatch(Exception):
+    """The bytes handed to ``ObjectStore.put`` do not hash to the declared SHA-256."""
+
+
+class ObjectNotFound(Exception):
+    """No object exists under the requested key."""
+
+
+@dataclass(frozen=True)
+class ObjectInfo:
+    key: str
+    created_at: datetime
+    size: int
+
+
+class ObjectStore(Protocol):
+    """Immutable-bytes storage limited to operations of the standard S3 API (DEC2-16)."""
+
+    def put(self, key: str, data: bytes, sha256: str) -> None:
+        """Store ``data``; raises ``ChecksumMismatch`` unless ``sha256`` (hex) matches."""
+        ...
+
+    def get(self, key: str) -> bytes:
+        """Raises ``ObjectNotFound`` for an unknown key."""
+        ...
+
+    def delete(self, key: str) -> None:
+        """Remove the object; deleting an absent key is not an error (as in S3)."""
+        ...
+
+    def list(self, prefix: str) -> Iterable[ObjectInfo]: ...
+
+
+@dataclass(frozen=True)
+class LeasedJob:
+    """A locked job row as seen by ``publish_result``: owner, publication and lease status."""
+
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    requested_by: uuid.UUID
+    state: str
+    result_sha256: str | None
+    holds_lease: bool
+
+
+@dataclass(frozen=True)
+class JobResultState:
+    """A locked job row as seen by ``cleanup_orphans``."""
+
+    state: str
+    fencing_token: int
+    result_object_key: str | None
 
 
 @dataclass(frozen=True)
@@ -93,6 +147,33 @@ class LeaseRepository(Protocol):
 
     def fenced_update(self, lease: Lease, **changes: object) -> None:
         """Write ``changes`` under the fencing token; raises ``LeaseLost`` on zero rows."""
+        ...
+
+    def lock_job(self, lease: Lease) -> LeasedJob:
+        """Lock the job row ``FOR UPDATE`` and report it; raises ``LeaseLost`` if it is missing.
+
+        ``holds_lease`` is evaluated after the lock is held, with the statement clock.
+        """
+        ...
+
+    def publish_result(
+        self, lease: Lease, state: str, result_object_key: str, result_sha256: str
+    ) -> None:
+        """Fenced: terminal ``state``, progress 1 and the result columns; ``LeaseLost`` if stale."""
+        ...
+
+    def fail_leased(self, lease: Lease, error: Mapping[str, object]) -> None:
+        """Fenced: mark the leased job ``FAILED`` with ``error``; ``LeaseLost`` if stale."""
+        ...
+
+
+class ResultRepository(Protocol):
+    def lock_job(self, job_id: uuid.UUID) -> JobResultState | None:
+        """Lock the job row ``FOR UPDATE`` (None if absent), serializing with ``publish_result``."""
+        ...
+
+    def database_now(self) -> datetime:
+        """The database statement clock."""
         ...
 
 
@@ -176,6 +257,9 @@ class UnitOfWork(Protocol):
 
     @property
     def diagnostics(self) -> DiagnosticsRepository: ...
+
+    @property
+    def results(self) -> ResultRepository: ...
 
     def __enter__(self) -> Self: ...
 
