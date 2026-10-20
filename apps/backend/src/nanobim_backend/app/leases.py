@@ -15,6 +15,7 @@ __all__ = [
     "LeaseLost",
     "claim_next",
     "fenced_update",
+    "finish",
     "heartbeat",
     "read_state",
 ]
@@ -76,3 +77,16 @@ def read_state(uow: UnitOfWork, lease: Lease) -> JobState:
 def fenced_update(uow: UnitOfWork, lease: Lease, **changes: object) -> None:
     with uow:
         uow.leases.fenced_update(lease, **changes)
+
+
+def finish(uow: UnitOfWork, lease: Lease, state: JobState, topic: str) -> None:
+    """Fenced terminal transition plus its single outbox row, in one transaction (DATA-4)."""
+    with uow:
+        uow.leases.fenced_update(lease, state=state.value)
+        uow.outbox.insert_outbox(
+            uuid.uuid4(),
+            lease.tenant_id,
+            lease.project_id,
+            topic,
+            {"jobId": str(lease.job_id), "kind": lease.kind},
+        )

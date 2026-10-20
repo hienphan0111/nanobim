@@ -57,6 +57,8 @@ class JobSpec:
     kind: str
     retry_class: RetryClass
     max_attempts: int
+    # A handler that commits a side effect finishes the commit once it starts (cancel loses).
+    commits_side_effect: bool = False
 
     def __post_init__(self) -> None:
         if not is_registered_kind(self.kind):

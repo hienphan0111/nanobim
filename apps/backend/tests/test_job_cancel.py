@@ -229,11 +229,71 @@ def test_commit_step_finishes_and_succeeds_despite_cancel(
         with ctx.committing():
             cancel(db_engine, job_id)
             ctx.checkpoint()  # ignored: a commit is never cut short
-            ctx.fenced_update(state="SUCCEEDED", progress=1)
 
     runner = JobRunner(lambda: SqlUnitOfWork(db_engine), settings, Allow())
     assert runner.run_once({"ifc.import": handler})
     assert row(db_engine, job_id)["state"] == "SUCCEEDED"
+
+
+def test_finished_commit_wins_over_later_cancel(db_engine: Engine, settings: Settings) -> None:
+    job_id = make_job(db_engine)
+
+    def handler(ctx: JobContext) -> None:
+        with ctx.committing(JobState.PARTIAL):
+            pass
+        cancel(db_engine, job_id, "too late")
+        ctx.checkpoint()  # never cancels after a completed commit
+
+    runner = JobRunner(lambda: SqlUnitOfWork(db_engine), settings, Allow())
+    assert runner.run_once({"ifc.import": handler})
+    final = row(db_engine, job_id)
+    assert final["state"] == "PARTIAL"
+    assert final["cancel_reason"] == "too late"
+    assert outbox_topics(db_engine, job_id).count("job.partial") == 1
+
+
+def test_nested_committing_keeps_outer_protection(db_engine: Engine) -> None:
+    job_id = make_job(db_engine)
+    ctx = context(db_engine, claim(db_engine))
+    cancel(db_engine, job_id)
+    with ctx.committing():
+        with ctx.committing():
+            ctx.checkpoint()
+        ctx.checkpoint()  # outer block still active
+        assert ctx.commit_outcome is None
+    assert ctx.commit_outcome is JobState.SUCCEEDED
+
+
+def test_checkpoint_cancel_writes_one_cancelled_outbox_row(
+    db_engine: Engine, settings: Settings
+) -> None:
+    job_id = make_job(db_engine)
+
+    def handler(ctx: JobContext) -> None:
+        cancel(db_engine, job_id)
+        ctx.checkpoint()
+
+    runner = JobRunner(lambda: SqlUnitOfWork(db_engine), settings, Allow())
+    assert runner.run_once({"ifc.import": handler})
+    assert row(db_engine, job_id)["state"] == "CANCELLED"
+    assert outbox_topics(db_engine, job_id).count("job.cancelled") == 1
+
+
+def test_cancel_transition_and_outbox_are_atomic(db_engine: Engine) -> None:
+    job_id = make_job(db_engine)
+    lease = claim(db_engine)
+    cancel(db_engine, job_id)
+    uow = SqlUnitOfWork(db_engine)
+    with pytest.raises(RuntimeError), uow:
+        uow.leases.fenced_update(lease, state="CANCELLED")
+        raise RuntimeError("forced")
+    assert row(db_engine, job_id)["state"] == "CANCEL_REQUESTED"
+    assert "job.cancelled" not in outbox_topics(db_engine, job_id)
+
+
+def test_spec_flag_defaults_false() -> None:
+    assert SPEC.commits_side_effect is False
+    assert JobSpec("ifc.import", RetryClass.NEVER, 1, commits_side_effect=True).commits_side_effect
 
 
 def test_cancel_at_checkpoint_is_an_exception_with_job_id(db_engine: Engine) -> None:

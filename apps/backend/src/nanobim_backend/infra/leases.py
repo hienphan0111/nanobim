@@ -93,6 +93,8 @@ def _lease(row: Mapping[str, Any], lease_seconds: float) -> Lease:
         kind=row["kind"],
         lease_seconds=lease_seconds,
         correlation_id=row["correlation_id"],
+        tenant_id=row["tenant_id"],
+        project_id=row["project_id"],
     )
 
 
@@ -153,6 +155,8 @@ class SqlLeaseRepository:
             kind=claimed.kind,
             lease_seconds=lease_seconds,
             correlation_id=claimed.correlation_id,
+            tenant_id=claimed.tenant_id,
+            project_id=claimed.project_id,
         )
 
     def fail_authorization_revoked(self, claimed: ClaimedJob, error: Mapping[str, object]) -> None:

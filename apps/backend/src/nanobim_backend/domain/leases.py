@@ -59,6 +59,8 @@ class Lease:
     kind: str
     lease_seconds: float
     correlation_id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
 
     def to_contract(self) -> dict[str, object]:
         """Exactly the ``worker-lease.json`` properties."""
