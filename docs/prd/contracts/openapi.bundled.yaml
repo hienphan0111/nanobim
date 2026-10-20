@@ -4259,7 +4259,9 @@ paths:
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. Every credentialRefs entry must be a current ref issued by
+        putProviderCredential to the caller's tenant; otherwise 422 CREDENTIAL_REF_INVALID.
+        Refs are opaque and are never expanded into values or any response.
       parameters:
       - name: scopeId
         in: path
@@ -4542,6 +4544,138 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/connection-test-request'
+  /provider-credentials:
+    post:
+      operationId: putProviderCredential
+      summary: putProviderCredential
+      x-phase: P2
+      description: 'Requires capability org.admin on the tenant derived from the session
+        (PRD 02: Cấu hình identity/policy/secrets); a caller without it gets 403. The
+        API key is accepted once in the request body and stored in the backend vault;
+        it never appears in any response, settings.values, error details, log, audit
+        or export. The 201 response carries only an opaque credentialRef (no prefix,
+        suffix, length or hash of the key) with Cache-Control: no-store. Each call
+        creates a new credentialRef: rotation = put a new credential, then saveSettings
+        switches credentialRefs; the old ref stays valid until saveSettings replaces
+        it, after which the backend may delete the old secret. Idempotency-Key replay
+        returns the same credentialRef; the same key with a different payload returns
+        409. The provider connection test remains gated to P4.'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '201':
+          description: Credential stored in the vault; only the opaque credentialRef is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/provider-credential-ref'
+              examples:
+                created:
+                  summary: Created
+                  value:
+                    credentialRef: cred_00000000-0000-4000-8000-0000000000c1
+                    providerKind: anthropic
+                    createdAt: '2026-10-20T03:00:00Z'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Always no-store; credential material must not be cached.
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Caller lacks org.admin on the tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+              examples:
+                forbidden:
+                  summary: FORBIDDEN
+                  value:
+                    code: FORBIDDEN
+                    message: Capability org.admin is required.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+              examples:
+                invalidRequest:
+                  summary: VALIDATION_FAILED
+                  value:
+                    code: VALIDATION_FAILED
+                    message: Request body does not match the schema.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/provider-credential-put'
+            examples:
+              anthropic:
+                summary: Fake key for illustration only
+                value:
+                  providerKind: anthropic
+                  apiKey: sk-test-0000000000000000000000000000
   /projects/{projectId}/audit:
     get:
       operationId: readAudit
@@ -13975,6 +14109,51 @@ components:
       - timezone
       - archived
       - revision
+      additionalProperties: false
+    provider-credential-put:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        providerKind:
+          type: string
+          enum:
+          - anthropic
+          - openai
+          - openai_compatible
+        apiKey:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+          description: Provider API key typed by an org.admin. Accepted once, stored only
+            in the backend vault; never echoed in any response, settings.values, error details,
+            log, audit or export.
+      required:
+      - providerKind
+      - apiKey
+      additionalProperties: false
+    provider-credential-ref:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        credentialRef:
+          type: string
+          minLength: 1
+          description: Opaque reference to the vaulted key; carries no key material (no
+            prefix, suffix, length or hash).
+        providerKind:
+          type: string
+          enum:
+          - anthropic
+          - openai
+          - openai_compatible
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - credentialRef
+      - providerKind
+      - createdAt
       additionalProperties: false
     qto-export-request:
       $schema: https://json-schema.org/draft/2020-12/schema

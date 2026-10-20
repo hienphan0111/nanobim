@@ -1840,6 +1840,49 @@
           "format": "uuid"
         },
         "method": {
+          "const": "shared.putProviderCredential"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 201
+        },
+        "result": {
+          "$ref": "provider-credential-ref.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "const": "shared.readAudit"
         },
         "ok": {
@@ -3100,6 +3143,7 @@
             "shared.saveSettings",
             "shared.getSettings",
             "shared.testConnection",
+            "shared.putProviderCredential",
             "shared.readAudit",
             "shared.getNotifications",
             "shared.ackNotification",

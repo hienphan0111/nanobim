@@ -19,7 +19,7 @@ const DEVICE_METHODS = [
   "shared.revokeDevice",
   "shared.listDevices",
 ];
-const FORBIDDEN_NAMES = new Set(["token", "credential", "licensetoken", "refreshtoken", "secret"]);
+const FORBIDDEN_NAMES = new Set(["token", "credential", "licensetoken", "refreshtoken", "secret", "apikey"]);
 
 // Collect property names reachable from a schema, resolving $refs against the schemas directory.
 function propertyNames(node: unknown, file: string | undefined, seen: Set<string>, out: string[]): void {

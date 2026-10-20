@@ -945,6 +945,10 @@ components:
       $ref: ./schemas/project-update.json
     project:
       $ref: ./schemas/project.json
+    provider-credential-put:
+      $ref: ./schemas/provider-credential-put.json
+    provider-credential-ref:
+      $ref: ./schemas/provider-credential-ref.json
     qto-export-request:
       $ref: ./schemas/qto-export-request.json
     qto-request:

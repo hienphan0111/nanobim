@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CONTRACTS_DIR, validate } from "./index.js";
 
-const FORBIDDEN = new Set(["token", "credential", "licensetoken", "refreshtoken", "secret"]);
+const FORBIDDEN = new Set(["token", "credential", "licensetoken", "refreshtoken", "secret", "apikey"]);
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, "utf8")) as unknown;

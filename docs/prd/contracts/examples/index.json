@@ -365,6 +365,16 @@
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
   },
   {
+    "schema": "../schemas/provider-credential-put.json",
+    "example": "provider-credential-put.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/provider-credential-ref.json",
+    "example": "provider-credential-ref.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
     "schema": "../schemas/qto-export-request.json",
     "example": "qto-export-request.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"

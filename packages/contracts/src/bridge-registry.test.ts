@@ -7,10 +7,10 @@ import type { BridgeCommandPayload, BridgeResult } from "./generated/bridge-regi
 describe("bridge registry", () => {
   const entries = Object.values(BRIDGE_REGISTRY);
 
-  it("has 70 entries split shared=54, local=8, desktop=8", () => {
-    expect(entries).toHaveLength(70);
+  it("has 71 entries split shared=55, local=8, desktop=8", () => {
+    expect(entries).toHaveLength(71);
     const count = (t: string) => entries.filter((e) => e.target === t).length;
-    expect(count("shared")).toBe(54);
+    expect(count("shared")).toBe(55);
     expect(count("local")).toBe(8);
     expect(count("desktop")).toBe(8);
   });

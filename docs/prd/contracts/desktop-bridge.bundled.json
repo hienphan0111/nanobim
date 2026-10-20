@@ -6393,6 +6393,91 @@
       "successStatus": 200
     },
     {
+      "method": "shared.putProviderCredential",
+      "target": "shared",
+      "operationId": "putProviderCredential",
+      "route": "POST /provider-credentials",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "providerKind": {
+                "type": "string",
+                "enum": [
+                  "anthropic",
+                  "openai",
+                  "openai_compatible"
+                ]
+              },
+              "apiKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "writeOnly": true,
+                "description": "Provider API key typed by an org.admin. Accepted once, stored only in the backend vault; never echoed in any response, settings.values, error details, log, audit or export."
+              }
+            },
+            "required": [
+              "providerKind",
+              "apiKey"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "credentialRef": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque reference to the vaulted key; carries no key material (no prefix, suffix, length or hash)."
+          },
+          "providerKind": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai",
+              "openai_compatible"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "credentialRef",
+          "providerKind",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 201
+    },
+    {
       "method": "shared.readAudit",
       "target": "shared",
       "operationId": "readAudit",

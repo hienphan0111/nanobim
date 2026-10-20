@@ -79,7 +79,7 @@ describe("qto-row-list", () => {
 });
 
 describe("bridge results never carry secrets", () => {
-  const forbidden = new Set(["token", "credential", "licenseToken", "refreshToken", "secret"]);
+  const forbidden = new Set(["token", "credential", "licenseToken", "refreshToken", "secret", "apiKey"]);
 
   function findSecretNames(node: unknown, path: string, found: string[]): string[] {
     if (Array.isArray(node)) {
