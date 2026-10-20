@@ -20,6 +20,7 @@ ENV = {
     "NANOBIM_OBJECT_STORE_BUCKET": "nanobim",
     "NANOBIM_OIDC_ISSUER": "https://idp.example",
     "NANOBIM_OIDC_AUDIENCE": "nanobim-api",
+    "NANOBIM_CURSOR_SECRET": "test-cursor-secret-0123456789abcdef-xyz",
 }
 
 

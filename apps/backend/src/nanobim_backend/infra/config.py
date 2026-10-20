@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field
 
 ENV_PREFIX = "NANOBIM_"
+MIN_CURSOR_SECRET_BYTES = 32
 
 
 class ConfigError(Exception):
@@ -27,6 +28,7 @@ class Settings:
     object_store_bucket: str
     oidc_issuer: str
     oidc_audience: str
+    cursor_secret: str = field(repr=False)
     contracts_dir: str | None = None
     object_store_access_key: str | None = field(default=None, repr=False)
     object_store_secret_key: str | None = field(default=None, repr=False)
@@ -57,6 +59,8 @@ class Settings:
                 missing.append(key)
         if missing:
             raise ConfigError(tuple(missing))
+        if len(values["cursor_secret"].encode()) < MIN_CURSOR_SECRET_BYTES:
+            raise ConfigError((ENV_PREFIX + "CURSOR_SECRET",))
         contracts_dir = env.get(ENV_PREFIX + "CONTRACTS_DIR", "").strip()
         access_key = env.get(ENV_PREFIX + "OBJECT_STORE_ACCESS_KEY", "").strip()
         secret_key = env.get(ENV_PREFIX + "OBJECT_STORE_SECRET_KEY", "").strip()
