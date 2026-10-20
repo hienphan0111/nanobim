@@ -1,0 +1,16 @@
+"""FastAPI application factory (HTTP boundary only)."""
+
+from fastapi import FastAPI
+
+from nanobim_backend.infra.config import Settings
+
+
+def create_app(settings: Settings) -> FastAPI:
+    app = FastAPI(title="NanoBIM", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = settings
+    return app
+
+
+def create_app_from_env() -> FastAPI:
+    """Uvicorn factory entry point: ``uvicorn --factory ...:create_app_from_env``."""
+    return create_app(Settings.from_env())
