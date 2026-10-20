@@ -27,6 +27,8 @@ class Settings:
     oidc_issuer: str
     oidc_audience: str
     contracts_dir: str | None = None
+    idempotency_retention_days: int = 7
+    lock_timeout_seconds: float = 10.0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -45,4 +47,20 @@ class Settings:
         if missing:
             raise ConfigError(tuple(missing))
         contracts_dir = env.get(ENV_PREFIX + "CONTRACTS_DIR", "").strip()
-        return cls(**values, contracts_dir=contracts_dir or None)
+        optional: dict[str, int | float] = {}
+        for name, convert in (
+            ("idempotency_retention_days", int),
+            ("lock_timeout_seconds", float),
+        ):
+            raw = env.get(ENV_PREFIX + name.upper(), "").strip()
+            if raw:
+                try:
+                    optional[name] = convert(raw)
+                except ValueError:
+                    raise ConfigError((ENV_PREFIX + name.upper(),)) from None
+        return cls(
+            **values,
+            contracts_dir=contracts_dir or None,
+            idempotency_retention_days=int(optional.get("idempotency_retention_days", 7)),
+            lock_timeout_seconds=float(optional.get("lock_timeout_seconds", 10.0)),
+        )

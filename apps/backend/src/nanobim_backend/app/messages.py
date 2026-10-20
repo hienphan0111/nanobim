@@ -9,6 +9,8 @@ INTERNAL_ERROR = "INTERNAL_ERROR"
 NOT_FOUND = "NOT_FOUND"
 METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
 HTTP_ERROR = "HTTP_ERROR"
+IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
+IDEMPOTENCY_IN_PROGRESS = "IDEMPOTENCY_IN_PROGRESS"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -32,6 +34,8 @@ MESSAGES = MappingProxyType(
         NOT_FOUND: "Không tìm thấy tài nguyên được yêu cầu.",
         METHOD_NOT_ALLOWED: "Phương thức không được hỗ trợ cho tài nguyên này.",
         HTTP_ERROR: "Không thể xử lý yêu cầu.",
+        IDEMPOTENCY_CONFLICT: "Khóa Idempotency-Key đã được dùng cho một yêu cầu khác nội dung.",
+        IDEMPOTENCY_IN_PROGRESS: "Yêu cầu trùng khóa đang được xử lý. Vui lòng thử lại sau.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
