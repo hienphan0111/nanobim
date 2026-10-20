@@ -32,6 +32,7 @@ class Settings:
     lock_timeout_seconds: float = 10.0
     job_lease_seconds: float = 60.0
     job_heartbeat_seconds: float = 20.0
+    job_staging_retention_hours: float = 24.0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -67,6 +68,9 @@ class Settings:
             ),
             job_lease_seconds=lease,
             job_heartbeat_seconds=beat,
+            job_staging_retention_hours=_positive(
+                env, "job_staging_retention_hours", float, cls.job_staging_retention_hours
+            ),
         )
 
 

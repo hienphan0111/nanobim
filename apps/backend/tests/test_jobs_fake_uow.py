@@ -8,7 +8,7 @@ from typing import Any, Self
 import pytest
 
 from nanobim_backend.app.jobs import JOB_ACCEPTED_TOPIC, accept_job
-from nanobim_backend.app.ports import IdempotencyRepository, LeaseRepository
+from nanobim_backend.app.ports import IdempotencyRepository, LeaseRepository, ResultRepository
 from nanobim_backend.domain.jobs import JobSpec, RetryClass
 
 SPEC = JobSpec("ifc.import", RetryClass.IDEMPOTENT_READ, 3)
@@ -66,6 +66,10 @@ class FakeUnitOfWork:
 
     @property
     def leases(self) -> LeaseRepository:
+        raise NotImplementedError
+
+    @property
+    def results(self) -> ResultRepository:
         raise NotImplementedError
 
     def __enter__(self) -> Self:
