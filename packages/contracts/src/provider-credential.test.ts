@@ -93,6 +93,22 @@ describe("sample key never leaks", () => {
     },
   );
 
+  it.each(["openapi.yaml", "openapi.bundled.yaml"])(
+    "has no apiKey/token/secret/credential property in any response or error example in %s",
+    (file) => {
+      const text = yamlText(file);
+      const start = text.indexOf("      operationId: putProviderCredential");
+      const responses = text.slice(
+        text.indexOf("      responses:", start),
+        text.indexOf("      requestBody:", start),
+      );
+      expect(responses).toContain("examples:");
+      expect(
+        responses.match(/^\s+(apikey|token|secret|credential):/gim),
+      ).toBeNull();
+    },
+  );
+
   it("appears in no example other than the request example", () => {
     const dir = join(CONTRACTS_DIR, "examples");
     const hits = readdirSync(dir).filter((f) =>
