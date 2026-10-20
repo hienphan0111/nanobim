@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 
+import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.testclient import TestClient
@@ -27,13 +28,25 @@ def build(settings: Settings) -> FastAPI:
     def vary() -> JSONResponse:
         return JSONResponse({}, headers={"Vary": "Accept"})
 
+    @router.get("/vary-multiple")
+    def vary_multiple() -> JSONResponse:
+        response = JSONResponse({}, headers={"Vary": "Accept"})
+        response.headers.append("Vary", "Accept-Language")
+        return response
+
+    @router.get("/vary-existing")
+    def vary_existing(value: str) -> JSONResponse:
+        response = JSONResponse({}, headers={"Vary": "Accept"})
+        response.headers.append("Vary", value)
+        return response
+
     @router.get("/secret")
     def secret() -> JSONResponse:
         return JSONResponse({}, headers=no_store_headers())
 
     @router.get("/weaker")
     def weaker() -> JSONResponse:
-        return JSONResponse({}, headers={"Cache-Control": "max-age=60"})
+        return JSONResponse({}, headers={"Cache-Control": "max-age=60", "Vary": "Accept"})
 
     @router.get("/err-weak")
     def err_weak() -> JSONResponse:
@@ -42,6 +55,10 @@ def build(settings: Settings) -> FastAPI:
     @router.get("/conflict")
     def conflict() -> None:
         raise AppError(409, "REVISION_CONFLICT", "x", False)
+
+    @router.get("/invalid")
+    def invalid() -> None:
+        raise AppError(422, "VALIDATION_FAILED", "x", False)
 
     @router.get("/boom")
     def boom() -> None:
@@ -78,14 +95,28 @@ def test_vary_is_merged(settings: Settings) -> None:
     assert client(settings).get("/vary").headers["vary"] == "Accept, Authorization"
 
 
+def test_all_vary_fields_are_preserved(settings: Settings) -> None:
+    resp = client(settings).get("/vary-multiple")
+    assert resp.headers["vary"] == "Accept, Accept-Language, Authorization"
+
+
+@pytest.mark.parametrize("value", ["authorization", "*"])
+def test_existing_authorization_or_wildcard_is_preserved(settings: Settings, value: str) -> None:
+    resp = client(settings).get("/vary-existing", params={"value": value})
+    assert resp.headers.get_list("vary") == ["Accept", value]
+
+
 def test_no_store_helper_is_kept_exactly(settings: Settings) -> None:
     resp = client(settings).get("/secret")
     assert resp.headers["cache-control"] == "no-store"
     assert resp.headers["pragma"] == "no-cache"
+    assert "vary" not in resp.headers
 
 
 def test_route_may_set_weaker_policy(settings: Settings) -> None:
-    assert client(settings).get("/weaker").headers["cache-control"] == "max-age=60"
+    resp = client(settings).get("/weaker")
+    assert resp.headers["cache-control"] == "max-age=60"
+    assert resp.headers["vary"] == "Accept"
 
 
 def test_errors_are_always_no_store(settings: Settings) -> None:
@@ -97,6 +128,9 @@ def test_errors_are_always_no_store(settings: Settings) -> None:
     assert resp.headers["cache-control"] == "no-store"
     resp = c.get("/conflict")
     assert resp.status_code == 409
+    assert resp.headers["cache-control"] == "no-store"
+    resp = c.get("/invalid")
+    assert resp.status_code == 422
     assert resp.headers["cache-control"] == "no-store"
     resp = c.get("/boom")
     assert resp.status_code == 500
