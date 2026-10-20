@@ -35,7 +35,7 @@ Client đang chờ: BE-GAP-01…10 (chương 23), contract W2-…-C, frame agent
    - Doctor kiểm Python, Postgres, dotnet.
    - Tự dọn thư mục worktree sót (lỗi lặp lại ở #96, #143, #154, #160, #164, #165, #170).
 3. Sinh contract cho Python và C# từ JSON Schema (WBS W2-P0-API-*), kèm test drift: schema là authority, model sinh ra không được đổi nghĩa.
-4. Dev environment: `docker compose` (PostgreSQL, MinIO, Keycloak realm mẫu) chạy trên máy dev, không trong sandbox.
+4. Dev environment: `docker compose` (PostgreSQL, RustFS — object store tương thích S3, Keycloak realm mẫu) chạy trên máy dev, không trong sandbox.
 5. Quyết định cần trước giai đoạn 1: DEC2-16 (hosting dev/pilot), DEC2-01 (Revit lane thật).
 
 ## Giai đoạn 1 — Nền backend (P1, ~2–4 tuần)
