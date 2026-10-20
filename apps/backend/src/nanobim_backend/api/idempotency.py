@@ -19,9 +19,12 @@ def idempotency_key(request: Request) -> uuid.UUID:
     if raw is not None:
         code = "format"
         try:
-            return uuid.UUID(raw)
+            parsed = uuid.UUID(raw)
         except ValueError:
-            pass
+            parsed = None
+        # ``format: uuid`` is the hyphenated form only; reject braces, ``urn:uuid:`` and bare hex.
+        if parsed is not None and str(parsed) == raw.lower():
+            return parsed
     raise AppError(
         400,
         VALIDATION_FAILED,

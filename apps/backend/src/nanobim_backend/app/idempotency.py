@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -80,13 +81,6 @@ _STORE = text(
       AND idem_key = :key
     """
 )
-_RELEASE = text(
-    """
-    DELETE FROM idempotency_records
-    WHERE tenant_id = :tenant AND actor_id = :actor AND operation_id = :operation
-      AND idem_key = :key
-    """
-)
 _PURGE = text("DELETE FROM idempotency_records WHERE expires_at <= :now")
 
 
@@ -97,7 +91,8 @@ def _claim(
     previous: str = session.execute(text("SELECT current_setting('lock_timeout')")).scalar_one()
     session.execute(
         text("SELECT set_config('lock_timeout', :v, true)"),
-        {"v": f"{int(lock_timeout_seconds * 1000)}ms"},
+        # 0 would mean "wait forever" in PostgreSQL, so never round below 1 ms.
+        {"v": f"{max(1, round(lock_timeout_seconds * 1000))}ms"},
     )
     try:
         claimed = session.execute(_CLAIM, {**params, "now": now}).first() is not None
@@ -114,7 +109,7 @@ def _claim(
 def run_idempotent(
     session: Session,
     scope: IdempotencyScope,
-    key: Any,
+    key: uuid.UUID,
     request_body: Any,
     execute: Callable[[], StoredResponse],
     *,
@@ -125,7 +120,7 @@ def run_idempotent(
     """Run ``execute`` at most once per (tenant, actor, operation, key) and commit with it.
 
     ``execute`` must perform its writes on ``session``. A non-2xx result or an exception
-    removes the placeholder so the key stays reusable.
+    rolls back the placeholder together with those writes, so the key stays reusable.
     """
     current = now or datetime.now(UTC)
     digest = request_hash(request_body, scope.path_params)
@@ -146,8 +141,7 @@ def run_idempotent(
             return StoredResponse(row.status_code, row.response_body, row.response_headers or {})
         result = execute()
         if not 200 <= result.status_code < 300:
-            session.execute(_RELEASE, params)
-            session.commit()
+            session.rollback()
             return result
         result = StoredResponse(result.status_code, result.body, _stored_headers(result.headers))
         session.execute(

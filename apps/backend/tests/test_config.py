@@ -18,3 +18,34 @@ def test_missing_database_url_names_variable(env: dict[str, str]) -> None:
 def test_secret_not_in_repr_or_str(settings: Settings) -> None:
     assert "s3cretpw" not in repr(settings)
     assert "s3cretpw" not in str(settings)
+
+
+def test_idempotency_settings_default_to_seven_days_and_ten_seconds(settings: Settings) -> None:
+    assert (settings.idempotency_retention_days, settings.lock_timeout_seconds) == (7, 10.0)
+
+
+def test_idempotency_settings_read_from_env(env: dict[str, str]) -> None:
+    env["NANOBIM_IDEMPOTENCY_RETENTION_DAYS"] = "30"
+    env["NANOBIM_LOCK_TIMEOUT_SECONDS"] = "2.5"
+    loaded = Settings.from_env(env)
+    assert (loaded.idempotency_retention_days, loaded.lock_timeout_seconds) == (30, 2.5)
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("NANOBIM_IDEMPOTENCY_RETENTION_DAYS", "seven"),
+        ("NANOBIM_IDEMPOTENCY_RETENTION_DAYS", "0"),
+        ("NANOBIM_LOCK_TIMEOUT_SECONDS", "-1"),
+        ("NANOBIM_LOCK_TIMEOUT_SECONDS", "0"),
+        ("NANOBIM_LOCK_TIMEOUT_SECONDS", "nan"),
+        ("NANOBIM_LOCK_TIMEOUT_SECONDS", "inf"),
+    ],
+)
+def test_invalid_idempotency_setting_names_variable(
+    env: dict[str, str], variable: str, value: str
+) -> None:
+    env[variable] = value
+    with pytest.raises(ConfigError) as info:
+        Settings.from_env(env)
+    assert info.value.variables == (variable,)

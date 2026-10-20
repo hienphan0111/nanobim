@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field
@@ -10,11 +11,11 @@ ENV_PREFIX = "NANOBIM_"
 
 
 class ConfigError(Exception):
-    """Raised at startup when required configuration is missing or empty."""
+    """Raised at startup when required configuration is missing or empty, or a value is invalid."""
 
     def __init__(self, variables: tuple[str, ...]) -> None:
         self.variables = variables
-        super().__init__("Missing required environment variable(s): " + ", ".join(variables))
+        super().__init__("Missing or invalid environment variable(s): " + ", ".join(variables))
 
 
 @dataclass(frozen=True)
@@ -47,20 +48,30 @@ class Settings:
         if missing:
             raise ConfigError(tuple(missing))
         contracts_dir = env.get(ENV_PREFIX + "CONTRACTS_DIR", "").strip()
-        optional: dict[str, int | float] = {}
-        for name, convert in (
-            ("idempotency_retention_days", int),
-            ("lock_timeout_seconds", float),
-        ):
-            raw = env.get(ENV_PREFIX + name.upper(), "").strip()
-            if raw:
-                try:
-                    optional[name] = convert(raw)
-                except ValueError:
-                    raise ConfigError((ENV_PREFIX + name.upper(),)) from None
         return cls(
             **values,
             contracts_dir=contracts_dir or None,
-            idempotency_retention_days=int(optional.get("idempotency_retention_days", 7)),
-            lock_timeout_seconds=float(optional.get("lock_timeout_seconds", 10.0)),
+            idempotency_retention_days=int(
+                _positive(env, "idempotency_retention_days", int, cls.idempotency_retention_days)
+            ),
+            lock_timeout_seconds=_positive(
+                env, "lock_timeout_seconds", float, cls.lock_timeout_seconds
+            ),
         )
+
+
+def _positive(
+    env: Mapping[str, str], name: str, convert: type[int] | type[float], default: float
+) -> float:
+    """Optional positive finite number; unparseable, zero, negative, inf or nan is a ConfigError."""
+    key = ENV_PREFIX + name.upper()
+    raw = env.get(key, "").strip()
+    if not raw:
+        return default
+    try:
+        value = convert(raw)
+    except ValueError:
+        raise ConfigError((key,)) from None
+    if not (math.isfinite(value) and value > 0):
+        raise ConfigError((key,))
+    return value
