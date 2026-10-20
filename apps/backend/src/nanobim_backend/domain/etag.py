@@ -10,7 +10,7 @@ import hmac
 def make_etag(resource_kind: str, resource_id: str, revision: int) -> str:
     """Strong, quoted, opaque ETag for one revision of one resource.
 
-    The value is base64url(SHA-256) over length-prefixed kind/id/revision, so it is
+    The value is base64url(SHA-256) over unit-separator-joined kind/id/revision, so it is
     deterministic, changes with every revision and reveals neither the id nor the revision.
     """
     material = "\x1f".join((resource_kind, resource_id, str(revision))).encode()
