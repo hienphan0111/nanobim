@@ -101,3 +101,24 @@ describe("bridge results never carry secrets", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe("qto filterHash", () => {
+  const list = example("qto-row-list");
+  const exp = example("qto-export-request");
+  const { filterHash: _h, ...listNoHash } = list;
+  const { filterHash: _e, ...expNoHash } = exp;
+
+  it("requires a lowercase 64-hex filterHash on the row list", () => {
+    expect(validate("qto-row-list", list)).toEqual({ ok: true });
+    expect(validate("qto-row-list", listNoHash).ok).toBe(false);
+    expect(validate("qto-row-list", { ...list, filterHash: "A".repeat(64) }).ok).toBe(false);
+    expect(validate("qto-row-list", { ...list, filterHash: "abc123" }).ok).toBe(false);
+  });
+
+  it("requires filterHash for FILTERED_ROWS and forbids it for WHOLE_RUN", () => {
+    expect(validate("qto-export-request", exp)).toEqual({ ok: true });
+    expect(validate("qto-export-request", expNoHash).ok).toBe(false);
+    expect(validate("qto-export-request", { ...expNoHash, selection: "WHOLE_RUN" })).toEqual({ ok: true });
+    expect(validate("qto-export-request", { ...exp, selection: "WHOLE_RUN" }).ok).toBe(false);
+  });
+});

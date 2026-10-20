@@ -3957,7 +3957,10 @@ paths:
       x-phase: P3
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. selection FILTERED_ROWS requires the filterHash returned
+        by listQtoRows; WHOLE_RUN forbids it. The server recomputes the hash for the
+        run's current filter binding; a filterHash that does not match returns 409
+        QTO_FILTER_STALE (re-list and export again).
       parameters:
       - name: projectId
         in: path
@@ -4020,6 +4023,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+              examples:
+                qtoFilterStale:
+                  summary: QTO_FILTER_STALE
+                  value:
+                    code: QTO_FILTER_STALE
+                    message: filterHash does not match the run's current filter binding.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
         '410':
           description: Replay cursor expired; full query required
           content:
@@ -4056,6 +4067,22 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/qto-export-request'
+            examples:
+              filteredRows:
+                summary: FILTERED_ROWS echoes the filterHash from listQtoRows
+                value:
+                  runId: 00000000-0000-4000-8000-000000000101
+                  selection: FILTERED_ROWS
+                  filterHash: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+                  rowIds: []
+                  format: CSV
+              wholeRun:
+                summary: WHOLE_RUN carries no filterHash
+                value:
+                  runId: 00000000-0000-4000-8000-000000000101
+                  selection: WHOLE_RUN
+                  rowIds: []
+                  format: CSV
   /projects/{projectId}/qto-runs/{runId}/rows:
     get:
       operationId: listQtoRows
@@ -4070,7 +4097,10 @@ paths:
         a different binding, or a malformed cursor, returns 422 CURSOR_INVALID; restart
         from the first page. MISSING and EXCLUDED rows return null rawQuantity/roundedQuantity,
         never 0; when sorting by roundedQuantity, null values sort after every number
-        in both directions, then by rowId.'
+        in both directions, then by rowId. The response filterHash is the server-computed
+        hash of the effective filter (filters, sort, run, snapshotToken); it changes
+        whenever filters or sort change and is identical across pages of one listing.
+        Clients echo it to exportQto and never compute it.'
       parameters:
       - name: projectId
         in: path
@@ -13977,6 +14007,30 @@ components:
       - rowIds
       - format
       additionalProperties: false
+      allOf:
+      - if:
+          properties:
+            selection:
+              const: FILTERED_ROWS
+          required:
+          - selection
+        then:
+          properties:
+            filterHash: true
+          required:
+          - filterHash
+      - if:
+          properties:
+            selection:
+              const: WHOLE_RUN
+          required:
+          - selection
+        then:
+          properties:
+            filterHash: true
+          not:
+            required:
+            - filterHash
     qto-request:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
@@ -14013,10 +14067,14 @@ components:
         snapshotToken:
           type: string
           minLength: 1
+        filterHash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
       required:
       - items
       - nextCursor
       - snapshotToken
+      - filterHash
       additionalProperties: false
     qto-row:
       $schema: https://json-schema.org/draft/2020-12/schema

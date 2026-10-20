@@ -1610,6 +1610,7 @@ export interface Result38 {
   }[];
   nextCursor: string | null;
   snapshotToken: string;
+  filterHash: string;
 }
 export interface Payload39 {
   path: {

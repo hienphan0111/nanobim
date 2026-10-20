@@ -62,5 +62,6 @@
     }
   ],
   "nextCursor": "c3ludGhldGljLWN1cnNvcg",
-  "snapshotToken": "synthetic-snapshot-token-1"
+  "snapshotToken": "synthetic-snapshot-token-1",
+  "filterHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 }
