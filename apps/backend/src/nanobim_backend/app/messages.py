@@ -47,9 +47,6 @@ MESSAGES = MappingProxyType(
 )
 
 
-def message_for(code: str, fallback: str | None = None) -> str:
-    """Catalog text for ``code``; ``fallback`` only for route-defined codes not yet cataloged."""
-    text = MESSAGES.get(code)
-    if text is not None:
-        return text
-    return fallback if fallback is not None else MESSAGES[HTTP_ERROR]
+def message_for(code: str) -> str:
+    """Catalog text for ``code``; an uncataloged code gets generic text, never caller free text."""
+    return MESSAGES.get(code, MESSAGES[HTTP_ERROR])

@@ -16,7 +16,11 @@ class FieldError:
 
 
 class AppError(Exception):
-    """Expected failure mapped to ``common.json#/$defs/error`` by the HTTP boundary."""
+    """Expected failure mapped to ``common.json#/$defs/error`` by the HTTP boundary.
+
+    ``message`` (and ``FieldError.message``) is developer text only; the wire message always
+    comes from the message catalog by code (API-7).
+    """
 
     def __init__(
         self,

@@ -43,12 +43,18 @@ _PYDANTIC_FIELD_CODES = {
     "enum": "enum",
     "literal_error": "enum",
 }
+# A string that is not a number/boolean is a JSON Schema ``type`` failure, not ``format``.
+_PYDANTIC_TYPE_PARSING = frozenset(
+    {"int_parsing", "float_parsing", "bool_parsing", "decimal_parsing"}
+)
 
 
 def _field_code(pydantic_type: str) -> str:
     if pydantic_type in _PYDANTIC_FIELD_CODES:
         return _PYDANTIC_FIELD_CODES[pydantic_type]
     if pydantic_type.endswith("_type"):
+        return "type"
+    if pydantic_type in _PYDANTIC_TYPE_PARSING:
         return "type"
     if pydantic_type.endswith("_parsing") or pydantic_type.endswith("_from_number"):
         return "format"
@@ -122,8 +128,7 @@ def error_body(
     }
     if field_errors:
         body["fieldErrors"] = [
-            {"path": f.path, "code": f.code, "message": message_for(f.code, f.message)}
-            for f in field_errors
+            {"path": f.path, "code": f.code, "message": message_for(f.code)} for f in field_errors
         ]
     if details:
         body["details"] = details
@@ -143,7 +148,7 @@ async def _app_error(request: Request, exc: Exception) -> JSONResponse:
     body = error_body(
         _correlation_id(request),
         exc.code,
-        message_for(exc.code, exc.message),
+        message_for(exc.code),
         exc.retryable,
         exc.field_errors,
         exc.details,

@@ -93,7 +93,7 @@ def test_date_time_is_rfc3339(value: str, valid: bool) -> None:
 def test_operation_is_immutable() -> None:
     op = get_registry().operation("getJob")
     with pytest.raises(TypeError):
-        op.response_schemas[200] = None  # type: ignore[index]
+        op.response_schemas[200] = None  # type: ignore[index]  # asserting mutation is rejected
     with pytest.raises(AttributeError):
-        op.path = "/x"  # type: ignore[misc]
+        op.path = "/x"  # type: ignore[misc]  # asserting frozen dataclass rejects assignment
     assert get_registry().operation("getJob").response_schemas[200] == "job"

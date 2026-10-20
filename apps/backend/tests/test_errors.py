@@ -18,7 +18,14 @@ from nanobim_backend.api.contracts import default_contracts_dir, get_registry
 from nanobim_backend.api.errors import CORRELATION_HEADER
 from nanobim_backend.api.main import create_app
 from nanobim_backend.app.errors import AppError, FieldError
-from nanobim_backend.app.messages import FIELD_CODES, MESSAGES, message_for
+from nanobim_backend.app.messages import (
+    FIELD_CODES,
+    HTTP_ERROR,
+    INTERNAL_ERROR,
+    MESSAGES,
+    VALIDATION_FAILED,
+    message_for,
+)
 from nanobim_backend.infra.config import Settings
 
 SECRET = "super-secret-detail"
@@ -36,9 +43,9 @@ def build(settings: Settings) -> FastAPI:
         raise AppError(
             409,
             "REVISION_CONFLICT",
-            "Revision conflict",
+            f"Revision conflict {SECRET}",
             False,
-            field_errors=(FieldError("/rev", "STALE", "stale"),),
+            field_errors=(FieldError("/rev", "STALE", f"stale {SECRET}"),),
             details={"expected": 2},
         )
 
@@ -53,6 +60,10 @@ def build(settings: Settings) -> FastAPI:
     @app.post("/echo")
     def echo(payload: Payload) -> dict[str, str]:
         return {"name": payload.name}
+
+    @app.get("/count")
+    def count(limit: int) -> dict[str, int]:
+        return {"limit": limit}
 
     @app.get("/projects/{projectId}/jobs/{jobId}")
     def get_job(projectId: str, jobId: str) -> dict[str, Any]:
@@ -75,10 +86,18 @@ def assert_envelope(resp: httpx.Response, status: int) -> dict[str, Any]:
 
 
 def test_app_error_409(settings: Settings) -> None:
-    body = assert_envelope(TestClient(build(settings)).get("/conflict"), 409)
+    resp = TestClient(build(settings)).get("/conflict")
+    body = assert_envelope(resp, 409)
     assert body["code"] == "REVISION_CONFLICT"
     assert body["fieldErrors"][0]["path"] == "/rev"
     assert body["details"] == {"expected": 2}
+    assert SECRET not in resp.text
+
+
+def test_uncataloged_app_error_text_never_reaches_the_wire(settings: Settings) -> None:
+    body = assert_envelope(TestClient(build(settings)).get("/conflict"), 409)
+    assert body["message"] == MESSAGES["HTTP_ERROR"]
+    assert body["fieldErrors"][0]["message"] == MESSAGES["HTTP_ERROR"]
 
 
 def test_request_validation_400(settings: Settings) -> None:
@@ -89,7 +108,8 @@ def test_request_validation_400(settings: Settings) -> None:
 
 
 def test_unhandled_500_is_generic(settings: Settings) -> None:
-    client = TestClient(build(settings), raise_server_exceptions=False)
+    # Default raise_server_exceptions=True: the exception must not escape the app to the server.
+    client = TestClient(build(settings))
     resp = client.get("/boom")
     assert_envelope(resp, 500)
     assert SECRET not in resp.text
@@ -130,7 +150,8 @@ def test_500_logs_contain_no_exception_content(
     settings: Settings, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    client = TestClient(build(settings), raise_server_exceptions=False)
+    # Nothing re-raised to the server means Uvicorn has no exception to log.
+    client = TestClient(build(settings))
     resp = client.get("/boom")
     assert resp.status_code == 500
     assert body_clean(resp.text)
@@ -150,28 +171,36 @@ def test_messages_come_from_catalog(settings: Settings) -> None:
     client = TestClient(build(settings))
     body = assert_envelope(client.post("/echo", json={"name": 5}), 400)
     assert body["message"] == MESSAGES["VALIDATION_FAILED"]
+    assert [fe["code"] for fe in body["fieldErrors"]] == ["type"]
     for fe in body["fieldErrors"]:
         assert fe["message"] == message_for(fe["code"])
-    assert fe["code"] == "type"
     missing = assert_envelope(client.post("/echo", json={}), 400)
     assert missing["fieldErrors"][0]["code"] == "required"
     assert missing["fieldErrors"][0]["message"] == MESSAGES["required"]
-    boom = TestClient(build(settings), raise_server_exceptions=False).get("/boom")
+    boom = client.get("/boom")
     assert boom.json()["message"] == MESSAGES["INTERNAL_ERROR"]
 
 
 def test_catalog_covers_every_emitted_code() -> None:
-    from nanobim_backend.api import errors
+    from nanobim_backend.api import contracts, errors
 
     emitted = {
-        errors.VALIDATION_FAILED if hasattr(errors, "VALIDATION_FAILED") else "VALIDATION_FAILED",
-        "INTERNAL_ERROR",
+        VALIDATION_FAILED,
+        INTERNAL_ERROR,
+        HTTP_ERROR,
         *errors._HTTP_CODES.values(),
-        "HTTP_ERROR",
         *FIELD_CODES,
         *errors._PYDANTIC_FIELD_CODES.values(),
+        *contracts._FIELD_CODES.values(),
     }
     assert emitted <= set(MESSAGES)
+
+
+def test_unparseable_number_is_a_type_error(settings: Settings) -> None:
+    body = assert_envelope(TestClient(build(settings)).get("/count?limit=abc"), 400)
+    assert body["fieldErrors"] == [
+        {"path": "/query/limit", "code": "type", "message": MESSAGES["type"]}
+    ]
 
 
 def test_405_keeps_allow_header(settings: Settings) -> None:
