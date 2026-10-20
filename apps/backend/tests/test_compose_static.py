@@ -1,0 +1,132 @@
+"""Static checks for ``deploy/compose.yaml`` and the dev Keycloak realm (no Docker needed)."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+import yaml
+
+DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
+REQUIRED_SERVICES = ("postgres", "rustfs", "keycloak", "api", "worker", "migrate")
+HEALTHCHECKED = ("postgres", "rustfs", "keycloak")
+SECRET_NAME = re.compile(r"PASSWORD|SECRET|KEY")
+REFERENCE = re.compile(r"^\$\{[A-Za-z_][A-Za-z0-9_]*(:?[-?][^}]*)?\}$")
+
+
+def load_compose(text: str) -> dict[str, Any]:
+    return cast("dict[str, Any]", yaml.safe_load(text))
+
+
+def image_problems(compose: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+    for name, service in compose["services"].items():
+        image = service.get("image")
+        if image is None:
+            continue  # built locally
+        last = image.rsplit("/", 1)[-1]
+        if "@" in last:
+            continue  # pinned by digest
+        if ":" not in last:
+            problems.append(f"{name}: image {image!r} has no tag")
+        elif last.split(":", 1)[1] in ("", "latest"):
+            problems.append(f"{name}: image {image!r} uses a floating tag")
+    return problems
+
+
+def secret_problems(compose: dict[str, Any]) -> list[str]:
+    problems: list[str] = []
+    for name, service in compose["services"].items():
+        env = service.get("environment") or {}
+        if isinstance(env, list):
+            env = dict(item.split("=", 1) for item in env)
+        for key, value in env.items():
+            if SECRET_NAME.search(key.upper()) and not REFERENCE.match(str(value)):
+                problems.append(f"{name}: {key} is not a ${{...}} reference")
+    return problems
+
+
+@pytest.fixture(scope="module")
+def compose() -> dict[str, Any]:
+    return load_compose((DEPLOY / "compose.yaml").read_text(encoding="utf-8"))
+
+
+def test_images_have_exact_tags(compose: dict[str, Any]) -> None:
+    assert image_problems(compose) == []
+
+
+@pytest.mark.parametrize("tag", ["latest"])
+def test_checker_rejects_floating_tag(tag: str) -> None:
+    text = f"services:\n  db:\n    image: postgres:{tag}\n"
+    assert image_problems(load_compose(text)) != []
+
+
+def test_checker_rejects_missing_tag() -> None:
+    assert image_problems(load_compose("services:\n  db:\n    image: postgres\n")) != []
+
+
+def test_checker_ignores_registry_port() -> None:
+    text = "services:\n  db:\n    image: localhost:5000/postgres\n"
+    assert image_problems(load_compose(text)) != []
+
+
+def test_required_services_and_healthchecks(compose: dict[str, Any]) -> None:
+    services = compose["services"]
+    for name in REQUIRED_SERVICES:
+        assert name in services
+    for name in HEALTHCHECKED:
+        assert services[name].get("healthcheck", {}).get("test"), name
+
+
+def test_commands(compose: dict[str, Any]) -> None:
+    services = compose["services"]
+    assert services["worker"]["command"] == ["python", "-m", "nanobim_backend.worker"]
+    assert services["migrate"]["command"] == [
+        "python",
+        "-m",
+        "nanobim_backend.infra.migrate",
+        "upgrade",
+    ]
+    assert services["keycloak"]["command"] == ["start-dev", "--import-realm"]
+
+
+def test_migrate_gates_api_and_worker(compose: dict[str, Any]) -> None:
+    for name in ("api", "worker"):
+        dep = compose["services"][name]["depends_on"]["migrate"]
+        assert dep["condition"] == "service_completed_successfully"
+
+
+def test_secret_env_values_are_references(compose: dict[str, Any]) -> None:
+    assert secret_problems(compose) == []
+
+
+def test_checker_rejects_secret_literal() -> None:
+    text = "services:\n  db:\n    image: x:1\n    environment:\n      DB_PASSWORD: hunter2\n"
+    assert secret_problems(load_compose(text)) != []
+
+
+def test_env_example_covers_every_variable(compose: dict[str, Any]) -> None:
+    text = (DEPLOY / "compose.yaml").read_text(encoding="utf-8")
+    used = set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)", text))
+    listed = {
+        line.split("=", 1)[0]
+        for line in (DEPLOY / ".env.example").read_text(encoding="utf-8").splitlines()
+        if "=" in line and not line.startswith("#")
+    }
+    assert used <= listed
+
+
+def test_realm_desktop_client_is_public_with_pkce() -> None:
+    realm = json.loads((DEPLOY / "keycloak" / "realm-dev.json").read_text(encoding="utf-8"))
+    assert realm["realm"] == "nanobim-dev"
+    (client,) = [c for c in realm["clients"] if c["clientId"] == "nanobim-desktop"]
+    assert client["publicClient"] is True
+    assert client["attributes"]["pkce.code.challenge.method"] == "S256"
+    assert client["redirectUris"] == ["http://127.0.0.1/*"]
+    assert "secret" not in client
+    for user in realm["users"]:
+        for cred in user["credentials"]:
+            assert re.fullmatch(r"\$\{[A-Z_]+\}", cred["value"])
