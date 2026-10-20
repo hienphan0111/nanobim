@@ -14,6 +14,7 @@ const ref = (id: string, projectId = P): ReferenceItem => ({
   ownerId: P,
   state: "DRAFT",
   revision: 1,
+  etag: "e1",
 });
 const ok = (items: ReferenceItem[], nextCursor: string | null = null) => ({ result: { items, nextCursor } });
 

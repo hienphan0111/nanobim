@@ -187,6 +187,7 @@ export function createFixtures(seed = 143): Fixtures {
         name: `Tài liệu mẫu ${i + 1}-${k + 1}`,
         kind,
         sourceRevisionId: uuid(0xa000 + i, k),
+        currentRevisionId: uuid(0xa100 + i, k),
         calcRunId: kind === "CALCULATION_REPORT" ? uuid(0xb000 + i, k) : null,
         ...(extra() < 0.7 ? { pageCount: 1 + Math.floor(extra() * 60) } : {}),
         ownerId: uuid(0x2000, k % 7),
@@ -251,6 +252,7 @@ export function createFixtures(seed = 143): Fixtures {
       ...(k % 2 === 0 ? { effectiveDate: iso(-k * 1440).slice(0, 10) } : {}),
       state: REFERENCE_STATES[k % REFERENCE_STATES.length]!,
       revision: 1 + (k % 4),
+      etag: `"ref-${i}-${k}-v${1 + (k % 4)}"`,
     }));
     referencesByProject.set(project.id, references);
   });

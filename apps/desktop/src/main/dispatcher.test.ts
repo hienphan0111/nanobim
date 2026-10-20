@@ -291,7 +291,7 @@ describe("app dispatcher auth flow", () => {
     }
     expect(t.backendFetch).not.toHaveBeenCalled();
     const nextCursor = "  eyJ+/=Zg%3D==  ";
-    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ items: [], nextCursor, snapshotToken: "s" }), { status: 200 }));
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ items: [], nextCursor, snapshotToken: "s", filterHash: "a".repeat(64) }), { status: 200 }));
     expect(await t.send("shared.listQtoRows", { path }, 4)).toMatchObject({ ok: true, result: { nextCursor } });
   });
 

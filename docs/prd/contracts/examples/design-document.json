@@ -8,5 +8,6 @@
   "calcRunId": null,
   "ownerId": "00000000-0000-4000-8000-000000000101",
   "revision": 1,
-  "state": "PROCESSING"
+  "state": "PROCESSING",
+  "currentRevisionId": "00000000-0000-4000-8000-000000000102"
 }

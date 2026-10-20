@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "membership.json"
+      }
+    },
+    "nextCursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "snapshotToken": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "items",
+    "nextCursor",
+    "snapshotToken"
+  ],
+  "additionalProperties": false
+}

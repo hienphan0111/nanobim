@@ -791,6 +791,92 @@
           "format": "uuid"
         },
         "method": {
+          "const": "shared.getProject"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "project.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.listMembers"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "member-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "const": "shared.publishProjectConfig"
         },
         "ok": {
@@ -1721,6 +1807,49 @@
         },
         "result": {
           "$ref": "connection-test-result.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.putProviderCredential"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 201
+        },
+        "result": {
+          "$ref": "provider-credential-ref.json"
         },
         "etag": {
           "type": "string",
@@ -2990,6 +3119,8 @@
             "shared.archiveProject",
             "shared.cloneProject",
             "shared.manageMembers",
+            "shared.getProject",
+            "shared.listMembers",
             "shared.publishProjectConfig",
             "shared.approveBasis",
             "shared.listModels",
@@ -3012,6 +3143,7 @@
             "shared.saveSettings",
             "shared.getSettings",
             "shared.testConnection",
+            "shared.putProviderCredential",
             "shared.readAudit",
             "shared.getNotifications",
             "shared.ackNotification",

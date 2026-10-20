@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "userId": "00000000-0000-4000-8000-0000000000a1",
+      "roles": [
+        "PROJECT_MANAGER"
+      ],
+      "active": true,
+      "revision": 3
+    },
+    {
+      "userId": "00000000-0000-4000-8000-0000000000a2",
+      "roles": [
+        "VIEWER"
+      ],
+      "active": false,
+      "revision": 2
+    }
+  ],
+  "nextCursor": null,
+  "snapshotToken": "snapshot-synthetic-0001"
+}

@@ -2726,6 +2726,205 @@
       "successStatus": 200
     },
     {
+      "method": "shared.getProject",
+      "target": "shared",
+      "operationId": "getProject",
+      "route": "GET /projects/{projectId}",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "DESIGN",
+              "MODEL_FROM_DESIGN"
+            ]
+          },
+          "phase": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "ownerId",
+          "mode",
+          "timezone",
+          "archived",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listMembers",
+      "target": "shared",
+      "operationId": "listMembers",
+      "route": "GET /projects/{projectId}/members",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "PROJECT_MANAGER",
+                      "REVIEWER",
+                      "ENGINEER",
+                      "VIEWER"
+                    ]
+                  }
+                },
+                "active": {
+                  "type": "boolean"
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "userId",
+                "roles",
+                "active",
+                "revision"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snapshotToken": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "snapshotToken"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
       "method": "shared.publishProjectConfig",
       "target": "shared",
       "operationId": "publishProjectConfig",
@@ -3766,6 +3965,11 @@
                 "revision": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "etag": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
                 }
               },
               "required": [
@@ -3777,7 +3981,8 @@
                 "category",
                 "ownerId",
                 "state",
-                "revision"
+                "revision",
+                "etag"
               ],
               "additionalProperties": false
             }
@@ -3943,6 +4148,11 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "etag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           }
         },
         "required": [
@@ -3954,7 +4164,8 @@
           "category",
           "ownerId",
           "state",
-          "revision"
+          "revision",
+          "etag"
         ],
         "additionalProperties": false
       },
@@ -4173,6 +4384,10 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "currentRevisionId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "calcRunId": {
                   "type": [
                     "string",
@@ -4208,6 +4423,7 @@
                 "name",
                 "kind",
                 "sourceRevisionId",
+                "currentRevisionId",
                 "calcRunId",
                 "ownerId",
                 "revision",
@@ -4354,6 +4570,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "currentRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "calcRunId": {
             "type": [
               "string",
@@ -4389,6 +4609,7 @@
           "name",
           "kind",
           "sourceRevisionId",
+          "currentRevisionId",
           "calcRunId",
           "ownerId",
           "revision",
@@ -5228,7 +5449,51 @@
               "rowIds",
               "format"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "selection": {
+                      "const": "FILTERED_ROWS"
+                    }
+                  },
+                  "required": [
+                    "selection"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "filterHash": true
+                  },
+                  "required": [
+                    "filterHash"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "selection": {
+                      "const": "WHOLE_RUN"
+                    }
+                  },
+                  "required": [
+                    "selection"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "filterHash": true
+                  },
+                  "not": {
+                    "required": [
+                      "filterHash"
+                    ]
+                  }
+                }
+              }
+            ]
           }
         },
         "required": [
@@ -5694,12 +5959,17 @@
           "snapshotToken": {
             "type": "string",
             "minLength": 1
+          },
+          "filterHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
           }
         },
         "required": [
           "items",
           "nextCursor",
-          "snapshotToken"
+          "snapshotToken",
+          "filterHash"
         ],
         "additionalProperties": false
       },
@@ -6121,6 +6391,91 @@
         "additionalProperties": false
       },
       "successStatus": 200
+    },
+    {
+      "method": "shared.putProviderCredential",
+      "target": "shared",
+      "operationId": "putProviderCredential",
+      "route": "POST /provider-credentials",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "providerKind": {
+                "type": "string",
+                "enum": [
+                  "anthropic",
+                  "openai",
+                  "openai_compatible"
+                ]
+              },
+              "apiKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "writeOnly": true,
+                "description": "Provider API key typed by an org.admin. Accepted once, stored only in the backend vault; never echoed in any response, settings.values, error details, log, audit or export."
+              }
+            },
+            "required": [
+              "providerKind",
+              "apiKey"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "credentialRef": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque reference to the vaulted key; carries no key material (no prefix, suffix, length or hash)."
+          },
+          "providerKind": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai",
+              "openai_compatible"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "credentialRef",
+          "providerKind",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 201
     },
     {
       "method": "shared.readAudit",
@@ -6581,6 +6936,11 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "etag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           }
         },
         "required": [
@@ -6592,7 +6952,8 @@
           "category",
           "ownerId",
           "state",
-          "revision"
+          "revision",
+          "etag"
         ],
         "additionalProperties": false
       },
@@ -6662,6 +7023,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "currentRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "calcRunId": {
             "type": [
               "string",
@@ -6697,6 +7062,7 @@
           "name",
           "kind",
           "sourceRevisionId",
+          "currentRevisionId",
           "calcRunId",
           "ownerId",
           "revision",

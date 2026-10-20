@@ -1,6 +1,7 @@
 {
   "runId": "00000000-0000-4000-8000-000000000101",
   "selection": "FILTERED_ROWS",
+  "filterHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "rowIds": [],
   "format": "CSV"
 }

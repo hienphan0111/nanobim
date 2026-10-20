@@ -6,7 +6,7 @@ import { DocumentDownloadController } from "./document-download-controller.js";
 import type { DocumentDto } from "./document-detail-controller.js";
 
 const doc: DocumentDto = {
-  id: "d1", projectId: "p", code: "A-01", name: "n", kind: "DRAWING", sourceRevisionId: "r",
+  id: "d1", projectId: "p", code: "A-01", name: "n", kind: "DRAWING", sourceRevisionId: "r", currentRevisionId: "r",
   calcRunId: null, ownerId: "o", revision: 3, state: "READY",
 };
 

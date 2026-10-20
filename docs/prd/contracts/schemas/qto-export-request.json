@@ -38,5 +38,49 @@
     "rowIds",
     "format"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "selection": {
+            "const": "FILTERED_ROWS"
+          }
+        },
+        "required": [
+          "selection"
+        ]
+      },
+      "then": {
+        "properties": {
+          "filterHash": true
+        },
+        "required": [
+          "filterHash"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "selection": {
+            "const": "WHOLE_RUN"
+          }
+        },
+        "required": [
+          "selection"
+        ]
+      },
+      "then": {
+        "properties": {
+          "filterHash": true
+        },
+        "not": {
+          "required": [
+            "filterHash"
+          ]
+        }
+      }
+    }
+  ]
 }

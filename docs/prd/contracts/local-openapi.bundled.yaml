@@ -1737,6 +1737,9 @@ components:
         sourceRevisionId:
           type: string
           format: uuid
+        currentRevisionId:
+          type: string
+          format: uuid
         calcRunId:
           type:
           - string
@@ -1764,6 +1767,7 @@ components:
       - name
       - kind
       - sourceRevisionId
+      - currentRevisionId
       - calcRunId
       - ownerId
       - revision
@@ -8458,6 +8462,26 @@ components:
       - progress
       - correlationId
       additionalProperties: false
+    member-list:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/membership'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+        snapshotToken:
+          type: string
+          minLength: 1
+      required:
+      - items
+      - nextCursor
+      - snapshotToken
+      additionalProperties: false
     membership-update:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
@@ -8962,6 +8986,10 @@ components:
         revision:
           type: integer
           minimum: 1
+        etag:
+          type: string
+          minLength: 1
+          maxLength: 1024
       required:
       - id
       - projectId
@@ -8972,6 +9000,7 @@ components:
       - ownerId
       - state
       - revision
+      - etag
       additionalProperties: false
     project-update:
       $schema: https://json-schema.org/draft/2020-12/schema
@@ -9053,6 +9082,51 @@ components:
       - timezone
       - archived
       - revision
+      additionalProperties: false
+    provider-credential-put:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        providerKind:
+          type: string
+          enum:
+          - anthropic
+          - openai
+          - openai_compatible
+        apiKey:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+          description: Provider API key typed by an org.admin. Accepted once, stored only
+            in the backend vault; never echoed in any response, settings.values, error details,
+            log, audit or export.
+      required:
+      - providerKind
+      - apiKey
+      additionalProperties: false
+    provider-credential-ref:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        credentialRef:
+          type: string
+          minLength: 1
+          description: Opaque reference to the vaulted key; carries no key material (no
+            prefix, suffix, length or hash).
+        providerKind:
+          type: string
+          enum:
+          - anthropic
+          - openai
+          - openai_compatible
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - credentialRef
+      - providerKind
+      - createdAt
       additionalProperties: false
     qto-export-request:
       $schema: https://json-schema.org/draft/2020-12/schema

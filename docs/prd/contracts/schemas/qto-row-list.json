@@ -18,12 +18,17 @@
     "snapshotToken": {
       "type": "string",
       "minLength": 1
+    },
+    "filterHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
     }
   },
   "required": [
     "items",
     "nextCursor",
-    "snapshotToken"
+    "snapshotToken",
+    "filterHash"
   ],
   "additionalProperties": false
 }

@@ -950,6 +950,90 @@
       "successStatus": 200
     },
     {
+      "method": "shared.getProject",
+      "target": "shared",
+      "operationId": "getProject",
+      "route": "GET /projects/{projectId}",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "project.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listMembers",
+      "target": "shared",
+      "operationId": "listMembers",
+      "route": "GET /projects/{projectId}/members",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "member-list.json"
+      },
+      "successStatus": 200
+    },
+    {
       "method": "shared.publishProjectConfig",
       "target": "shared",
       "operationId": "publishProjectConfig",
@@ -2237,6 +2321,44 @@
         "$ref": "connection-test-result.json"
       },
       "successStatus": 200
+    },
+    {
+      "method": "shared.putProviderCredential",
+      "target": "shared",
+      "operationId": "putProviderCredential",
+      "route": "POST /provider-credentials",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "provider-credential-put.json"
+          }
+        },
+        "required": [
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "provider-credential-ref.json"
+      },
+      "successStatus": 201
     },
     {
       "method": "shared.readAudit",

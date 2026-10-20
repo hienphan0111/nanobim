@@ -1500,6 +1500,102 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/project-update.json
+    get:
+      operationId: getProject
+      summary: getProject
+      x-phase: P2
+      description: Membership/capability checks at current resource boundary (project.read).
+        Returns the project with an ETag header (relayed as success-frame etag) that is
+        sent back unchanged as If-Match on updateProject, archiveProject and cloneProject;
+        a stale etag returns 409, a missing If-Match returns 428. A project outside the
+        caller's tenant/membership returns 404.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; ETag is the project revision for conditional mutations.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/project.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+              examples:
+                notFound:
+                  summary: NOT_FOUND
+                  value:
+                    code: NOT_FOUND
+                    message: Project not found.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /projects/{projectId}/archive:
     post:
       operationId: archiveProject
@@ -1803,6 +1899,131 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/membership-update.json
+    get:
+      operationId: listMembers
+      summary: listMembers
+      x-phase: P2
+      description: 'Membership/capability checks at current resource boundary (project.read).
+        Keyset-paged project members (limit 1-100), including inactive members (membership.active
+        false) so managers can see them; no page index and no total. Ordering is deterministic:
+        ordered by userId, which is the final tie-break and is independent of limit. The
+        cursor is opaque and bound to caller, project, snapshotToken and limit-independent
+        ordering; a malformed or foreign cursor returns 422 CURSOR_INVALID, restart from
+        the first page. The ETag header (relayed as success-frame etag) is the membership-set
+        revision, equal to memberships-result revision, and is sent back unchanged as
+        If-Match on manageMembers; it is not a per-member ETag. A project outside the
+        caller''s tenant/membership returns 404.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Success; keyset cursor bound to caller/project/snapshotToken; max
+            100 members ordered by userId; ETag is the membership-set revision used by
+            manageMembers If-Match.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/member-list.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+              examples:
+                notFound:
+                  summary: NOT_FOUND
+                  value:
+                    code: NOT_FOUND
+                    message: Project not found.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: 'Invalid cursor (CURSOR_INVALID): malformed, or bound to a different
+            caller/project/snapshot. Other validation errors use the structured error.'
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+              examples:
+                cursorInvalid:
+                  summary: CURSOR_INVALID
+                  value:
+                    code: CURSOR_INVALID
+                    message: Cursor is malformed or does not match the request binding.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /projects/{projectId}/config-versions:
     post:
       operationId: publishProjectConfig
@@ -2525,7 +2746,7 @@ paths:
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. Each item's etag equals the ETag header the server would return for that reference; it is opaque and is sent back unchanged in If-Match on approveReference and archiveReference. Used as If-Match, a missing If-Match returns 428 and a stale etag returns 409.
       parameters:
       - name: projectId
         in: path
@@ -2734,7 +2955,7 @@ paths:
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. The If-Match value is the reference etag (from a listReferences item or a previous reference response), sent back unchanged and never built or parsed by the client; missing If-Match returns 428, a stale etag returns 409.
       parameters:
       - name: projectId
         in: path
@@ -3593,7 +3814,10 @@ paths:
       x-phase: P3
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. selection FILTERED_ROWS requires the filterHash returned
+        by listQtoRows; WHOLE_RUN forbids it. The server recomputes the hash for the
+        run's current filter binding; a filterHash that does not match returns 409
+        QTO_FILTER_STALE (re-list and export again).
       parameters:
       - name: projectId
         in: path
@@ -3650,6 +3874,14 @@ paths:
             application/json:
               schema:
                 $ref: ./schemas/error.json
+              examples:
+                qtoFilterStale:
+                  summary: QTO_FILTER_STALE
+                  value:
+                    code: QTO_FILTER_STALE
+                    message: filterHash does not match the run's current filter binding.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
         '410':
           description: Replay cursor expired; full query required
           content:
@@ -3686,6 +3918,22 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/qto-export-request.json
+            examples:
+              filteredRows:
+                summary: FILTERED_ROWS echoes the filterHash from listQtoRows
+                value:
+                  runId: 00000000-0000-4000-8000-000000000101
+                  selection: FILTERED_ROWS
+                  filterHash: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+                  rowIds: []
+                  format: CSV
+              wholeRun:
+                summary: WHOLE_RUN carries no filterHash
+                value:
+                  runId: 00000000-0000-4000-8000-000000000101
+                  selection: WHOLE_RUN
+                  rowIds: []
+                  format: CSV
   /projects/{projectId}/qto-runs/{runId}/rows:
     get:
       operationId: listQtoRows
@@ -3700,7 +3948,10 @@ paths:
         a different binding, or a malformed cursor, returns 422 CURSOR_INVALID; restart
         from the first page. MISSING and EXCLUDED rows return null rawQuantity/roundedQuantity,
         never 0; when sorting by roundedQuantity, null values sort after every number
-        in both directions, then by rowId.'
+        in both directions, then by rowId. The response filterHash is the server-computed
+        hash of the effective filter (filters, sort, run, snapshotToken); it changes
+        whenever filters or sort change and is identical across pages of one listing.
+        Clients echo it to exportQto and never compute it.'
       parameters:
       - name: projectId
         in: path
@@ -3859,7 +4110,9 @@ paths:
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. Every credentialRefs entry must be a current ref issued by
+        putProviderCredential to the caller's tenant; otherwise 422 CREDENTIAL_REF_INVALID.
+        Refs are opaque and are never expanded into values or any response.
       parameters:
       - name: scopeId
         in: path
@@ -4132,6 +4385,136 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/connection-test-request.json
+  /provider-credentials:
+    post:
+      operationId: putProviderCredential
+      summary: putProviderCredential
+      x-phase: P2
+      description: 'Requires capability org.admin on the tenant derived from the session
+        (PRD 02: Cấu hình identity/policy/secrets); a caller without it gets 403. The
+        API key is accepted once in the request body and stored in the backend vault;
+        it never appears in any response, settings.values, error details, log, audit
+        or export. The 201 response carries only an opaque credentialRef (no prefix,
+        suffix, length or hash of the key) with Cache-Control: no-store. Each call
+        creates a new credentialRef: rotation = put a new credential, then saveSettings
+        switches credentialRefs; the old ref stays valid until saveSettings replaces
+        it, after which the backend may delete the old secret. Idempotency-Key replay
+        returns the same credentialRef; the same key with a different payload returns
+        409. The provider connection test remains gated to P4.'
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: *id001
+      responses:
+        '201':
+          description: Credential stored in the vault; only the opaque credentialRef is returned.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/provider-credential-ref.json
+              examples:
+                created:
+                  summary: Created
+                  value:
+                    credentialRef: cred_00000000-0000-4000-8000-0000000000c1
+                    providerKind: anthropic
+                    createdAt: '2026-10-20T03:00:00Z'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Always no-store; credential material must not be cached.
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Caller lacks org.admin on the tenant.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+              examples:
+                forbidden:
+                  summary: FORBIDDEN
+                  value:
+                    code: FORBIDDEN
+                    message: Capability org.admin is required.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+              examples:
+                invalidRequest:
+                  summary: VALIDATION_FAILED
+                  value:
+                    code: VALIDATION_FAILED
+                    message: Request body does not match the schema.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/provider-credential-put.json
+            examples:
+              anthropic:
+                summary: Fake key for illustration only
+                value:
+                  providerKind: anthropic
+                  apiKey: sk-test-0000000000000000000000000000
   /projects/{projectId}/audit:
     get:
       operationId: readAudit
@@ -4531,7 +4914,7 @@ paths:
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. The If-Match value is the reference etag (from a listReferences item or a previous reference response), sent back unchanged and never built or parsed by the client; missing If-Match returns 428, a stale etag returns 409.
       parameters:
       - name: projectId
         in: path
@@ -4636,7 +5019,10 @@ paths:
       x-phase: P3
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. The response carries currentRevisionId, the id of the
+        current DocumentRevision; pass it to getDocumentPages for the current pages.
+        Older revisions remain readable through getDocumentPages by their own revision
+        id.
       parameters:
       - name: projectId
         in: path
@@ -5387,6 +5773,8 @@ components:
       $ref: ./schemas/job-cancel.json
     job:
       $ref: ./schemas/job.json
+    member-list:
+      $ref: ./schemas/member-list.json
     membership-update:
       $ref: ./schemas/membership-update.json
     membership:
@@ -5421,6 +5809,10 @@ components:
       $ref: ./schemas/project-update.json
     project:
       $ref: ./schemas/project.json
+    provider-credential-put:
+      $ref: ./schemas/provider-credential-put.json
+    provider-credential-ref:
+      $ref: ./schemas/provider-credential-ref.json
     qto-export-request:
       $ref: ./schemas/qto-export-request.json
     qto-request:
