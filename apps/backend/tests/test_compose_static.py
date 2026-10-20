@@ -130,3 +130,44 @@ def test_realm_desktop_client_is_public_with_pkce() -> None:
     for user in realm["users"]:
         for cred in user["credentials"]:
             assert re.fullmatch(r"\$\{[A-Z_]+\}", cred["value"])
+
+
+def keycloak_tls_problems(compose: dict[str, Any]) -> list[str]:
+    service = compose["services"]["keycloak"]
+    env = service.get("environment") or {}
+    problems: list[str] = []
+    if str(env.get("KC_HTTP_ENABLED", "true")).lower() != "false":
+        problems.append("KC_HTTP_ENABLED must be false")
+    for var in ("KC_HTTPS_CERTIFICATE_FILE", "KC_HTTPS_CERTIFICATE_KEY_FILE"):
+        if not env.get(var):
+            problems.append(f"{var} is not set")
+    for port in service.get("ports", []):
+        if str(port).rsplit(":", 1)[-1] == "8080":
+            problems.append(f"HTTP port published: {port}")
+    return problems
+
+
+def test_keycloak_serves_https_only(compose: dict[str, Any]) -> None:
+    assert keycloak_tls_problems(compose) == []
+
+
+def test_checker_rejects_keycloak_http_enabled() -> None:
+    text = (
+        "services:\n  keycloak:\n    environment:\n      KC_HTTP_ENABLED: 'true'\n"
+        "      KC_HTTPS_CERTIFICATE_FILE: /c.pem\n      KC_HTTPS_CERTIFICATE_KEY_FILE: /k.pem\n"
+    )
+    assert keycloak_tls_problems(load_compose(text)) != []
+
+
+def test_checker_rejects_missing_certificate_file() -> None:
+    text = (
+        "services:\n  keycloak:\n    environment:\n      KC_HTTP_ENABLED: 'false'\n"
+        "      KC_HTTPS_CERTIFICATE_KEY_FILE: /k.pem\n"
+    )
+    assert keycloak_tls_problems(load_compose(text)) != []
+
+
+@pytest.mark.parametrize("name", ["README.md", ".env.example"])
+def test_no_http_issuer_documented(name: str) -> None:
+    text = (DEPLOY / name).read_text(encoding="utf-8")
+    assert not re.search(r"http://(localhost|127\.0\.0\.1):\d+/realms", text)
