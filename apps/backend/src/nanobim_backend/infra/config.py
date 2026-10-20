@@ -32,6 +32,10 @@ class Settings:
     lock_timeout_seconds: float = 10.0
     job_lease_seconds: float = 60.0
     job_heartbeat_seconds: float = 20.0
+    job_sweep_interval_seconds: float = 15.0
+    job_sweep_limit: int = 100
+    job_retry_base_seconds: float = 5.0
+    job_retry_cap_seconds: float = 300.0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -56,6 +60,12 @@ class Settings:
             raise ConfigError(
                 (ENV_PREFIX + "JOB_HEARTBEAT_SECONDS", ENV_PREFIX + "JOB_LEASE_SECONDS")
             )
+        retry_base = _positive(env, "job_retry_base_seconds", float, cls.job_retry_base_seconds)
+        retry_cap = _positive(env, "job_retry_cap_seconds", float, cls.job_retry_cap_seconds)
+        if retry_cap < retry_base:
+            raise ConfigError(
+                (ENV_PREFIX + "JOB_RETRY_CAP_SECONDS", ENV_PREFIX + "JOB_RETRY_BASE_SECONDS")
+            )
         return cls(
             **values,
             contracts_dir=contracts_dir or None,
@@ -67,6 +77,12 @@ class Settings:
             ),
             job_lease_seconds=lease,
             job_heartbeat_seconds=beat,
+            job_sweep_interval_seconds=_positive(
+                env, "job_sweep_interval_seconds", float, cls.job_sweep_interval_seconds
+            ),
+            job_sweep_limit=int(_positive(env, "job_sweep_limit", int, cls.job_sweep_limit)),
+            job_retry_base_seconds=retry_base,
+            job_retry_cap_seconds=retry_cap,
         )
 
 

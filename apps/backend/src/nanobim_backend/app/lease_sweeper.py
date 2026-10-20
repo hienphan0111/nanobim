@@ -1,0 +1,105 @@
+"""Sweep expired job leases: bounded retry for idempotent work, reconciliation for the rest."""
+
+from __future__ import annotations
+
+import random
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from nanobim_backend.app.messages import (
+    JOB_LEASE_EXPIRED_RECONCILE,
+    JOB_RETRY_EXHAUSTED,
+    message_for,
+)
+from nanobim_backend.app.ports import UnitOfWork
+from nanobim_backend.domain.jobs import JobState
+from nanobim_backend.domain.leases import ExpiredJob
+from nanobim_backend.domain.retry import (
+    Cancel,
+    FailExhausted,
+    FailNever,
+    ReconcileRequired,
+    RequeueAt,
+    decide_on_expiry,
+)
+
+__all__ = ["JOB_LEASE_EXPIRED_TOPIC", "SweepResult", "sweep_expired"]
+
+JOB_LEASE_EXPIRED_TOPIC = "job.lease_expired"
+
+
+@dataclass(frozen=True)
+class SweepResult:
+    requeued: int = 0
+    failed: int = 0
+    reconcile_required: int = 0
+    cancelled: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.requeued + self.failed + self.reconcile_required + self.cancelled
+
+
+def sweep_expired(
+    uow: UnitOfWork,
+    limit: int,
+    *,
+    base: float = 5.0,
+    cap: float = 300.0,
+    rand: Callable[[], float] = random.random,
+) -> SweepResult:
+    """Transition up to ``limit`` expired leases in one transaction, one outbox row per job."""
+    counts = {"requeued": 0, "failed": 0, "reconcile_required": 0, "cancelled": 0}
+    with uow:
+        for job in uow.sweeps.lock_expired(limit):
+            decision = decide_on_expiry(
+                job.retry_class,
+                job.attempt,
+                job.max_attempts,
+                state=JobState(job.state),
+                base=base,
+                cap=cap,
+                rand=rand,
+            )
+            action = _apply(uow, job, decision)
+            counts[action] += 1
+            uow.outbox.insert_outbox(
+                uuid.uuid4(),
+                job.tenant_id,
+                job.project_id,
+                JOB_LEASE_EXPIRED_TOPIC,
+                {"jobId": str(job.job_id), "kind": job.kind, "outcome": action},
+            )
+    return SweepResult(**counts)
+
+
+def _apply(
+    uow: UnitOfWork,
+    job: ExpiredJob,
+    decision: RequeueAt | FailExhausted | ReconcileRequired | FailNever | Cancel,
+) -> str:
+    match decision:
+        case RequeueAt(delay):
+            uow.sweeps.requeue(job, delay)
+            return "requeued"
+        case Cancel():
+            uow.sweeps.finish(job, JobState.CANCELLED, None)
+            return "cancelled"
+        case ReconcileRequired():
+            error = _error(job, JOB_LEASE_EXPIRED_RECONCILE)
+            error["details"] = {"reconciliationRequired": True}
+            uow.sweeps.finish(job, JobState.FAILED, error)
+            return "reconcile_required"
+        case FailExhausted() | FailNever():
+            uow.sweeps.finish(job, JobState.FAILED, _error(job, JOB_RETRY_EXHAUSTED))
+            return "failed"
+
+
+def _error(job: ExpiredJob, code: str) -> dict[str, object]:
+    return {
+        "code": code,
+        "message": message_for(code),
+        "correlationId": str(job.correlation_id),
+        "retryable": False,
+    }

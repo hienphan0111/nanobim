@@ -11,7 +11,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 
-from nanobim_backend.app import leases
+from nanobim_backend.app import lease_sweeper, leases
 from nanobim_backend.app.messages import INTERNAL_ERROR, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, UnitOfWork
 from nanobim_backend.domain.leases import Lease, LeaseLost
@@ -65,6 +65,36 @@ class JobRunner:
         self._settings = settings
         self._authorization = authorization
         self.worker_id = worker_id or uuid.uuid4()
+        self._last_sweep: float | None = None
+
+    def sweep_if_due(self) -> lease_sweeper.SweepResult | None:
+        """Sweep expired leases when the configured interval has elapsed since the last sweep."""
+        now = time.monotonic()
+        if (
+            self._last_sweep is not None
+            and now - self._last_sweep < self._settings.job_sweep_interval_seconds
+        ):
+            return None
+        self._last_sweep = now
+        try:
+            result = lease_sweeper.sweep_expired(
+                self._uow_factory(),
+                self._settings.job_sweep_limit,
+                base=self._settings.job_retry_base_seconds,
+                cap=self._settings.job_retry_cap_seconds,
+            )
+        except Exception as exc:
+            log.error("lease sweep failed: %s (%s)", type(exc).__name__, INTERNAL_ERROR)
+            return None
+        if result.total:
+            log.info(
+                "swept expired leases: requeued=%d failed=%d reconcile=%d cancelled=%d",
+                result.requeued,
+                result.failed,
+                result.reconcile_required,
+                result.cancelled,
+            )
+        return result
 
     def run_once(self, handler_registry: Mapping[str, Handler]) -> bool:
         """Claim and process at most one job; ``True`` when a job was claimed.
@@ -72,6 +102,7 @@ class JobRunner:
         ``False`` means nothing was handed out this round (queue empty, or the candidate was
         failed by the authorization re-check); call again to reach the next job.
         """
+        self.sweep_if_due()
         lease = leases.claim_next(
             self._uow_factory(),
             self.worker_id,

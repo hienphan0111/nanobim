@@ -65,3 +65,19 @@ class Lease:
             "retryClass": self.retry_class.value,
             "authorizationCheckedAt": self.authorization_checked_at.isoformat(),
         }
+
+
+@dataclass(frozen=True)
+class ExpiredJob:
+    """A job whose lease ran out, locked for the sweeper."""
+
+    job_id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    kind: str
+    correlation_id: uuid.UUID
+    state: str
+    attempt: int
+    max_attempts: int
+    retry_class: RetryClass
+    fencing_token: int

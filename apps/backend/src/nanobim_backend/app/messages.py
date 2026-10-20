@@ -14,6 +14,8 @@ IDEMPOTENCY_IN_PROGRESS = "IDEMPOTENCY_IN_PROGRESS"
 PRECONDITION_REQUIRED = "PRECONDITION_REQUIRED"
 PRECONDITION_FAILED_STALE = "PRECONDITION_FAILED_STALE"
 JOB_AUTHORIZATION_REVOKED = "JOB_AUTHORIZATION_REVOKED"
+JOB_RETRY_EXHAUSTED = "JOB_RETRY_EXHAUSTED"
+JOB_LEASE_EXPIRED_RECONCILE = "JOB_LEASE_EXPIRED_RECONCILE"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -42,6 +44,8 @@ MESSAGES = MappingProxyType(
         PRECONDITION_REQUIRED: "Thiếu tiêu đề If-Match cho thao tác thay đổi.",
         PRECONDITION_FAILED_STALE: "Dữ liệu đã thay đổi. Vui lòng tải lại rồi thử lại.",
         JOB_AUTHORIZATION_REVOKED: "Quyền chạy tác vụ đã bị thu hồi.",
+        JOB_RETRY_EXHAUSTED: "Tác vụ đã hết số lần thử lại cho phép.",
+        JOB_LEASE_EXPIRED_RECONCILE: "Tác vụ mất quyền thực thi và cần đối soát trước khi xử lý.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",

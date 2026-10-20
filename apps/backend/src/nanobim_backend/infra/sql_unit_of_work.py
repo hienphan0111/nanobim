@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
 from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepository
 from nanobim_backend.infra.leases import SqlLeaseRepository
+from nanobim_backend.infra.sweeps import SqlDiagnosticsRepository, SqlSweepRepository
 
 
 class SqlUnitOfWork:
@@ -44,6 +45,14 @@ class SqlUnitOfWork:
     @property
     def leases(self) -> SqlLeaseRepository:
         return SqlLeaseRepository(self.session)
+
+    @property
+    def sweeps(self) -> SqlSweepRepository:
+        return SqlSweepRepository(self.session)
+
+    @property
+    def diagnostics(self) -> SqlDiagnosticsRepository:
+        return SqlDiagnosticsRepository(self.session)
 
     def __enter__(self) -> Self:
         if self._session is not None:

@@ -10,7 +10,7 @@ from types import TracebackType
 from typing import Protocol, Self
 
 from nanobim_backend.domain.jobs import JobSpec
-from nanobim_backend.domain.leases import ClaimedJob, Lease
+from nanobim_backend.domain.leases import ClaimedJob, ExpiredJob, Lease
 
 
 class LockTimeout(Exception):
@@ -96,6 +96,35 @@ class LeaseRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class JobDiagnostics:
+    """Operational counters; ``oldest_queued_age_seconds`` is ``None`` with an empty queue."""
+
+    stalled_leases: int
+    retry_exhausted: int
+    reconcile_required: int
+    oldest_queued_age_seconds: float | None
+
+
+class SweepRepository(Protocol):
+    """Expired-lease transitions. Every write bumps ``fencing_token`` and clears the lease."""
+
+    def lock_expired(self, limit: int) -> list[ExpiredJob]:
+        """Lock up to ``limit`` RUNNING/CANCEL_REQUESTED jobs past ``lease_until``, skipping
+        rows another sweeper holds."""
+        ...
+
+    def requeue(self, job: ExpiredJob, delay_seconds: float) -> None:
+        """Back to QUEUED with ``not_before`` = statement clock + delay."""
+        ...
+
+    def finish(self, job: ExpiredJob, state: str, error: Mapping[str, object] | None) -> None: ...
+
+
+class DiagnosticsRepository(Protocol):
+    def job_diagnostics(self) -> JobDiagnostics: ...
+
+
 class IdempotencyRepository(Protocol):
     def reserve(
         self,
@@ -141,6 +170,12 @@ class UnitOfWork(Protocol):
 
     @property
     def leases(self) -> LeaseRepository: ...
+
+    @property
+    def sweeps(self) -> SweepRepository: ...
+
+    @property
+    def diagnostics(self) -> DiagnosticsRepository: ...
 
     def __enter__(self) -> Self: ...
 
