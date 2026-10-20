@@ -12355,9 +12355,6 @@ components:
         sourceRevisionId:
           type: string
           format: uuid
-        currentRevisionId:
-          type: string
-          format: uuid
         calcRunId:
           type:
           - string
@@ -12371,7 +12368,6 @@ components:
       - name
       - kind
       - sourceRevisionId
-      - currentRevisionId
       - calcRunId
       - ownerId
       additionalProperties: false
