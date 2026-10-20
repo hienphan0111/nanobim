@@ -44,7 +44,7 @@ Review v2.0 được giữ nguyên trong `review/yeu_cau_chinh_sua_mach_bim_spec
 ## Decision delta v2.2
 - DEC2-14 CLOSED (người dùng, 18/10/2026): giữ pin exact hiện tại của `apps/desktop` (Electron 44.9.0, React/Vite theo package.json; đổi pin phải qua PR có test); Electron Forge với maker Squirrel.Windows (cài per-user), auto-update qua feed HTTPS (GitHub Releases hoặc feed nội bộ), fuses bật lúc build. Code signing là bước tùy chọn của pipeline, bật khi có cert; bản P0/PoC chưa ký và không phát hành ra ngoài nhóm pilot. Signing cert owner do PO chỉ định khi mua cert.
 - DEC2-15 OPEN, FE+QA/P0: PDF/worksheet fixtures, hardware profile và budget RAM/CPU/latency. PoC không đạt phải chỉnh implementation/budget có evidence, không bỏ source/revision invariants.
-- DEC2-16 OPEN, BE+OPS/P1–P2: hosting on-prem/cloud, object store, PostgreSQL, OIDC audience và job retention/lease defaults.
+- DEC2-16 CLOSED 19/10/2026 (hosting, object store, PostgreSQL); OIDC audience và job retention/lease defaults khóa ở task C P1 — xem mục Chốt 19/10/2026.
 - DEC2-17 DEFERRED, PO+FE+BE/W1: Next.js deployment/auth strategy và device relay contracts; không chặn desktop release.
 - DEC2-18 OPEN, PO+BE/P7: mô hình license (tenant seat, grace offline 14 ngày, hành vi hết hạn) theo default chương14; chốt thương mại trước P7.
 - DEC2-19 CLOSED ở mức spec, PoC P5, BE+REV: approval token do backend ký, bind approvalId/operationId/changeSetId/planHash/scopeHash/policyHash/actor/device/epoch/exp, audience add-in; agent và add-in verify chữ ký; named pipe không là trust boundary. Chi tiết chương22/23.
@@ -59,3 +59,7 @@ Migration v2.1→v2.2 là cập nhật thiết kế, chưa chuyển code product
 - **DEC2-04 — Keycloak.** Realm theo tenant, client public cho desktop (PKCE S256, không client secret), access token ngắn hạn, refresh token xoay vòng; audience/issuer cấu hình trong `desktop-config.json`. HTTPS bắt buộc cho issuer/endpoint.
 - **DEC2-07 — HVAC Tải lạnh.** Engine ở backend Python; desktop chỉ worksheet, hiển thị run và báo cáo. Method chỉ `approved` khi SME duyệt basis, đơn vị và fixture suite.
 - **DEC2-14 — Forge + Squirrel.** Như mục DEC2-14 ở trên.
+
+## Chốt 19/10/2026
+
+- **DEC2-16 — Hosting tự host bằng Docker Compose.** Dev và pilot chạy trên một máy chủ on-prem hoặc VPS bằng Docker Compose: PostgreSQL, object store MinIO (API S3), Keycloak (DEC2-04), API FastAPI và Python job worker là các service riêng. Cùng file compose dùng cho máy dev. Code chỉ dùng API S3 chuẩn và PostgreSQL chuẩn để chuyển lên cloud sau không phải sửa domain. Backup PostgreSQL và object store theo RPO/RTO của DEC2-10 (vẫn OPEN). OIDC audience của API và mặc định job retention/lease là cấu hình, khóa trong task C của P1; giá trị đề xuất ở chương 23 chưa phải cam kết.
