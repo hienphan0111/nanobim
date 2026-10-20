@@ -32,6 +32,8 @@ const effectiveGates = (gates: readonly string[]): string[] => {
     return [...gates]; // no package.json to judge by; assume they all run
   }
   return gates.filter((gate) => {
+    const guard = /^test ! -f (\S+) \|\|/.exec(gate.trim())?.[1];
+    if (guard !== undefined) return existsSync(guard);
     // `npm run x` and the `npm test` shorthand both honour --if-present.
     const script = /^npm (?:run\s+)?([\w:.-]+)/.exec(gate.trim())?.[1];
     if (script === undefined) return true; // not an npm script; assume it runs

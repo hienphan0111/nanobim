@@ -175,6 +175,32 @@ Applies to anything that can change a model [06, 22]. Every violation here is **
 - PY-4 Calculation engines are pure: no FastAPI, ORM, UI or LLM. Pin `methodVersion`, units, rounding,
   `basisVersion` and the source snapshot hash; every run is an immutable record [23].
 
+- PY-5 Layout: `apps/backend` is a uv project. `requires-python` pins 3.12 and `uv.lock` is committed. Packages:
+  `api` (FastAPI routers and HTTP mapping only), `app` (use cases), `domain` (pure rules), `infra` (SQLAlchemy,
+  Alembic, object store), `worker` (job runner). `domain` imports nothing from the others.
+- PY-6 `mypy --strict`, `ruff check` and `ruff format --check` are clean. No `Any` at a boundary; no
+  `type: ignore` or `noqa` without a one-line reason.
+- PY-7 JSON Schema in `docs/prd/contracts` is the authority. Requests and responses are validated against it;
+  generated models never rename or loosen a field. A contract test checks every implemented route against
+  `openapi.yaml` (path, status codes, error codes, schema).
+- PY-8 Tests are pytest. Anything about concurrency, idempotency, ETag, leases or outbox runs against a real
+  PostgreSQL that the test session starts itself (`initdb`/`pg_ctl` in a temp dir); never SQLite as a stand-in
+  (TEST-2). No network in tests except localhost.
+
+## C# agent and Revit add-in (CS)
+
+- CS-1 Layout: `agent/NanoBIM.Agent.sln`. `src/NanoBIM.Agent.Core` (net8.0, pure logic, no Windows or Revit API),
+  `src/NanoBIM.Agent` (net8.0-windows host: named pipe, DPAPI, SQLite), `src/NanoBIM.RevitAddin` (Revit API from
+  reference-assembly packages), `tests/*` with xUnit. `EnableWindowsTargeting` stays on so the Linux sandbox builds.
+- CS-2 `Nullable` enabled and `TreatWarningsAsErrors` on. No `dynamic`; no `#pragma warning disable` without a
+  one-line reason.
+- CS-3 Logic that can be tested without Windows or Revit lives in `Core` and is tested there. Windows- and
+  Revit-bound code is a thin adapter behind an interface. Tests that need Windows carry
+  `[Trait("Requires", "Windows")]` and are skipped elsewhere; behaviour that needs a running Revit is PoC evidence
+  by REV, reported `NOT_RUN` until then (TEST-6), never faked.
+- CS-4 DTOs come from the contract schemas; the Revit wire stays `contractVersion: 2.1`. REVIT-1..11 apply to every
+  write path.
+
 ## TypeScript and React (UI)
 
 - UI-1 Strict TypeScript. No `any`, `@ts-ignore` or casts to silence the compiler; narrow at the boundary. API

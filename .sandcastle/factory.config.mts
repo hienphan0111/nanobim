@@ -55,6 +55,10 @@ export function loadConfig(): FactoryConfig {
       "npm run typecheck --if-present",
       "npm run lint --if-present",
       "npm test --if-present",
+      // Python backend; skipped until apps/backend/pyproject.toml exists.
+      "test ! -f apps/backend/pyproject.toml || (cd apps/backend && uv sync --frozen --quiet && uv run --frozen ruff check . && uv run --frozen ruff format --check . && uv run --frozen mypy && uv run --frozen pytest -q)",
+      // C# agent and Revit add-in; skipped until agent/NanoBIM.Agent.sln exists.
+      "test ! -f agent/NanoBIM.Agent.sln || dotnet test agent/NanoBIM.Agent.sln --nologo -v quiet",
     ]),
 
     review: {
