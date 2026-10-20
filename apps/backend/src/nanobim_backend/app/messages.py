@@ -9,6 +9,8 @@ INTERNAL_ERROR = "INTERNAL_ERROR"
 NOT_FOUND = "NOT_FOUND"
 METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
 HTTP_ERROR = "HTTP_ERROR"
+PRECONDITION_REQUIRED = "PRECONDITION_REQUIRED"
+PRECONDITION_FAILED_STALE = "PRECONDITION_FAILED_STALE"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -32,6 +34,8 @@ MESSAGES = MappingProxyType(
         NOT_FOUND: "Không tìm thấy tài nguyên được yêu cầu.",
         METHOD_NOT_ALLOWED: "Phương thức không được hỗ trợ cho tài nguyên này.",
         HTTP_ERROR: "Không thể xử lý yêu cầu.",
+        PRECONDITION_REQUIRED: "Thiếu tiêu đề If-Match cho thao tác thay đổi.",
+        PRECONDITION_FAILED_STALE: "Dữ liệu đã thay đổi. Vui lòng tải lại rồi thử lại.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
