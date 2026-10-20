@@ -16,6 +16,7 @@ const doc = (name: string, projectId = P): DocumentItem => ({
   name,
   kind: "PDF",
   sourceRevisionId: P,
+  currentRevisionId: P,
   calcRunId: null,
   ownerId: P,
   revision: 1,

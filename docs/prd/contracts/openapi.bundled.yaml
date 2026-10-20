@@ -4807,7 +4807,10 @@ paths:
       x-phase: P3
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. The response carries currentRevisionId, the id of the
+        current DocumentRevision; pass it to getDocumentPages for the current pages.
+        Older revisions remain readable through getDocumentPages by their own revision
+        id.
       parameters:
       - name: projectId
         in: path
@@ -6376,6 +6379,9 @@ components:
         sourceRevisionId:
           type: string
           format: uuid
+        currentRevisionId:
+          type: string
+          format: uuid
         calcRunId:
           type:
           - string
@@ -6403,6 +6409,7 @@ components:
       - name
       - kind
       - sourceRevisionId
+      - currentRevisionId
       - calcRunId
       - ownerId
       - revision
@@ -12348,6 +12355,9 @@ components:
         sourceRevisionId:
           type: string
           format: uuid
+        currentRevisionId:
+          type: string
+          format: uuid
         calcRunId:
           type:
           - string
@@ -12361,6 +12371,7 @@ components:
       - name
       - kind
       - sourceRevisionId
+      - currentRevisionId
       - calcRunId
       - ownerId
       additionalProperties: false

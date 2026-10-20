@@ -10,6 +10,7 @@ const dto = (over: Partial<DocumentDto> = {}): DocumentDto => ({
   name: "n",
   kind: "DRAWING",
   sourceRevisionId: "r",
+  currentRevisionId: "r",
   calcRunId: null,
   ownerId: "o",
   revision: 1,

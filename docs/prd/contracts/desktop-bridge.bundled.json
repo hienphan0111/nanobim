@@ -4173,6 +4173,10 @@
                   "type": "string",
                   "format": "uuid"
                 },
+                "currentRevisionId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
                 "calcRunId": {
                   "type": [
                     "string",
@@ -4208,6 +4212,7 @@
                 "name",
                 "kind",
                 "sourceRevisionId",
+                "currentRevisionId",
                 "calcRunId",
                 "ownerId",
                 "revision",
@@ -4354,6 +4359,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "currentRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "calcRunId": {
             "type": [
               "string",
@@ -4389,6 +4398,7 @@
           "name",
           "kind",
           "sourceRevisionId",
+          "currentRevisionId",
           "calcRunId",
           "ownerId",
           "revision",
@@ -6662,6 +6672,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "currentRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "calcRunId": {
             "type": [
               "string",
@@ -6697,6 +6711,7 @@
           "name",
           "kind",
           "sourceRevisionId",
+          "currentRevisionId",
           "calcRunId",
           "ownerId",
           "revision",

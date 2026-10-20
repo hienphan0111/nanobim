@@ -12,6 +12,7 @@ const base: DocumentItem = {
   name: "Mặt bằng",
   kind: "DRAWING",
   sourceRevisionId: "r",
+  currentRevisionId: "r",
   calcRunId: null,
   ownerId: "o",
   revision: 3,

@@ -174,7 +174,7 @@ describe("issue detail forms offline", () => {
 
 describe("document download offline", () => {
   const doc: DocumentDto = {
-    id: "d1", projectId: P, code: "A", name: "n", kind: "DRAWING", sourceRevisionId: "r",
+    id: "d1", projectId: P, code: "A", name: "n", kind: "DRAWING", sourceRevisionId: "r", currentRevisionId: "r",
     calcRunId: null, ownerId: "o", revision: 1, state: "READY",
   };
   it("blocks the download button offline and allows one export online", async () => {

@@ -1136,6 +1136,7 @@ export interface Result28 {
     name: string;
     kind: "DRAWING" | "PDF" | "STATIC_REPORT" | "CALCULATION_REPORT";
     sourceRevisionId: string;
+    currentRevisionId: string;
     calcRunId: string | null;
     pageCount?: number;
     ownerId: string;
@@ -1168,6 +1169,7 @@ export interface Result29 {
   name: string;
   kind: "DRAWING" | "PDF" | "STATIC_REPORT" | "CALCULATION_REPORT";
   sourceRevisionId: string;
+  currentRevisionId: string;
   calcRunId: string | null;
   pageCount?: number;
   ownerId: string;
@@ -1747,6 +1749,7 @@ export interface Result44 {
   name: string;
   kind: "DRAWING" | "PDF" | "STATIC_REPORT" | "CALCULATION_REPORT";
   sourceRevisionId: string;
+  currentRevisionId: string;
   calcRunId: string | null;
   pageCount?: number;
   ownerId: string;
