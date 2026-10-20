@@ -24,6 +24,9 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 
 # Backend (apps/backend): uv installs the pinned Python and the locked deps per project.
 RUN pip3 install --no-cache-dir --break-system-packages "uv>=0.9,<1"
+# Keep the venv out of the bind-mounted worktree: its Linux symlinks (lib64) cannot be
+# deleted from Windows and break host `uv sync` and worktree cleanup.
+ENV UV_PROJECT_ENVIRONMENT=/home/agent/.venvs/backend
 
 # PostgreSQL server binaries so backend integration tests can start a throwaway
 # cluster (initdb/pg_ctl) as the agent user; no service runs in the image.
