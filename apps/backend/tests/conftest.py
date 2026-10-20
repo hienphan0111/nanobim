@@ -1,6 +1,17 @@
+import shutil
+import socket
+import subprocess
+import tempfile
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+
 import pytest
+from sqlalchemy import Engine, text
 
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.db import make_engine
+from nanobim_backend.infra.migrate import upgrade
 
 ENV = {
     "NANOBIM_DATABASE_URL": "postgresql+psycopg://user:s3cretpw@db:5432/nano",
@@ -19,3 +30,95 @@ def env() -> dict[str, str]:
 @pytest.fixture
 def settings(env: dict[str, str]) -> Settings:
     return Settings.from_env(env)
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _admin_url(base: str, database: str) -> str:
+    return f"{base}/{database}"
+
+
+@pytest.fixture(scope="session")
+def pg_server() -> Iterator[str]:
+    """Start a throwaway PostgreSQL in a temp dir; yield ``postgresql+psycopg://host:port``."""
+    initdb = shutil.which("initdb")
+    pg_ctl = shutil.which("pg_ctl")
+    if initdb is None or pg_ctl is None:
+        pytest.skip("PostgreSQL binaries (initdb, pg_ctl) not on PATH; backend DB tests skipped")
+    root = Path(tempfile.mkdtemp(prefix="nanobim-pg-"))
+    data = root / "data"
+    port = _free_port()
+    started = False
+    try:
+        subprocess.run(
+            [initdb, "-D", str(data), "-A", "trust", "-E", "UTF8", "-U", "postgres"],
+            check=True,
+            capture_output=True,
+        )
+        options = (
+            f"-c fsync=off -c port={port} -c listen_addresses=127.0.0.1 "
+            f"-c unix_socket_directories={root}"
+        )
+        subprocess.run(
+            [pg_ctl, "-D", str(data), "-l", str(root / "pg.log"), "-w", "-o", options, "start"],
+            check=True,
+            capture_output=True,
+        )
+        started = True
+        yield f"postgresql+psycopg://postgres@127.0.0.1:{port}"
+    finally:
+        if started:
+            subprocess.run(
+                [pg_ctl, "-D", str(data), "-m", "immediate", "-w", "stop"],
+                check=False,
+                capture_output=True,
+            )
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def _execute_autocommit(base: str, statement: str) -> None:
+    engine = make_engine(_admin_url(base, "postgres"))
+    try:
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(text(statement))
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def pg_url(pg_server: str) -> str:
+    """URL of a fresh, empty database on the session server."""
+    _execute_autocommit(pg_server, "CREATE DATABASE nanobim_test")
+    return _admin_url(pg_server, "nanobim_test")
+
+
+@pytest.fixture(scope="session")
+def pg_template(pg_server: str) -> str:
+    """Name of a template database already migrated to head."""
+    _execute_autocommit(pg_server, "CREATE DATABASE nanobim_template")
+    upgrade(_admin_url(pg_server, "nanobim_template"))
+    return "nanobim_template"
+
+
+@pytest.fixture(scope="module")
+def db_url(pg_server: str, pg_template: str) -> str:
+    """URL of a fresh per-module database cloned from the migrated template."""
+    name = f"nanobim_{uuid.uuid4().hex}"
+    _execute_autocommit(pg_server, f'CREATE DATABASE "{name}" TEMPLATE "{pg_template}"')
+    return _admin_url(pg_server, name)
+
+
+@pytest.fixture(scope="module")
+def db_engine(db_url: str) -> Iterator[Engine]:
+    engine = make_engine(db_url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+pytest_plugins = ["pytester"]
