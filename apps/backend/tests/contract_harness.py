@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 
-from nanobim_backend.api.contracts import get_registry
+from nanobim_backend.api.contracts import ContractRegistry, get_registry
 
 
 def assert_route_matches_contract(
-    app: FastAPI, operation_id: str, response: httpx.Response | None = None
+    app: FastAPI,
+    operation_id: str,
+    response: httpx.Response | None = None,
+    *,
+    registry: ContractRegistry | None = None,
+    contracts_dir: Path | None = None,
 ) -> None:
     """Assert the route exists as cataloged and, if given, that ``response`` honors openapi.yaml."""
-    registry = get_registry()
+    if registry is None:
+        registry = get_registry(contracts_dir) if contracts_dir else app.state.contracts
     op = registry.operation(operation_id)
     methods_for_path = [
         r.methods for r in app.routes if isinstance(r, APIRoute) and r.path == op.path

@@ -4,26 +4,42 @@ from __future__ import annotations
 
 import csv
 import json
-import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from functools import cache
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
+from rfc3339_validator import validate_rfc3339
 
 from nanobim_backend.app.errors import FieldError
+from nanobim_backend.app.messages import message_for
 
 BASE_URI = "https://contracts.nanobim.invalid/schemas/"
 BASELINE = "SCHEMA_BASELINE"
 HTTP_METHODS = ("get", "put", "post", "delete", "patch", "head", "options")
-_DATE_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$")
+_FIELD_CODES = {
+    "required": "required",
+    "type": "type",
+    "format": "format",
+    "enum": "enum",
+    "const": "enum",
+    "minimum": "minimum",
+    "exclusiveMinimum": "minimum",
+    "maximum": "maximum",
+    "exclusiveMaximum": "maximum",
+    "minLength": "minLength",
+    "maxLength": "maxLength",
+    "additionalProperties": "additionalProperties",
+    "unevaluatedProperties": "additionalProperties",
+    "pattern": "pattern",
+}
 
 
 def default_contracts_dir() -> Path:
@@ -62,13 +78,8 @@ def _format_checker() -> FormatChecker:
     def is_date_time(value: object) -> bool:
         if not isinstance(value, str):
             return True
-        if not _DATE_TIME.match(value):
-            return False
-        try:
-            datetime.fromisoformat(value)
-        except ValueError:
-            return False
-        return True
+        # RFC 3339 allows lowercase "t"/"z"; the validator package only accepts uppercase.
+        return bool(validate_rfc3339(value.upper()))
 
     return checker
 
@@ -123,10 +134,11 @@ class ContractRegistry:
         return [
             FieldError(
                 path=json_pointer(e.absolute_path),
-                code=str(e.validator).upper(),
-                message=e.message,
+                code=code,
+                message=message_for(code),
             )
             for e in errors
+            for code in [_FIELD_CODES.get(str(e.validator), "invalid")]
         ]
 
     @staticmethod
@@ -161,7 +173,7 @@ class ContractRegistry:
                 request_schema=row["requestSchema"] or None,
                 response_schema=row["responseSchema"] or None,
                 status_codes=tuple(sorted(responses)),
-                response_schemas=responses,
+                response_schemas=MappingProxyType(dict(responses)),
             )
         return operations
 

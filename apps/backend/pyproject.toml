@@ -13,6 +13,7 @@ dependencies = [
     "jsonschema>=4.23,<5",
     "referencing>=0.35,<1",
     "pyyaml>=6.0.3",
+    "rfc3339-validator>=0.1.4",
 ]
 
 [dependency-groups]
@@ -36,6 +37,10 @@ packages = ["src/nanobim_backend"]
 strict = true
 files = ["src", "tests"]
 mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["rfc3339_validator"]
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100

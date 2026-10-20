@@ -15,18 +15,52 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from nanobim_backend.api.contracts import json_pointer
 from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.messages import (
+    HTTP_ERROR,
+    INTERNAL_ERROR,
+    METHOD_NOT_ALLOWED,
+    NOT_FOUND,
+    VALIDATION_FAILED,
+    message_for,
+)
 
 CORRELATION_HEADER = "X-Correlation-Id"
-VALIDATION_FAILED = "VALIDATION_FAILED"
-INTERNAL_ERROR = "INTERNAL_ERROR"
 
 logger = logging.getLogger(__name__)
 
-_HTTP_CODES = {404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
+_HTTP_CODES = {404: NOT_FOUND, 405: METHOD_NOT_ALLOWED}
+
+_PYDANTIC_FIELD_CODES = {
+    "missing": "required",
+    "extra_forbidden": "additionalProperties",
+    "string_too_short": "minLength",
+    "string_too_long": "maxLength",
+    "greater_than": "minimum",
+    "greater_than_equal": "minimum",
+    "less_than": "maximum",
+    "less_than_equal": "maximum",
+    "string_pattern_mismatch": "pattern",
+    "enum": "enum",
+    "literal_error": "enum",
+}
+
+
+def _field_code(pydantic_type: str) -> str:
+    if pydantic_type in _PYDANTIC_FIELD_CODES:
+        return _PYDANTIC_FIELD_CODES[pydantic_type]
+    if pydantic_type.endswith("_type"):
+        return "type"
+    if pydantic_type.endswith("_parsing") or pydantic_type.endswith("_from_number"):
+        return "format"
+    return "invalid"
 
 
 class CorrelationIdMiddleware:
-    """Assign a fresh server-generated id per request; client-supplied ids are ignored."""
+    """Assign a fresh server-generated id per request and turn unexpected exceptions into 500s.
+
+    Catching here (inside Starlette's ServerErrorMiddleware) means the exception is never
+    re-raised to the server, so nothing but the logging below ever records it (SEC-10).
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -37,15 +71,31 @@ class CorrelationIdMiddleware:
             return
         correlation_id = str(uuid.uuid4())
         scope.setdefault("state", {})["correlation_id"] = correlation_id
+        started = False
 
         async def send_with_header(message: Message) -> None:
+            nonlocal started
             if message["type"] == "http.response.start":
-                headers = MutableHeaders(scope=message)
-                if CORRELATION_HEADER not in headers:
-                    headers[CORRELATION_HEADER] = correlation_id
+                started = True
+                MutableHeaders(scope=message)[CORRELATION_HEADER] = correlation_id
             await send(message)
 
-        await self.app(scope, receive, send_with_header)
+        try:
+            await self.app(scope, receive, send_with_header)
+        except Exception as exc:
+            route = getattr(scope.get("route"), "path", None) or "<unmatched>"
+            # Log only class name, ids, route template: never str(exc), traceback or request data.
+            logger.error(
+                "unhandled exception class=%s correlationId=%s method=%s route=%s",
+                type(exc).__name__,
+                correlation_id,
+                scope.get("method"),
+                route,
+            )
+            if started:
+                return
+            body = error_body(correlation_id, INTERNAL_ERROR, message_for(INTERNAL_ERROR), False)
+            await _render(500, body)(scope, receive, send_with_header)
 
 
 def _correlation_id(request: Request) -> str:
@@ -57,7 +107,7 @@ def _correlation_id(request: Request) -> str:
 
 
 def error_body(
-    request: Request,
+    correlation_id: str,
     code: str,
     message: str,
     retryable: bool,
@@ -67,28 +117,38 @@ def error_body(
     body: dict[str, Any] = {
         "code": code,
         "message": message,
-        "correlationId": _correlation_id(request),
+        "correlationId": correlation_id,
         "retryable": retryable,
     }
     if field_errors:
         body["fieldErrors"] = [
-            {"path": f.path, "code": f.code, "message": f.message} for f in field_errors
+            {"path": f.path, "code": f.code, "message": message_for(f.code, f.message)}
+            for f in field_errors
         ]
     if details:
         body["details"] = details
     return body
 
 
-def _render(request: Request, status: int, body: dict[str, Any]) -> JSONResponse:
-    return JSONResponse(
-        body, status_code=status, headers={CORRELATION_HEADER: body["correlationId"]}
-    )
+def _render(
+    status: int, body: dict[str, Any], headers: dict[str, str] | None = None
+) -> JSONResponse:
+    merged = {k: v for k, v in (headers or {}).items() if k.lower() != CORRELATION_HEADER.lower()}
+    merged[CORRELATION_HEADER] = body["correlationId"]
+    return JSONResponse(body, status_code=status, headers=merged)
 
 
 async def _app_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)
-    body = error_body(request, exc.code, exc.message, exc.retryable, exc.field_errors, exc.details)
-    return _render(request, exc.status, body)
+    body = error_body(
+        _correlation_id(request),
+        exc.code,
+        message_for(exc.code, exc.message),
+        exc.retryable,
+        exc.field_errors,
+        exc.details,
+    )
+    return _render(exc.status, body)
 
 
 async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
@@ -96,31 +156,27 @@ async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
     field_errors = tuple(
         FieldError(
             path=json_pointer(loc[1:] if loc and loc[0] == "body" else loc),
-            code=str(err["type"]).upper(),
-            message=str(err["msg"]),
+            code=_field_code(str(err["type"])),
+            message="",
         )
         for err in exc.errors()
         for loc in [err["loc"]]
     )
-    body = error_body(request, VALIDATION_FAILED, "Request validation failed", False, field_errors)
-    return _render(request, 400, body)
+    body = error_body(
+        _correlation_id(request),
+        VALIDATION_FAILED,
+        message_for(VALIDATION_FAILED),
+        False,
+        field_errors,
+    )
+    return _render(400, body)
 
 
 async def _http_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
-    code = _HTTP_CODES.get(exc.status_code, "HTTP_ERROR")
-    body = error_body(request, code, "Request could not be served", False)
-    return _render(request, exc.status_code, body)
-
-
-async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
-    body = error_body(request, INTERNAL_ERROR, "Internal server error", False)
-    logger.error(
-        "unhandled exception correlationId=%s",
-        body["correlationId"],
-        exc_info=(type(exc), exc, exc.__traceback__),
-    )
-    return _render(request, 500, body)
+    code = _HTTP_CODES.get(exc.status_code, HTTP_ERROR)
+    body = error_body(_correlation_id(request), code, message_for(code), False)
+    return _render(exc.status_code, body, dict(exc.headers or {}))
 
 
 def install_error_handling(app: FastAPI) -> None:
@@ -128,4 +184,3 @@ def install_error_handling(app: FastAPI) -> None:
     app.add_exception_handler(AppError, _app_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
-    app.add_exception_handler(Exception, _unhandled)

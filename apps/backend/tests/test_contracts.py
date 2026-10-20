@@ -78,3 +78,22 @@ def test_every_shared_api_baseline_operation_resolves() -> None:
     assert rows
     for row in rows:
         assert registry.operation(row["operationId"]).status_codes, row["operationId"]
+
+
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [("2026-10-20T12:30:00+00:60", False), ("2026-10-20t12:30:00z", True)],
+)
+def test_date_time_is_rfc3339(value: str, valid: bool) -> None:
+    errors = get_registry().validate("issue", load("issue") | {"createdAt": value})
+    assert (errors == []) is valid
+    assert all(e.path == "/createdAt" and e.code == "format" for e in errors)
+
+
+def test_operation_is_immutable() -> None:
+    op = get_registry().operation("getJob")
+    with pytest.raises(TypeError):
+        op.response_schemas[200] = None  # type: ignore[index]
+    with pytest.raises(AttributeError):
+        op.path = "/x"  # type: ignore[misc]
+    assert get_registry().operation("getJob").response_schemas[200] == "job"

@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 
+from nanobim_backend.api.contracts import get_registry
 from nanobim_backend.api.errors import install_error_handling
 from nanobim_backend.infra.config import Settings
 
@@ -9,6 +10,7 @@ from nanobim_backend.infra.config import Settings
 def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(title="NanoBIM", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
+    app.state.contracts = get_registry(settings.contracts_dir)
     install_error_handling(app)
     return app
 
