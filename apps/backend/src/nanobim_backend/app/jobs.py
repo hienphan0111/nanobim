@@ -6,17 +6,15 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy.orm import Session
-
+from nanobim_backend.app.ports import UnitOfWork
 from nanobim_backend.domain.jobs import JobSpec
-from nanobim_backend.infra import jobs_repo
 
 # Internal outbox topic; not an event-envelope type until event delivery is designed.
 JOB_ACCEPTED_TOPIC = "job.accepted"
 
 
 def accept_job(
-    session: Session,
+    uow: UnitOfWork,
     tenant_id: uuid.UUID,
     project_id: uuid.UUID,
     requested_by: uuid.UUID,
@@ -25,22 +23,15 @@ def accept_job(
 ) -> uuid.UUID:
     """Insert the job and its outbox row in one transaction; return the id after COMMIT."""
     job_id = uuid.uuid4()
-    try:
-        jobs_repo.insert_job(
-            session, job_id, tenant_id, project_id, requested_by, spec, correlation_id
-        )
-        jobs_repo.insert_outbox(
-            session,
+    with uow:
+        uow.jobs.insert_job(job_id, tenant_id, project_id, requested_by, spec, correlation_id)
+        uow.outbox.insert_outbox(
             uuid.uuid4(),
             tenant_id,
             project_id,
             JOB_ACCEPTED_TOPIC,
             {"jobId": str(job_id), "kind": spec.kind, "correlationId": str(correlation_id)},
         )
-        session.commit()
-    except BaseException:
-        session.rollback()
-        raise
     return job_id
 
 

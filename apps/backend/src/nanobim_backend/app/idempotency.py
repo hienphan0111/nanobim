@@ -10,16 +10,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session
-
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.messages import IDEMPOTENCY_CONFLICT, IDEMPOTENCY_IN_PROGRESS
+from nanobim_backend.app.ports import IdempotencyRecordKey, LockTimeout, UnitOfWork
 
 # Only these response headers are replayed (ETag/Location per the contract).
 STORED_HEADERS = {"etag": "ETag", "location": "Location"}
-LOCK_NOT_AVAILABLE = "55P03"
 
 
 @dataclass(frozen=True)
@@ -53,61 +49,8 @@ def _stored_headers(headers: Mapping[str, str]) -> dict[str, str]:
     return {STORED_HEADERS[k.lower()]: v for k, v in headers.items() if k.lower() in STORED_HEADERS}
 
 
-_CLAIM = text(
-    """
-    INSERT INTO idempotency_records
-        (tenant_id, actor_id, operation_id, idem_key, request_hash, expires_at)
-    VALUES (:tenant, :actor, :operation, :key, :hash, :expires)
-    ON CONFLICT (tenant_id, actor_id, operation_id, idem_key) DO UPDATE
-        SET request_hash = EXCLUDED.request_hash, status_code = NULL, response_body = NULL,
-            response_headers = NULL, created_at = now(), expires_at = EXCLUDED.expires_at
-        WHERE idempotency_records.expires_at <= :now
-    RETURNING 1
-    """
-)
-_LOAD = text(
-    """
-    SELECT request_hash, status_code, response_body, response_headers FROM idempotency_records
-    WHERE tenant_id = :tenant AND actor_id = :actor AND operation_id = :operation
-      AND idem_key = :key
-    """
-)
-_STORE = text(
-    """
-    UPDATE idempotency_records
-    SET status_code = :status, response_body = CAST(:body AS jsonb),
-        response_headers = CAST(:headers AS jsonb)
-    WHERE tenant_id = :tenant AND actor_id = :actor AND operation_id = :operation
-      AND idem_key = :key
-    """
-)
-_PURGE = text("DELETE FROM idempotency_records WHERE expires_at <= :now")
-
-
-def _claim(
-    session: Session, params: dict[str, Any], now: datetime, lock_timeout_seconds: float
-) -> bool:
-    """Insert the placeholder; blocks (bounded) while another transaction holds the same key."""
-    previous: str = session.execute(text("SELECT current_setting('lock_timeout')")).scalar_one()
-    session.execute(
-        text("SELECT set_config('lock_timeout', :v, true)"),
-        # 0 would mean "wait forever" in PostgreSQL, so never round below 1 ms.
-        {"v": f"{max(1, round(lock_timeout_seconds * 1000))}ms"},
-    )
-    try:
-        claimed = session.execute(_CLAIM, {**params, "now": now}).first() is not None
-    except OperationalError as exc:
-        if getattr(exc.orig, "sqlstate", None) == LOCK_NOT_AVAILABLE:
-            raise AppError(
-                409, IDEMPOTENCY_IN_PROGRESS, "Duplicate request still in progress", True
-            ) from exc
-        raise
-    session.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": previous})
-    return claimed
-
-
 def run_idempotent(
-    session: Session,
+    uow: UnitOfWork,
     scope: IdempotencyScope,
     key: uuid.UUID,
     request_body: Any,
@@ -119,49 +62,39 @@ def run_idempotent(
 ) -> StoredResponse:
     """Run ``execute`` at most once per (tenant, actor, operation, key) and commit with it.
 
-    ``execute`` must perform its writes on ``session``. A non-2xx result or an exception
+    ``execute`` must perform its writes in ``uow``. A non-2xx result or an exception
     rolls back the placeholder together with those writes, so the key stays reusable.
     """
     current = now or datetime.now(UTC)
     digest = request_hash(request_body, scope.path_params)
-    params: dict[str, Any] = {
-        "tenant": scope.tenant_id,
-        "actor": scope.actor_id,
-        "operation": scope.operation_id,
-        "key": key,
-        "hash": digest,
-        "expires": current + retention,
-    }
-    try:
-        if not _claim(session, params, current, lock_timeout_seconds):
-            row = session.execute(_LOAD, params).one()
-            if bytes(row.request_hash) != digest:
+    record = IdempotencyRecordKey(scope.tenant_id, scope.actor_id, scope.operation_id, key)
+    with uow:
+        try:
+            claimed = uow.idempotency.reserve(
+                record, digest, current + retention, current, lock_timeout_seconds
+            )
+        except LockTimeout as exc:
+            raise AppError(
+                409, IDEMPOTENCY_IN_PROGRESS, "Duplicate request still in progress", True
+            ) from exc
+        if not claimed:
+            stored = uow.idempotency.load(record)
+            if stored.request_hash != digest:
                 raise AppError(409, IDEMPOTENCY_CONFLICT, "Idempotency key reused", False)
-            session.rollback()
-            return StoredResponse(row.status_code, row.response_body, row.response_headers or {})
+            uow.rollback()
+            return StoredResponse(
+                stored.status_code or 0, stored.response_body, stored.response_headers
+            )
         result = execute()
         if not 200 <= result.status_code < 300:
-            session.rollback()
+            uow.rollback()
             return result
         result = StoredResponse(result.status_code, result.body, _stored_headers(result.headers))
-        session.execute(
-            _STORE,
-            {
-                **params,
-                "status": result.status_code,
-                "body": json.dumps(result.body),
-                "headers": json.dumps(dict(result.headers)),
-            },
-        )
-        session.commit()
+        uow.idempotency.store(record, result.status_code, result.body, result.headers)
         return result
-    except BaseException:
-        session.rollback()
-        raise
 
 
-def purge_expired(session: Session, now: datetime) -> int:
+def purge_expired(uow: UnitOfWork, now: datetime) -> int:
     """Delete records whose ``expires_at`` has passed; returns the number removed."""
-    deleted: int = session.execute(_PURGE, {"now": now}).rowcount  # type: ignore[attr-defined]
-    session.commit()
-    return deleted
+    with uow:
+        return uow.idempotency.purge(now)

@@ -1,0 +1,191 @@
+"""Ports the application layer depends on; infrastructure implements them (ARCH-5)."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from types import TracebackType
+from typing import Protocol, Self
+
+from nanobim_backend.domain.jobs import JobSpec
+from nanobim_backend.domain.leases import ClaimedJob, ExpiredJob, Lease
+
+
+class LockTimeout(Exception):
+    """A row lock was not granted within the bounded wait."""
+
+
+@dataclass(frozen=True)
+class IdempotencyRecordKey:
+    """Primary key of a stored idempotency record."""
+
+    tenant_id: str
+    actor_id: str
+    operation_id: str
+    key: uuid.UUID
+
+
+@dataclass(frozen=True)
+class IdempotencyRecord:
+    request_hash: bytes
+    status_code: int | None
+    response_body: object
+    response_headers: Mapping[str, str] = field(default_factory=dict)
+
+
+class JobRepository(Protocol):
+    def insert_job(
+        self,
+        job_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        requested_by: uuid.UUID,
+        spec: JobSpec,
+        correlation_id: uuid.UUID,
+    ) -> None: ...
+
+    def get_job(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, object] | None:
+        """Return the job only when it belongs to the tenant and project."""
+        ...
+
+
+class OutboxRepository(Protocol):
+    def insert_outbox(
+        self,
+        event_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        topic: str,
+        payload: Mapping[str, object],
+    ) -> None: ...
+
+
+class AuthorizationCheck(Protocol):
+    def still_allowed(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, actor_id: uuid.UUID, job_kind: str
+    ) -> bool:
+        """Whether ``actor_id`` may still run ``job_kind`` in the project right now."""
+        ...
+
+
+class LeaseRepository(Protocol):
+    """Lease persistence. All time comparisons use the database statement clock."""
+
+    def claim_candidate(self, worker_id: uuid.UUID, lease_seconds: float) -> ClaimedJob | None:
+        """Lock and lease the next due QUEUED job (one row); not yet authorization-checked."""
+        ...
+
+    def mark_authorized(self, claimed: ClaimedJob, lease_seconds: float) -> Lease:
+        """Stamp ``authorization_checked_at`` and restart the lease from the statement clock."""
+        ...
+
+    def fail_authorization_revoked(
+        self, claimed: ClaimedJob, error: Mapping[str, object]
+    ) -> None: ...
+
+    def heartbeat(self, lease: Lease) -> Lease:
+        """Extend the lease; raises ``LeaseLost`` unless the caller holds the current token."""
+        ...
+
+    def fenced_update(self, lease: Lease, **changes: object) -> None:
+        """Write ``changes`` under the fencing token; raises ``LeaseLost`` on zero rows."""
+        ...
+
+
+@dataclass(frozen=True)
+class JobDiagnostics:
+    """Operational counters; ``oldest_queued_age_seconds`` is ``None`` with an empty queue."""
+
+    stalled_leases: int
+    retry_exhausted: int
+    reconcile_required: int
+    oldest_queued_age_seconds: float | None
+
+
+class SweepRepository(Protocol):
+    """Expired-lease transitions. Every write bumps ``fencing_token`` and clears the lease."""
+
+    def lock_expired(self, limit: int) -> list[ExpiredJob]:
+        """Lock up to ``limit`` RUNNING/CANCEL_REQUESTED jobs past ``lease_until``, skipping
+        rows another sweeper holds."""
+        ...
+
+    def requeue(self, job: ExpiredJob, delay_seconds: float) -> None:
+        """Back to QUEUED with ``not_before`` = statement clock + delay."""
+        ...
+
+    def finish(self, job: ExpiredJob, state: str, error: Mapping[str, object] | None) -> None: ...
+
+
+class DiagnosticsRepository(Protocol):
+    def job_diagnostics(self) -> JobDiagnostics: ...
+
+
+class IdempotencyRepository(Protocol):
+    def reserve(
+        self,
+        record: IdempotencyRecordKey,
+        request_hash: bytes,
+        expires_at: datetime,
+        now: datetime,
+        lock_timeout_seconds: float,
+    ) -> bool:
+        """Insert a placeholder (or take over an expired one); False if a live record exists.
+
+        Waits at most ``lock_timeout_seconds`` for a concurrent holder, then raises
+        ``LockTimeout``.
+        """
+        ...
+
+    def load(self, record: IdempotencyRecordKey) -> IdempotencyRecord: ...
+
+    def store(
+        self,
+        record: IdempotencyRecordKey,
+        status_code: int,
+        body: object,
+        headers: Mapping[str, str],
+    ) -> None: ...
+
+    def purge(self, now: datetime) -> int:
+        """Delete records expired at ``now``; return the number removed."""
+        ...
+
+
+class UnitOfWork(Protocol):
+    """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
+
+    @property
+    def jobs(self) -> JobRepository: ...
+
+    @property
+    def outbox(self) -> OutboxRepository: ...
+
+    @property
+    def idempotency(self) -> IdempotencyRepository: ...
+
+    @property
+    def leases(self) -> LeaseRepository: ...
+
+    @property
+    def sweeps(self) -> SweepRepository: ...
+
+    @property
+    def diagnostics(self) -> DiagnosticsRepository: ...
+
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+    def rollback(self) -> None:
+        """Discard all writes and end the transaction; further repository use is an error."""
+        ...

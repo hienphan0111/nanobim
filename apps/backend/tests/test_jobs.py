@@ -4,12 +4,11 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from nanobim_backend.api.contracts import get_registry
 from nanobim_backend.app.jobs import accept_job, to_public_job
 from nanobim_backend.domain.jobs import JobSpec, JobState, RetryClass, is_terminal
-from nanobim_backend.infra import jobs_repo
+from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 
 SPEC = JobSpec("ifc.import", RetryClass.IDEMPOTENT_READ, 3)
 LEASE_KEYS = {"leaseOwner", "leaseUntil", "fencingToken", "attempt", "heartbeatAt", "retryClass"}
@@ -49,8 +48,7 @@ def test_spec_rejects_unregistered_kind() -> None:
 
 def test_accept_job_is_visible_to_new_connection(db_engine: Engine) -> None:
     tenant, project, actor, corr = ids()
-    with Session(db_engine) as session:
-        job_id = accept_job(session, tenant, project, actor, SPEC, corr)
+    job_id = accept_job(SqlUnitOfWork(db_engine), tenant, project, actor, SPEC, corr)
     with db_engine.connect() as conn:
         job = conn.execute(text("SELECT * FROM jobs WHERE id = :i"), {"i": job_id}).mappings().one()
         outbox = conn.execute(
@@ -63,24 +61,32 @@ def test_accept_job_is_visible_to_new_connection(db_engine: Engine) -> None:
     assert outbox["tenant_id"] == tenant
 
 
-def test_outbox_failure_leaves_no_orphan_job(
-    db_engine: Engine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_outbox_failure_leaves_no_orphan_job(db_engine: Engine) -> None:
     tenant, project, actor, corr = ids()
     seen: list[uuid.UUID] = []
-    real = jobs_repo.insert_job
 
-    def spy(session: Session, job_id: uuid.UUID, *args: Any) -> None:
-        seen.append(job_id)
-        real(session, job_id, *args)
+    class FailingOutboxUow(SqlUnitOfWork):
+        @property
+        def jobs(self) -> Any:
+            real = super().jobs
 
-    def boom(*_: Any, **__: Any) -> None:
-        raise RuntimeError("outbox down")
+            class Spy:
+                def insert_job(self, job_id: uuid.UUID, *args: Any) -> None:
+                    seen.append(job_id)
+                    real.insert_job(job_id, *args)
 
-    monkeypatch.setattr(jobs_repo, "insert_job", spy)
-    monkeypatch.setattr(jobs_repo, "insert_outbox", boom)
-    with Session(db_engine) as session, pytest.raises(RuntimeError):
-        accept_job(session, tenant, project, actor, SPEC, corr)
+            return Spy()
+
+        @property
+        def outbox(self) -> Any:
+            class Boom:
+                def insert_outbox(self, *_: Any, **__: Any) -> None:
+                    raise RuntimeError("outbox down")
+
+            return Boom()
+
+    with pytest.raises(RuntimeError):
+        accept_job(FailingOutboxUow(db_engine), tenant, project, actor, SPEC, corr)
     with db_engine.connect() as conn:
         count: int = conn.execute(
             text("SELECT count(*) FROM jobs WHERE id = :i"), {"i": seen[0]}
@@ -106,9 +112,9 @@ def test_db_checks_reject_bad_rows(db_engine: Engine) -> None:
 
 def test_public_job_validates_and_hides_lease_fields(db_engine: Engine) -> None:
     tenant, project, actor, corr = ids()
-    with Session(db_engine) as session:
-        job_id = accept_job(session, tenant, project, actor, SPEC, corr)
-        row = jobs_repo.get_job(session, tenant, project, job_id)
+    job_id = accept_job(SqlUnitOfWork(db_engine), tenant, project, actor, SPEC, corr)
+    with SqlUnitOfWork(db_engine) as uow:
+        row = uow.jobs.get_job(tenant, project, job_id)
     assert row is not None
     public = to_public_job(row)
     assert get_registry().validate("job", public) == []
@@ -124,8 +130,13 @@ def test_public_job_validates_and_hides_lease_fields(db_engine: Engine) -> None:
 
 def test_get_job_does_not_read_across_tenant_or_project(db_engine: Engine) -> None:
     tenant, project, actor, corr = ids()
-    with Session(db_engine) as session:
-        job_id = accept_job(session, tenant, project, actor, SPEC, corr)
-        assert jobs_repo.get_job(session, uuid.uuid4(), project, job_id) is None
-        assert jobs_repo.get_job(session, tenant, uuid.uuid4(), job_id) is None
-        assert jobs_repo.get_job(session, tenant, project, job_id) is not None
+    job_id = accept_job(SqlUnitOfWork(db_engine), tenant, project, actor, SPEC, corr)
+    with SqlUnitOfWork(db_engine) as uow:
+        assert uow.jobs.get_job(uuid.uuid4(), project, job_id) is None
+        assert uow.jobs.get_job(tenant, uuid.uuid4(), job_id) is None
+        assert uow.jobs.get_job(tenant, project, job_id) is not None
+
+
+def test_nested_unit_of_work_is_an_error(db_engine: Engine) -> None:
+    with SqlUnitOfWork(db_engine) as uow, pytest.raises(RuntimeError), uow:
+        pass
