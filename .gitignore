@@ -151,3 +151,6 @@ $RECYCLE.BIN/
 tmp/
 temp/
 scratch/
+
+# Dev TLS certificates written by deploy/dev-certs.* (never commit)
+deploy/certs/
