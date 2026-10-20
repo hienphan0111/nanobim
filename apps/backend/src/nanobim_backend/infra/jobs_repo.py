@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Mapping
-from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -63,7 +62,7 @@ class SqlJobRepository:
 
     def get_job(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
-    ) -> Mapping[str, Any] | None:
+    ) -> Mapping[str, object] | None:
         row = (
             self._session.execute(
                 _GET_JOB, {"id": job_id, "tenant": tenant_id, "project": project_id}
@@ -86,7 +85,7 @@ class SqlOutboxRepository:
         tenant_id: uuid.UUID,
         project_id: uuid.UUID,
         topic: str,
-        payload: Mapping[str, Any],
+        payload: Mapping[str, object],
     ) -> None:
         self._session.execute(
             _INSERT_OUTBOX,

@@ -16,7 +16,9 @@ class SqlUnitOfWork:
     """Implements ``nanobim_backend.app.ports.UnitOfWork`` on a SQLAlchemy engine."""
 
     def __init__(self, engine: Engine) -> None:
-        self._factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
+        self._factory = sessionmaker(
+            engine, autoflush=False, expire_on_commit=False, autobegin=False
+        )
         self._session: Session | None = None
 
     @property
@@ -41,7 +43,9 @@ class SqlUnitOfWork:
     def __enter__(self) -> Self:
         if self._session is not None:
             raise RuntimeError("unit of work is already active; nesting is not allowed")
-        self._session = self._factory()
+        session = self._factory()
+        session.begin()
+        self._session = session
         return self
 
     def __exit__(
@@ -52,9 +56,9 @@ class SqlUnitOfWork:
     ) -> None:
         session = self.session
         try:
-            if exc_type is None:
+            if exc_type is None and session.in_transaction():
                 session.commit()
-            else:
+            elif exc_type is not None:
                 session.rollback()
         except BaseException:
             session.rollback()

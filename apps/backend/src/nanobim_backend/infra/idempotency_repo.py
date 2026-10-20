@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
@@ -46,7 +45,7 @@ _STORE = text(
 _PURGE = text("DELETE FROM idempotency_records WHERE expires_at <= :now")
 
 
-def _key_params(record: IdempotencyRecordKey) -> dict[str, Any]:
+def _key_params(record: IdempotencyRecordKey) -> dict[str, object]:
     return {
         "tenant": record.tenant_id,
         "actor": record.actor_id,
@@ -106,7 +105,7 @@ class SqlIdempotencyRepository:
         self,
         record: IdempotencyRecordKey,
         status_code: int,
-        body: Any,
+        body: object,
         headers: Mapping[str, str],
     ) -> None:
         self._session.execute(
@@ -120,5 +119,6 @@ class SqlIdempotencyRepository:
         )
 
     def purge(self, now: datetime) -> int:
+        # Textual DELETE returns a CursorResult; Session.execute types it as base Result.
         deleted: int = self._session.execute(_PURGE, {"now": now}).rowcount  # type: ignore[attr-defined]
         return deleted

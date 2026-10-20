@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import TracebackType
-from typing import Any, Protocol, Self
+from typing import Protocol, Self
 
 from nanobim_backend.domain.jobs import JobSpec
 
@@ -30,7 +30,7 @@ class IdempotencyRecordKey:
 class IdempotencyRecord:
     request_hash: bytes
     status_code: int | None
-    response_body: Any
+    response_body: object
     response_headers: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -47,7 +47,7 @@ class JobRepository(Protocol):
 
     def get_job(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
-    ) -> Mapping[str, Any] | None:
+    ) -> Mapping[str, object] | None:
         """Return the job only when it belongs to the tenant and project."""
         ...
 
@@ -59,7 +59,7 @@ class OutboxRepository(Protocol):
         tenant_id: uuid.UUID,
         project_id: uuid.UUID,
         topic: str,
-        payload: Mapping[str, Any],
+        payload: Mapping[str, object],
     ) -> None: ...
 
 
@@ -85,7 +85,7 @@ class IdempotencyRepository(Protocol):
         self,
         record: IdempotencyRecordKey,
         status_code: int,
-        body: Any,
+        body: object,
         headers: Mapping[str, str],
     ) -> None: ...
 
@@ -116,5 +116,5 @@ class UnitOfWork(Protocol):
     ) -> None: ...
 
     def rollback(self) -> None:
-        """Discard everything written so far in this unit of work."""
+        """Discard all writes and end the transaction; further repository use is an error."""
         ...
