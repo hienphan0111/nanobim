@@ -1059,6 +1059,7 @@ export interface Result25 {
     effectiveDate?: string;
     state: "DRAFT" | "IN_REVIEW" | "APPROVED_ACTIVE" | "SUPERSEDED" | "ARCHIVED";
     revision: number;
+    etag: string;
   }[];
   nextCursor: string | null;
   snapshotToken?: string;
@@ -1092,6 +1093,7 @@ export interface Result26 {
   effectiveDate?: string;
   state: "DRAFT" | "IN_REVIEW" | "APPROVED_ACTIVE" | "SUPERSEDED" | "ARCHIVED";
   revision: number;
+  etag: string;
 }
 export interface Payload27 {
   path: {
@@ -1735,6 +1737,7 @@ export interface Result43 {
   effectiveDate?: string;
   state: "DRAFT" | "IN_REVIEW" | "APPROVED_ACTIVE" | "SUPERSEDED" | "ARCHIVED";
   revision: number;
+  etag: string;
 }
 export interface Payload44 {
   path: {

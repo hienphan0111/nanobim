@@ -13,6 +13,7 @@ const base: ReferenceItem = {
   ownerId: "o",
   state: "DRAFT",
   revision: 1,
+  etag: "e1",
 };
 
 describe("project references markup", () => {

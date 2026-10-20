@@ -2626,7 +2626,7 @@ paths:
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. Each item's etag equals the ETag header the server would return for that reference; it is opaque and is sent back unchanged in If-Match on approveReference and archiveReference. Used as If-Match, a missing If-Match returns 428 and a stale etag returns 409.
       parameters:
       - name: projectId
         in: path
@@ -2841,7 +2841,7 @@ paths:
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. The If-Match value is the reference etag (from a listReferences item or a previous reference response), sent back unchanged and never built or parsed by the client; missing If-Match returns 428, a stale etag returns 409.
       parameters:
       - name: projectId
         in: path
@@ -4696,7 +4696,7 @@ paths:
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. The If-Match value is the reference etag (from a listReferences item or a previous reference response), sent back unchanged and never built or parsed by the client; missing If-Match returns 428, a stale etag returns 409.
       parameters:
       - name: projectId
         in: path
@@ -13608,6 +13608,10 @@ components:
         revision:
           type: integer
           minimum: 1
+        etag:
+          type: string
+          minLength: 1
+          maxLength: 1024
       required:
       - id
       - projectId
@@ -13618,6 +13622,7 @@ components:
       - ownerId
       - state
       - revision
+      - etag
       additionalProperties: false
     project-update:
       $schema: https://json-schema.org/draft/2020-12/schema

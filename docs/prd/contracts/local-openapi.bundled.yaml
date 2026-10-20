@@ -8966,6 +8966,10 @@ components:
         revision:
           type: integer
           minimum: 1
+        etag:
+          type: string
+          minLength: 1
+          maxLength: 1024
       required:
       - id
       - projectId
@@ -8976,6 +8980,7 @@ components:
       - ownerId
       - state
       - revision
+      - etag
       additionalProperties: false
     project-update:
       $schema: https://json-schema.org/draft/2020-12/schema

@@ -3766,6 +3766,11 @@
                 "revision": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "etag": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
                 }
               },
               "required": [
@@ -3777,7 +3782,8 @@
                 "category",
                 "ownerId",
                 "state",
-                "revision"
+                "revision",
+                "etag"
               ],
               "additionalProperties": false
             }
@@ -3943,6 +3949,11 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "etag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           }
         },
         "required": [
@@ -3954,7 +3965,8 @@
           "category",
           "ownerId",
           "state",
-          "revision"
+          "revision",
+          "etag"
         ],
         "additionalProperties": false
       },
@@ -6591,6 +6603,11 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "etag": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           }
         },
         "required": [
@@ -6602,7 +6619,8 @@
           "category",
           "ownerId",
           "state",
-          "revision"
+          "revision",
+          "etag"
         ],
         "additionalProperties": false
       },

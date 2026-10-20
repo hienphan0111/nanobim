@@ -252,6 +252,7 @@ export function createFixtures(seed = 143): Fixtures {
       ...(k % 2 === 0 ? { effectiveDate: iso(-k * 1440).slice(0, 10) } : {}),
       state: REFERENCE_STATES[k % REFERENCE_STATES.length]!,
       revision: 1 + (k % 4),
+      etag: `"ref-${i}-${k}-v${1 + (k % 4)}"`,
     }));
     referencesByProject.set(project.id, references);
   });
