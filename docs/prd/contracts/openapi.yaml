@@ -1500,6 +1500,102 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/project-update.json
+    get:
+      operationId: getProject
+      summary: getProject
+      x-phase: P2
+      description: Membership/capability checks at current resource boundary (project.read).
+        Returns the project with an ETag header (relayed as success-frame etag) that is
+        sent back unchanged as If-Match on updateProject, archiveProject and cloneProject;
+        a stale etag returns 409, a missing If-Match returns 428. A project outside the
+        caller's tenant/membership returns 404.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; ETag is the project revision for conditional mutations.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/project.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+              examples:
+                notFound:
+                  summary: NOT_FOUND
+                  value:
+                    code: NOT_FOUND
+                    message: Project not found.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /projects/{projectId}/archive:
     post:
       operationId: archiveProject
@@ -1803,6 +1899,131 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/membership-update.json
+    get:
+      operationId: listMembers
+      summary: listMembers
+      x-phase: P2
+      description: 'Membership/capability checks at current resource boundary (project.read).
+        Keyset-paged project members (limit 1-100), including inactive members (membership.active
+        false) so managers can see them; no page index and no total. Ordering is deterministic:
+        ordered by userId, which is the final tie-break and is independent of limit. The
+        cursor is opaque and bound to caller, project, snapshotToken and limit-independent
+        ordering; a malformed or foreign cursor returns 422 CURSOR_INVALID, restart from
+        the first page. The ETag header (relayed as success-frame etag) is the membership-set
+        revision, equal to memberships-result revision, and is sent back unchanged as
+        If-Match on manageMembers; it is not a per-member ETag. A project outside the
+        caller''s tenant/membership returns 404.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Success; keyset cursor bound to caller/project/snapshotToken; max
+            100 members ordered by userId; ETag is the membership-set revision used by
+            manageMembers If-Match.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/member-list.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+              examples:
+                notFound:
+                  summary: NOT_FOUND
+                  value:
+                    code: NOT_FOUND
+                    message: Project not found.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: 'Invalid cursor (CURSOR_INVALID): malformed, or bound to a different
+            caller/project/snapshot. Other validation errors use the structured error.'
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+              examples:
+                cursorInvalid:
+                  summary: CURSOR_INVALID
+                  value:
+                    code: CURSOR_INVALID
+                    message: Cursor is malformed or does not match the request binding.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /projects/{projectId}/config-versions:
     post:
       operationId: publishProjectConfig
@@ -5390,6 +5611,8 @@ components:
       $ref: ./schemas/job-cancel.json
     job:
       $ref: ./schemas/job.json
+    member-list:
+      $ref: ./schemas/member-list.json
     membership-update:
       $ref: ./schemas/membership-update.json
     membership:

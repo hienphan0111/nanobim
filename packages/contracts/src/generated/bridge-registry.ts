@@ -20,6 +20,8 @@ export type BridgeMethod =
   | "shared.archiveProject"
   | "shared.cloneProject"
   | "shared.manageMembers"
+  | "shared.getProject"
+  | "shared.listMembers"
   | "shared.publishProjectConfig"
   | "shared.approveBasis"
   | "shared.listModels"
@@ -100,6 +102,8 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "shared.archiveProject": { target: "shared", operationId: "archiveProject", route: "POST /projects/{projectId}/archive", phase: "P2", successStatus: 200, mutation: true },
   "shared.cloneProject": { target: "shared", operationId: "cloneProject", route: "POST /projects/{projectId}/clone", phase: "P2", successStatus: 201, mutation: true },
   "shared.manageMembers": { target: "shared", operationId: "manageMembers", route: "PATCH /projects/{projectId}/members", phase: "P2", successStatus: 200, mutation: true },
+  "shared.getProject": { target: "shared", operationId: "getProject", route: "GET /projects/{projectId}", phase: "P2", successStatus: 200, mutation: false },
+  "shared.listMembers": { target: "shared", operationId: "listMembers", route: "GET /projects/{projectId}/members", phase: "P2", successStatus: 200, mutation: false },
   "shared.publishProjectConfig": { target: "shared", operationId: "publishProjectConfig", route: "POST /projects/{projectId}/config-versions", phase: "P2", successStatus: 201, mutation: true },
   "shared.approveBasis": { target: "shared", operationId: "approveBasis", route: "POST /projects/{projectId}/basis-versions/{versionId}/approvals", phase: "P2", successStatus: 201, mutation: true },
   "shared.listModels": { target: "shared", operationId: "listModels", route: "GET /projects/{projectId}/models", phase: "P1", successStatus: 200, mutation: false },
@@ -177,56 +181,58 @@ interface BridgePayloads {
   "shared.archiveProject": Payload15;
   "shared.cloneProject": Payload16;
   "shared.manageMembers": Payload17;
-  "shared.publishProjectConfig": Payload18;
-  "shared.approveBasis": Payload19;
-  "shared.listModels": Payload20;
-  "shared.bindModel": Payload21;
-  "shared.addIssueComment": Payload22;
-  "shared.createUploadIntent": Payload23;
-  "shared.finalizeUpload": Payload24;
-  "shared.listReferences": Payload25;
-  "shared.createReference": Payload26;
-  "shared.approveReference": Payload27;
-  "shared.listDocuments": Payload28;
-  "shared.createDocument": Payload29;
-  "shared.listFindings": Payload30;
-  "shared.cancelJob": Payload31;
-  "shared.getEvents": Payload32;
-  "shared.listFamilies": Payload33;
-  "shared.startQto": Payload34;
-  "shared.exportQto": Payload35;
-  "shared.listQtoRows": Payload36;
-  "shared.saveSettings": Payload37;
-  "shared.getSettings": Payload38;
-  "shared.testConnection": Payload39;
-  "shared.readAudit": Payload40;
-  "shared.getNotifications": Payload41;
-  "shared.ackNotification": Payload42;
-  "shared.archiveReference": Payload43;
-  "shared.getDocument": Payload44;
-  "shared.getDocumentPages": Payload45;
-  "shared.getSourceDownload": Payload46;
-  "shared.enrollDevice": Payload47;
-  "shared.rotateDeviceCredential": Payload48;
-  "shared.revokeDevice": Payload49;
-  "shared.listDevices": Payload50;
-  "local.localHandshake": Payload51;
-  "local.localContext": Payload52;
-  "local.startSnapshot": Payload53;
-  "local.getSnapshotPage": Payload54;
-  "local.captureViewpoint": Payload55;
-  "local.focusViewpoint": Payload56;
-  "local.listModels": Payload57;
-  "local.bindModel": Payload58;
-  "desktop.bootstrap": Payload59;
-  "auth.signIn": Payload60;
-  "auth.signOut": Payload61;
-  "assets.pick": Payload62;
-  "assets.export": Payload63;
-  "links.openExternal": Payload64;
-  "drafts.save": Payload65;
-  "drafts.get": Payload66;
-  "shared.getEntitlements": Payload67;
+  "shared.getProject": Payload18;
+  "shared.listMembers": Payload19;
+  "shared.publishProjectConfig": Payload20;
+  "shared.approveBasis": Payload21;
+  "shared.listModels": Payload22;
+  "shared.bindModel": Payload23;
+  "shared.addIssueComment": Payload24;
+  "shared.createUploadIntent": Payload25;
+  "shared.finalizeUpload": Payload26;
+  "shared.listReferences": Payload27;
+  "shared.createReference": Payload28;
+  "shared.approveReference": Payload29;
+  "shared.listDocuments": Payload30;
+  "shared.createDocument": Payload31;
+  "shared.listFindings": Payload32;
+  "shared.cancelJob": Payload33;
+  "shared.getEvents": Payload34;
+  "shared.listFamilies": Payload35;
+  "shared.startQto": Payload36;
+  "shared.exportQto": Payload37;
+  "shared.listQtoRows": Payload38;
+  "shared.saveSettings": Payload39;
+  "shared.getSettings": Payload40;
+  "shared.testConnection": Payload41;
+  "shared.readAudit": Payload42;
+  "shared.getNotifications": Payload43;
+  "shared.ackNotification": Payload44;
+  "shared.archiveReference": Payload45;
+  "shared.getDocument": Payload46;
+  "shared.getDocumentPages": Payload47;
+  "shared.getSourceDownload": Payload48;
+  "shared.enrollDevice": Payload49;
+  "shared.rotateDeviceCredential": Payload50;
+  "shared.revokeDevice": Payload51;
+  "shared.listDevices": Payload52;
+  "local.localHandshake": Payload53;
+  "local.localContext": Payload54;
+  "local.startSnapshot": Payload55;
+  "local.getSnapshotPage": Payload56;
+  "local.captureViewpoint": Payload57;
+  "local.focusViewpoint": Payload58;
+  "local.listModels": Payload59;
+  "local.bindModel": Payload60;
+  "desktop.bootstrap": Payload61;
+  "auth.signIn": Payload62;
+  "auth.signOut": Payload63;
+  "assets.pick": Payload64;
+  "assets.export": Payload65;
+  "links.openExternal": Payload66;
+  "drafts.save": Payload67;
+  "drafts.get": Payload68;
+  "shared.getEntitlements": Payload69;
 }
 
 interface BridgeResults {
@@ -248,56 +254,58 @@ interface BridgeResults {
   "shared.archiveProject": Result15;
   "shared.cloneProject": Result16;
   "shared.manageMembers": Result17;
-  "shared.publishProjectConfig": Result18;
-  "shared.approveBasis": Result19;
-  "shared.listModels": Result20;
-  "shared.bindModel": Result21;
-  "shared.addIssueComment": Result22;
-  "shared.createUploadIntent": Result23;
-  "shared.finalizeUpload": Result24;
-  "shared.listReferences": Result25;
-  "shared.createReference": Result26;
-  "shared.approveReference": Result27;
-  "shared.listDocuments": Result28;
-  "shared.createDocument": Result29;
-  "shared.listFindings": Result30;
-  "shared.cancelJob": Result31;
-  "shared.getEvents": Result32;
-  "shared.listFamilies": Result33;
-  "shared.startQto": Result34;
-  "shared.exportQto": Result35;
-  "shared.listQtoRows": Result36;
-  "shared.saveSettings": Result37;
-  "shared.getSettings": Result38;
-  "shared.testConnection": Result39;
-  "shared.readAudit": Result40;
-  "shared.getNotifications": Result41;
-  "shared.ackNotification": Result42;
-  "shared.archiveReference": Result43;
-  "shared.getDocument": Result44;
-  "shared.getDocumentPages": Result45;
-  "shared.getSourceDownload": Result46;
-  "shared.enrollDevice": Result47;
-  "shared.rotateDeviceCredential": Result48;
-  "shared.revokeDevice": Result49;
-  "shared.listDevices": Result50;
-  "local.localHandshake": Result51;
-  "local.localContext": Result52;
-  "local.startSnapshot": Result53;
-  "local.getSnapshotPage": Result54;
-  "local.captureViewpoint": Result55;
-  "local.focusViewpoint": Result56;
-  "local.listModels": Result57;
-  "local.bindModel": Result58;
-  "desktop.bootstrap": Result59;
-  "auth.signIn": Result60;
-  "auth.signOut": Result61;
-  "assets.pick": Result62;
-  "assets.export": Result63;
-  "links.openExternal": Result64;
-  "drafts.save": Result65;
-  "drafts.get": Result66;
-  "shared.getEntitlements": Result67;
+  "shared.getProject": Result18;
+  "shared.listMembers": Result19;
+  "shared.publishProjectConfig": Result20;
+  "shared.approveBasis": Result21;
+  "shared.listModels": Result22;
+  "shared.bindModel": Result23;
+  "shared.addIssueComment": Result24;
+  "shared.createUploadIntent": Result25;
+  "shared.finalizeUpload": Result26;
+  "shared.listReferences": Result27;
+  "shared.createReference": Result28;
+  "shared.approveReference": Result29;
+  "shared.listDocuments": Result30;
+  "shared.createDocument": Result31;
+  "shared.listFindings": Result32;
+  "shared.cancelJob": Result33;
+  "shared.getEvents": Result34;
+  "shared.listFamilies": Result35;
+  "shared.startQto": Result36;
+  "shared.exportQto": Result37;
+  "shared.listQtoRows": Result38;
+  "shared.saveSettings": Result39;
+  "shared.getSettings": Result40;
+  "shared.testConnection": Result41;
+  "shared.readAudit": Result42;
+  "shared.getNotifications": Result43;
+  "shared.ackNotification": Result44;
+  "shared.archiveReference": Result45;
+  "shared.getDocument": Result46;
+  "shared.getDocumentPages": Result47;
+  "shared.getSourceDownload": Result48;
+  "shared.enrollDevice": Result49;
+  "shared.rotateDeviceCredential": Result50;
+  "shared.revokeDevice": Result51;
+  "shared.listDevices": Result52;
+  "local.localHandshake": Result53;
+  "local.localContext": Result54;
+  "local.startSnapshot": Result55;
+  "local.getSnapshotPage": Result56;
+  "local.captureViewpoint": Result57;
+  "local.focusViewpoint": Result58;
+  "local.listModels": Result59;
+  "local.bindModel": Result60;
+  "desktop.bootstrap": Result61;
+  "auth.signIn": Result62;
+  "auth.signOut": Result63;
+  "assets.pick": Result64;
+  "assets.export": Result65;
+  "links.openExternal": Result66;
+  "drafts.save": Result67;
+  "drafts.get": Result68;
+  "shared.getEntitlements": Result69;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -866,6 +874,43 @@ export interface Payload18 {
   path: {
     projectId: string;
   };
+}
+export interface Result18 {
+  id: string;
+  code: string;
+  name: string;
+  ownerId: string;
+  mode: "DESIGN" | "MODEL_FROM_DESIGN";
+  phase?: string;
+  timezone: string;
+  startDate?: string;
+  endDate?: string;
+  archived: boolean;
+  revision: number;
+}
+export interface Payload19 {
+  path: {
+    projectId: string;
+  };
+  query?: {
+    cursor?: string;
+    limit?: number;
+  };
+}
+export interface Result19 {
+  items: {
+    userId: string;
+    roles: ("PROJECT_MANAGER" | "REVIEWER" | "ENGINEER" | "VIEWER")[];
+    active: boolean;
+    revision: number;
+  }[];
+  nextCursor: string | null;
+  snapshotToken: string;
+}
+export interface Payload20 {
+  path: {
+    projectId: string;
+  };
   header: {
     "Idempotency-Key": string;
     "If-Match": string;
@@ -880,7 +925,7 @@ export interface Payload18 {
     reason: string;
   };
 }
-export interface Result18 {
+export interface Result20 {
   id: string;
   projectId: string;
   sequence: number;
@@ -892,7 +937,7 @@ export interface Result18 {
     origin: "TENANT_DEFAULT" | "PROJECT_OVERRIDE";
   }[];
 }
-export interface Payload19 {
+export interface Payload21 {
   path: {
     projectId: string;
     versionId: string;
@@ -907,7 +952,7 @@ export interface Payload19 {
     note: string;
   };
 }
-export interface Result19 {
+export interface Result21 {
   id: string;
   resourceId: string;
   revisionId: string;
@@ -915,7 +960,7 @@ export interface Result19 {
   actorId: string;
   createdAt: string;
 }
-export interface Payload20 {
+export interface Payload22 {
   path: {
     projectId: string;
   };
@@ -927,7 +972,7 @@ export interface Payload20 {
     discipline?: string;
   };
 }
-export interface Result20 {
+export interface Result22 {
   items: {
     id: string;
     projectId: string;
@@ -941,7 +986,7 @@ export interface Result20 {
   nextCursor: string | null;
   snapshotToken?: string;
 }
-export interface Payload21 {
+export interface Payload23 {
   path: {
     projectId: string;
   };
@@ -957,7 +1002,7 @@ export interface Payload21 {
     lineageDecisionId?: string;
   };
 }
-export interface Result21 {
+export interface Result23 {
   id: string;
   projectId: string;
   documentKey: string;
@@ -967,7 +1012,7 @@ export interface Result21 {
   state: "UNBOUND" | "CLOSED" | "MATCHED" | "MISMATCH" | "AMBIGUOUS" | "STALE";
   revision: number;
 }
-export interface Payload22 {
+export interface Payload24 {
   path: {
     projectId: string;
     issueId: string;
@@ -981,7 +1026,7 @@ export interface Payload22 {
     attachmentRevisionIds: string[];
   };
 }
-export interface Result22 {
+export interface Result24 {
   id: string;
   issueId: string;
   authorId: string;
@@ -989,7 +1034,7 @@ export interface Result22 {
   attachmentRevisionIds: string[];
   createdAt: string;
 }
-export interface Payload23 {
+export interface Payload25 {
   path: {
     projectId: string;
   };
@@ -1004,7 +1049,7 @@ export interface Payload23 {
     purpose: "PROJECT_REFERENCE" | "DESIGN_DOCUMENT" | "ISSUE_EVIDENCE" | "KNOWLEDGE" | "FAMILY" | "CAD";
   };
 }
-export interface Result23 {
+export interface Result25 {
   uploadId: string;
   uploadUrl: string;
   method: "PUT";
@@ -1014,7 +1059,7 @@ export interface Result23 {
   };
   maxSizeBytes: number;
 }
-export interface Payload24 {
+export interface Payload26 {
   path: {
     projectId: string;
     uploadId: string;
@@ -1027,14 +1072,14 @@ export interface Payload24 {
     sizeBytes: number;
   };
 }
-export interface Result24 {
+export interface Result26 {
   assetId: string;
   sourceRevisionId: string;
   sha256: string;
   state: "QUARANTINED" | "PROCESSING" | "READY" | "REJECTED";
   jobId: string;
 }
-export interface Payload25 {
+export interface Payload27 {
   path: {
     projectId: string;
   };
@@ -1046,7 +1091,7 @@ export interface Payload25 {
     discipline?: string;
   };
 }
-export interface Result25 {
+export interface Result27 {
   items: {
     id: string;
     projectId: string;
@@ -1064,7 +1109,7 @@ export interface Result25 {
   nextCursor: string | null;
   snapshotToken?: string;
 }
-export interface Payload26 {
+export interface Payload28 {
   path: {
     projectId: string;
   };
@@ -1081,7 +1126,7 @@ export interface Payload26 {
     effectiveDate?: string;
   };
 }
-export interface Result26 {
+export interface Result28 {
   id: string;
   projectId: string;
   sourceRevisionId: string;
@@ -1095,7 +1140,7 @@ export interface Result26 {
   revision: number;
   etag: string;
 }
-export interface Payload27 {
+export interface Payload29 {
   path: {
     projectId: string;
     referenceId: string;
@@ -1110,7 +1155,7 @@ export interface Payload27 {
     note: string;
   };
 }
-export interface Result27 {
+export interface Result29 {
   id: string;
   resourceId: string;
   revisionId: string;
@@ -1118,7 +1163,7 @@ export interface Result27 {
   actorId: string;
   createdAt: string;
 }
-export interface Payload28 {
+export interface Payload30 {
   path: {
     projectId: string;
   };
@@ -1130,7 +1175,7 @@ export interface Payload28 {
     discipline?: string;
   };
 }
-export interface Result28 {
+export interface Result30 {
   items: {
     id: string;
     projectId: string;
@@ -1148,7 +1193,7 @@ export interface Result28 {
   nextCursor: string | null;
   snapshotToken?: string;
 }
-export interface Payload29 {
+export interface Payload31 {
   path: {
     projectId: string;
   };
@@ -1164,7 +1209,7 @@ export interface Payload29 {
     ownerId: string;
   };
 }
-export interface Result29 {
+export interface Result31 {
   id: string;
   projectId: string;
   code: string;
@@ -1178,7 +1223,7 @@ export interface Result29 {
   revision: number;
   state: "PROCESSING" | "READY" | "REJECTED";
 }
-export interface Payload30 {
+export interface Payload32 {
   path: {
     projectId: string;
     runId: string;
@@ -1191,7 +1236,7 @@ export interface Payload30 {
     discipline?: string;
   };
 }
-export interface Result30 {
+export interface Result32 {
   items: {
     id: string;
     runId: string;
@@ -1209,7 +1254,7 @@ export interface Result30 {
   nextCursor: string | null;
   snapshotToken?: string;
 }
-export interface Payload31 {
+export interface Payload33 {
   path: {
     projectId: string;
     jobId: string;
@@ -1222,7 +1267,7 @@ export interface Payload31 {
     reason: string;
   };
 }
-export interface Result31 {
+export interface Result33 {
   jobId: string;
   state: "QUEUED" | "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCEL_REQUESTED" | "CANCELLED";
   progress: number;
@@ -1243,7 +1288,7 @@ export interface Result31 {
     };
   };
 }
-export interface Payload32 {
+export interface Payload34 {
   path: {
     projectId: string;
   };
@@ -1254,11 +1299,11 @@ export interface Payload32 {
     "Last-Event-ID"?: string;
   };
 }
-export interface Result32 {
+export interface Result34 {
   subscriptionId: string;
   cursor: string | null;
 }
-export interface Payload33 {
+export interface Payload35 {
   query?: {
     cursor?: string;
     limit?: number;
@@ -1269,7 +1314,7 @@ export interface Payload33 {
     typeId?: string;
   };
 }
-export interface Result33 {
+export interface Result35 {
   items: {
     id: string;
     revisionId: string;
@@ -1286,7 +1331,7 @@ export interface Result33 {
   nextCursor: string | null;
   snapshotToken?: string;
 }
-export interface Payload34 {
+export interface Payload36 {
   path: {
     projectId: string;
   };
@@ -1311,7 +1356,7 @@ export interface Payload34 {
     basisVersionId?: string;
   };
 }
-export interface Result34 {
+export interface Result36 {
   jobId: string;
   state: "QUEUED" | "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCEL_REQUESTED" | "CANCELLED";
   progress: number;
@@ -1332,7 +1377,7 @@ export interface Result34 {
     };
   };
 }
-export interface Payload35 {
+export interface Payload37 {
   path: {
     projectId: string;
     runId: string;
@@ -1348,7 +1393,7 @@ export interface Payload35 {
     format: "CSV" | "HTML_MANIFEST";
   };
 }
-export interface Result35 {
+export interface Result37 {
   jobId: string;
   state: "QUEUED" | "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCEL_REQUESTED" | "CANCELLED";
   progress: number;
@@ -1369,7 +1414,7 @@ export interface Result35 {
     };
   };
 }
-export interface Payload36 {
+export interface Payload38 {
   path: {
     projectId: string;
     runId: string;
@@ -1384,7 +1429,7 @@ export interface Payload36 {
     completeness?: "COMPLETE" | "PARTIAL" | "UNRESOLVED";
   };
 }
-export interface Result36 {
+export interface Result38 {
   /**
    * @maxItems 100
    */
@@ -1566,7 +1611,7 @@ export interface Result36 {
   nextCursor: string | null;
   snapshotToken: string;
 }
-export interface Payload37 {
+export interface Payload39 {
   path: {
     scopeId: string;
   };
@@ -1583,7 +1628,7 @@ export interface Payload37 {
     credentialRefs: string[];
   };
 }
-export interface Result37 {
+export interface Result39 {
   scopeId: string;
   revision: number;
   effectiveHash: string;
@@ -1594,12 +1639,12 @@ export interface Result37 {
   }[];
   credentialRefs: string[];
 }
-export interface Payload38 {
+export interface Payload40 {
   path: {
     scopeId: string;
   };
 }
-export interface Result38 {
+export interface Result40 {
   scopeId: string;
   revision: number;
   effectiveHash: string;
@@ -1610,7 +1655,7 @@ export interface Result38 {
   }[];
   credentialRefs: string[];
 }
-export interface Payload39 {
+export interface Payload41 {
   path: {
     scopeId: string;
   };
@@ -1624,7 +1669,7 @@ export interface Payload39 {
     syntheticOnly: "REQUIRED";
   };
 }
-export interface Result39 {
+export interface Result41 {
   testedConfigHash: string;
   state: "READY" | "FAILED" | "RESTART_REVIT_REQUIRED" | "CAPABILITY_NOT_ENABLED";
   checkedAt: string;
@@ -1644,7 +1689,7 @@ export interface Result39 {
     };
   };
 }
-export interface Payload40 {
+export interface Payload42 {
   path: {
     projectId: string;
   };
@@ -1656,7 +1701,7 @@ export interface Payload40 {
     discipline?: string;
   };
 }
-export interface Result40 {
+export interface Result42 {
   items: {
     id: string;
     projectId: string;
@@ -1671,7 +1716,7 @@ export interface Result40 {
   nextCursor: string | null;
   snapshotToken?: string;
 }
-export interface Payload41 {
+export interface Payload43 {
   query?: {
     cursor?: string;
     limit?: number;
@@ -1680,7 +1725,7 @@ export interface Payload41 {
     discipline?: string;
   };
 }
-export interface Result41 {
+export interface Result43 {
   items: {
     id: string;
     eventId: string;
@@ -1694,7 +1739,7 @@ export interface Result41 {
   nextCursor: string | null;
   snapshotToken?: string;
 }
-export interface Payload42 {
+export interface Payload44 {
   path: {
     notificationId: string;
   };
@@ -1702,7 +1747,7 @@ export interface Payload42 {
     "Idempotency-Key": string;
   };
 }
-export interface Result42 {
+export interface Result44 {
   id: string;
   eventId: string;
   recipientId: string;
@@ -1712,7 +1757,7 @@ export interface Result42 {
   createdAt: string;
   readAt: string | null;
 }
-export interface Payload43 {
+export interface Payload45 {
   path: {
     projectId: string;
     referenceId: string;
@@ -1725,7 +1770,7 @@ export interface Payload43 {
     reason: string;
   };
 }
-export interface Result43 {
+export interface Result45 {
   id: string;
   projectId: string;
   sourceRevisionId: string;
@@ -1739,13 +1784,13 @@ export interface Result43 {
   revision: number;
   etag: string;
 }
-export interface Payload44 {
+export interface Payload46 {
   path: {
     projectId: string;
     documentId: string;
   };
 }
-export interface Result44 {
+export interface Result46 {
   id: string;
   projectId: string;
   code: string;
@@ -1759,13 +1804,13 @@ export interface Result44 {
   revision: number;
   state: "PROCESSING" | "READY" | "REJECTED";
 }
-export interface Payload45 {
+export interface Payload47 {
   path: {
     projectId: string;
     revisionId: string;
   };
 }
-export interface Result45 {
+export interface Result47 {
   documentRevisionId: string;
   pages: {
     pageIndex: number;
@@ -1775,19 +1820,19 @@ export interface Result45 {
     state: "READY" | "NOT_EVALUATED" | "FAILED";
   }[];
 }
-export interface Payload46 {
+export interface Payload48 {
   path: {
     projectId: string;
     revisionId: string;
   };
 }
-export interface Result46 {
+export interface Result48 {
   sourceRevisionId: string;
   downloadUrl: string;
   expiresAt: string;
   sha256: string;
 }
-export interface Payload47 {
+export interface Payload49 {
   header: {
     "Idempotency-Key": string;
   };
@@ -1860,7 +1905,7 @@ export interface Payload47 {
 /**
  * Renderer-facing result of enrollDevice/rotateDeviceCredential: Device plus credential metadata only. Never contains the credential; main stores it in the vault (PRD 22:32).
  */
-export interface Result47 {
+export interface Result49 {
   /**
    * Device enrolled for the local agent (PRD 22, DEC2-20). Carries no credential material.
    */
@@ -1896,7 +1941,7 @@ export interface Result47 {
     expiresAt: string;
   };
 }
-export interface Payload48 {
+export interface Payload50 {
   path: {
     deviceId: string;
   };
@@ -1907,7 +1952,7 @@ export interface Payload48 {
 /**
  * Renderer-facing result of enrollDevice/rotateDeviceCredential: Device plus credential metadata only. Never contains the credential; main stores it in the vault (PRD 22:32).
  */
-export interface Result48 {
+export interface Result50 {
   /**
    * Device enrolled for the local agent (PRD 22, DEC2-20). Carries no credential material.
    */
@@ -1943,7 +1988,7 @@ export interface Result48 {
     expiresAt: string;
   };
 }
-export interface Payload49 {
+export interface Payload51 {
   path: {
     deviceId: string;
   };
@@ -1954,7 +1999,7 @@ export interface Payload49 {
 /**
  * Device enrolled for the local agent (PRD 22, DEC2-20). Carries no credential material.
  */
-export interface Result49 {
+export interface Result51 {
   deviceId: string;
   userId: string;
   tenantId: string;
@@ -1967,7 +2012,7 @@ export interface Result49 {
   osBuild: string;
   agentBuildHash: string;
 }
-export interface Payload50 {
+export interface Payload52 {
   query?: {
     cursor?: string;
     limit?: number;
@@ -1975,7 +2020,7 @@ export interface Payload50 {
     userId?: string;
   };
 }
-export interface Result50 {
+export interface Result52 {
   /**
    * Items: Device enrolled for the local agent (PRD 22, DEC2-20). Carries no credential material.
    */
@@ -1994,7 +2039,7 @@ export interface Result50 {
   }[];
   nextCursor: string | null;
 }
-export interface Payload51 {
+export interface Payload53 {
   header: {
     "Idempotency-Key": string;
   };
@@ -2006,7 +2051,7 @@ export interface Payload51 {
     projectId: string;
   };
 }
-export interface Result51 {
+export interface Result53 {
   contractVersion: "2.1";
   deviceId: string;
   state: "READY" | "NO_REVIT" | "BUSY" | "UNSUPPORTED" | "RESTART_REVIT_REQUIRED";
@@ -2025,7 +2070,7 @@ export interface Result51 {
   adapterContractVersion: string;
   processId: number | null;
 }
-export interface Payload52 {
+export interface Payload54 {
   path: {
     projectId: string;
   };
@@ -2036,7 +2081,7 @@ export interface Payload52 {
     projectId: string;
   };
 }
-export interface Result52 {
+export interface Result54 {
   contractVersion: "2.1";
   deviceId: string;
   state: "READY" | "NO_REVIT" | "BUSY" | "UNSUPPORTED" | "RESTART_REVIT_REQUIRED";
@@ -2055,7 +2100,7 @@ export interface Result52 {
   adapterContractVersion: string;
   processId: number | null;
 }
-export interface Payload53 {
+export interface Payload55 {
   path: {
     projectId: string;
   };
@@ -2089,7 +2134,7 @@ export interface Payload53 {
     fields: [string, ...string[]];
   };
 }
-export interface Result53 {
+export interface Result55 {
   snapshotId: string;
   state: "READING" | "COMPLETE" | "PARTIAL" | "STALE" | "FAILED";
   epochStart: number;
@@ -2113,7 +2158,7 @@ export interface Result53 {
     failed: number;
   };
 }
-export interface Payload54 {
+export interface Payload56 {
   path: {
     projectId: string;
     snapshotId: string;
@@ -2122,7 +2167,7 @@ export interface Payload54 {
     cursor?: string;
   };
 }
-export interface Result54 {
+export interface Result56 {
   snapshotId: string;
   state: "READING" | "COMPLETE" | "PARTIAL" | "STALE" | "FAILED";
   epochStart: number;
@@ -2146,7 +2191,7 @@ export interface Result54 {
     failed: number;
   };
 }
-export interface Payload55 {
+export interface Payload57 {
   path: {
     projectId: string;
   };
@@ -2176,7 +2221,7 @@ export interface Payload55 {
     };
   };
 }
-export interface Result55 {
+export interface Result57 {
   id: string;
   imageRevisionId: string;
   imageSha256: string;
@@ -2224,7 +2269,7 @@ export interface Result55 {
     };
   };
 }
-export interface Payload56 {
+export interface Payload58 {
   path: {
     projectId: string;
   };
@@ -2243,7 +2288,7 @@ export interface Payload56 {
     reconciliationToken?: string;
   };
 }
-export interface Result56 {
+export interface Result58 {
   operationId: string;
   state: "APPLIED";
   actualContext: {
@@ -2257,7 +2302,7 @@ export interface Result56 {
   selectedUniqueIds: string[];
   warnings: string[];
 }
-export interface Payload57 {
+export interface Payload59 {
   path: {
     projectId: string;
   };
@@ -2269,7 +2314,7 @@ export interface Payload57 {
     discipline?: string;
   };
 }
-export interface Result57 {
+export interface Result59 {
   items: {
     id: string;
     projectId: string;
@@ -2283,7 +2328,7 @@ export interface Result57 {
   nextCursor: string | null;
   snapshotToken?: string;
 }
-export interface Payload58 {
+export interface Payload60 {
   path: {
     projectId: string;
   };
@@ -2299,7 +2344,7 @@ export interface Payload58 {
     lineageDecisionId?: string;
   };
 }
-export interface Result58 {
+export interface Result60 {
   id: string;
   projectId: string;
   documentKey: string;
@@ -2308,32 +2353,6 @@ export interface Result58 {
   displayName: string;
   state: "UNBOUND" | "CLOSED" | "MATCHED" | "MISMATCH" | "AMBIGUOUS" | "STALE";
   revision: number;
-}
-export type Payload59 = Record<string, never>;
-export interface Result59 {
-  bridgeVersion: 1;
-  specVersion: "2.2";
-  rendererSessionId: string;
-  authState: "SIGNED_OUT" | "AUTHENTICATING" | "SIGNED_IN" | "EXPIRED";
-  userId: string | null;
-  agentState: "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
-  /**
-   * @maxItems 256
-   */
-  enabledMethods: string[];
-}
-export type Payload60 = Record<string, never>;
-export interface Result60 {
-  bridgeVersion: 1;
-  specVersion: "2.2";
-  rendererSessionId: string;
-  authState: "SIGNED_OUT" | "AUTHENTICATING" | "SIGNED_IN" | "EXPIRED";
-  userId: string | null;
-  agentState: "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
-  /**
-   * @maxItems 256
-   */
-  enabledMethods: string[];
 }
 export type Payload61 = Record<string, never>;
 export interface Result61 {
@@ -2348,11 +2367,37 @@ export interface Result61 {
    */
   enabledMethods: string[];
 }
-export interface Payload62 {
+export type Payload62 = Record<string, never>;
+export interface Result62 {
+  bridgeVersion: 1;
+  specVersion: "2.2";
+  rendererSessionId: string;
+  authState: "SIGNED_OUT" | "AUTHENTICATING" | "SIGNED_IN" | "EXPIRED";
+  userId: string | null;
+  agentState: "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
+  /**
+   * @maxItems 256
+   */
+  enabledMethods: string[];
+}
+export type Payload63 = Record<string, never>;
+export interface Result63 {
+  bridgeVersion: 1;
+  specVersion: "2.2";
+  rendererSessionId: string;
+  authState: "SIGNED_OUT" | "AUTHENTICATING" | "SIGNED_IN" | "EXPIRED";
+  userId: string | null;
+  agentState: "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
+  /**
+   * @maxItems 256
+   */
+  enabledMethods: string[];
+}
+export interface Payload64 {
   projectId: string;
   purpose: "DOCUMENT" | "ISSUE_EVIDENCE" | "REFERENCE";
 }
-export interface Result62 {
+export interface Result64 {
   cancelled: boolean;
   file: {
     handleId: string;
@@ -2361,21 +2406,21 @@ export interface Result62 {
     sizeBytes: number;
   } | null;
 }
-export interface Payload63 {
+export interface Payload65 {
   projectId: string;
   assetRevisionId: string;
 }
-export interface Result63 {
+export interface Result65 {
   cancelled: boolean;
   saved: boolean;
 }
-export interface Payload64 {
+export interface Payload66 {
   url: string;
 }
-export interface Result64 {
+export interface Result66 {
   opened: boolean;
 }
-export interface Payload65 {
+export interface Payload67 {
   localDraftId: string;
   projectId: string;
   kind: "ISSUE" | "WORKSHEET";
@@ -2386,16 +2431,16 @@ export interface Payload65 {
   };
   payloadHash: string;
 }
-export interface Result65 {
+export interface Result67 {
   localDraftId: string;
   payloadHash: string;
   savedAt: string;
 }
-export interface Payload66 {
+export interface Payload68 {
   localDraftId: string;
   projectId: string;
 }
-export interface Result66 {
+export interface Result68 {
   localDraftId: string;
   projectId: string;
   kind: "ISSUE" | "WORKSHEET";
@@ -2406,11 +2451,11 @@ export interface Result66 {
   };
   payloadHash: string;
 }
-export type Payload67 = Record<string, never>;
+export type Payload69 = Record<string, never>;
 /**
  * Renderer-facing bridge result of getEntitlements (EntitlementSummary): the EntitlementPolicy without licenseToken. INTERIM (pending DEC2-18; PRD 14:44, 19:765-771): product-owner defaults, replaced when DEC2-18 closes. Online entitlement check at sign-in and at least every 24 hours. Offline grace is 14 days from the last successful check, bounded by the signed token exp; the client never judges entitlement from its own clock alone. On EXPIRED or NO_SEAT, block new jobs and mutations but allow reading evidence, exporting permitted data and reconciling open operations. Module rights are claims (14:44).
  */
-export interface Result67 {
+export interface Result69 {
   tenantId: string;
   state: "ACTIVE" | "GRACE" | "EXPIRED" | "NO_SEAT";
   modules: {
