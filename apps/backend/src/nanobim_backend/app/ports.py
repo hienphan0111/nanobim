@@ -52,11 +52,23 @@ class ObjectStore(Protocol):
 
 @dataclass(frozen=True)
 class LeasedJob:
-    """Who a leased job belongs to, for the authorization re-check before publishing."""
+    """A locked job row as seen by ``publish_result``: owner, publication and lease status."""
 
     tenant_id: uuid.UUID
     project_id: uuid.UUID
     requested_by: uuid.UUID
+    state: str
+    result_sha256: str | None
+    holds_lease: bool
+
+
+@dataclass(frozen=True)
+class JobResultState:
+    """A locked job row as seen by ``cleanup_orphans``."""
+
+    state: str
+    fencing_token: int
+    result_object_key: str | None
 
 
 @dataclass(frozen=True)
@@ -137,15 +149,11 @@ class LeaseRepository(Protocol):
         """Write ``changes`` under the fencing token; raises ``LeaseLost`` on zero rows."""
         ...
 
-    def published_result(self, lease: Lease, result_sha256: str) -> bool:
-        """Whether this attempt already published ``result_sha256``.
+    def lock_job(self, lease: Lease) -> LeasedJob:
+        """Lock the job row ``FOR UPDATE`` and report it; raises ``LeaseLost`` if it is missing.
 
-        Locks the job row first, so a concurrent publisher of the same attempt is waited for.
+        ``holds_lease`` is evaluated after the lock is held, with the statement clock.
         """
-        ...
-
-    def lock_holder(self, lease: Lease) -> LeasedJob:
-        """Lock the job row held under ``lease``; raises ``LeaseLost`` otherwise."""
         ...
 
     def publish_result(
@@ -160,8 +168,8 @@ class LeaseRepository(Protocol):
 
 
 class ResultRepository(Protocol):
-    def published_keys(self, keys: Iterable[str]) -> set[str]:
-        """The subset of ``keys`` that some job references as its published result."""
+    def lock_job(self, job_id: uuid.UUID) -> JobResultState | None:
+        """Lock the job row ``FOR UPDATE`` (None if absent), serializing with ``publish_result``."""
         ...
 
     def database_now(self) -> datetime:

@@ -1,14 +1,16 @@
-"""SQL for published-result lookups used by staging cleanup."""
+"""SQL for the job row lock and clock used by staging cleanup."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import uuid
 from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-_PUBLISHED_KEYS = text("SELECT result_object_key FROM jobs WHERE result_object_key = ANY(:keys)")
+from nanobim_backend.app.ports import JobResultState
+
+_LOCK = text("SELECT state, fencing_token, result_object_key FROM jobs WHERE id = :job FOR UPDATE")
 _NOW = text("SELECT clock_timestamp()")
 
 
@@ -18,12 +20,11 @@ class SqlResultRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def published_keys(self, keys: Iterable[str]) -> set[str]:
-        wanted = list(keys)
-        if not wanted:
-            return set()
-        found: set[str] = set(self._session.execute(_PUBLISHED_KEYS, {"keys": wanted}).scalars())
-        return found
+    def lock_job(self, job_id: uuid.UUID) -> JobResultState | None:
+        row = self._session.execute(_LOCK, {"job": job_id}).mappings().first()
+        if row is None:
+            return None
+        return JobResultState(row["state"], row["fencing_token"], row["result_object_key"])
 
     def database_now(self) -> datetime:
         value: datetime = self._session.execute(_NOW).scalar_one()

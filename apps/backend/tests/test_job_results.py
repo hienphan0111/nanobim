@@ -1,4 +1,6 @@
 import hashlib
+import logging
+import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -162,7 +164,9 @@ def test_public_job_exposes_no_object_key(db_engine: Engine) -> None:
     assert staged.key not in str(public) and staged.sha256 not in str(public)
 
 
-@pytest.mark.parametrize("name", ["a/b", "../x", "..", "Result.json", "", "-x", "a" * 65, "a b"])
+@pytest.mark.parametrize(
+    "name", ["a/b", "../x", "..", "Result.json", "a..b", "result..json", "", "-x", "a" * 65, "a b"]
+)
 def test_stage_rejects_bad_names(name: str) -> None:
     now = datetime.now(UTC)
     lease = Lease(
@@ -194,3 +198,100 @@ def test_staging_retention_setting(env: dict[str, str]) -> None:
     assert Settings.from_env(env).job_staging_retention_hours == 24.0
     env["NANOBIM_JOB_STAGING_RETENTION_HOURS"] = "6"
     assert Settings.from_env(env).job_staging_retention_hours == 6.0
+
+
+def test_running_attempt_object_is_never_deleted(db_engine: Engine) -> None:
+    store = InMemoryObjectStore()
+    lease = new_job(db_engine)
+    stage_result(store, lease, "r.bin", b"x")
+    assert cleanup_orphans(uow(db_engine), store, timedelta(0)) == 0
+    assert len(list(store.list("jobs/"))) == 1
+
+
+def test_concurrent_identical_publishes_publish_once(db_engine: Engine) -> None:
+    store = InMemoryObjectStore()
+    lease = new_job(db_engine)
+    staged = stage_result(store, lease, "r.bin", b"payload")
+    outcomes: list[PublishOutcome] = []
+    errors: list[BaseException] = []
+    barrier = threading.Barrier(2)
+
+    def run() -> None:
+        try:
+            barrier.wait()
+            outcomes.append(
+                publish_result(uow(db_engine), FakeCheck(), lease, staged, JobState.SUCCEEDED)
+            )
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert sorted(outcomes) == [PublishOutcome.ALREADY_PUBLISHED, PublishOutcome.PUBLISHED]
+    assert outbox_count(db_engine, lease.job_id, "job.result_published") == 1
+
+
+class SlowDeleteStore(InMemoryObjectStore):
+    """Signals once cleanup holds the job lock and is about to delete, then waits."""
+
+    def __init__(self, entered: threading.Event, release: threading.Event) -> None:
+        super().__init__()
+        self.entered, self.release = entered, release
+
+    def delete(self, key: str) -> None:
+        self.entered.set()
+        self.release.wait(10)
+        super().delete(key)
+
+
+def test_cleanup_and_publish_serialize_on_the_job_row(db_engine: Engine) -> None:
+    entered, release = threading.Event(), threading.Event()
+    store = SlowDeleteStore(entered, release)
+    lease_a = new_job(db_engine)
+    stage_result(store, lease_a, "result.json", b"from-a")
+    expire_and_requeue(db_engine, lease_a.job_id)
+    lease_b = claim(db_engine)
+    staged_b = stage_result(store, lease_b, "result.json", b"from-b")
+
+    cleaner = threading.Thread(target=cleanup_orphans, args=(uow(db_engine), store, timedelta(0)))
+    cleaner.start()
+    assert entered.wait(10)  # cleanup now holds the row lock, mid-delete
+    published = threading.Event()
+
+    def publish() -> None:
+        publish_result(uow(db_engine), FakeCheck(), lease_b, staged_b, JobState.SUCCEEDED)
+        published.set()
+
+    publisher = threading.Thread(target=publish)
+    publisher.start()
+    assert not published.wait(0.5)  # blocked behind the cleanup lock
+    release.set()
+    cleaner.join()
+    publisher.join()
+    assert published.is_set()
+    data = row(db_engine, lease_b.job_id)
+    assert data["state"] == "SUCCEEDED"
+    assert store.get(data["result_object_key"]) == b"from-b"
+
+
+class FailingDeleteStore(InMemoryObjectStore):
+    def delete(self, key: str) -> None:
+        raise RuntimeError(key)
+
+
+def test_cleanup_failure_log_has_no_key_or_name(
+    db_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = FailingDeleteStore()
+    lease = new_job(db_engine)
+    staged = stage_result(store, lease, "sentinel-name.bin", b"x")
+    publish_result(uow(db_engine), FakeCheck(allowed=False), lease, staged, JobState.SUCCEEDED)
+    with caplog.at_level(logging.DEBUG):
+        assert cleanup_orphans(uow(db_engine), store, timedelta(0)) == 0
+    text_logged = caplog.text
+    assert "JOB_STAGING_CLEANUP_FAILED" in text_logged and "RuntimeError" in text_logged
+    assert "sentinel-name" not in text_logged and staged.key not in text_logged

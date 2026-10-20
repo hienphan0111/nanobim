@@ -74,14 +74,13 @@ _FAIL_REVOKED = text(
     WHERE id = :job AND fencing_token = :token AND state = 'RUNNING'
     """
 ).bindparams(bindparam("error", type_=JSONB))
-_PUBLISHED = text(
-    """
-    SELECT 1 FROM jobs
-    WHERE id = :job AND fencing_token = :token AND state IN ('SUCCEEDED','PARTIAL')
-      AND result_sha256 = :sha FOR UPDATE
+_LOCK_JOB = text(
+    f"""
+    SELECT tenant_id, project_id, requested_by, state, result_sha256,
+           ({_HOLDER}) AS holds_lease
+    FROM jobs WHERE id = :job FOR UPDATE
     """
 )
-_LOCK_JOB = text(f"SELECT tenant_id, project_id, requested_by FROM jobs WHERE {_HOLDER} FOR UPDATE")
 _PUBLISH = text(
     f"""
     UPDATE jobs SET state = :state, progress = 1, result_object_key = :key,
@@ -233,15 +232,18 @@ class SqlLeaseRepository:
         if row is None:
             raise LeaseLost(lease.job_id)
 
-    def published_result(self, lease: Lease, result_sha256: str) -> bool:
-        params = {"job": lease.job_id, "token": lease.fencing_token, "sha": result_sha256}
-        return self._session.execute(_PUBLISHED, params).first() is not None
-
-    def lock_holder(self, lease: Lease) -> LeasedJob:
+    def lock_job(self, lease: Lease) -> LeasedJob:
         row = self._session.execute(_LOCK_JOB, self._holder_params(lease)).mappings().first()
         if row is None:
             raise LeaseLost(lease.job_id)
-        return LeasedJob(row["tenant_id"], row["project_id"], row["requested_by"])
+        return LeasedJob(
+            row["tenant_id"],
+            row["project_id"],
+            row["requested_by"],
+            row["state"],
+            row["result_sha256"],
+            bool(row["holds_lease"]),
+        )
 
     def publish_result(
         self, lease: Lease, state: str, result_object_key: str, result_sha256: str
