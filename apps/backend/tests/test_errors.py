@@ -29,6 +29,7 @@ from nanobim_backend.infra.config import Settings
 from tests.contract_harness import assert_route_matches_contract
 
 SECRET = "super-secret-detail"
+CLIENT_CORRELATION_ID = "12345678-abcd-4abc-8abc-123456789abc"
 
 
 class Payload(BaseModel):
@@ -121,7 +122,7 @@ def test_unknown_route_uses_envelope(settings: Settings) -> None:
 
 
 def test_valid_client_correlation_id_is_kept(settings: Settings) -> None:
-    client_id = str(uuid.uuid4())
+    client_id = CLIENT_CORRELATION_ID
     client = TestClient(build(settings))
     for path, status in (("/missing", 404), ("/boom", 500)):
         resp = client.get(path, headers={CORRELATION_HEADER: client_id})
@@ -130,7 +131,7 @@ def test_valid_client_correlation_id_is_kept(settings: Settings) -> None:
 
 
 def test_500_log_uses_kept_client_id(settings: Settings, caplog: pytest.LogCaptureFixture) -> None:
-    client_id = str(uuid.uuid4())
+    client_id = CLIENT_CORRELATION_ID
     with caplog.at_level(logging.ERROR):
         resp = TestClient(build(settings)).get("/boom", headers={CORRELATION_HEADER: client_id})
     assert f"correlationId={resp.headers[CORRELATION_HEADER]} " in caplog.text
@@ -141,10 +142,11 @@ def test_500_log_uses_kept_client_id(settings: Settings, caplog: pytest.LogCaptu
     "bad",
     [
         "abc",
-        str(uuid.uuid4()).upper(),
-        "{" + str(uuid.uuid4()) + "}",
-        "urn:uuid:" + str(uuid.uuid4()),
-        uuid.uuid4().hex,
+        "g" * 36,
+        CLIENT_CORRELATION_ID.upper(),
+        "{" + CLIENT_CORRELATION_ID + "}",
+        "urn:uuid:" + CLIENT_CORRELATION_ID,
+        CLIENT_CORRELATION_ID.replace("-", ""),
         "",
         "a" * 10_240,
     ],
@@ -157,7 +159,7 @@ def test_invalid_client_correlation_id_is_replaced(settings: Settings, bad: str)
 
 
 def test_duplicated_client_correlation_id_is_replaced(settings: Settings) -> None:
-    ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+    ids = [CLIENT_CORRELATION_ID, "87654321-dcba-4cba-8cba-cba987654321"]
     resp = TestClient(build(settings)).get(
         "/conflict", headers=[(CORRELATION_HEADER, i) for i in ids]
     )
