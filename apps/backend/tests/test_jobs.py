@@ -108,7 +108,7 @@ def test_public_job_validates_and_hides_lease_fields(db_engine: Engine) -> None:
     tenant, project, actor, corr = ids()
     with Session(db_engine) as session:
         job_id = accept_job(session, tenant, project, actor, SPEC, corr)
-        row = jobs_repo.get_job(session, job_id)
+        row = jobs_repo.get_job(session, tenant, project, job_id)
     assert row is not None
     public = to_public_job(row)
     assert get_registry().validate("job", public) == []
@@ -120,3 +120,12 @@ def test_public_job_validates_and_hides_lease_fields(db_engine: Engine) -> None:
     )  # fmt: skip
     assert get_registry().validate("job", full) == []
     assert set(full) == {"jobId", "state", "progress", "correlationId", "resultRef", "error"}
+
+
+def test_get_job_does_not_read_across_tenant_or_project(db_engine: Engine) -> None:
+    tenant, project, actor, corr = ids()
+    with Session(db_engine) as session:
+        job_id = accept_job(session, tenant, project, actor, SPEC, corr)
+        assert jobs_repo.get_job(session, uuid.uuid4(), project, job_id) is None
+        assert jobs_repo.get_job(session, tenant, uuid.uuid4(), job_id) is None
+        assert jobs_repo.get_job(session, tenant, project, job_id) is not None

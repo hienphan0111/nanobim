@@ -26,7 +26,10 @@ _INSERT_OUTBOX = text(
     VALUES (:event_id, :tenant, :project, :topic, CAST(:payload AS jsonb))
     """
 )
-_GET_JOB = text("SELECT * FROM jobs WHERE id = :id")
+# Scoped by tenant and project so a job id alone never reads across tenants (SEC-1).
+_GET_JOB = text(
+    "SELECT * FROM jobs WHERE id = :id AND tenant_id = :tenant AND project_id = :project"
+)
 
 
 def insert_job(
@@ -73,6 +76,12 @@ def insert_outbox(
     )
 
 
-def get_job(session: Session, job_id: uuid.UUID) -> Mapping[str, Any] | None:
-    row = session.execute(_GET_JOB, {"id": job_id}).mappings().first()
+def get_job(
+    session: Session, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+) -> Mapping[str, Any] | None:
+    row = (
+        session.execute(_GET_JOB, {"id": job_id, "tenant": tenant_id, "project": project_id})
+        .mappings()
+        .first()
+    )
     return dict(row) if row else None
