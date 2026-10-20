@@ -13,7 +13,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from contract_harness import assert_route_matches_contract
 from nanobim_backend.api.contracts import default_contracts_dir, get_registry
 from nanobim_backend.api.errors import CORRELATION_HEADER
 from nanobim_backend.api.main import create_app
@@ -27,6 +26,7 @@ from nanobim_backend.app.messages import (
     message_for,
 )
 from nanobim_backend.infra.config import Settings
+from tests.contract_harness import assert_route_matches_contract
 
 SECRET = "super-secret-detail"
 
