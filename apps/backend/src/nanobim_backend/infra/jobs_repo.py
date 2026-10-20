@@ -32,56 +32,69 @@ _GET_JOB = text(
 )
 
 
-def insert_job(
-    session: Session,
-    job_id: uuid.UUID,
-    tenant_id: uuid.UUID,
-    project_id: uuid.UUID,
-    requested_by: uuid.UUID,
-    spec: JobSpec,
-    correlation_id: uuid.UUID,
-) -> None:
-    session.execute(
-        _INSERT_JOB,
-        {
-            "id": job_id,
-            "tenant": tenant_id,
-            "project": project_id,
-            "requested_by": requested_by,
-            "kind": spec.kind,
-            "correlation": correlation_id,
-            "retry_class": spec.retry_class.value,
-            "max_attempts": spec.max_attempts,
-        },
-    )
+class SqlJobRepository:
+    """Implements ``JobRepository``."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def insert_job(
+        self,
+        job_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        requested_by: uuid.UUID,
+        spec: JobSpec,
+        correlation_id: uuid.UUID,
+    ) -> None:
+        self._session.execute(
+            _INSERT_JOB,
+            {
+                "id": job_id,
+                "tenant": tenant_id,
+                "project": project_id,
+                "requested_by": requested_by,
+                "kind": spec.kind,
+                "correlation": correlation_id,
+                "retry_class": spec.retry_class.value,
+                "max_attempts": spec.max_attempts,
+            },
+        )
+
+    def get_job(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, Any] | None:
+        row = (
+            self._session.execute(
+                _GET_JOB, {"id": job_id, "tenant": tenant_id, "project": project_id}
+            )
+            .mappings()
+            .first()
+        )
+        return dict(row) if row else None
 
 
-def insert_outbox(
-    session: Session,
-    event_id: uuid.UUID,
-    tenant_id: uuid.UUID,
-    project_id: uuid.UUID,
-    topic: str,
-    payload: Mapping[str, Any],
-) -> None:
-    session.execute(
-        _INSERT_OUTBOX,
-        {
-            "event_id": event_id,
-            "tenant": tenant_id,
-            "project": project_id,
-            "topic": topic,
-            "payload": json.dumps(payload),
-        },
-    )
+class SqlOutboxRepository:
+    """Implements ``OutboxRepository``."""
 
+    def __init__(self, session: Session) -> None:
+        self._session = session
 
-def get_job(
-    session: Session, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
-) -> Mapping[str, Any] | None:
-    row = (
-        session.execute(_GET_JOB, {"id": job_id, "tenant": tenant_id, "project": project_id})
-        .mappings()
-        .first()
-    )
-    return dict(row) if row else None
+    def insert_outbox(
+        self,
+        event_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        topic: str,
+        payload: Mapping[str, Any],
+    ) -> None:
+        self._session.execute(
+            _INSERT_OUTBOX,
+            {
+                "event_id": event_id,
+                "tenant": tenant_id,
+                "project": project_id,
+                "topic": topic,
+                "payload": json.dumps(payload),
+            },
+        )

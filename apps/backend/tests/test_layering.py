@@ -19,7 +19,16 @@ DOMAIN_FORBIDDEN = (
     "nanobim_backend.infra",
     "nanobim_backend.worker",
 )
-APP_FORBIDDEN = ("fastapi", "starlette")
+APP_FORBIDDEN = (
+    "fastapi",
+    "starlette",
+    "sqlalchemy",
+    "psycopg",
+    "alembic",
+    "nanobim_backend.infra",
+    "nanobim_backend.api",
+    "nanobim_backend.worker",
+)
 
 
 def imported_modules(source: str, package: str) -> set[str]:
@@ -57,7 +66,7 @@ def test_domain_is_pure() -> None:
     assert package_violations("domain", DOMAIN_FORBIDDEN) == []
 
 
-def test_app_does_not_import_http_framework() -> None:
+def test_app_does_not_import_framework_or_infrastructure() -> None:
     assert package_violations("app", APP_FORBIDDEN) == []
 
 
@@ -109,3 +118,17 @@ def test_checker_allows_clean_source() -> None:
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import sqlalchemy\n",
+        "from sqlalchemy.orm import Session\n",
+        "from nanobim_backend.infra import jobs_repo\n",
+        "from ..infra.jobs_repo import SqlJobRepository\n",
+        "from nanobim_backend.api import main\n",
+    ],
+)
+def test_checker_flags_infrastructure_in_app(source: str) -> None:
+    assert violations(source, APP_FORBIDDEN, "nanobim_backend.app")

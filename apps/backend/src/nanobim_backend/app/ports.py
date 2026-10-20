@@ -1,0 +1,120 @@
+"""Ports the application layer depends on; infrastructure implements them (ARCH-5)."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from types import TracebackType
+from typing import Any, Protocol, Self
+
+from nanobim_backend.domain.jobs import JobSpec
+
+
+class LockTimeout(Exception):
+    """A row lock was not granted within the bounded wait."""
+
+
+@dataclass(frozen=True)
+class IdempotencyRecordKey:
+    """Primary key of a stored idempotency record."""
+
+    tenant_id: str
+    actor_id: str
+    operation_id: str
+    key: uuid.UUID
+
+
+@dataclass(frozen=True)
+class IdempotencyRecord:
+    request_hash: bytes
+    status_code: int | None
+    response_body: Any
+    response_headers: Mapping[str, str] = field(default_factory=dict)
+
+
+class JobRepository(Protocol):
+    def insert_job(
+        self,
+        job_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        requested_by: uuid.UUID,
+        spec: JobSpec,
+        correlation_id: uuid.UUID,
+    ) -> None: ...
+
+    def get_job(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, Any] | None:
+        """Return the job only when it belongs to the tenant and project."""
+        ...
+
+
+class OutboxRepository(Protocol):
+    def insert_outbox(
+        self,
+        event_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        topic: str,
+        payload: Mapping[str, Any],
+    ) -> None: ...
+
+
+class IdempotencyRepository(Protocol):
+    def reserve(
+        self,
+        record: IdempotencyRecordKey,
+        request_hash: bytes,
+        expires_at: datetime,
+        now: datetime,
+        lock_timeout_seconds: float,
+    ) -> bool:
+        """Insert a placeholder (or take over an expired one); False if a live record exists.
+
+        Waits at most ``lock_timeout_seconds`` for a concurrent holder, then raises
+        ``LockTimeout``.
+        """
+        ...
+
+    def load(self, record: IdempotencyRecordKey) -> IdempotencyRecord: ...
+
+    def store(
+        self,
+        record: IdempotencyRecordKey,
+        status_code: int,
+        body: Any,
+        headers: Mapping[str, str],
+    ) -> None: ...
+
+    def purge(self, now: datetime) -> int:
+        """Delete records expired at ``now``; return the number removed."""
+        ...
+
+
+class UnitOfWork(Protocol):
+    """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
+
+    @property
+    def jobs(self) -> JobRepository: ...
+
+    @property
+    def outbox(self) -> OutboxRepository: ...
+
+    @property
+    def idempotency(self) -> IdempotencyRepository: ...
+
+    def __enter__(self) -> Self: ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+    def rollback(self) -> None:
+        """Discard everything written so far in this unit of work."""
+        ...

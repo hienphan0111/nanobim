@@ -8,7 +8,6 @@ import pytest
 from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
-from sqlalchemy.orm import Session
 
 from nanobim_backend.api.contracts import default_contracts_dir, get_registry
 from nanobim_backend.api.idempotency import idempotency_key
@@ -21,6 +20,7 @@ from nanobim_backend.app.idempotency import (
     run_idempotent,
 )
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 
 SCOPE = IdempotencyScope("t1", "actor-1", "createJob", {"projectId": "p1"})
 BODY = {"a": 1, "b": {"x": [1, 2], "y": "é"}}
@@ -39,8 +39,7 @@ def run(
     engine: Engine, execute: Counter, key: uuid.UUID, scope: IdempotencyScope = SCOPE, **kw: Any
 ) -> StoredResponse:
     body = kw.pop("body", BODY)
-    with Session(engine) as session:
-        return run_idempotent(session, scope, key, body, execute, **kw)
+    return run_idempotent(SqlUnitOfWork(engine), scope, key, body, execute, **kw)
 
 
 def test_same_key_same_body_executes_once(db_engine: Engine) -> None:
@@ -78,8 +77,8 @@ def test_execute_failure_leaves_no_record(db_engine: Engine) -> None:
     def boom() -> StoredResponse:
         raise RuntimeError("x")
 
-    with pytest.raises(RuntimeError), Session(db_engine) as session:
-        run_idempotent(session, SCOPE, key, BODY, boom)
+    with pytest.raises(RuntimeError):
+        run_idempotent(SqlUnitOfWork(db_engine), SCOPE, key, BODY, boom)
     with db_engine.connect() as conn:
         count: int = conn.execute(
             text("SELECT count(*) FROM idempotency_records WHERE idem_key = :k"), {"k": key}
@@ -96,10 +95,8 @@ def test_non_2xx_result_is_not_stored(db_engine: Engine) -> None:
         calls.append(1)
         return StoredResponse(422, {"code": "X"})
 
-    with Session(db_engine) as session:
-        assert run_idempotent(session, SCOPE, key, BODY, fail).status_code == 422
-    with Session(db_engine) as session:
-        run_idempotent(session, SCOPE, key, BODY, fail)
+    assert run_idempotent(SqlUnitOfWork(db_engine), SCOPE, key, BODY, fail).status_code == 422
+    run_idempotent(SqlUnitOfWork(db_engine), SCOPE, key, BODY, fail)
     assert len(calls) == 2
 
 
@@ -126,26 +123,26 @@ def test_execute_writes_commit_only_with_a_stored_2xx(
     side_effects: Engine, status: int, expected: tuple[int, int]
 ) -> None:
     key = uuid.uuid4()
-    with Session(side_effects) as session:
+    uow = SqlUnitOfWork(side_effects)
 
-        def write() -> StoredResponse:
-            session.execute(text("INSERT INTO idem_side_effects VALUES (:k)"), {"k": key})
-            return StoredResponse(status, {})
+    def write() -> StoredResponse:
+        uow.session.execute(text("INSERT INTO idem_side_effects VALUES (:k)"), {"k": key})
+        return StoredResponse(status, {})
 
-        assert run_idempotent(session, SCOPE, key, BODY, write).status_code == status
+    assert run_idempotent(uow, SCOPE, key, BODY, write).status_code == status
     assert _writes(side_effects, key) == expected
 
 
 def test_execute_writes_roll_back_when_execute_raises(side_effects: Engine) -> None:
     key = uuid.uuid4()
-    with Session(side_effects) as session:
+    uow = SqlUnitOfWork(side_effects)
 
-        def write_then_fail() -> StoredResponse:
-            session.execute(text("INSERT INTO idem_side_effects VALUES (:k)"), {"k": key})
-            raise RuntimeError("x")
+    def write_then_fail() -> StoredResponse:
+        uow.session.execute(text("INSERT INTO idem_side_effects VALUES (:k)"), {"k": key})
+        raise RuntimeError("x")
 
-        with pytest.raises(RuntimeError):
-            run_idempotent(session, SCOPE, key, BODY, write_then_fail)
+    with pytest.raises(RuntimeError):
+        run_idempotent(uow, SCOPE, key, BODY, write_then_fail)
     assert _writes(side_effects, key) == (0, 0)
 
 
@@ -171,8 +168,7 @@ def test_concurrent_duplicates_execute_once(db_engine: Engine) -> None:
 
     def worker() -> None:
         barrier.wait()
-        with Session(db_engine) as session:
-            results.append(run_idempotent(session, SCOPE, key, BODY, execute))
+        results.append(run_idempotent(SqlUnitOfWork(db_engine), SCOPE, key, BODY, execute))
 
     threads = [threading.Thread(target=worker) for _ in range(2)]
     for t in threads:
@@ -194,8 +190,7 @@ def test_lock_timeout_returns_in_progress(db_engine: Engine) -> None:
         return StoredResponse(201, {})
 
     def first() -> None:
-        with Session(db_engine) as session:
-            run_idempotent(session, SCOPE, key, BODY, slow)
+        run_idempotent(SqlUnitOfWork(db_engine), SCOPE, key, BODY, slow)
 
     thread = threading.Thread(target=first)
     thread.start()
@@ -226,8 +221,7 @@ def test_purge_removes_only_expired(db_engine: Engine) -> None:
     now = datetime.now(UTC)
     run(db_engine, counter, old, now=now - timedelta(days=8))
     run(db_engine, counter, fresh, now=now)
-    with Session(db_engine) as session:
-        purge_expired(session, now)
+    purge_expired(SqlUnitOfWork(db_engine), now)
     with db_engine.connect() as conn:
         keys = {r[0] for r in conn.execute(text("SELECT idem_key FROM idempotency_records"))}
     assert old not in keys
@@ -240,8 +234,7 @@ def test_purge_keeps_unexpired(db_engine: Engine) -> None:
     key, counter = uuid.uuid4(), Counter()
     now = datetime.now(UTC)
     run(db_engine, counter, key, now=now)
-    with Session(db_engine) as session:
-        purge_expired(session, now + timedelta(days=1))
+    purge_expired(SqlUnitOfWork(db_engine), now + timedelta(days=1))
     run(db_engine, counter, key)
     assert counter.calls == 1
 
