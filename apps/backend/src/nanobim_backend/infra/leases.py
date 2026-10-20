@@ -38,9 +38,9 @@ _LEASE_COLUMNS = (
 _CLAIM = text(
     f"""
     UPDATE jobs SET state = 'RUNNING', lease_owner = :owner,
-           lease_until = clock_timestamp() + make_interval(secs => :secs),
-           heartbeat_at = clock_timestamp(), attempt = attempt + 1,
-           fencing_token = fencing_token + 1, updated_at = clock_timestamp()
+           lease_until = statement_timestamp() + make_interval(secs => :secs),
+           heartbeat_at = statement_timestamp(), attempt = attempt + 1,
+           fencing_token = fencing_token + 1, updated_at = statement_timestamp()
     WHERE id = (
         SELECT id FROM jobs
         WHERE state = 'QUEUED' AND not_before <= clock_timestamp() AND attempt < max_attempts
@@ -53,17 +53,17 @@ _CLAIM = text(
 # The authorization check ran after the claim; restart the lease so it cannot eat the lease.
 _MARK_AUTHORIZED = text(
     """
-    UPDATE jobs SET authorization_checked_at = clock_timestamp(),
-           lease_until = clock_timestamp() + make_interval(secs => :secs),
-           heartbeat_at = clock_timestamp(), updated_at = clock_timestamp()
+    UPDATE jobs SET authorization_checked_at = statement_timestamp(),
+           lease_until = statement_timestamp() + make_interval(secs => :secs),
+           heartbeat_at = statement_timestamp(), updated_at = statement_timestamp()
     WHERE id = :job AND fencing_token = :token AND lease_owner = :owner AND state = 'RUNNING'
     RETURNING authorization_checked_at, lease_until, heartbeat_at
     """
 )
 _HEARTBEAT = text(
     f"""
-    UPDATE jobs SET lease_until = clock_timestamp() + make_interval(secs => :secs),
-           heartbeat_at = clock_timestamp(), updated_at = clock_timestamp()
+    UPDATE jobs SET lease_until = statement_timestamp() + make_interval(secs => :secs),
+           heartbeat_at = statement_timestamp(), updated_at = statement_timestamp()
     WHERE {_HOLDER}
     RETURNING {_LEASE_COLUMNS}
     """
@@ -71,7 +71,7 @@ _HEARTBEAT = text(
 _FAIL_REVOKED = text(
     """
     UPDATE jobs SET state = 'FAILED', error = :error, lease_owner = NULL, lease_until = NULL,
-           updated_at = clock_timestamp()
+           updated_at = statement_timestamp()
     WHERE id = :job AND fencing_token = :token AND state = 'RUNNING'
     """
 ).bindparams(bindparam("error", type_=JSONB))
@@ -86,7 +86,7 @@ _PUBLISH = text(
     f"""
     UPDATE jobs SET state = :state, progress = 1, result_object_key = :key,
            result_sha256 = :sha, lease_owner = NULL, lease_until = NULL,
-           updated_at = clock_timestamp()
+           updated_at = statement_timestamp()
     WHERE {_HOLDER}
     RETURNING id
     """
@@ -94,7 +94,7 @@ _PUBLISH = text(
 _FAIL_LEASED = text(
     f"""
     UPDATE jobs SET state = 'FAILED', error = :error, lease_owner = NULL, lease_until = NULL,
-           updated_at = clock_timestamp()
+           updated_at = statement_timestamp()
     WHERE {_HOLDER}
     RETURNING id
     """
@@ -225,7 +225,7 @@ class SqlLeaseRepository:
             "owner": lease.lease_owner,
         }
         self._lock_holder(lease, params)
-        assignments = ["updated_at = clock_timestamp()"]
+        assignments = ["updated_at = statement_timestamp()"]
         for column, value in changes.items():
             if column == "state":
                 if not isinstance(value, str):
