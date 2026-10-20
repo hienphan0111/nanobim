@@ -182,6 +182,8 @@ def test_stage_rejects_bad_names(name: str) -> None:
         "k",
         1.0,
         uuid.uuid4(),
+        uuid.uuid4(),
+        uuid.uuid4(),
     )
     with pytest.raises(ValueError):
         stage_result(InMemoryObjectStore(), lease, name, b"x")
