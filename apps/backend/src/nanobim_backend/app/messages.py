@@ -11,6 +11,8 @@ METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
 HTTP_ERROR = "HTTP_ERROR"
 IDEMPOTENCY_CONFLICT = "IDEMPOTENCY_CONFLICT"
 IDEMPOTENCY_IN_PROGRESS = "IDEMPOTENCY_IN_PROGRESS"
+PRECONDITION_REQUIRED = "PRECONDITION_REQUIRED"
+PRECONDITION_FAILED_STALE = "PRECONDITION_FAILED_STALE"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -36,6 +38,8 @@ MESSAGES = MappingProxyType(
         HTTP_ERROR: "Không thể xử lý yêu cầu.",
         IDEMPOTENCY_CONFLICT: "Khóa Idempotency-Key đã được dùng cho một yêu cầu khác nội dung.",
         IDEMPOTENCY_IN_PROGRESS: "Yêu cầu trùng khóa đang được xử lý. Vui lòng thử lại sau.",
+        PRECONDITION_REQUIRED: "Thiếu tiêu đề If-Match cho thao tác thay đổi.",
+        PRECONDITION_FAILED_STALE: "Dữ liệu đã thay đổi. Vui lòng tải lại rồi thử lại.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
