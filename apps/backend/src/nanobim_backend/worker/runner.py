@@ -9,12 +9,14 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 
 from nanobim_backend.app import lease_sweeper, leases
 from nanobim_backend.app.messages import INTERNAL_ERROR, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, UnitOfWork
-from nanobim_backend.domain.leases import Lease, LeaseLost
+from nanobim_backend.domain.jobs import JobState
+from nanobim_backend.domain.leases import CancelAtCheckpoint, Lease, LeaseLost
 from nanobim_backend.infra.config import Settings
 
 log = logging.getLogger(__name__)
@@ -33,6 +35,7 @@ class JobContext:
         self._interval = heartbeat_seconds
         # Monotonic time only paces how often we call the DB; validity is decided by the DB clock.
         self._last_beat = time.monotonic()
+        self._committing = False
 
     @property
     def lease(self) -> Lease:
@@ -44,6 +47,28 @@ class JobContext:
             self._lease = leases.heartbeat(self._uow_factory(), self._lease)
             self._last_beat = time.monotonic()
         return self._lease
+
+    def checkpoint(self) -> None:
+        """Raise ``CancelAtCheckpoint`` if a cancel was requested; ``LeaseLost`` if not the holder.
+
+        Handlers choose where checkpoints go; nothing interrupts them in between. Inside
+        ``committing()`` a checkpoint does nothing, so a commit step is never cut short.
+        """
+        if self._committing:
+            return
+        state = leases.read_state(self._uow_factory(), self._lease)
+        if state is JobState.CANCEL_REQUESTED:
+            raise CancelAtCheckpoint(self._lease.job_id)
+
+    @contextmanager
+    def committing(self) -> Iterator[None]:
+        """Mark a commit step (``commits_side_effect`` handlers): cancel is ignored within it,
+        and the job's next state is whatever the handler writes afterwards."""
+        self._committing = True
+        try:
+            yield
+        finally:
+            self._committing = False
 
     def fenced_update(self, **changes: object) -> None:
         """Write progress/state under the current fencing token; raises ``LeaseLost``."""
@@ -123,6 +148,8 @@ class JobRunner:
         context = JobContext(self._uow_factory, lease, self._settings.job_heartbeat_seconds)
         try:
             handler(context)
+        except CancelAtCheckpoint:
+            self._cancel(context, lease)
         except LeaseLost:
             log.warning(
                 "lease lost for job %s attempt %d token %d; abandoning it",
@@ -133,6 +160,13 @@ class JobRunner:
         except Exception as exc:
             self._fail(context, lease, type(exc).__name__)
         return True
+
+    def _cancel(self, context: JobContext, lease: Lease) -> None:
+        log.info("job %s cancelled at checkpoint, token %d", lease.job_id, lease.fencing_token)
+        try:
+            context.fenced_update(state="CANCELLED")
+        except LeaseLost:
+            log.warning("lease lost for job %s while recording cancellation", lease.job_id)
 
     def _fail(self, context: JobContext, lease: Lease, exc_class: str) -> None:
         log.error(

@@ -27,6 +27,7 @@ _HOLDER = (
     " AND state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until > clock_timestamp()"
 )
 _LOCK_HOLDER = text(f"SELECT id FROM jobs WHERE {_HOLDER} FOR UPDATE")
+_READ_STATE = text(f"SELECT state FROM jobs WHERE {_HOLDER}")
 _LEASE_COLUMNS = (
     "id, tenant_id, project_id, requested_by, kind, correlation_id, lease_owner, lease_until,"
     " heartbeat_at, attempt, fencing_token, max_attempts, retry_class, authorization_checked_at"
@@ -178,6 +179,13 @@ class SqlLeaseRepository:
         # Acquire the lock first, then let the UPDATE recheck expiry with a fresh clock.
         if self._session.execute(_LOCK_HOLDER, params).first() is None:
             raise LeaseLost(lease.job_id)
+
+    def read_state(self, lease: Lease) -> JobState:
+        params = {"job": lease.job_id, "token": lease.fencing_token, "owner": lease.lease_owner}
+        row = self._session.execute(_READ_STATE, params).first()
+        if row is None:
+            raise LeaseLost(lease.job_id)
+        return JobState(row[0])
 
     def fenced_update(self, lease: Lease, **changes: object) -> None:
         if not changes or set(changes) - FENCED_COLUMNS:

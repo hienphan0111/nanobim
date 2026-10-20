@@ -17,6 +17,14 @@ class LeaseLost(Exception):
         super().__init__(f"lease lost for job {job_id}")
 
 
+class CancelAtCheckpoint(Exception):
+    """Raised by a worker checkpoint when a cancel was requested for the running job."""
+
+    def __init__(self, job_id: uuid.UUID) -> None:
+        self.job_id = job_id
+        super().__init__(f"cancel requested for job {job_id}")
+
+
 @dataclass(frozen=True)
 class ClaimedJob:
     """A job just leased to a worker, before its authorization re-check."""

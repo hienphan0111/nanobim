@@ -9,7 +9,7 @@ from datetime import datetime
 from types import TracebackType
 from typing import Protocol, Self
 
-from nanobim_backend.domain.jobs import JobSpec
+from nanobim_backend.domain.jobs import JobSpec, JobState
 from nanobim_backend.domain.leases import ClaimedJob, ExpiredJob, Lease
 
 
@@ -52,6 +52,24 @@ class JobRepository(Protocol):
         """Return the job only when it belongs to the tenant and project."""
         ...
 
+    def lock_job(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, object] | None:
+        """Like ``get_job`` but takes the row lock (``FOR UPDATE``) and reads the locked row."""
+        ...
+
+    def apply_cancel(
+        self,
+        job_id: uuid.UUID,
+        state: JobState,
+        reason: str,
+        *,
+        bump_fencing_token: bool,
+    ) -> Mapping[str, object]:
+        """Move a locked job to ``state``, store the reason and ``cancel_requested_at`` (database
+        statement clock) and return the updated row."""
+        ...
+
 
 class OutboxRepository(Protocol):
     def insert_outbox(
@@ -89,6 +107,10 @@ class LeaseRepository(Protocol):
 
     def heartbeat(self, lease: Lease) -> Lease:
         """Extend the lease; raises ``LeaseLost`` unless the caller holds the current token."""
+        ...
+
+    def read_state(self, lease: Lease) -> JobState:
+        """Current state under the caller's fencing token; raises ``LeaseLost`` otherwise."""
         ...
 
     def fenced_update(self, lease: Lease, **changes: object) -> None:

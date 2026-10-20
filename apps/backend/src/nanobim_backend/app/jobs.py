@@ -6,11 +6,27 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.messages import (
+    JOB_ALREADY_TERMINAL,
+    NOT_FOUND,
+    VALIDATION_FAILED,
+    message_for,
+)
 from nanobim_backend.app.ports import UnitOfWork
-from nanobim_backend.domain.jobs import JobSpec
+from nanobim_backend.domain.jobs import (
+    AlreadyTerminal,
+    CancelAlreadyRequested,
+    CancelledNow,
+    JobSpec,
+    JobState,
+    request_cancel,
+)
 
 # Internal outbox topic; not an event-envelope type until event delivery is designed.
 JOB_ACCEPTED_TOPIC = "job.accepted"
+JOB_CANCEL_REQUESTED_TOPIC = "job.cancel_requested"
+JOB_CANCELLED_TOPIC = "job.cancelled"
 
 
 def accept_job(
@@ -33,6 +49,59 @@ def accept_job(
             {"jobId": str(job_id), "kind": spec.kind, "correlationId": str(correlation_id)},
         )
     return job_id
+
+
+def request_job_cancel(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    job_id: uuid.UUID,
+    reason: str,
+) -> dict[str, Any]:
+    """Record a cancel request and return the public job.
+
+    A QUEUED job is cancelled directly; a RUNNING one becomes CANCEL_REQUESTED and the worker
+    honours it at its next checkpoint. Repeating a pending request keeps the first reason.
+    A finished job is ``409 JOB_ALREADY_TERMINAL`` carrying the unchanged job in ``details``.
+    """
+    if not reason:
+        raise AppError(
+            400,
+            VALIDATION_FAILED,
+            "reason must not be empty",
+            False,
+            (FieldError("/reason", "minLength", ""),),
+        )
+    with uow:
+        row = uow.jobs.lock_job(tenant_id, project_id, job_id)
+        if row is None:
+            raise AppError(404, NOT_FOUND, "job not found", False)
+        outcome = request_cancel(JobState(str(row["state"])))
+        if isinstance(outcome, AlreadyTerminal):
+            raise AppError(
+                409,
+                JOB_ALREADY_TERMINAL,
+                message_for(JOB_ALREADY_TERMINAL),
+                False,
+                details={"job": to_public_job(row)},
+            )
+        if isinstance(outcome, CancelAlreadyRequested):
+            return to_public_job(row)
+        direct = isinstance(outcome, CancelledNow)
+        updated = uow.jobs.apply_cancel(
+            job_id,
+            JobState.CANCELLED if direct else JobState.CANCEL_REQUESTED,
+            reason,
+            bump_fencing_token=direct,
+        )
+        uow.outbox.insert_outbox(
+            uuid.uuid4(),
+            tenant_id,
+            project_id,
+            JOB_CANCELLED_TOPIC if direct else JOB_CANCEL_REQUESTED_TOPIC,
+            {"jobId": str(job_id), "kind": str(row["kind"])},
+        )
+        return to_public_job(updated)
 
 
 def to_public_job(row: Mapping[str, Any]) -> dict[str, Any]:

@@ -6,9 +6,18 @@ import uuid
 
 from nanobim_backend.app.messages import JOB_AUTHORIZATION_REVOKED, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, UnitOfWork
+from nanobim_backend.domain.jobs import JobState
 from nanobim_backend.domain.leases import ClaimedJob, Lease, LeaseLost
 
-__all__ = ["JOB_FAILED_TOPIC", "Lease", "LeaseLost", "claim_next", "fenced_update", "heartbeat"]
+__all__ = [
+    "JOB_FAILED_TOPIC",
+    "Lease",
+    "LeaseLost",
+    "claim_next",
+    "fenced_update",
+    "heartbeat",
+    "read_state",
+]
 
 JOB_FAILED_TOPIC = "job.failed"
 
@@ -57,6 +66,11 @@ def _revoke(uow: UnitOfWork, claimed: ClaimedJob) -> None:
 def heartbeat(uow: UnitOfWork, lease: Lease) -> Lease:
     with uow:
         return uow.leases.heartbeat(lease)
+
+
+def read_state(uow: UnitOfWork, lease: Lease) -> JobState:
+    with uow:
+        return uow.leases.read_state(lease)
 
 
 def fenced_update(uow: UnitOfWork, lease: Lease, **changes: object) -> None:
