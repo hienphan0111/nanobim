@@ -18,6 +18,12 @@ uv run --frozen mypy
 uv run --frozen pytest -q
 ```
 
+Database tests start a temporary localhost PostgreSQL cluster. Put `initdb` and `pg_ctl` on
+`PATH` (for example, `/usr/lib/postgresql/15/bin` on Debian with PostgreSQL 15) and run as a
+non-root user. DB tests skip only when `initdb` is absent; an incomplete installation fails.
+Each test module gets a database cloned from a migrated template. Teardown stops the cluster
+and checks `pg_ctl status` before deleting its directory, including after startup or test failure.
+
 ## Configuration
 
 Environment variables (all required): `NANOBIM_DATABASE_URL`, `NANOBIM_OBJECT_STORE_ENDPOINT`,
@@ -37,3 +43,9 @@ uv run uvicorn --factory nanobim_backend.api.main:create_app_from_env
 ```
 
 FastAPI's generated `/docs` and `/openapi.json` are disabled; the contract is `docs/prd/contracts`.
+
+## Migrations
+
+With the required configuration set, run `uv run python -m nanobim_backend.infra.migrate upgrade`
+once before rollout. Concurrent invocations serialize on the documented PostgreSQL advisory lock
+in `infra/migrate.py`. Application factories and Uvicorn workers do not run migrations.

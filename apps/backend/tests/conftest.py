@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -42,17 +43,19 @@ def _admin_url(base: str, database: str) -> str:
     return f"{base}/{database}"
 
 
-@pytest.fixture(scope="session")
-def pg_server() -> Iterator[str]:
+@contextmanager
+def _postgres_server() -> Iterator[str]:
     """Start a throwaway PostgreSQL in a temp dir; yield ``postgresql+psycopg://host:port``."""
     initdb = shutil.which("initdb")
     pg_ctl = shutil.which("pg_ctl")
-    if initdb is None or pg_ctl is None:
-        pytest.skip("PostgreSQL binaries (initdb, pg_ctl) not on PATH; backend DB tests skipped")
+    if initdb is None:
+        pytest.skip("initdb not on PATH; backend DB tests skipped")
+    if pg_ctl is None:
+        pytest.fail("initdb is available but pg_ctl is not on PATH")
     root = Path(tempfile.mkdtemp(prefix="nanobim-pg-"))
     data = root / "data"
     port = _free_port()
-    started = False
+    start_attempted = False
     try:
         subprocess.run(
             [initdb, "-D", str(data), "-A", "trust", "-E", "UTF8", "-U", "postgres"],
@@ -63,21 +66,35 @@ def pg_server() -> Iterator[str]:
             f"-c fsync=off -c port={port} -c listen_addresses=127.0.0.1 "
             f"-c unix_socket_directories={root}"
         )
+        start_attempted = True
         subprocess.run(
             [pg_ctl, "-D", str(data), "-l", str(root / "pg.log"), "-w", "-o", options, "start"],
             check=True,
             capture_output=True,
         )
-        started = True
         yield f"postgresql+psycopg://postgres@127.0.0.1:{port}"
     finally:
-        if started:
+        # pg_ctl can time out after launching the server. Its exit status alone
+        # does not tell us whether there is a process to stop.
+        if (data / "postmaster.pid").exists():
             subprocess.run(
                 [pg_ctl, "-D", str(data), "-m", "immediate", "-w", "stop"],
-                check=False,
+                check=True,
                 capture_output=True,
             )
+        if start_attempted:
+            status = subprocess.run(
+                [pg_ctl, "-D", str(data), "status"], check=False, capture_output=True
+            )
+            if status.returncode != 3:
+                pytest.fail(f"PostgreSQL did not stop; preserving data directory at {data}")
         shutil.rmtree(root, ignore_errors=True)
+
+
+@pytest.fixture(scope="session")
+def pg_server() -> Iterator[str]:
+    with _postgres_server() as url:
+        yield url
 
 
 def _execute_autocommit(base: str, statement: str) -> None:
