@@ -31,11 +31,24 @@ def test_idempotency_settings_read_from_env(env: dict[str, str]) -> None:
     assert (loaded.idempotency_retention_days, loaded.lock_timeout_seconds) == (30, 2.5)
 
 
+def test_retention_of_seven_days_is_accepted(env: dict[str, str]) -> None:
+    env["NANOBIM_IDEMPOTENCY_RETENTION_DAYS"] = "7"
+    loaded = Settings.from_env(env)
+    assert loaded.idempotency_retention_days == 7
+    assert (loaded.idempotency_purge_interval_seconds, loaded.idempotency_purge_limit) == (
+        300.0,
+        500,
+    )
+
+
 @pytest.mark.parametrize(
     ("variable", "value"),
     [
         ("NANOBIM_IDEMPOTENCY_RETENTION_DAYS", "seven"),
         ("NANOBIM_IDEMPOTENCY_RETENTION_DAYS", "0"),
+        ("NANOBIM_IDEMPOTENCY_RETENTION_DAYS", "6"),
+        ("NANOBIM_IDEMPOTENCY_PURGE_INTERVAL_SECONDS", "0"),
+        ("NANOBIM_IDEMPOTENCY_PURGE_LIMIT", "0"),
         ("NANOBIM_LOCK_TIMEOUT_SECONDS", "-1"),
         ("NANOBIM_LOCK_TIMEOUT_SECONDS", "0"),
         ("NANOBIM_LOCK_TIMEOUT_SECONDS", "nan"),
@@ -75,3 +88,20 @@ def test_object_store_credentials_must_be_set_together(env: dict[str, str], vari
         "NANOBIM_OBJECT_STORE_ACCESS_KEY",
         "NANOBIM_OBJECT_STORE_SECRET_KEY",
     )
+
+
+def test_cursor_secret_required(env: dict[str, str]) -> None:
+    del env["NANOBIM_CURSOR_SECRET"]
+    with pytest.raises(ConfigError) as info:
+        Settings.from_env(env)
+    assert info.value.variables == ("NANOBIM_CURSOR_SECRET",)
+
+
+def test_cursor_secret_too_short(env: dict[str, str]) -> None:
+    env["NANOBIM_CURSOR_SECRET"] = "x" * 31
+    with pytest.raises(ConfigError):
+        Settings.from_env(env)
+
+
+def test_cursor_secret_not_in_repr(env: dict[str, str]) -> None:
+    assert env["NANOBIM_CURSOR_SECRET"] not in repr(Settings.from_env(env))

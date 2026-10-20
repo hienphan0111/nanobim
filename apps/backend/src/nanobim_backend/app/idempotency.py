@@ -94,7 +94,7 @@ def run_idempotent(
         return result
 
 
-def purge_expired(uow: UnitOfWork, now: datetime) -> int:
-    """Delete records whose ``expires_at`` has passed; returns the number removed."""
+def purge_expired(uow: UnitOfWork, limit: int) -> int:
+    """Delete one batch (at most ``limit``) of expired records in one transaction."""
     with uow:
-        return uow.idempotency.purge(now)
+        return uow.idempotency.purge(limit)

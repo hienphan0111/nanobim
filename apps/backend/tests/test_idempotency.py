@@ -3,6 +3,7 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
+from unittest.mock import Mock, patch
 
 import pytest
 from fastapi import Depends
@@ -216,12 +217,35 @@ def test_expired_key_is_accepted_as_new_before_purge(db_engine: Engine) -> None:
     assert second.body == {"id": 2}
 
 
+def seed(engine: Engine, expired: int, unexpired: int) -> None:
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM idempotency_records"))
+        conn.execute(
+            text(
+                """
+                INSERT INTO idempotency_records
+                    (tenant_id, actor_id, operation_id, idem_key, request_hash, expires_at)
+                SELECT 't1', 'a', 'op', gen_random_uuid(), '\\x00'::bytea,
+                       now() + CASE WHEN n <= :expired THEN interval '-1 second'
+                                    ELSE interval '1 day' END
+                FROM generate_series(1, :total) AS n
+                """
+            ),
+            {"expired": expired, "total": expired + unexpired},
+        )
+
+
+def remaining(engine: Engine) -> int:
+    with engine.connect() as conn:
+        return int(conn.execute(text("SELECT count(*) FROM idempotency_records")).scalar_one())
+
+
 def test_purge_removes_only_expired(db_engine: Engine) -> None:
     old, fresh, counter = uuid.uuid4(), uuid.uuid4(), Counter()
     now = datetime.now(UTC)
     run(db_engine, counter, old, now=now - timedelta(days=8))
     run(db_engine, counter, fresh, now=now)
-    purge_expired(SqlUnitOfWork(db_engine), now)
+    purge_expired(SqlUnitOfWork(db_engine), 500)
     with db_engine.connect() as conn:
         keys = {r[0] for r in conn.execute(text("SELECT idem_key FROM idempotency_records"))}
     assert old not in keys
@@ -230,13 +254,52 @@ def test_purge_removes_only_expired(db_engine: Engine) -> None:
     assert counter.calls == 3
 
 
-def test_purge_keeps_unexpired(db_engine: Engine) -> None:
-    key, counter = uuid.uuid4(), Counter()
-    now = datetime.now(UTC)
-    run(db_engine, counter, key, now=now)
-    purge_expired(SqlUnitOfWork(db_engine), now + timedelta(days=1))
-    run(db_engine, counter, key)
-    assert counter.calls == 1
+def test_purge_runs_in_bounded_batches(db_engine: Engine) -> None:
+    seed(db_engine, expired=1200, unexpired=3)
+    uow = SqlUnitOfWork(db_engine)
+    assert [purge_expired(uow, 500) for _ in range(4)] == [500, 500, 200, 0]
+    assert remaining(db_engine) == 3
+
+
+def test_purge_keeps_unexpired_by_database_clock(db_engine: Engine) -> None:
+    seed(db_engine, expired=0, unexpired=1)
+    with SqlUnitOfWork(db_engine) as uow:
+        # PostgreSQL now() is fixed for this transaction, avoiding a wall-clock race.
+        database_now: datetime = uow.session.execute(text("SELECT now()")).scalar_one()
+        uow.session.execute(
+            text("UPDATE idempotency_records SET expires_at = now() + interval '1 second'")
+        )
+        clock = Mock(wraps=datetime)
+        clock.now.return_value = database_now + timedelta(days=30)
+        with patch("nanobim_backend.infra.idempotency_repo.datetime", clock):
+            assert uow.idempotency.purge(500) == 0
+    assert remaining(db_engine) == 1
+
+
+def test_purge_use_case_ignores_process_clock(db_engine: Engine) -> None:
+    seed(db_engine, expired=1, unexpired=1)
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = datetime.now(UTC) + timedelta(days=30)
+    with (
+        patch("nanobim_backend.app.idempotency.datetime", clock),
+        patch("nanobim_backend.infra.idempotency_repo.datetime", clock),
+    ):
+        assert purge_expired(SqlUnitOfWork(db_engine), 500) == 1
+    assert remaining(db_engine) == 1
+
+
+def test_concurrent_purges_do_not_block_or_double_delete(db_engine: Engine) -> None:
+    seed(db_engine, expired=100, unexpired=3)
+    with SqlUnitOfWork(db_engine) as holder:
+        first = holder.idempotency.purge(40)  # uncommitted: its rows stay locked
+        assert first == 40
+        with SqlUnitOfWork(db_engine) as other:
+            # A missing SKIP LOCKED must fail promptly rather than hang the test suite.
+            other.session.execute(text("SET LOCAL lock_timeout = '1s'"))
+            second = other.idempotency.purge(500)
+            assert second == 60
+    assert first + second == 100
+    assert remaining(db_engine) == 3
 
 
 @pytest.fixture

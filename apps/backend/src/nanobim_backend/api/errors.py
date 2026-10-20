@@ -25,6 +25,7 @@ from nanobim_backend.app.messages import (
 )
 
 CORRELATION_HEADER = "X-Correlation-Id"
+_UUID_LENGTH = 36
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +62,21 @@ def _field_code(pydantic_type: str) -> str:
     return "invalid"
 
 
+def _client_correlation_id(scope: Scope) -> str | None:
+    """Return the client's id only if it is the single header and a canonical lowercase UUID."""
+    name = CORRELATION_HEADER.lower().encode()
+    values = [v for k, v in scope["headers"] if k.lower() == name]
+    if len(values) != 1 or len(values[0]) != _UUID_LENGTH:
+        return None
+    raw = values[0].decode("latin-1")
+    try:
+        return raw if str(uuid.UUID(raw)) == raw else None
+    except ValueError:
+        return None
+
+
 class CorrelationIdMiddleware:
-    """Assign a fresh server-generated id per request and turn unexpected exceptions into 500s.
+    """Keep a valid client correlation id or assign a fresh one; turn unexpected errors into 500s.
 
     Catching here (inside Starlette's ServerErrorMiddleware) means the exception is never
     re-raised to the server, so nothing but the logging below ever records it (SEC-10).
@@ -75,7 +89,7 @@ class CorrelationIdMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        correlation_id = str(uuid.uuid4())
+        correlation_id = _client_correlation_id(scope) or str(uuid.uuid4())
         scope.setdefault("state", {})["correlation_id"] = correlation_id
         started = False
 

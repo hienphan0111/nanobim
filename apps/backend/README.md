@@ -27,7 +27,8 @@ and checks `pg_ctl status` before deleting its directory, including after startu
 ## Configuration
 
 Environment variables (all required): `NANOBIM_DATABASE_URL`, `NANOBIM_OBJECT_STORE_ENDPOINT`,
-`NANOBIM_OBJECT_STORE_BUCKET`, `NANOBIM_OIDC_ISSUER`, `NANOBIM_OIDC_AUDIENCE`.
+`NANOBIM_OBJECT_STORE_BUCKET`, `NANOBIM_OIDC_ISSUER`, `NANOBIM_OIDC_AUDIENCE`, `NANOBIM_CURSOR_SECRET` (cursor HMAC key, at least
+32 bytes, never logged).
 Optional: `NANOBIM_OBJECT_STORE_ACCESS_KEY` and `NANOBIM_OBJECT_STORE_SECRET_KEY` (set together; never
 logged), `NANOBIM_OBJECT_STORE_REGION` (default `us-east-1`).
 
@@ -39,6 +40,7 @@ export NANOBIM_OBJECT_STORE_ENDPOINT=http://localhost:9000
 export NANOBIM_OBJECT_STORE_BUCKET=nanobim
 export NANOBIM_OIDC_ISSUER=https://idp.example
 export NANOBIM_OIDC_AUDIENCE=nanobim-api
+export NANOBIM_CURSOR_SECRET=$(openssl rand -hex 32)
 
 uv run python -m nanobim_backend.worker --check
 uv run uvicorn --factory nanobim_backend.api.main:create_app_from_env
