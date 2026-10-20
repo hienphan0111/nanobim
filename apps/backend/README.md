@@ -28,6 +28,8 @@ and checks `pg_ctl status` before deleting its directory, including after startu
 
 Environment variables (all required): `NANOBIM_DATABASE_URL`, `NANOBIM_OBJECT_STORE_ENDPOINT`,
 `NANOBIM_OBJECT_STORE_BUCKET`, `NANOBIM_OIDC_ISSUER`, `NANOBIM_OIDC_AUDIENCE`.
+Optional: `NANOBIM_OBJECT_STORE_ACCESS_KEY` and `NANOBIM_OBJECT_STORE_SECRET_KEY` (set together; never
+logged), `NANOBIM_OBJECT_STORE_REGION` (default `us-east-1`).
 
 ## Run locally
 
