@@ -194,9 +194,30 @@ def test_concurrent_sweepers_process_each_job_once(db_engine: Engine) -> None:
         t.start()
     for t in threads:
         t.join(timeout=30)
+    assert not any(t.is_alive() for t in threads)
     assert errors == []
     assert [outbox_count(db_engine, i) for i in ids] == [1] * 6
     assert {row(db_engine, i)["fencing_token"] for i in ids} == {2}
+
+
+def test_sweeper_skips_locked_job_and_processes_it_after_release(db_engine: Engine) -> None:
+    locked_id, _ = claimed(db_engine, READ)
+    available_id, _ = claimed(db_engine, READ)
+    expire(db_engine, locked_id)
+    expire(db_engine, available_id)
+    with SqlUnitOfWork(db_engine) as holder:
+        assert [job.job_id for job in holder.sweeps.lock_expired(1)] == [locked_id]
+        with SqlUnitOfWork(db_engine) as other:
+            # Fail promptly if SKIP LOCKED regresses into waiting for the holder.
+            other.session.execute(text("SET LOCAL lock_timeout = '1s'"))
+            jobs = other.sweeps.lock_expired(100)
+            assert [job.job_id for job in jobs] == [available_id]
+        assert sweep(db_engine).total == 1
+        assert outbox_count(db_engine, locked_id) == 0
+        assert outbox_count(db_engine, available_id) == 1
+    assert sweep(db_engine).total == 1
+    assert outbox_count(db_engine, locked_id) == 1
+    assert outbox_count(db_engine, available_id) == 1
 
 
 def test_limit_bounds_batch(db_engine: Engine) -> None:
