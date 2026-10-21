@@ -24,63 +24,72 @@ import { BASELINE_FILE, CONTRACTS_DIR, serialiseSurface } from "../scripts/write
 
 const REGENERATE = "npm run baseline:contracts -w @mach-bim/contracts";
 
+const jobSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["state"],
+  properties: { state: { enum: ["QUEUED", "CANCELLED"] } },
+};
+const errorSchema = {
+  $ref: "common.json#/$defs/error",
+  type: "object",
+  required: ["message"],
+  properties: { message: { type: "string" } },
+};
+
 /** Fixed synthetic surface; independent of the committed baseline and docs/prd. */
 function fixture(): ContractSurface {
-  return {
+  return structuredClone({
     operations: {
       getJob: {
         method: "GET",
         path: "/jobs/{id}",
-        statusCodes: ["200", "428"],
-        requiredParameters: ["id:path"],
-        requestSchema: null,
-        responseSchemas: { "200": "./schemas/job.json", "428": "./schemas/error.json" },
+        request: { parameters: { "id:path": { name: "id", in: "path", required: true, schema: { type: "string" } } }, body: null },
+        responses: {
+          "200": { content: { "application/json": { schema: jobSchema } } },
+          "428": { content: { "application/json": { schema: errorSchema } } },
+        },
       },
       cancelJob: {
         method: "POST",
         path: "/jobs/{id}/cancel",
-        statusCodes: ["202"],
-        requiredParameters: ["id:path"],
-        requestSchema: "./schemas/job-cancel.json",
-        responseSchemas: { "202": "./schemas/job.json" },
-      },
-    },
-    schemas: {
-      "job.json": {
-        refs: {},
-        objects: { "/": { required: ["state"], properties: ["state"], additionalProperties: false } },
-        enums: { "/properties/state": ["QUEUED", "CANCELLED"] },
-      },
-      "job-cancel.json": {
-        refs: {},
-        objects: { "/": { required: ["reason"], properties: ["reason"], additionalProperties: false } },
-        enums: { "/properties/reason": ["USER", "TIMEOUT"] },
-      },
-      "error.json": {
-        refs: { "/": "common.json#/$defs/error" },
-        objects: {},
-        enums: {},
-      },
-      "common.json": {
-        refs: {},
-        objects: {
-          "/$defs/error": { required: ["message"], properties: ["message"], additionalProperties: false },
+        request: {
+          parameters: {},
+          body: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["reason"],
+                  properties: { reason: { type: "string", enum: ["USER", "TIMEOUT"] } },
+                },
+              },
+            },
+          },
         },
-        enums: {},
+        responses: { "202": { content: { "application/json": { schema: { type: "object", properties: {} } } } } },
       },
     },
-    requestSchemaFiles: ["job-cancel.json"],
-    responseSchemaFiles: ["common.json", "error.json", "job.json"],
     bridge: { "jobs.get": "getJob" },
     catalog: { getJob: "SCHEMA_BASELINE", cancelJob: "SCHEMA_BASELINE" },
-  };
+  });
 }
+
+type Node = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const cancelSchema = (s: ContractSurface): Node =>
+  (s.operations["cancelJob"]!.request.body as Node)["content"]["application/json"].schema;
+const getJobSchema = (s: ContractSurface, status: string): Node =>
+  (s.operations["getJob"]!.responses[status] as Node)["content"]["application/json"].schema;
 
 function breaking(change: (s: ContractSurface) => void): string[] {
   const after = fixture();
   change(after);
   return findBreakingChanges(fixture(), after);
 }
+
+const CANCEL = "operation cancelJob request body/content/application~1json/schema";
 
 describe("contract compatibility", () => {
   it("current contracts match the committed baseline", () => {
@@ -103,79 +112,87 @@ describe("contract compatibility", () => {
   });
 
   it("reports a removed status code", () => {
-    const found = breaking((s) => {
-      s.operations["getJob"]!.statusCodes = ["200"];
-    });
-    expect(found).toContain("operation getJob: status code 428 removed");
+    expect(breaking((s) => delete s.operations["getJob"]!.responses["428"])).toEqual([
+      "operation getJob: status code 428 removed",
+    ]);
   });
 
   it("reports a changed method or path", () => {
     expect(breaking((s) => (s.operations["getJob"]!.path = "/moved"))).toHaveLength(1);
   });
 
-  it("reports a newly required request parameter", () => {
-    const found = breaking((s) => s.operations["getJob"]!.requiredParameters.push("x:query"));
-    expect(found).toContain("operation getJob: new required parameter x:query");
+  it("reports a newly required request parameter, but not an optional one", () => {
+    const param = (required: boolean) => ({ name: "x", in: "query", required });
+    expect(breaking((s) => (s.operations["getJob"]!.request.parameters["x:query"] = param(false)))).toEqual([]);
+    expect(breaking((s) => (s.operations["getJob"]!.request.parameters["x:query"] = param(true)))).toEqual([
+      "operation getJob: new required parameter x:query",
+    ]);
   });
 
   it("reports a newly required request field", () => {
     const found = breaking((s) => {
-      const shape = s.schemas["job-cancel.json"]!.objects["/"]!;
-      shape.properties.push("extra");
-      shape.required.push("extra");
+      const schema = cancelSchema(s);
+      schema["properties"]["extra"] = { type: "string" };
+      schema["required"].push("extra");
     });
-    expect(found).toEqual(["schema job-cancel.json#/: new required field extra"]);
+    expect(found).toEqual([`${CANCEL}: new required field extra`]);
   });
 
   it("reports a required field added through allOf, but not an optional property", () => {
-    const optional = breaking((s) => s.schemas["job-cancel.json"]!.objects["/"]!.properties.push("extra"));
-    expect(optional).toEqual([]);
+    expect(breaking((s) => (cancelSchema(s)["properties"]["extra"] = { type: "string" }))).toEqual([]);
     const found = breaking((s) => {
-      const schema = s.schemas["job-cancel.json"]!;
-      schema.objects["/"]!.properties.push("extra");
-      schema.objects["/allOf/0"] = { required: ["extra"], properties: [], additionalProperties: null };
+      const schema = cancelSchema(s);
+      schema["properties"]["extra"] = { type: "string" };
+      schema["allOf"] = [{ $ref: "#/$defs/c", required: ["extra"] }];
     });
-    expect(found).toEqual(["schema job-cancel.json#/allOf/0: new required field extra"]);
+    expect(found).toEqual([`${CANCEL}/allOf/0: new required field extra`]);
   });
 
   it("does not flag required inside a newly added optional property", () => {
     const found = breaking((s) => {
-      const schema = s.schemas["job-cancel.json"]!;
-      schema.objects["/"]!.properties.push("detail");
-      schema.objects["/properties/detail"] = { required: ["x"], properties: ["x"], additionalProperties: false };
+      cancelSchema(s)["properties"]["detail"] = { type: "object", required: ["x"], properties: { x: {} } };
     });
     expect(found).toEqual([]);
   });
 
   it("reports a removed response property", () => {
-    const found = breaking((s) => (s.schemas["job.json"]!.objects["/"]!.properties = []));
-    expect(found).toContain("schema job.json#/: property state removed");
+    const found = breaking((s) => delete getJobSchema(s, "200")["properties"]["state"]);
+    expect(found).toEqual(["operation getJob response 200/content/application~1json/schema/properties/state: removed"]);
   });
 
-  it("treats response reachability as transitive through $ref", () => {
-    const found = breaking((s) => (s.schemas["common.json"]!.objects["/$defs/error"]!.properties = []));
-    expect(found).toEqual(["schema common.json#/$defs/error: property message removed"]);
+  it("reports a removed property behind a shared $ref", () => {
+    const found = breaking((s) => delete getJobSchema(s, "428")["properties"]["message"]);
+    expect(found).toEqual(["operation getJob response 428/content/application~1json/schema/properties/message: removed"]);
   });
 
   it("reports a re-pointed $ref", () => {
-    const found = breaking((s) => (s.schemas["error.json"]!.refs["/"] = "common.json#/$defs/context"));
-    expect(found).toEqual(["schema error.json#/: $ref common.json#/$defs/error changed to common.json#/$defs/context"]);
+    const found = breaking((s) => (getJobSchema(s, "428")["$ref"] = "common.json#/$defs/context"));
+    expect(found).toEqual([
+      "operation getJob response 428/content/application~1json/schema: $ref common.json#/$defs/error changed to common.json#/$defs/context",
+    ]);
+  });
+
+  it("reports a changed response type", () => {
+    const found = breaking((s) => (getJobSchema(s, "200")["type"] = "array"));
+    expect(found).toHaveLength(1);
   });
 
   it("reports a removed enum value", () => {
-    const found = breaking((s) => (s.schemas["job.json"]!.enums["/properties/state"] = ["QUEUED"]));
-    expect(found).toEqual(['schema job.json#/properties/state: enum value "CANCELLED" removed']);
+    const found = breaking((s) => (getJobSchema(s, "200")["properties"]["state"]["enum"] = ["QUEUED"]));
+    expect(found).toEqual([
+      'operation getJob response 200/content/application~1json/schema/properties/state: enum value "CANCELLED" removed',
+    ]);
   });
 
   it("reports an enum value added on the request side only", () => {
-    expect(breaking((s) => s.schemas["job.json"]!.enums["/properties/state"]!.push("NEW"))).toEqual([]);
-    const found = breaking((s) => s.schemas["job-cancel.json"]!.enums["/properties/reason"]!.push("NEW"));
-    expect(found).toEqual(['schema job-cancel.json#/properties/reason: enum value "NEW" added to request-side schema']);
+    expect(breaking((s) => getJobSchema(s, "200")["properties"]["state"]["enum"].push("NEW"))).toEqual([]);
+    const found = breaking((s) => cancelSchema(s)["properties"]["reason"]["enum"].push("NEW"));
+    expect(found).toEqual([`${CANCEL}/properties/reason: enum value "NEW" added to request-side schema`]);
   });
 
   it("reports additionalProperties relaxed from false", () => {
-    const found = breaking((s) => (s.schemas["job-cancel.json"]!.objects["/"]!.additionalProperties = true));
-    expect(found).toEqual(["schema job-cancel.json#/: additionalProperties relaxed from false"]);
+    const found = breaking((s) => (cancelSchema(s)["additionalProperties"] = true));
+    expect(found).toEqual([`${CANCEL}: additionalProperties relaxed from false`]);
   });
 
   it("reports a catalog status downgrade", () => {
@@ -190,49 +207,125 @@ describe("contract compatibility", () => {
   it("does not classify additive changes as breaking", () => {
     const before = fixture();
     const after = fixture();
-    after.schemas["job.json"]!.objects["/"]!.properties.push("optionalExtra");
+    getJobSchema(after, "200")["properties"]["optionalExtra"] = { type: "string" };
     after.operations["brandNewOperation"] = structuredClone(after.operations["getJob"]!);
     after.catalog["brandNewOperation"] = "SCHEMA_BASELINE";
     expect(findBreakingChanges(before, after)).toEqual([]);
     expect(serialiseSurface(after)).not.toBe(serialiseSurface(before));
   });
+});
 
-  it("extracts $ref targets and transitive reachability from contract files", () => {
+describe("contract extraction (synthetic contract trees)", () => {
+  const OPENAPI = (extra = "") =>
+    [
+      "paths:",
+      "  /jobs/{id}:",
+      "    get:",
+      "      operationId: getJob",
+      "      parameters:",
+      "        - $ref: '#/components/parameters/Id'",
+      extra,
+      "      responses:",
+      "        '200':",
+      "          content:",
+      "            application/json:",
+      "              schema: { $ref: './schemas/job.json' }",
+      "  /jobs:",
+      "    post:",
+      "      operationId: createJob",
+      "      requestBody:",
+      "        content:",
+      "          application/json:",
+      "            schema: { $ref: './schemas/create.json' }",
+      "      responses:",
+      "        '201':",
+      "          content:",
+      "            application/json:",
+      "              schema: { $ref: './schemas/job.json' }",
+      "components:",
+      "  parameters:",
+      "    Id: { name: id, in: path, required: true, schema: { type: string } }",
+      "    NewRequired: { name: X-New, in: header, required: true, schema: { type: string } }",
+      "",
+    ].join("\n");
+
+  function tree(files: Record<string, unknown>, openapi = OPENAPI()): string {
     const dir = mkdtempSync(join(tmpdir(), "contracts-"));
     mkdirSync(join(dir, "schemas"));
-    writeFileSync(
-      join(dir, "openapi.yaml"),
-      [
-        "paths:",
-        "  /jobs:",
-        "    get:",
-        "      operationId: listJobs",
-        "      responses:",
-        "        '400':",
-        "          content:",
-        "            application/json:",
-        "              schema: { $ref: './schemas/error.json' }",
-        "",
-      ].join("\n"),
-    );
-    const write = (name: string, value: unknown) => writeFileSync(join(dir, name), JSON.stringify(value));
-    const common = { $defs: { error: { type: "object", required: ["message"], properties: { message: {} } } } };
-    write("schemas/common.json", common);
-    write("schemas/error.json", { $ref: "common.json#/$defs/error" });
-    write("desktop-bridge.json", { entries: [] });
-    writeFileSync(join(dir, "operation-catalog.csv"), "operationId,contractStatus\nlistJobs,SCHEMA_BASELINE\n");
+    writeFileSync(join(dir, "openapi.yaml"), openapi);
+    writeFileSync(join(dir, "desktop-bridge.json"), JSON.stringify({ entries: [] }));
+    writeFileSync(join(dir, "operation-catalog.csv"), "operationId,contractStatus\ngetJob,SCHEMA_BASELINE\n");
+    for (const [name, value] of Object.entries(files)) writeFileSync(join(dir, "schemas", name), JSON.stringify(value));
+    return dir;
+  }
 
-    const before = extractSurface(dir);
-    expect(before.schemas["error.json"]!.refs).toEqual({ "/": "common.json#/$defs/error" });
-    expect(before.responseSchemaFiles).toEqual(["common.json", "error.json"]);
+  const create = {
+    type: "object",
+    additionalProperties: false,
+    required: ["name"],
+    properties: { name: { type: "string" }, kind: { $ref: "common.json#/$defs/kind" } },
+    $defs: { c: { required: [] } },
+  };
+  const job = { type: "object", properties: { origin: { $ref: "common.json#/$defs/origin" } } };
+  const common = (origin: string[], kind: string[]) => ({
+    $defs: { origin: { enum: origin }, kind: { enum: kind } },
+  });
+  const files = (over: Record<string, unknown> = {}) => ({
+    "create.json": create,
+    "job.json": job,
+    "common.json": common(["A"], ["K"]),
+    ...over,
+  });
 
-    write("schemas/error.json", { $ref: "common.json#/$defs/context" });
-    expect(findBreakingChanges(before, extractSurface(dir))).toHaveLength(1);
+  it("inlines resolved $refs and keeps the original target", () => {
+    const surface = extractSurface(tree(files()));
+    const schema = (surface.operations["getJob"]!.responses["200"] as Node)["content"]["application/json"].schema;
+    expect(schema["$ref"]).toBe("./schemas/job.json");
+    expect(schema["properties"]["origin"]).toEqual({ $ref: "common.json#/$defs/origin", enum: ["A"] });
+    expect(Object.keys(surface.operations["getJob"]!.request.parameters)).toEqual(["id:path"]);
+  });
 
-    write("schemas/error.json", { $ref: "common.json#/$defs/error" });
-    write("schemas/common.json", { $defs: { error: { type: "object", required: ["message"], properties: {} } } });
-    expect(findBreakingChanges(before, extractSurface(dir))).toEqual([
-      "schema common.json#/$defs/error: property message removed",
-    ]);
+  it("marks cyclic references instead of recursing", () => {
+    const loop = { type: "object", properties: { next: { $ref: "job.json" } } };
+    const surface = extractSurface(tree(files({ "job.json": loop })));
+    const schema = (surface.operations["getJob"]!.responses["200"] as Node)["content"]["application/json"].schema;
+    expect(schema["properties"]["next"]).toEqual({ $ref: "job.json", $cycle: true });
+  });
+
+  it("reports a required header added through #/components/parameters", () => {
+    const before = extractSurface(tree(files()));
+    const extra = "        - $ref: '#/components/parameters/NewRequired'";
+    const after = extractSurface(tree(files(), OPENAPI(extra)));
+    expect(findBreakingChanges(before, after)).toEqual(["operation getJob: new required parameter X-New:header"]);
+  });
+
+  it("reports a required constraint added behind a local $ref in allOf", () => {
+    const before = extractSurface(tree(files()));
+    const changed = {
+      ...create,
+      properties: { ...create.properties, extra: { type: "string" } },
+      $defs: { c: { required: ["extra"] } },
+      allOf: [{ $ref: "#/$defs/c" }],
+    };
+    const found = findBreakingChanges(before, extractSurface(tree(files({ "create.json": changed }))));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("new required field extra");
+  });
+
+  it("treats a new enum value as breaking only where a request reaches the definition", () => {
+    const before = extractSurface(tree(files()));
+    const responseOnly = extractSurface(tree(files({ "common.json": common(["A", "B"], ["K"]) })));
+    expect(findBreakingChanges(before, responseOnly)).toEqual([]);
+    const requestSide = extractSurface(tree(files({ "common.json": common(["A"], ["K", "L"]) })));
+    expect(findBreakingChanges(before, requestSide)).toHaveLength(1);
+  });
+
+  it("reports a re-pointed schema $ref and a definition that stops carrying a property", () => {
+    const before = extractSurface(tree(files()));
+    const repointed = extractSurface(tree(files({ "job.json": { $ref: "common.json#/$defs/kind" } })));
+    expect(findBreakingChanges(before, repointed).length).toBeGreaterThan(0);
+    const dropped = extractSurface(tree(files({ "job.json": { type: "object", properties: {} } })));
+    // job.json is reached by getJob and createJob, so both operations report it.
+    expect(findBreakingChanges(before, dropped)).toHaveLength(2);
   });
 });

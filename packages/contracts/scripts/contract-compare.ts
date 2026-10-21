@@ -1,97 +1,153 @@
-import type { ContractSurface, SchemaSurface } from "./contract-surface.js";
+import type { ContractSurface, OperationSurface } from "./contract-surface.js";
 
 const BASELINE_STATUS = "SCHEMA_BASELINE";
+
+type Json = unknown;
+type Dict = Record<string, Json>;
+type Side = "request" | "response";
+
+/** Maps whose members are optional opt-in branches; a new member is never breaking by itself. */
+const OPT_IN_MAPS = new Set(["properties", "patternProperties", "dependentSchemas"]);
+/** Maps where, on the response side, a removed member is breaking. */
+const RESPONSE_MAPS = new Set(["properties", "patternProperties", "content", "headers"]);
+/** Keys whose values are literals, not schemas. */
+const LITERAL_KEYS = new Set(["enum", "const", "type", "required", "$ref", "$cycle"]);
+
+function isDict(value: Json): value is Dict {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function escapePointer(segment: string): string {
+  return segment.replaceAll("~", "~0").replaceAll("/", "~1");
+}
+
+function same(a: Json, b: Json): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function asList(value: Json): Json[] {
+  return Array.isArray(value) ? (value as Json[]) : value === undefined ? [] : [value];
+}
+
+/** Reports every `required` found in a subtree that did not exist in the baseline. */
+function newRequireds(key: string, value: Json, where: string, out: string[]): void {
+  if (key === "required") {
+    if (Array.isArray(value)) value.forEach((name) => out.push(`${where}: new required field ${String(name)}`));
+    else if (value === true) out.push(`${where}: now required`);
+    return;
+  }
+  if (LITERAL_KEYS.has(key)) return;
+  if (Array.isArray(value)) value.forEach((child, i) => newRequireds(String(i), child, `${where}/${i}`, out));
+  else if (isDict(value)) {
+    for (const [k, v] of Object.entries(value)) {
+      if (OPT_IN_MAPS.has(k)) continue;
+      newRequireds(k, v, k === "required" ? where : `${where}/${escapePointer(k)}`, out);
+    }
+  }
+}
+
+function compareNode(before: Json, after: Json, where: string, side: Side, parentKey: string, out: string[]): void {
+  if (Array.isArray(before) && Array.isArray(after)) {
+    after.forEach((child, i) => {
+      if (i < before.length) compareNode(before[i], child, `${where}/${i}`, side, parentKey, out);
+      else newRequireds(String(i), child, `${where}/${i}`, out);
+    });
+    return;
+  }
+  if (!isDict(before) || !isDict(after)) return;
+
+  if (typeof before["$ref"] === "string" && before["$ref"] !== after["$ref"]) {
+    out.push(`${where}: $ref ${before["$ref"]} changed to ${String(after["$ref"] ?? "(removed)")}`);
+    return;
+  }
+  if (before["additionalProperties"] === false && after["additionalProperties"] !== false) {
+    out.push(`${where}: additionalProperties relaxed from false`);
+  }
+  if ("type" in before) {
+    const was = asList(before["type"]);
+    const now = asList(after["type"]);
+    if (side === "request" ? was.some((t) => !now.includes(t)) : !same([...was].sort(), [...now].sort())) {
+      out.push(`${where}: type ${JSON.stringify(before["type"])} changed to ${JSON.stringify(after["type"])}`);
+    }
+  }
+  if (Array.isArray(before["enum"])) {
+    const was = before["enum"] as Json[];
+    const now = asList(after["enum"]);
+    if (after["enum"] === undefined) out.push(`${where}: enum removed`);
+    for (const v of was) {
+      if (after["enum"] !== undefined && !now.some((x) => same(x, v))) {
+        out.push(`${where}: enum value ${JSON.stringify(v)} removed`);
+      }
+    }
+    if (side === "request") {
+      for (const v of now) {
+        if (!was.some((x) => same(x, v))) out.push(`${where}: enum value ${JSON.stringify(v)} added to request-side schema`);
+      }
+    }
+  }
+  if (Array.isArray(after["required"])) {
+    const was = asList(before["required"]);
+    for (const name of after["required"] as Json[]) {
+      if (!was.includes(name)) out.push(`${where}: new required field ${String(name)}`);
+    }
+  } else if (after["required"] === true && before["required"] !== true && side === "request") {
+    out.push(`${where}: now required`);
+  }
+
+  for (const [key, value] of Object.entries(after)) {
+    if (LITERAL_KEYS.has(key)) continue;
+    const child = `${where}/${escapePointer(key)}`;
+    if (!(key in before)) {
+      if (!OPT_IN_MAPS.has(parentKey)) newRequireds(key, value, child, out);
+      continue;
+    }
+    if (OPT_IN_MAPS.has(key) || key === "content" || key === "headers") {
+      compareMap(before[key], value, child, side, key, out);
+    } else compareNode(before[key], value, child, side, key, out);
+  }
+}
+
+function compareMap(before: Json, after: Json, where: string, side: Side, key: string, out: string[]): void {
+  if (!isDict(before) || !isDict(after)) return;
+  for (const name of Object.keys(before)) {
+    const child = `${where}/${escapePointer(name)}`;
+    if (!(name in after)) {
+      if (side === "response" && RESPONSE_MAPS.has(key)) out.push(`${child}: removed`);
+    } else compareNode(before[name], after[name], child, side, key, out);
+  }
+}
+
+function compareOperation(id: string, was: OperationSurface, now: OperationSurface, out: string[]): void {
+  const at = `operation ${id}`;
+  if (now.method !== was.method || now.path !== was.path) {
+    out.push(`${at}: ${was.method} ${was.path} changed to ${now.method} ${now.path}`);
+  }
+  for (const [key, param] of Object.entries(now.request.parameters)) {
+    const where = `${at} request parameter ${key}`;
+    const old = was.request.parameters[key];
+    if (old === undefined) {
+      if (isDict(param) && param["required"] === true) out.push(`${at}: new required parameter ${key}`);
+    } else compareNode(old, param, where, "request", "", out);
+  }
+  const body = now.request.body;
+  if (was.request.body === null || was.request.body === undefined) {
+    if (isDict(body) && body["required"] === true) out.push(`${at}: new required request body`);
+  } else if (body !== null) compareNode(was.request.body, body, `${at} request body`, "request", "", out);
+
+  for (const [status, response] of Object.entries(was.responses)) {
+    if (!(status in now.responses)) out.push(`${at}: status code ${status} removed`);
+    else compareNode(response, now.responses[status], `${at} response ${status}`, "response", "", out);
+  }
+}
 
 /** Returns human-readable descriptions of every breaking change from baseline to current. */
 export function findBreakingChanges(baseline: ContractSurface, current: ContractSurface): string[] {
   const out: string[] = [];
-  const requestSide = new Set(current.requestSchemaFiles);
-  const wasRequestSide = new Set(baseline.requestSchemaFiles);
-  const wasResponseSide = new Set(baseline.responseSchemaFiles);
 
   for (const [id, was] of Object.entries(baseline.operations)) {
     const now = current.operations[id];
-    if (now === undefined) {
-      out.push(`operation ${id}: removed`);
-      continue;
-    }
-    if (now.method !== was.method || now.path !== was.path) {
-      out.push(`operation ${id}: ${was.method} ${was.path} changed to ${now.method} ${now.path}`);
-    }
-    for (const status of was.statusCodes) {
-      if (!now.statusCodes.includes(status)) out.push(`operation ${id}: status code ${status} removed`);
-    }
-    for (const param of now.requiredParameters) {
-      if (!was.requiredParameters.includes(param)) out.push(`operation ${id}: new required parameter ${param}`);
-    }
-    if (now.requestSchema !== was.requestSchema) {
-      out.push(`operation ${id}: request schema ${String(was.requestSchema)} changed to ${String(now.requestSchema)}`);
-    }
-    for (const [status, ref] of Object.entries(was.responseSchemas)) {
-      if (status in now.responseSchemas && now.responseSchemas[status] !== ref) {
-        out.push(`operation ${id}: response ${status} schema ${String(ref)} changed to ${String(now.responseSchemas[status])}`);
-      }
-    }
-  }
-
-  for (const [file, was] of Object.entries(baseline.schemas)) {
-    const now = current.schemas[file];
-    if (now === undefined) {
-      out.push(`schema ${file}: removed`);
-      continue;
-    }
-    const isRequest = requestSide.has(file);
-    const requestOnly = wasRequestSide.has(file) && !wasResponseSide.has(file);
-    for (const [pointer, shape] of Object.entries(was.objects)) {
-      const where = `schema ${file}#${pointer}`;
-      const cur = now.objects[pointer];
-      if (cur === undefined) {
-        out.push(`${where}: object removed`);
-        continue;
-      }
-      if (shape.additionalProperties === false && cur.additionalProperties !== false) {
-        out.push(`${where}: additionalProperties relaxed from false`);
-      }
-      if (!requestOnly) {
-        for (const name of shape.properties) {
-          if (!cur.properties.includes(name)) out.push(`${where}: property ${name} removed`);
-        }
-      }
-    }
-    for (const [pointer, ref] of Object.entries(was.refs)) {
-      const cur = now.refs[pointer];
-      if (cur !== ref) {
-        out.push(`schema ${file}#${pointer}: $ref ${ref} changed to ${cur === undefined ? "(removed)" : cur}`);
-      }
-    }
-    if (isRequest) {
-      for (const [pointer, cur] of Object.entries(now.objects)) {
-        const before = was.objects[pointer];
-        if (before === undefined && isNewBranch(was, pointer)) continue;
-        for (const name of cur.required) {
-          if (!(before?.required ?? []).includes(name)) {
-            out.push(`schema ${file}#${pointer}: new required field ${name}`);
-          }
-        }
-      }
-    }
-    for (const [pointer, values] of Object.entries(was.enums)) {
-      const where = `schema ${file}#${pointer}`;
-      const cur = now.enums[pointer];
-      if (cur === undefined) {
-        out.push(`${where}: enum removed`);
-        continue;
-      }
-      const has = (list: unknown[], v: unknown) => list.some((x) => JSON.stringify(x) === JSON.stringify(v));
-      for (const v of values) {
-        if (!has(cur, v)) out.push(`${where}: enum value ${JSON.stringify(v)} removed`);
-      }
-      if (isRequest) {
-        for (const v of cur) {
-          if (!has(values, v)) out.push(`${where}: enum value ${JSON.stringify(v)} added to request-side schema`);
-        }
-      }
-    }
+    if (now === undefined) out.push(`operation ${id}: removed`);
+    else compareOperation(id, was, now, out);
   }
 
   for (const [method, operationId] of Object.entries(baseline.bridge)) {
@@ -109,23 +165,4 @@ export function findBreakingChanges(baseline: ContractSurface, current: Contract
   }
 
   return out;
-}
-
-/**
- * True when `pointer` sits under a property or definition that the baseline does not have, so a
- * `required` there only constrains payloads that opt in to the new branch.
- */
-function isNewBranch(was: SchemaSurface, pointer: string): boolean {
-  const segments = pointer.split("/").slice(1);
-  for (let i = 0; i + 1 < segments.length; i++) {
-    const parent = i === 0 ? "/" : `/${segments.slice(0, i).join("/")}`;
-    const name = (segments[i + 1] ?? "").replaceAll("~1", "/").replaceAll("~0", "~");
-    if (segments[i] === "properties" && was.objects[parent]?.properties.includes(name) === false) return true;
-    const prefix = `/${segments.slice(0, i + 2).join("/")}`;
-    if (segments[i] === "$defs" || segments[i] === "definitions") {
-      const known = [...Object.keys(was.objects), ...Object.keys(was.refs), ...Object.keys(was.enums)];
-      if (!known.some((p) => p === prefix || p.startsWith(`${prefix}/`))) return true;
-    }
-  }
-  return false;
 }

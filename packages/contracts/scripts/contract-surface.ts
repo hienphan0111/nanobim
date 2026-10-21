@@ -1,108 +1,91 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { load } from "js-yaml";
-
-export interface ObjectShape {
-  required: string[];
-  properties: string[];
-  /** false, true, "schema" (a schema object) or null when absent. */
-  additionalProperties: boolean | "schema" | null;
-}
-
-export interface OperationSurface {
-  method: string;
-  path: string;
-  statusCodes: string[];
-  /** "name:in" for every required parameter. */
-  requiredParameters: string[];
-  requestSchema: string | null;
-  responseSchemas: Record<string, string | null>;
-}
-
-export interface SchemaSurface {
-  /** Every `$ref` target as written, by JSON pointer. */
-  refs: Record<string, string>;
-  objects: Record<string, ObjectShape>;
-  enums: Record<string, unknown[]>;
-}
-
-export interface ContractSurface {
-  operations: Record<string, OperationSurface>;
-  schemas: Record<string, SchemaSurface>;
-  /** Schema files reachable from a request body (transitively via $ref). */
-  requestSchemaFiles: string[];
-  /** Schema files reachable from a response body (transitively via $ref). */
-  responseSchemaFiles: string[];
-  bridge: Record<string, string | null>;
-  catalog: Record<string, string>;
-}
 
 type Json = unknown;
 type Dict = Record<string, Json>;
 
+export interface OperationSurface {
+  method: string;
+  path: string;
+  request: {
+    /** Fully dereferenced parameters keyed by "name:in". */
+    parameters: Record<string, Json>;
+    /** Fully dereferenced request body, or null. */
+    body: Json;
+  };
+  /** Fully dereferenced response per status code. */
+  responses: Record<string, Json>;
+}
+
+export interface ContractSurface {
+  operations: Record<string, OperationSurface>;
+  bridge: Record<string, string | null>;
+  catalog: Record<string, string>;
+}
+
 const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
-const SCHEMA_MAPS = ["properties", "patternProperties", "$defs", "definitions"];
-const LITERAL_KEYS = new Set(["enum", "const", "default", "examples", "example", "required"]);
+/** Maps whose keys are user-chosen names rather than schema keywords. */
+const NAME_MAPS = new Set(["properties", "patternProperties", "content", "headers", "dependentSchemas"]);
+/** Keywords that carry no compatibility information. */
+const IGNORED_KEYS = new Set(["description", "summary", "title", "example", "examples", "default", "$defs", "definitions"]);
 
 function isDict(value: Json): value is Dict {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function sortedUnique(values: string[]): string[] {
-  return [...new Set(values)].sort();
-}
+/** Loads contract documents and resolves `$ref`s while building dereferenced trees. */
+class Dereferencer {
+  private readonly docs = new Map<string, Json>();
 
-function fileOfRef(ref: string): string {
-  const file = ref.split("#")[0] ?? "";
-  return file.split("/").pop() ?? file;
-}
+  constructor(private readonly root: string) {}
 
-function refOf(schema: Json): string | null {
-  return isDict(schema) && typeof schema["$ref"] === "string" ? schema["$ref"] : null;
-}
-
-function escapePointer(segment: string): string {
-  return segment.replaceAll("~", "~0").replaceAll("/", "~1");
-}
-
-function walkSchema(node: Json, pointer: string, out: SchemaSurface): void {
-  if (Array.isArray(node)) {
-    node.forEach((child, i) => walkSchema(child, `${pointer}/${i}`, out));
-    return;
-  }
-  if (!isDict(node)) return;
-  const ref = refOf(node);
-  if (ref !== null) out.refs[pointer || "/"] = ref;
-  const props = node["properties"];
-  const required = node["required"];
-  const additional = node["additionalProperties"];
-  if (node["type"] === "object" || isDict(props) || Array.isArray(required) || additional !== undefined) {
-    out.objects[pointer || "/"] = {
-      required: Array.isArray(required) ? sortedUnique(required.map(String)) : [],
-      properties: isDict(props) ? Object.keys(props).sort() : [],
-      additionalProperties:
-        typeof additional === "boolean" ? additional : isDict(additional) ? "schema" : null,
-    };
-  }
-  if (Array.isArray(node["enum"])) out.enums[pointer || "/"] = [...(node["enum"] as unknown[])];
-  for (const [key, value] of Object.entries(node)) {
-    if (LITERAL_KEYS.has(key)) continue;
-    if (SCHEMA_MAPS.includes(key) && isDict(value)) {
-      for (const [name, child] of Object.entries(value)) {
-        walkSchema(child, `${pointer}/${key}/${escapePointer(name)}`, out);
-      }
-    } else {
-      walkSchema(value, `${pointer}/${escapePointer(key)}`, out);
+  private doc(file: string): Json {
+    let doc = this.docs.get(file);
+    if (doc === undefined) {
+      const text = readFileSync(file, "utf8");
+      doc = file.endsWith(".json") ? JSON.parse(text) : load(text);
+      this.docs.set(file, doc);
     }
+    return doc;
   }
-}
 
-function collectRefFiles(node: Json, into: Set<string>): void {
-  if (Array.isArray(node)) node.forEach((child) => collectRefFiles(child, into));
-  else if (isDict(node)) {
-    const ref = refOf(node);
-    if (ref !== null && !ref.startsWith("#")) into.add(fileOfRef(ref));
-    Object.values(node).forEach((child) => collectRefFiles(child, into));
+  private lookup(file: string, pointer: string, ref: string): Json {
+    let node = this.doc(file);
+    for (const raw of pointer.split("/").slice(1)) {
+      const key = raw.replaceAll("~1", "/").replaceAll("~0", "~");
+      const next: Json = Array.isArray(node) ? node[Number(key)] : isDict(node) ? node[key] : undefined;
+      if (next === undefined) throw new Error(`unresolvable $ref ${ref} in ${relative(this.root, file)}`);
+      node = next;
+    }
+    return node;
+  }
+
+  deref(node: Json, file: string, stack: string[]): Json {
+    if (Array.isArray(node)) return node.map((child) => this.deref(child, file, stack));
+    if (!isDict(node)) return node;
+    const out: Dict = {};
+    const ref = node["$ref"];
+    if (typeof ref === "string") {
+      const [refFile = "", pointer = ""] = ref.split("#");
+      const target = refFile === "" ? file : resolve(dirname(file), refFile);
+      const key = `${relative(this.root, target)}#${pointer}`;
+      out["$ref"] = ref;
+      if (stack.includes(key)) {
+        out["$cycle"] = true;
+        return out;
+      }
+      const resolved = this.deref(this.lookup(target, pointer, ref), target, [...stack, key]);
+      if (isDict(resolved)) Object.assign(out, resolved, { $ref: ref });
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "$ref" || IGNORED_KEYS.has(key)) continue;
+      if (key === "enum" || key === "const" || key === "required") out[key] = value;
+      else if (NAME_MAPS.has(key) && isDict(value)) {
+        out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, this.deref(child, file, stack)]));
+      } else out[key] = this.deref(value, file, stack);
+    }
+    return out;
   }
 }
 
@@ -136,45 +119,35 @@ function parseCsv(text: string): string[][] {
   return rows;
 }
 
-function jsonContentRef(content: Json): string | null {
-  if (!isDict(content)) return null;
-  const media = content["application/json"];
-  return isDict(media) ? refOf(media["schema"]) : null;
-}
-
-function extractOperations(openapi: Dict): Record<string, OperationSurface> {
+function extractOperations(openapi: Dict, file: string, deref: Dereferencer): Record<string, OperationSurface> {
   const operations: Record<string, OperationSurface> = {};
   const paths = isDict(openapi["paths"]) ? openapi["paths"] : {};
+  const list = (value: Json): Json[] => (Array.isArray(value) ? (value as Json[]) : []);
   for (const [path, item] of Object.entries(paths)) {
     if (!isDict(item)) continue;
-    const shared = Array.isArray(item["parameters"]) ? (item["parameters"] as Json[]) : [];
     for (const method of HTTP_METHODS) {
       const op = item[method];
       if (!isDict(op) || typeof op["operationId"] !== "string") continue;
-      const own = Array.isArray(op["parameters"]) ? (op["parameters"] as Json[]) : [];
-      const requiredParameters = [...shared, ...own]
-        .filter(isDict)
-        .filter((p) => p["required"] === true)
-        .map((p) => `${String(p["name"])}:${String(p["in"])}`);
-      const responses = isDict(op["responses"]) ? op["responses"] : {};
-      const responseSchemas: Record<string, string | null> = {};
-      for (const status of Object.keys(responses).sort()) {
-        const response = responses[status];
-        const ref = isDict(response) ? jsonContentRef(response["content"]) : null;
-        responseSchemas[status] = ref;
+      const parameters: Record<string, Json> = {};
+      for (const raw of [...list(item["parameters"]), ...list(op["parameters"])]) {
+        const param = deref.deref(raw, file, []);
+        if (isDict(param)) parameters[`${String(param["name"])}:${String(param["in"])}`] = param;
       }
-      const body = isDict(op["requestBody"]) ? jsonContentRef(op["requestBody"]["content"]) : null;
+      const responses: Record<string, Json> = {};
+      const rawResponses = isDict(op["responses"]) ? op["responses"] : {};
+      for (const [status, response] of Object.entries(rawResponses)) responses[status] = deref.deref(response, file, []);
       operations[op["operationId"]] = {
         method: method.toUpperCase(),
         path,
-        statusCodes: Object.keys(responses).sort(),
-        requiredParameters: sortedUnique(requiredParameters),
-        requestSchema: body,
-        responseSchemas,
+        request: {
+          parameters,
+          body: op["requestBody"] === undefined ? null : deref.deref(op["requestBody"], file, []),
+        },
+        responses,
       };
     }
   }
-  return sortKeys(operations) as Record<string, OperationSurface>;
+  return operations;
 }
 
 /** Deeply sorts object keys so serialisation is deterministic. */
@@ -191,35 +164,9 @@ export function sortKeys(value: Json): Json {
 }
 
 export function extractSurface(contractsDir: string): ContractSurface {
-  const openapi = load(readFileSync(join(contractsDir, "openapi.yaml"), "utf8")) as Dict;
-  const operations = extractOperations(openapi);
-
-  const schemas: Record<string, SchemaSurface> = {};
-  const refGraph = new Map<string, Set<string>>();
-  const schemasDir = join(contractsDir, "schemas");
-  for (const file of readdirSync(schemasDir).filter((f) => f.endsWith(".json")).sort()) {
-    const schema = JSON.parse(readFileSync(join(schemasDir, file), "utf8")) as Json;
-    const surface: SchemaSurface = { refs: {}, objects: {}, enums: {} };
-    walkSchema(schema, "", surface);
-    schemas[file] = surface;
-    const refs = new Set<string>();
-    collectRefFiles(schema, refs);
-    refGraph.set(file, refs);
-  }
-
-  const reach = (roots: (string | null)[]): string[] => {
-    const seen = new Set<string>();
-    const queue = roots.filter((ref): ref is string => ref !== null).map(fileOfRef);
-    while (queue.length > 0) {
-      const file = queue.pop() as string;
-      if (seen.has(file)) continue;
-      seen.add(file);
-      queue.push(...(refGraph.get(file) ?? []));
-    }
-    return [...seen].sort();
-  };
-  const requestSchemaFiles = reach(Object.values(operations).map((op) => op.requestSchema));
-  const responseSchemaFiles = reach(Object.values(operations).flatMap((op) => Object.values(op.responseSchemas)));
+  const openapiFile = join(contractsDir, "openapi.yaml");
+  const openapi = load(readFileSync(openapiFile, "utf8")) as Dict;
+  const operations = extractOperations(openapi, openapiFile, new Dereferencer(contractsDir));
 
   const bridgeJson = JSON.parse(readFileSync(join(contractsDir, "desktop-bridge.json"), "utf8")) as Dict;
   const bridge: Record<string, string | null> = {};
@@ -229,19 +176,12 @@ export function extractSurface(contractsDir: string): ContractSurface {
     }
   }
 
-  const csv = parseCsv(readFileSync(join(contractsDir, "operation-catalog.csv"), "utf8").replace(/^﻿/, ""));
+  const csv = parseCsv(readFileSync(join(contractsDir, "operation-catalog.csv"), "utf8").replace(/^\uFEFF/, ""));
   const header = csv[0] ?? [];
   const idCol = header.indexOf("operationId");
   const statusCol = header.indexOf("contractStatus");
   const catalog: Record<string, string> = {};
   for (const row of csv.slice(1)) catalog[row[idCol] ?? ""] = row[statusCol] ?? "";
 
-  return sortKeys({
-    operations,
-    schemas,
-    requestSchemaFiles,
-    responseSchemaFiles,
-    bridge,
-    catalog,
-  }) as ContractSurface;
+  return sortKeys({ operations, bridge, catalog }) as ContractSurface;
 }
