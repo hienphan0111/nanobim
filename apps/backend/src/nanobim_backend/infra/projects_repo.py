@@ -13,16 +13,16 @@ from nanobim_backend.app.ports import ProjectFilters
 
 _COLUMNS = (
     "p.id, p.code, p.name, p.owner_id, p.mode, p.phase, p.timezone, p.start_date, "
-    "p.end_date, p.archived_at, p.revision"
+    "p.end_date, p.archived_at, p.revision, p.created_at"
 )
 _LIST = f"""
-    SELECT {_COLUMNS}, lower(p.code) AS sort_code
+    SELECT {_COLUMNS}
     FROM projects p
     JOIN project_memberships m
         ON m.project_id = p.id AND m.tenant_id = p.tenant_id
     WHERE p.tenant_id = :tenant AND m.user_id = :user AND m.active
 """
-_ORDER = " ORDER BY lower(p.code), p.id LIMIT :limit"
+_ORDER = " ORDER BY p.created_at DESC, p.id DESC LIMIT :limit"
 _GET = text(f"SELECT {_COLUMNS} FROM projects p WHERE p.tenant_id = :tenant AND p.id = :project")
 
 
@@ -54,8 +54,11 @@ class SqlProjectRepository:
             sql += " AND (p.archived_at IS NOT NULL) = :archived"
             params["archived"] = filters.archived
         if after is not None:
-            sql += " AND (lower(p.code), p.id) > (:after_code, CAST(:after_id AS uuid))"
-            params["after_code"], params["after_id"] = after
+            sql += (
+                " AND (p.created_at, p.id) <"
+                " (CAST(:after_at AS timestamptz), CAST(:after_id AS uuid))"
+            )
+            params["after_at"], params["after_id"] = after
         rows = self._session.execute(text(sql + _ORDER), params).mappings().all()
         return [dict(r) for r in rows]
 

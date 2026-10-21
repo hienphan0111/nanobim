@@ -60,7 +60,7 @@ def list_member_projects(
         return ProjectPage(rows, None)
     page = rows[:limit]
     last = page[-1]
-    return ProjectPage(page, (str(last["sort_code"]), str(last["id"])))
+    return ProjectPage(page, (last["created_at"].isoformat(), str(last["id"])))
 
 
 def get_project(uow: UnitOfWork, tenant_id: uuid.UUID, project_id: uuid.UUID) -> Mapping[str, Any]:

@@ -80,11 +80,17 @@ def test_org_admin_without_memberships_sees_nothing(
 def test_paging_120_projects(app_client: TestClient, db_engine: Engine) -> None:
     t = tenant(db_engine)
     uid, sub = user(db_engine, t)
-    expected = []
     for n in range(120):
         pid = make_project(db_engine, t, f"{'Ab'[n % 2]}-{n:03d}")
         member(db_engine, t, pid, uid, "VIEWER")
-        expected.append(str(pid))
+    with db_engine.begin() as conn:  # distinct and equal created_at, so the id tiebreak is used
+        conn.execute(
+            text(
+                "UPDATE projects SET created_at = TIMESTAMPTZ '2026-01-01 00:00:00+00' "
+                "+ (floor(random() * 30) * interval '1 second') WHERE tenant_id = :t"
+            ),
+            {"t": t},
+        )
     seen: list[str] = []
     cursor: str | None = None
     pages = 0
@@ -106,7 +112,7 @@ def test_paging_120_projects(app_client: TestClient, db_engine: Engine) -> None:
             conn.execute(
                 text(
                     "SELECT p.id::text FROM projects p WHERE p.tenant_id = :t "
-                    "ORDER BY lower(p.code), p.id"
+                    "ORDER BY p.created_at DESC, p.id DESC"
                 ),
                 {"t": t},
             ).scalars()
@@ -151,7 +157,7 @@ def test_filters(app_client: TestClient, db_engine: Engine) -> None:
         assert resp.status_code == 200
         return [i["id"] for i in resp.json()["items"]]
 
-    assert ids() == [str(a), str(b)]
+    assert sorted(ids()) == sorted([str(a), str(b)])
     assert ids(q="alph") == [str(a)]
     assert ids(q="BRIDGE") == [str(b)]
     assert ids(q="50%") == [str(a)]
@@ -160,7 +166,7 @@ def test_filters(app_client: TestClient, db_engine: Engine) -> None:
     assert ids(phase="BUILD") == [str(b)]
     assert ids(status="ACTIVE") == [str(a)]
     assert ids(status="ARCHIVED") == [str(b)]
-    assert ids(memberOnly="true") == ids(memberOnly="false") == [str(a), str(b)]
+    assert ids(memberOnly="true") == ids(memberOnly="false") == ids()
     resp = app_client.get("/v2/projects", params={"status": "OPEN"}, headers=token(sub))
     assert resp.status_code == 422
     assert resp.json()["fieldErrors"][0]["path"] == "/query/status"

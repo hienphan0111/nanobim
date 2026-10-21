@@ -385,10 +385,10 @@ class ProjectRepository(Protocol):
         after: tuple[str, str] | None,
         limit: int,
     ) -> list[Mapping[str, Any]]:
-        """Projects where ``user_id`` has an active membership, ordered ``lower(code), id``.
+        """Projects where ``user_id`` has an active membership, newest first.
 
-        ``after`` is the ``(lower(code), id)`` of the last row already delivered. Each row also
-        carries ``sort_code`` (``lower(code)``) for building the next cursor.
+        Ordered ``created_at DESC, id DESC``; ``after`` is the ISO ``(created_at, id)`` of the
+        last row already delivered. Rows carry ``created_at`` for building the next cursor.
         """
         ...
 
