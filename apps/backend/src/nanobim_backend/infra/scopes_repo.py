@@ -10,9 +10,16 @@ from sqlalchemy.orm import Session
 from nanobim_backend.app.ports import MembershipRecord, UserRecord
 
 _USER = text(
-    "SELECT id, tenant_id, active FROM users "
+    "SELECT id, tenant_id, active, display_name, email FROM users "
     "WHERE oidc_issuer = :issuer AND oidc_subject = :subject"
 )
+_TENANT = text("SELECT id FROM tenants WHERE oidc_issuer = :issuer")
+_PROVISION = text(
+    "INSERT INTO users (id, tenant_id, oidc_issuer, oidc_subject, display_name, email) "
+    "VALUES (:id, :tenant, :issuer, :subject, :name, :email) "
+    "ON CONFLICT (oidc_issuer, oidc_subject) DO NOTHING"
+)
+_REFRESH = text("UPDATE users SET display_name = :name, email = :email WHERE id = :id")
 _MEMBERSHIP = text(
     """
     SELECT p.archived_at IS NOT NULL AS archived, m.roles, m.active
@@ -32,7 +39,42 @@ class SqlScopeRepository:
         row = self._session.execute(_USER, {"issuer": issuer, "subject": subject}).one_or_none()
         if row is None:
             return None
-        return UserRecord(user_id=row.id, tenant_id=row.tenant_id, active=row.active)
+        return UserRecord(
+            user_id=row.id,
+            tenant_id=row.tenant_id,
+            active=row.active,
+            display_name=row.display_name,
+            email=row.email,
+        )
+
+    def tenant_by_issuer(self, issuer: str) -> uuid.UUID | None:
+        tenant: uuid.UUID | None = self._session.execute(_TENANT, {"issuer": issuer}).scalar()
+        return tenant
+
+    def provision_user(
+        self,
+        tenant_id: uuid.UUID,
+        issuer: str,
+        subject: str,
+        display_name: str,
+        email: str | None,
+    ) -> None:
+        self._session.execute(
+            _PROVISION,
+            {
+                "id": uuid.uuid4(),
+                "tenant": tenant_id,
+                "issuer": issuer,
+                "subject": subject,
+                "name": display_name,
+                "email": email,
+            },
+        )
+
+    def refresh_user_profile(
+        self, user_id: uuid.UUID, display_name: str, email: str | None
+    ) -> None:
+        self._session.execute(_REFRESH, {"id": user_id, "name": display_name, "email": email})
 
     def project_membership(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID

@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError
-from nanobim_backend.app.messages import FORBIDDEN, NOT_FOUND, PROJECT_ARCHIVED, UNAUTHENTICATED
+from nanobim_backend.app.identity import resolve_caller
+from nanobim_backend.app.messages import FORBIDDEN, NOT_FOUND, PROJECT_ARCHIVED
 from nanobim_backend.app.ports import UnitOfWork
 from nanobim_backend.domain.capabilities import READ_CAPABILITIES, capabilities_for_roles
 
@@ -30,19 +31,11 @@ def authorize_project(
 ) -> ProjectScope:
     """Resolve the caller's scope for ``project_id`` and require ``capability``.
 
-    The tenant comes from the user row, never from the client. Membership is read on every call.
+    The tenant comes from the token issuer, never from the client. Membership is read on every call.
     A missing project, a foreign tenant and a missing/inactive membership are indistinguishable.
     """
     with uow:
-        user = uow.scopes.resolve_user(principal.issuer, principal.subject)
-        if user is None or not user.active:
-            raise AppError(
-                401,
-                UNAUTHENTICATED,
-                "unknown or inactive user",
-                False,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+        user = resolve_caller(uow, principal)
         membership = uow.scopes.project_membership(user.tenant_id, project_id, user.user_id)
     if membership is None or not membership.active:
         raise AppError(404, NOT_FOUND, "project not found", False)

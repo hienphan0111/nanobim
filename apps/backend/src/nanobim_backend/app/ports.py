@@ -280,6 +280,8 @@ class UserRecord:
     user_id: uuid.UUID
     tenant_id: uuid.UUID
     active: bool
+    display_name: str = ""
+    email: str | None = None
 
 
 @dataclass(frozen=True)
@@ -292,9 +294,28 @@ class MembershipRecord:
 
 
 class ScopeRepository(Protocol):
-    """Read-only identity lookups; the tenant always comes from the principal (never the client)."""
+    """Identity lookups; the tenant always comes from the principal (never the client)."""
 
     def resolve_user(self, issuer: str, subject: str) -> UserRecord | None: ...
+
+    def tenant_by_issuer(self, issuer: str) -> uuid.UUID | None: ...
+
+    def provision_user(
+        self,
+        tenant_id: uuid.UUID,
+        issuer: str,
+        subject: str,
+        display_name: str,
+        email: str | None,
+    ) -> None:
+        """Insert the user if absent (``ON CONFLICT DO NOTHING``); an existing row is untouched."""
+        ...
+
+    def refresh_user_profile(
+        self, user_id: uuid.UUID, display_name: str, email: str | None
+    ) -> None:
+        """Update the profile fields only; ``active`` is never touched."""
+        ...
 
     def project_membership(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID

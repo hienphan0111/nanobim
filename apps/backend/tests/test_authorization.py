@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 import jwt
 import pytest
@@ -12,12 +15,16 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import Depends
 from fastapi.testclient import TestClient
 from httpx import Response
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, Row, text
+from sqlalchemy.exc import IntegrityError
 
 from nanobim_backend.api.authorization import require_project_capability
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.authorization import ProjectScope
+from nanobim_backend.app.identity import resolve_caller
 from nanobim_backend.app.messages import message_for
+from nanobim_backend.app.ports import UserRecord
 from nanobim_backend.domain.capabilities import MEMBER_WRITE, PROJECT_READ
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
@@ -35,9 +42,12 @@ class Keys:
         return PRIVATE.public_key()
 
 
-def token(subject: str) -> dict[str, str]:
+def token(
+    subject: str, issuer: str = ISSUER, claims: Mapping[str, object] | None = None
+) -> dict[str, str]:
     payload = {
-        "iss": ISSUER,
+        **(claims or {}),
+        "iss": issuer,
         "aud": AUDIENCE,
         "sub": subject,
         "exp": int(NOW.timestamp()) + 300,
@@ -46,10 +56,19 @@ def token(subject: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {encoded}"}
 
 
-def tenant(engine: Engine) -> uuid.UUID:
+def tenant(engine: Engine, issuer: str | None = None) -> uuid.UUID:
+    """The first tenant of a test owns ISSUER; later ones get their own issuer."""
     tid = uuid.uuid4()
     with engine.begin() as conn:
-        conn.execute(text("INSERT INTO tenants (id) VALUES (:i)"), {"i": tid})
+        if issuer is None:
+            taken = conn.execute(
+                text("SELECT 1 FROM tenants WHERE oidc_issuer = :i"), {"i": ISSUER}
+            ).first()
+            issuer = f"https://other.example/{tid}" if taken else ISSUER
+        conn.execute(
+            text("INSERT INTO tenants (id, oidc_issuer) VALUES (:i, :iss)"),
+            {"i": tid, "iss": issuer},
+        )
     return tid
 
 
@@ -158,15 +177,121 @@ def test_viewer_write_is_403_without_details(client: TestClient, db_engine: Engi
     assert "details" not in body
 
 
-def test_unknown_and_inactive_user_are_401(client: TestClient, db_engine: Engine) -> None:
+def user_rows(engine: Engine, sub: str | None = None) -> list[Row[Any]]:
+    query = "SELECT * FROM users" + (" WHERE oidc_subject = :s" if sub else "")
+    with engine.begin() as conn:
+        return list(conn.execute(text(query), {"s": sub}))
+
+
+def test_inactive_user_is_401_and_not_reactivated(client: TestClient, db_engine: Engine) -> None:
     t = tenant(db_engine)
     uid, sub = user(db_engine, t, active=False)
     pid = project(db_engine, t)
     member(db_engine, t, pid, uid, "PROJECT_MANAGER")
-    assert client.get(f"/_p/{pid}/read", headers=token(sub)).status_code == 401
-    resp = client.get(f"/_p/{pid}/read", headers=token("no-such-subject"))
+    resp = client.get(f"/_p/{pid}/read", headers=token(sub, claims={"name": "New Name"}))
     assert resp.status_code == 401
     assert resp.json()["code"] == "UNAUTHENTICATED"
+    assert resp.headers["WWW-Authenticate"] == "Bearer"
+    (row,) = user_rows(db_engine, sub)
+    assert row.active is False
+    assert row.display_name == ""
+
+
+def test_unknown_issuer_is_401_and_creates_no_user(client: TestClient, db_engine: Engine) -> None:
+    tenant(db_engine)
+    resp = client.get(f"/_p/{uuid.uuid4()}/read", headers=token("s", issuer="https://rogue"))
+    assert resp.status_code == 401
+    assert user_rows(db_engine) == []
+
+
+def test_unknown_issuer_with_trusted_config_still_401(
+    client: TestClient, db_engine: Engine
+) -> None:
+    # The configured issuer has no tenant row.
+    resp = client.get(f"/_p/{uuid.uuid4()}/read", headers=token("someone"))
+    assert resp.status_code == 401
+    assert resp.headers["WWW-Authenticate"] == "Bearer"
+    assert resp.json()["code"] == "UNAUTHENTICATED"
+    assert user_rows(db_engine) == []
+
+
+def test_first_request_provisions_user_without_membership(
+    client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    pid = project(db_engine, t)
+    claims = {"name": "  Ada Lovelace ", "email": "ada@example.com"}
+    resp = client.get(f"/_p/{pid}/read", headers=token("new-sub", claims=claims))
+    assert resp.status_code == 404  # provisioned, but no membership is created
+    (row,) = user_rows(db_engine, "new-sub")
+    assert row.tenant_id == t
+    assert row.oidc_issuer == ISSUER
+    assert (row.display_name, row.email, row.active) == ("Ada Lovelace", "ada@example.com", True)
+    with db_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM project_memberships")).scalar_one() == 0
+    client.get(f"/_p/{pid}/read", headers=token("new-sub", claims=claims))
+    assert len(user_rows(db_engine, "new-sub")) == 1
+
+
+@pytest.mark.parametrize(
+    ("claims", "name", "email"),
+    [
+        ({}, "sub-x", None),
+        ({"preferred_username": "ada"}, "ada", None),
+        ({"name": "  ", "preferred_username": "ada"}, "ada", None),
+        ({"name": 42, "email": 7}, "sub-x", None),
+        ({"name": "n" * 500, "email": "a@" + "b" * 400}, "n" * 200, None),
+        ({"email": "a@b@c"}, "sub-x", None),
+        ({"email": "nobody"}, "sub-x", None),
+        ({"name": ["x"], "preferred_username": {"a": 1}}, "sub-x", None),
+    ],
+)
+def test_odd_profile_claims_never_fail_the_request(
+    client: TestClient,
+    db_engine: Engine,
+    claims: dict[str, object],
+    name: str,
+    email: str | None,
+) -> None:
+    t = tenant(db_engine)
+    pid = project(db_engine, t)
+    resp = client.get(f"/_p/{pid}/read", headers=token("sub-x", claims=claims))
+    assert resp.status_code == 404
+    (row,) = user_rows(db_engine, "sub-x")
+    assert (row.display_name, row.email) == (name, email)
+
+
+def test_profile_refreshed_when_token_values_change(client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    pid = project(db_engine, t)
+    client.get(f"/_p/{pid}/read", headers=token("s1", claims={"name": "Old", "email": "o@x.io"}))
+    client.get(f"/_p/{pid}/read", headers=token("s1", claims={"name": "New"}))
+    (row,) = user_rows(db_engine, "s1")
+    assert (row.display_name, row.email, row.active) == ("New", None, True)
+
+
+def test_concurrent_first_requests_leave_one_row(db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    principal = Principal(ISSUER, "racer", None, NOW, name="Racer")
+    barrier = threading.Barrier(8)
+
+    def call() -> UserRecord:
+        uow = SqlUnitOfWork(db_engine)
+        barrier.wait()
+        with uow:
+            return resolve_caller(uow, principal)
+
+    with ThreadPoolExecutor(8) as pool:
+        users = [f.result() for f in [pool.submit(call) for _ in range(8)]]
+    assert {u.user_id for u in users} == {users[0].user_id}
+    assert users[0].tenant_id == t
+    assert len(user_rows(db_engine, "racer")) == 1
+
+
+def test_second_tenant_with_same_issuer_fails(db_engine: Engine) -> None:
+    tenant(db_engine, "https://dup.example")
+    with pytest.raises(IntegrityError, match="uq_tenants_oidc_issuer"):
+        tenant(db_engine, "https://dup.example")
 
 
 def test_membership_revocation_applies_immediately(client: TestClient, db_engine: Engine) -> None:
