@@ -76,7 +76,11 @@ class Dereferencer {
         return out;
       }
       const resolved = this.deref(this.lookup(target, pointer, ref), target, [...stack, key]);
-      if (isDict(resolved)) Object.assign(out, resolved, { $ref: ref });
+      if (isDict(resolved)) {
+        // Keep every hop of a chained reference so re-pointing an inner target is still a change.
+        const inner = resolved["$ref"];
+        Object.assign(out, resolved, { $ref: typeof inner === "string" ? `${ref} -> ${inner}` : ref });
+      }
     }
     for (const [key, value] of Object.entries(node)) {
       if (key === "$ref" || IGNORED_KEYS.has(key)) continue;

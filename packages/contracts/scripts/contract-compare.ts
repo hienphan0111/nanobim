@@ -50,7 +50,7 @@ function compareNode(before: Json, after: Json, where: string, side: Side, paren
   if (Array.isArray(before) && Array.isArray(after)) {
     after.forEach((child, i) => {
       if (i < before.length) compareNode(before[i], child, `${where}/${i}`, side, parentKey, out);
-      else newRequireds(String(i), child, `${where}/${i}`, out);
+      else if (side === "request") newRequireds(String(i), child, `${where}/${i}`, out);
     });
     return;
   }
@@ -85,20 +85,28 @@ function compareNode(before: Json, after: Json, where: string, side: Side, paren
       }
     }
   }
-  if (Array.isArray(after["required"])) {
-    const was = asList(before["required"]);
-    for (const name of after["required"] as Json[]) {
-      if (!was.includes(name)) out.push(`${where}: new required field ${String(name)}`);
+  const wasRequired = before["required"];
+  const nowRequired = after["required"];
+  if (Array.isArray(wasRequired) || Array.isArray(nowRequired)) {
+    const was = asList(wasRequired);
+    const now = asList(nowRequired);
+    // Requests break when a field becomes mandatory; responses break when a guaranteed field may vanish.
+    if (side === "request") {
+      for (const name of now) if (!was.includes(name)) out.push(`${where}: new required field ${String(name)}`);
+    } else {
+      for (const name of was) if (!now.includes(name)) out.push(`${where}: field ${String(name)} no longer required`);
     }
-  } else if (after["required"] === true && before["required"] !== true && side === "request") {
+  } else if (side === "request" && nowRequired === true && wasRequired !== true) {
     out.push(`${where}: now required`);
+  } else if (side === "response" && wasRequired === true && nowRequired !== true) {
+    out.push(`${where}: no longer required`);
   }
 
   for (const [key, value] of Object.entries(after)) {
     if (LITERAL_KEYS.has(key)) continue;
     const child = `${where}/${escapePointer(key)}`;
     if (!(key in before)) {
-      if (!OPT_IN_MAPS.has(parentKey)) newRequireds(key, value, child, out);
+      if (side === "request" && !OPT_IN_MAPS.has(parentKey)) newRequireds(key, value, child, out);
       continue;
     }
     if (OPT_IN_MAPS.has(key) || key === "content" || key === "headers") {

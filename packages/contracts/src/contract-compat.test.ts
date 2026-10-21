@@ -165,6 +165,19 @@ describe("contract compatibility", () => {
     expect(found).toEqual(["operation getJob response 428/content/application~1json/schema/properties/message: removed"]);
   });
 
+  it("reports a field dropped from a response's required list, but not a new required response field", () => {
+    const dropped = breaking((s) => (getJobSchema(s, "428")["required"] = []));
+    expect(dropped).toEqual([
+      "operation getJob response 428/content/application~1json/schema: field message no longer required",
+    ]);
+    const added = breaking((s) => {
+      const schema = getJobSchema(s, "200");
+      schema["properties"]["extra"] = { type: "string" };
+      schema["required"].push("extra");
+    });
+    expect(added).toEqual([]);
+  });
+
   it("reports a re-pointed $ref", () => {
     const found = breaking((s) => (getJobSchema(s, "428")["$ref"] = "common.json#/$defs/context"));
     expect(found).toEqual([
@@ -318,6 +331,18 @@ describe("contract extraction (synthetic contract trees)", () => {
     expect(findBreakingChanges(before, responseOnly)).toEqual([]);
     const requestSide = extractSurface(tree(files({ "common.json": common(["A"], ["K", "L"]) })));
     expect(findBreakingChanges(before, requestSide)).toHaveLength(1);
+  });
+
+  it("reports an inner hop of a chained $ref re-pointed to an identically shaped definition", () => {
+    const shape = { type: "object", properties: { id: { type: "string" } } };
+    const chained = (target: string) =>
+      files({ "job.json": { $ref: `common.json#/$defs/${target}` }, "common.json": { $defs: { ...common(["A"], ["K"]).$defs, a: shape, b: shape } } });
+    const before = extractSurface(tree(chained("a")));
+    const schema = (before.operations["getJob"]!.responses["200"] as Node)["content"]["application/json"].schema;
+    expect(schema["$ref"]).toBe("./schemas/job.json -> common.json#/$defs/a");
+    const found = findBreakingChanges(before, extractSurface(tree(chained("b"))));
+    expect(found.length).toBeGreaterThan(0);
+    expect(found[0]).toContain("changed to ./schemas/job.json -> common.json#/$defs/b");
   });
 
   it("reports a re-pointed schema $ref and a definition that stops carrying a property", () => {
