@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import uuid
 
+from nanobim_backend.app.job_events import append_job_completed, append_job_progressed
 from nanobim_backend.app.messages import JOB_AUTHORIZATION_REVOKED, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, UnitOfWork
-from nanobim_backend.domain.jobs import JobState
+from nanobim_backend.domain.jobs import TERMINAL_STATES, JobState
 from nanobim_backend.domain.leases import ClaimedJob, Lease, LeaseLost
 
 __all__ = [
@@ -54,7 +55,18 @@ def _revoke(uow: UnitOfWork, claimed: ClaimedJob) -> None:
         "correlationId": str(claimed.correlation_id),
         "retryable": False,
     }
-    uow.leases.fail_authorization_revoked(claimed, error)
+    revision = uow.leases.fail_authorization_revoked(claimed, error)
+    append_job_completed(
+        uow,
+        {
+            "id": claimed.job_id,
+            "tenant_id": claimed.tenant_id,
+            "project_id": claimed.project_id,
+            "correlation_id": claimed.correlation_id,
+            "revision": revision,
+            "state": JobState.FAILED.value,
+        },
+    )
     uow.outbox.insert_outbox(
         uuid.uuid4(),
         claimed.tenant_id,
@@ -76,13 +88,32 @@ def read_state(uow: UnitOfWork, lease: Lease) -> JobState:
 
 def fenced_update(uow: UnitOfWork, lease: Lease, **changes: object) -> None:
     with uow:
-        uow.leases.fenced_update(lease, **changes)
+        _fenced_update_in_uow(uow, lease, **changes)
+
+
+def _fenced_update_in_uow(uow: UnitOfWork, lease: Lease, **changes: object) -> None:
+    """Fenced write plus its job event; a lost fence raises before anything is appended."""
+    write = uow.leases.fenced_update(lease, **changes)
+    if write.revision == write.previous_revision:
+        return  # nothing client-visible changed, so no revision and no event
+    row = {
+        "id": lease.job_id,
+        "tenant_id": lease.tenant_id,
+        "project_id": lease.project_id,
+        "correlation_id": lease.correlation_id,
+        "revision": write.revision,
+        "state": write.state,
+    }
+    if JobState(write.state) in TERMINAL_STATES:
+        append_job_completed(uow, row)
+    elif "progress" in changes or "state" in changes:
+        append_job_progressed(uow, row)
 
 
 def finish(uow: UnitOfWork, lease: Lease, state: JobState, topic: str) -> None:
     """Fenced terminal transition plus its single outbox row, in one transaction (DATA-4)."""
     with uow:
-        uow.leases.fenced_update(lease, state=state.value)
+        _fenced_update_in_uow(uow, lease, state=state.value)
         uow.outbox.insert_outbox(
             uuid.uuid4(),
             lease.tenant_id,

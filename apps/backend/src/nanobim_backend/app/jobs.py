@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.job_events import append_job_completed, append_job_progressed
 from nanobim_backend.app.messages import (
     JOB_ALREADY_TERMINAL,
     NOT_FOUND,
@@ -112,6 +113,7 @@ def cancel_job_in_uow(
         reason,
         bump_fencing_token=direct,
     )
+    (append_job_completed if direct else append_job_progressed)(uow, updated)
     uow.outbox.insert_outbox(
         uuid.uuid4(),
         tenant_id,

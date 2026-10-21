@@ -37,6 +37,7 @@ _FINISH = text(
     UPDATE jobs SET state = :state, error = :error, lease_owner = NULL, lease_until = NULL,
            fencing_token = fencing_token + 1, updated_at = clock_timestamp()
     WHERE id = :job
+    RETURNING revision
     """
 ).bindparams(bindparam("error", type_=JSONB))
 _DIAGNOSTICS = text(
@@ -82,8 +83,11 @@ class SqlSweepRepository:
     def requeue(self, job: ExpiredJob, delay_seconds: float) -> None:
         self._session.execute(_REQUEUE, {"job": job.job_id, "delay": delay_seconds})
 
-    def finish(self, job: ExpiredJob, state: str, error: Mapping[str, object] | None) -> None:
-        self._session.execute(_FINISH, {"job": job.job_id, "state": str(state), "error": error})
+    def finish(self, job: ExpiredJob, state: str, error: Mapping[str, object] | None) -> int:
+        row = self._session.execute(
+            _FINISH, {"job": job.job_id, "state": str(state), "error": error}
+        ).one()
+        return int(row[0])
 
 
 class SqlDiagnosticsRepository:

@@ -10,9 +10,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
+from nanobim_backend.app.job_events import append_job_completed
 from nanobim_backend.app.leases import JOB_FAILED_TOPIC
 from nanobim_backend.app.messages import JOB_AUTHORIZATION_REVOKED, message_for
-from nanobim_backend.app.ports import AuthorizationCheck, JobResultState, ObjectStore, UnitOfWork
+from nanobim_backend.app.ports import (
+    AuthorizationCheck,
+    JobResultState,
+    LeasedJob,
+    ObjectStore,
+    UnitOfWork,
+)
 from nanobim_backend.domain.jobs import TERMINAL_STATES, JobState
 from nanobim_backend.domain.leases import Lease, LeaseLost
 
@@ -89,7 +96,8 @@ def publish_result(
                 "correlationId": str(lease.correlation_id),
                 "retryable": False,
             }
-            uow.leases.fail_leased(lease, error)
+            revision = uow.leases.fail_leased(lease, error)
+            append_job_completed(uow, _event_row(owner, lease, revision, JobState.FAILED.value))
             uow.outbox.insert_outbox(
                 uuid.uuid4(),
                 owner.tenant_id,
@@ -98,7 +106,8 @@ def publish_result(
                 {"jobId": str(lease.job_id), "kind": lease.kind, "error": error},
             )
             return PublishOutcome.AUTHORIZATION_REVOKED
-        uow.leases.publish_result(lease, final_state.value, staged.key, staged.sha256)
+        revision = uow.leases.publish_result(lease, final_state.value, staged.key, staged.sha256)
+        append_job_completed(uow, _event_row(owner, lease, revision, final_state.value))
         uow.outbox.insert_outbox(
             uuid.uuid4(),
             owner.tenant_id,
@@ -112,6 +121,17 @@ def publish_result(
             },
         )
     return PublishOutcome.PUBLISHED
+
+
+def _event_row(owner: LeasedJob, lease: Lease, revision: int, state: str) -> dict[str, object]:
+    return {
+        "id": lease.job_id,
+        "tenant_id": owner.tenant_id,
+        "project_id": owner.project_id,
+        "correlation_id": lease.correlation_id,
+        "revision": revision,
+        "state": state,
+    }
 
 
 def cleanup_orphans(uow: UnitOfWork, store: ObjectStore, retention: timedelta) -> int:
