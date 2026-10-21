@@ -10,22 +10,29 @@ from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 ISSUER = "https://idp.example"
 
 
-def _tenant(engine: Engine) -> uuid.UUID:
+def _tenant(engine: Engine, issuer: str | None = None) -> uuid.UUID:
     tid = uuid.uuid4()
     with engine.begin() as conn:
-        conn.execute(text("INSERT INTO tenants (id) VALUES (:i)"), {"i": tid})
+        conn.execute(
+            text("INSERT INTO tenants (id, oidc_issuer) VALUES (:i, :iss)"),
+            {"i": tid, "iss": issuer or f"https://idp.example/{tid}"},
+        )
     return tid
 
 
 def _user(
     engine: Engine,
     tenant: uuid.UUID,
-    issuer: str = ISSUER,
+    issuer: str | None = None,
     subject: str | None = None,
     active: bool = True,
 ) -> uuid.UUID:
     uid = uuid.uuid4()
     with engine.begin() as conn:
+        if issuer is None:
+            issuer = conn.execute(
+                text("SELECT oidc_issuer FROM tenants WHERE id = :t"), {"t": tenant}
+            ).scalar_one()
         conn.execute(
             text(
                 "INSERT INTO users (id, tenant_id, oidc_issuer, oidc_subject, active) "
@@ -135,13 +142,22 @@ def test_project_membership_lookup(db_engine: Engine) -> None:
 
 
 def test_resolve_user(db_engine: Engine) -> None:
-    t = _tenant(db_engine)
+    t, t2 = _tenant(db_engine, ISSUER), _tenant(db_engine, "https://other")
     user = _user(db_engine, t, subject="sub-1", active=False)
-    other = _user(db_engine, t, issuer="https://other", subject="sub-1")
+    other = _user(db_engine, t2, subject="sub-1")
     with SqlUnitOfWork(db_engine) as uow:
-        assert uow.scopes.resolve_user(ISSUER, "sub-1") == UserRecord(user, t, False)
-        assert uow.scopes.resolve_user("https://other", "sub-1") == UserRecord(other, t, True)
+        assert uow.scopes.resolve_user(ISSUER, "sub-1") == UserRecord(user, t, False, "", None)
+        assert uow.scopes.resolve_user("https://other", "sub-1") == UserRecord(
+            other, t2, True, "", None
+        )
         assert uow.scopes.resolve_user(ISSUER, "unknown") is None
+
+
+def test_user_issuer_must_match_tenant_issuer(db_engine: Engine) -> None:
+    a, b = _tenant(db_engine, "https://a.example"), _tenant(db_engine, "https://b.example")
+    with pytest.raises(IntegrityError, match="fk_users_tenant_issuer"):
+        _user(db_engine, b, issuer="https://a.example")
+    assert a != b
 
 
 def test_migration_downgrade_and_upgrade_roundtrip(pg_server: str) -> None:
@@ -164,6 +180,16 @@ def test_migration_downgrade_and_upgrade_roundtrip(pg_server: str) -> None:
         config.set_main_option("script_location", str(MIGRATIONS_DIR))
         with engine.connect() as conn:
             config.attributes["connection"] = conn
+            command.downgrade(config, "0007")
+            conn.commit()
+            assert not conn.execute(
+                text(
+                    "SELECT 1 FROM information_schema.columns WHERE column_name = 'oidc_issuer' "
+                    "AND table_name = 'tenants'"
+                )
+            ).first()
+            command.upgrade(config, "head")
+            conn.commit()
             command.downgrade(config, "0004")
             conn.commit()
             assert conn.execute(text("SELECT to_regclass('tenants')")).scalar_one() is None

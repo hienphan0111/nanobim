@@ -139,4 +139,13 @@ def db_engine(db_url: str) -> Iterator[Engine]:
         engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def _clean_tenants(request: pytest.FixtureRequest) -> None:
+    """One issuer is one tenant, so tests sharing a module database start from no tenants."""
+    if "db_engine" in request.fixturenames:
+        engine: Engine = request.getfixturevalue("db_engine")
+        with engine.begin() as conn:
+            conn.execute(text("TRUNCATE tenants CASCADE"))
+
+
 pytest_plugins = ["pytester"]

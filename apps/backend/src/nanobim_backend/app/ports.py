@@ -280,6 +280,8 @@ class UserRecord:
     user_id: uuid.UUID
     tenant_id: uuid.UUID
     active: bool
+    display_name: str = ""
+    email: str | None = None
 
 
 @dataclass(frozen=True)
@@ -292,9 +294,28 @@ class MembershipRecord:
 
 
 class ScopeRepository(Protocol):
-    """Read-only identity lookups; the tenant always comes from the principal (never the client)."""
+    """Identity lookups; the tenant always comes from the principal (never the client)."""
 
     def resolve_user(self, issuer: str, subject: str) -> UserRecord | None: ...
+
+    def tenant_by_issuer(self, issuer: str) -> uuid.UUID | None: ...
+
+    def provision_user(
+        self,
+        tenant_id: uuid.UUID,
+        issuer: str,
+        subject: str,
+        display_name: str,
+        email: str | None,
+    ) -> None:
+        """Insert the user if absent (``ON CONFLICT DO NOTHING``); an existing row is untouched."""
+        ...
+
+    def refresh_user_profile(
+        self, user_id: uuid.UUID, display_name: str, email: str | None
+    ) -> None:
+        """Update the profile fields only; ``active`` is never touched."""
+        ...
 
     def project_membership(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
@@ -346,6 +367,65 @@ class EventRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class AuditRecord:
+    """A stored audit row. ``reason`` is internal and never exposed by ``readAudit``."""
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    actor_id: uuid.UUID
+    action: str
+    entity_id: uuid.UUID
+    entity_revision: int
+    outcome: str
+    correlation_id: uuid.UUID
+    reason: str | None
+    occurred_at: datetime
+
+
+class AuditRepository(Protocol):
+    def append(self, record: AuditRecord) -> None:
+        """Insert in the open transaction; ``occurred_at`` is assigned by the database."""
+        ...
+
+    def read_page(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[AuditRecord]:
+        """Rows by ``occurred_at DESC, id DESC`` strictly after the keyset position."""
+        ...
+
+
+@dataclass(frozen=True)
+class MemberRow:
+    """One project membership as listed by ``listMembers``."""
+
+    user_id: uuid.UUID
+    roles: tuple[str, ...]
+    active: bool
+    revision: int
+
+
+class MemberRepository(Protocol):
+    def list(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, after: uuid.UUID | None, limit: int
+    ) -> list[MemberRow]:
+        """Memberships (active and inactive) by ``user_id`` ascending, strictly after ``after``."""
+        ...
+
+    def members_revision(self, project_id: uuid.UUID) -> int:
+        """Read the member-set revision and prevent changes until this transaction ends.
+
+        Call before ``list`` so the revision and rows describe the same member set.
+        Member mutations must bump this revision in the same transaction as their row changes.
+        """
+        ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -375,6 +455,12 @@ class UnitOfWork(Protocol):
 
     @property
     def events(self) -> EventRepository: ...
+
+    @property
+    def audit(self) -> AuditRepository: ...
+
+    @property
+    def members(self) -> MemberRepository: ...
 
     def __enter__(self) -> Self: ...
 

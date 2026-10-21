@@ -32,8 +32,10 @@ def app_client(env: dict[str, str], db_engine: Engine) -> TestClient:
     return TestClient(app)
 
 
-def setup(engine: Engine, role: str = "ENGINEER") -> tuple[uuid.UUID, uuid.UUID, str, uuid.UUID]:
-    t = tenant(engine)
+def setup(
+    engine: Engine, role: str = "ENGINEER", t: uuid.UUID | None = None
+) -> tuple[uuid.UUID, uuid.UUID, str, uuid.UUID]:
+    t = t or tenant(engine)
     uid, sub = user(engine, t)
     pid = project(engine, t)
     member(engine, t, pid, uid, role)
@@ -167,10 +169,10 @@ def test_concurrent_cancels_one_wins(app_client: TestClient, db_engine: Engine) 
 
 
 def test_authorization_and_validation(app_client: TestClient, db_engine: Engine) -> None:
-    _, pid, sub, jid = setup(db_engine, "VIEWER")
+    t, pid, sub, jid = setup(db_engine, "VIEWER")
     assert post(app_client, pid, jid, sub, if_match=etag(jid)).status_code == 403
 
-    _, pid2, sub2, jid2 = setup(db_engine)
+    _, pid2, sub2, jid2 = setup(db_engine, t=t)
     assert post(app_client, pid2, jid, sub2, if_match=etag(jid)).status_code == 404
 
     for body in ({}, {"reason": "x", "extra": 1}, {"reason": ""}):
