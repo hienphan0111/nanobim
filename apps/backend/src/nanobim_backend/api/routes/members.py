@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -32,11 +33,11 @@ router = APIRouter(prefix="/v2")
 _OPERATION = "listMembers"
 
 
-def _position(parts: tuple[str, ...]) -> uuid.UUID:
+def _position(parts: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
     try:
-        if len(parts) != 1:
+        if len(parts) != 2:
             raise ValueError(parts)
-        return uuid.UUID(parts[0])
+        return datetime.fromisoformat(parts[0]), uuid.UUID(parts[1])
     except ValueError:
         raise AppError(422, CURSOR_INVALID, "cursor is invalid", False) from None
 
@@ -68,7 +69,11 @@ def list_members(
         rows = uow.members.list(scope.tenant_id, scope.project_id, after, page.limit + 1)
     more = len(rows) > page.limit
     rows = rows[: page.limit]
-    next_cursor = encode_cursor(secret, binding, (str(rows[-1].user_id),)) if more else None
+    next_cursor = (
+        encode_cursor(secret, binding, (rows[-1].created_at.isoformat(), str(rows[-1].user_id)))
+        if more
+        else None
+    )
     response.headers["ETag"] = make_etag("project-members", str(scope.project_id), revision)
     return {
         "items": [to_public_membership(r) for r in rows],
