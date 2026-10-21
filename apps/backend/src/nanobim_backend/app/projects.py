@@ -1,4 +1,4 @@
-"""Project read use cases and the public projection."""
+"""Project use cases (read, create, update, archive) and the public projection."""
 
 from __future__ import annotations
 

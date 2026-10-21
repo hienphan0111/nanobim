@@ -137,13 +137,16 @@ def test_concurrent_updates_one_wins(client: TestClient, db_engine: Engine) -> N
     _, pid, sub = setup(db_engine)
     etag = etag_of(client, pid, sub)
 
-    def go(name: str) -> int:
-        return update(client, pid, sub, {"name": name}, etag).status_code
+    def go(name: str) -> httpx.Response:
+        return update(client, pid, sub, {"name": name}, etag)
 
     with ThreadPoolExecutor(2) as pool:
-        codes = sorted(pool.map(go, ["a", "b"]))
-    assert codes == [200, 409]
+        won, lost = sorted(pool.map(go, ["a", "b"]), key=lambda r: r.status_code)
+    assert (won.status_code, lost.status_code) == (200, 409)
+    assert lost.json()["code"] == "PRECONDITION_FAILED_STALE"
+    assert lost.json()["details"]["currentRevision"] == 2
     assert revision(db_engine, pid) == 2
+    assert len(audits(db_engine, pid, "updateProject")) == 1
 
 
 def test_engineer_is_403_and_non_member_404(client: TestClient, db_engine: Engine) -> None:

@@ -1,4 +1,4 @@
-"""Project catalog (``listProjects``) and project read (``getProject``)."""
+"""Project catalog, read and mutations: list, get, create, update and archive."""
 
 from __future__ import annotations
 
@@ -123,17 +123,7 @@ async def create_project_route(
     org: Annotated[OrgScope, Depends(require_org_capability(ORG_ADMIN))],
     key: Annotated[uuid.UUID, Depends(idempotency_key)],
 ) -> JSONResponse:
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
-    registry = request.app.state.contracts
-    schema = registry.operation("createProject").request_schema
-    if schema is None:
-        raise AssertionError("createProject has no request schema")
-    errors = registry.validate(schema, body)
-    if errors:
-        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    body = await _validated_body(request, "createProject")
     correlation_id = request_correlation_id(request)
     uow = request.app.state.uow_factory()
 
