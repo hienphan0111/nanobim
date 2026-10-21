@@ -12,11 +12,12 @@ from nanobim_backend.app.ports import OpenWorkCheck
 from nanobim_backend.infra.audit_repo import SqlAuditRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
+from nanobim_backend.infra.issues_repo import SqlIssueRepository
 from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepository
 from nanobim_backend.infra.leases import SqlLeaseRepository
 from nanobim_backend.infra.members_repo import SqlMemberRepository
 from nanobim_backend.infra.notifications_repo import SqlNotificationRepository
-from nanobim_backend.infra.open_work_none import NoOpenWork
+from nanobim_backend.infra.open_work_issues import SqlOpenWorkCheck
 from nanobim_backend.infra.projects_repo import SqlProjectRepository
 from nanobim_backend.infra.results_repo import SqlResultRepository
 from nanobim_backend.infra.scopes_repo import SqlScopeRepository
@@ -92,9 +93,12 @@ class SqlUnitOfWork:
         return SqlNotificationRepository(self.session)
 
     @property
+    def issues(self) -> SqlIssueRepository:
+        return SqlIssueRepository(self.session)
+
+    @property
     def open_work(self) -> OpenWorkCheck:
-        # Replaced by the real issue/approval check when the issue tables exist.
-        return NoOpenWork()
+        return SqlOpenWorkCheck(self.session)
 
     def __enter__(self) -> Self:
         if self._session is not None:

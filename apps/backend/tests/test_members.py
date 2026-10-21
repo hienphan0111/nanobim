@@ -22,7 +22,6 @@ from nanobim_backend.app.ports import OpenWork
 from nanobim_backend.domain.capabilities import PROJECT_MANAGE
 from nanobim_backend.domain.etag import make_etag
 from nanobim_backend.infra.config import Settings
-from nanobim_backend.infra.open_work_none import NoOpenWork
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
@@ -502,11 +501,6 @@ def test_open_work_blocks_remove_and_changes_nothing(client: TestClient, db_engi
     assert resp.json()["details"]["openIssueCount"] == 1
     assert set_revision(db_engine, pid) == 1
     assert audit_rows(db_engine, pid) == []
-
-
-def test_default_open_work_port_returns_none() -> None:
-    work = NoOpenWork().open_work(uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
-    assert (work.open_issue_count, work.pending_approval_count) == (0, 0)
 
 
 def test_invalid_third_change_writes_nothing(client: TestClient, db_engine: Engine) -> None:

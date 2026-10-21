@@ -642,6 +642,72 @@ class NotificationRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class IssueFilters:
+    """Already-validated issue list filters; ``overdue`` ``None`` means both."""
+
+    q: str | None = None
+    status: str | None = None
+    assignee_id: uuid.UUID | None = None
+    severity: str | None = None
+    source_revision_id: uuid.UUID | None = None
+    overdue: bool | None = None
+
+
+@dataclass(frozen=True)
+class IssueRow:
+    """One ``issues`` row."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    revision: int
+    status: str
+    title: str
+    description: str
+    severity: str
+    assignee_id: uuid.UUID
+    created_by: uuid.UUID | None
+    due_date: date | None
+    source_kind: str
+    source_snapshot_id: uuid.UUID | None
+    source_binding_id: uuid.UUID | None
+    source_document_revision_id: uuid.UUID | None
+    source_page_index: int | None
+    viewpoint_id: uuid.UUID | None
+    finding_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class IssueRepository(Protocol):
+    def get(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+    ) -> IssueRow | None:
+        """The issue if it belongs to this tenant and project, else None."""
+        ...
+
+    def list(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: IssueFilters,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+        now: datetime,
+    ) -> list[IssueRow]:
+        """Newest first (``created_at DESC, id DESC``) after the keyset position.
+
+        ``now`` is the instant "today" is derived from, in the project's timezone.
+        """
+        ...
+
+    def lock_for_update(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+    ) -> IssueRow | None:
+        """Lock the issue row ``FOR UPDATE``; None if it is not in this project."""
+        ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -683,6 +749,9 @@ class UnitOfWork(Protocol):
 
     @property
     def notifications(self) -> NotificationRepository: ...
+
+    @property
+    def issues(self) -> IssueRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...

@@ -1,0 +1,99 @@
+"""SQL access for issues."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import TextClause, text
+from sqlalchemy.orm import Session
+
+from nanobim_backend.app.ports import IssueFilters, IssueRow
+
+_COLUMNS = (
+    "i.id, i.project_id, i.revision, i.status, i.title, i.description, i.severity, "
+    "i.assignee_id, i.created_by, i.due_date, i.source_kind, i.source_snapshot_id, "
+    "i.source_binding_id, i.source_document_revision_id, i.source_page_index, "
+    "i.viewpoint_id, i.finding_id, i.created_at, i.updated_at"
+)
+_GET = f"SELECT {_COLUMNS} FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project"
+_BY_ID = text(f"{_GET} AND i.id = :id")
+_LOCK = text(f"{_BY_ID.text} FOR UPDATE")
+_ORDER = " ORDER BY i.created_at DESC, i.id DESC LIMIT :limit"
+# "Today" in the project's timezone; same rule as packages/issue-core isOverdue.
+_IS_OVERDUE = (
+    "(i.due_date IS NOT NULL AND i.status <> 'CLOSED' AND i.due_date < "
+    "(CAST(:now AS timestamptz) AT TIME ZONE "
+    "(SELECT p.timezone FROM projects p WHERE p.tenant_id = i.tenant_id AND p.id = i.project_id)"
+    ")::date)"
+)
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+class SqlIssueRepository:
+    """Implements ``IssueRepository``."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+    ) -> IssueRow | None:
+        return self._one(_BY_ID, tenant_id, project_id, issue_id)
+
+    def lock_for_update(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+    ) -> IssueRow | None:
+        return self._one(_LOCK, tenant_id, project_id, issue_id)
+
+    def _one(
+        self,
+        statement: TextClause,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+    ) -> IssueRow | None:
+        rows = self._session.execute(
+            statement,
+            {"tenant": tenant_id, "project": project_id, "id": issue_id},
+        ).mappings()
+        found = rows.one_or_none()
+        return None if found is None else IssueRow(**found)
+
+    def list(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: IssueFilters,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+        now: datetime,
+    ) -> list[IssueRow]:
+        sql = _GET
+        params: dict[str, object] = {"tenant": tenant_id, "project": project_id, "limit": limit}
+        if filters.q:
+            sql += " AND i.title ILIKE :q ESCAPE '\\'"
+            params["q"] = f"%{_escape_like(filters.q)}%"
+        if filters.status:
+            sql += " AND i.status = :status"
+            params["status"] = filters.status
+        if filters.assignee_id is not None:
+            sql += " AND i.assignee_id = :assignee"
+            params["assignee"] = filters.assignee_id
+        if filters.severity:
+            sql += " AND i.severity = :severity"
+            params["severity"] = filters.severity
+        if filters.source_revision_id is not None:
+            sql += " AND i.source_document_revision_id = :revision"
+            params["revision"] = filters.source_revision_id
+        if filters.overdue is not None:
+            sql += f" AND {'' if filters.overdue else 'NOT '}{_IS_OVERDUE}"
+            params["now"] = now
+        if after is not None:
+            sql += " AND (i.created_at, i.id) < (:after_at, :after_id)"
+            params["after_at"], params["after_id"] = after
+        rows = self._session.execute(text(sql + _ORDER), params).mappings()
+        return [IssueRow(**r) for r in rows]

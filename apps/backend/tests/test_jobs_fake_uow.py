@@ -13,6 +13,7 @@ from nanobim_backend.app.ports import (
     DiagnosticsRepository,
     EventRepository,
     IdempotencyRepository,
+    IssueRepository,
     LeaseRepository,
     MemberRepository,
     NotificationRepository,
@@ -125,6 +126,10 @@ class FakeUnitOfWork:
 
     @property
     def notifications(self) -> NotificationRepository:
+        raise NotImplementedError
+
+    @property
+    def issues(self) -> IssueRepository:
         raise NotImplementedError
 
     @property

@@ -1,0 +1,136 @@
+"""Issue reads: ``listIssues`` and ``getIssue``."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response
+
+from nanobim_backend.api.authorization import require_project_capability
+from nanobim_backend.api.paging import PageParams, decode_page_cursor, page_params
+from nanobim_backend.app.authorization import ProjectScope
+from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.issues import (
+    SEVERITIES,
+    build_filters,
+    filter_hash,
+    get_issue,
+    list_issues,
+    to_public_issue,
+)
+from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
+from nanobim_backend.domain.capabilities import PROJECT_READ
+from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
+from nanobim_backend.domain.etag import make_etag
+
+router = APIRouter(prefix="/v2")
+
+MAX_QUERY_LENGTH = 200
+_BOOLEANS = {"true": True, "false": False}
+
+
+def _bad(path: str, code: str, message: str) -> AppError:
+    return AppError(400, VALIDATION_FAILED, message, False, (FieldError(path, code, message),))
+
+
+def _uuid(raw: str | None, path: str) -> uuid.UUID | None:
+    if raw is None:
+        return None
+    try:
+        parsed = uuid.UUID(raw)
+        if str(parsed) != raw.lower():
+            raise ValueError(raw)
+        return parsed
+    except ValueError:
+        raise _bad(path, "format", "invalid uuid") from None
+
+
+def _after(position: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
+    try:
+        if len(position) != 2:
+            raise ValueError(position)
+        return datetime.fromisoformat(position[0]), uuid.UUID(position[1])
+    except ValueError:
+        raise AppError(422, CURSOR_INVALID, "cursor is invalid", False) from None
+
+
+@router.get("/projects/{projectId}/issues", operation_id="listIssues")
+def list_issues_route(
+    request: Request,
+    response: Response,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+    params: Annotated[PageParams, Depends(page_params)],
+    q: str | None = None,
+    status: str | None = None,
+    discipline: str | None = None,
+    assigneeId: str | None = None,
+    severity: str | None = None,
+    overdue: str | None = None,
+    sourceRevisionId: str | None = None,
+) -> dict[str, object]:
+    if q is not None and len(q) > MAX_QUERY_LENGTH:
+        raise _bad("/query/q", "maxLength", "q must be at most 200 characters")
+    if severity is not None and severity not in SEVERITIES:
+        raise _bad("/query/severity", "enum", "severity must be LOW, MEDIUM, HIGH or CRITICAL")
+    if overdue is not None and overdue not in _BOOLEANS:
+        raise _bad("/query/overdue", "type", "overdue must be true or false")
+    filters = build_filters(
+        q,
+        status,
+        discipline,
+        _uuid(assigneeId, "/query/assigneeId"),
+        severity,
+        _uuid(sourceRevisionId, "/query/sourceRevisionId"),
+        None if overdue is None else _BOOLEANS[overdue],
+    )
+    binding = CursorBinding(
+        "listIssues",
+        str(scope.tenant_id),
+        str(scope.user_id),
+        str(scope.project_id),
+        filter_hash(filters),
+        None,
+    )
+    secret = request.app.state.settings.cursor_secret
+    position = decode_page_cursor(secret, params, binding)
+    after = None if position is None else _after(position)
+    clock = getattr(request.app.state, "clock", None)
+    now = datetime.now(UTC) if clock is None else clock()
+    page = list_issues(
+        request.app.state.uow_factory(),
+        scope.tenant_id,
+        scope.project_id,
+        filters,
+        after,
+        params.limit,
+        now,
+    )
+    # Advisory only: clients must not use it as a precondition.
+    revision = max((r.revision for r in page.rows), default=0)
+    response.headers["ETag"] = make_etag("issue-list", str(scope.project_id), revision)
+    next_cursor = None
+    if page.next_position is not None:
+        created_at, issue_id = page.next_position
+        next_cursor = encode_cursor(secret, binding, (created_at.isoformat(), str(issue_id)))
+    return {"items": [to_public_issue(r) for r in page.rows], "nextCursor": next_cursor}
+
+
+@router.get("/projects/{projectId}/issues/{issueId}", operation_id="getIssue")
+def get_issue_route(
+    issueId: str,
+    request: Request,
+    response: Response,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+) -> dict[str, object]:
+    issue_id = _uuid(issueId, "/path/issueId")
+    if issue_id is None:
+        raise AssertionError("path parameter is always present")
+    row = get_issue(request.app.state.uow_factory(), scope.tenant_id, scope.project_id, issue_id)
+    response.headers["ETag"] = make_etag("issue", str(row.id), row.revision)
+    return to_public_issue(row)
