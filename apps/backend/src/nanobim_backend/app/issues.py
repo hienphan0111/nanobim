@@ -399,8 +399,7 @@ def add_issue_comment(
     deduplicated in order and not checked for existence. The text is never audited.
     ``body`` is already schema-valid. Returns the comment and the (unchanged) issue.
     """
-    attachments = list(dict.fromkeys(uuid.UUID(str(i)) for i in body["attachmentRevisionIds"]))
-    if len(attachments) > MAX_COMMENT_ATTACHMENTS:
+    if len(body["attachmentRevisionIds"]) > MAX_COMMENT_ATTACHMENTS:
         raise AppError(
             422,
             VALIDATION_FAILED,
@@ -412,6 +411,7 @@ def add_issue_comment(
                 ),
             ),
         )
+    attachments = list(dict.fromkeys(uuid.UUID(str(i)) for i in body["attachmentRevisionIds"]))
     if MEMBER_WRITE not in _lock_caller(uow, scope):
         raise AppError(403, FORBIDDEN, "capability denied", False)
     issue = uow.issues.lock_for_share(scope.tenant_id, scope.project_id, issue_id)
