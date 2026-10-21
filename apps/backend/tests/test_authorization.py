@@ -75,12 +75,15 @@ def tenant(engine: Engine, issuer: str | None = None) -> uuid.UUID:
 def user(engine: Engine, tid: uuid.UUID, active: bool = True) -> tuple[uuid.UUID, str]:
     uid, sub = uuid.uuid4(), f"sub-{uuid.uuid4()}"
     with engine.begin() as conn:
+        issuer: str = conn.execute(
+            text("SELECT oidc_issuer FROM tenants WHERE id = :t"), {"t": tid}
+        ).scalar_one()
         conn.execute(
             text(
                 "INSERT INTO users (id, tenant_id, oidc_issuer, oidc_subject, active) "
                 "VALUES (:i, :t, :iss, :s, :a)"
             ),
-            {"i": uid, "t": tid, "iss": ISSUER, "s": sub, "a": active},
+            {"i": uid, "t": tid, "iss": issuer, "s": sub, "a": active},
         )
     return uid, sub
 
@@ -340,3 +343,77 @@ def test_malformed_project_id_is_400(client: TestClient, db_engine: Engine) -> N
 
 def test_missing_token_is_401(client: TestClient) -> None:
     assert client.get(f"/_p/{uuid.uuid4()}/read").status_code == 401
+
+
+def test_user_of_another_tenant_never_reads_its_projects(
+    client: TestClient, db_engine: Engine
+) -> None:
+    a, b = tenant(db_engine), tenant(db_engine)  # a owns ISSUER
+    uid, sub = user(db_engine, b)  # mapped to b under b's issuer
+    pid = project(db_engine, b)
+    member(db_engine, b, pid, uid, "ENGINEER")
+    # A token for tenant a's issuer with b's subject is a different identity: provisioned in a.
+    resp = client.get(f"/_p/{pid}/read", headers=token(sub))
+    assert resp.status_code == 404
+    (row,) = [r for r in user_rows(db_engine, sub) if r.oidc_issuer == ISSUER]
+    assert row.tenant_id == a
+    assert row.id != uid
+
+
+def test_backfill_sets_single_issuer_and_refuses_ambiguity(pg_server: str) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    from nanobim_backend.infra.db import make_engine
+    from nanobim_backend.infra.migrate import MIGRATIONS_DIR
+
+    admin = make_engine(f"{pg_server}/postgres")
+    with admin.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.execute(text("CREATE DATABASE backfill_ok"))
+        conn.execute(text("CREATE DATABASE backfill_bad"))
+    admin.dispose()
+
+    def seed(url: str, issuers: list[str]) -> tuple[Engine, uuid.UUID, uuid.UUID]:
+        config = Config()
+        config.set_main_option("script_location", str(MIGRATIONS_DIR))
+        engine = make_engine(url)
+        with engine.connect() as conn:
+            config.attributes["connection"] = conn
+            command.upgrade(config, "0007")
+            conn.commit()
+            tid, empty = uuid.uuid4(), uuid.uuid4()
+            conn.execute(text("INSERT INTO tenants (id) VALUES (:a), (:b)"), {"a": tid, "b": empty})
+            for i, iss in enumerate(issuers):
+                conn.execute(
+                    text(
+                        "INSERT INTO users (id, tenant_id, oidc_issuer, oidc_subject) "
+                        "VALUES (:i, :t, :iss, :s)"
+                    ),
+                    {"i": uuid.uuid4(), "t": tid, "iss": iss, "s": f"s{i}"},
+                )
+            conn.commit()
+            return engine, tid, empty
+
+    def run_upgrade(engine: Engine) -> None:
+        config = Config()
+        config.set_main_option("script_location", str(MIGRATIONS_DIR))
+        with engine.connect() as conn:
+            config.attributes["connection"] = conn
+            command.upgrade(config, "0008")
+            conn.commit()
+
+    ok, tid, empty = seed(
+        f"{pg_server}/backfill_ok", ["https://one.example", "https://one.example"]
+    )
+    run_upgrade(ok)
+    with ok.connect() as conn:
+        rows: dict[uuid.UUID, str | None] = dict(
+            conn.execute(text("SELECT id, oidc_issuer FROM tenants")).all()
+        )
+    assert rows == {tid: "https://one.example", empty: None}
+    ok.dispose()
+
+    bad, _, _ = seed(f"{pg_server}/backfill_bad", ["https://one.example", "https://two.example"])
+    with pytest.raises(RuntimeError, match="more than one issuer"):
+        run_upgrade(bad)
+    bad.dispose()

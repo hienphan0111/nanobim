@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 from nanobim_backend.app.ports import MembershipRecord, UserRecord
 
 _USER = text(
-    "SELECT id, tenant_id, active, display_name, email FROM users "
-    "WHERE oidc_issuer = :issuer AND oidc_subject = :subject"
+    "SELECT u.id, u.tenant_id, u.active, u.display_name, u.email "
+    "FROM users u JOIN tenants t ON t.id = u.tenant_id "
+    "WHERE t.oidc_issuer = :issuer AND u.oidc_subject = :subject"
 )
 _TENANT = text("SELECT id FROM tenants WHERE oidc_issuer = :issuer")
 _PROVISION = text(
