@@ -10,8 +10,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import OperationalError
 
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.authorization import ProjectScope
+from nanobim_backend.app.errors import AppError
+from nanobim_backend.app.issues import create_issue
+from nanobim_backend.domain.capabilities import ISSUE_MANAGE
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
@@ -208,4 +213,63 @@ def test_replay_returns_same_body_and_different_body_conflicts(
     assert totals(db_engine, pid) == (1, 2, 1, 1)
     other = post(client, pid, sub, body(assignee, title="Other"), key)
     assert other.status_code == 409 and other.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert totals(db_engine, pid) == (1, 2, 1, 1)
+
+
+def _create_with_stale_scope(engine: Engine, scope: ProjectScope, assignee: uuid.UUID) -> AppError:
+    uow = SqlUnitOfWork(engine)
+    with pytest.raises(AppError) as exc, uow:
+        create_issue(uow, scope, body(assignee), uuid.uuid4())
+    return exc.value
+
+
+def test_authorization_is_decided_again_under_the_project_lock(db_engine: Engine) -> None:
+    t, pid, uid, _, assignee = setup(db_engine)
+    # What the route computed before another transaction changed the caller or the project.
+    scope = ProjectScope(t, pid, uid, frozenset({ISSUE_MANAGE}))
+    caller = {"p": pid, "u": uid}
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE project_memberships SET roles = '{ENGINEER}' "
+                "WHERE project_id = :p AND user_id = :u"
+            ),
+            caller,
+        )
+    assert _create_with_stale_scope(db_engine, scope, assignee).status == 403
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE project_memberships SET roles = '{REVIEWER}', active = false "
+                "WHERE project_id = :p AND user_id = :u"
+            ),
+            caller,
+        )
+    assert _create_with_stale_scope(db_engine, scope, assignee).status == 404
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE project_memberships SET active = true "
+                "WHERE project_id = :p AND user_id = :u"
+            ),
+            caller,
+        )
+        conn.execute(text("UPDATE projects SET archived_at = now() WHERE id = :p"), {"p": pid})
+    assert _create_with_stale_scope(db_engine, scope, assignee).code == "PROJECT_ARCHIVED"
+    assert totals(db_engine, pid) == (0, 0, 0, 0)
+
+
+def test_create_blocks_a_concurrent_archive_until_it_commits(db_engine: Engine) -> None:
+    t, pid, uid, _, assignee = setup(db_engine)
+    scope = ProjectScope(t, pid, uid, frozenset({ISSUE_MANAGE}))
+    with SqlUnitOfWork(db_engine) as uow:
+        create_issue(uow, scope, body(assignee), uuid.uuid4())
+        with (
+            pytest.raises(OperationalError, match="lock timeout"),
+            db_engine.begin() as writer,
+        ):
+            writer.execute(text("SET LOCAL lock_timeout = '200ms'"))
+            writer.execute(
+                text("UPDATE projects SET archived_at = now() WHERE id = :p"), {"p": pid}
+            )
     assert totals(db_engine, pid) == (1, 2, 1, 1)

@@ -1,4 +1,4 @@
-"""Issue read use cases and the public projection."""
+"""Issue use cases and the public projection."""
 
 from __future__ import annotations
 
@@ -14,10 +14,16 @@ from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.events import append_event
-from nanobim_backend.app.messages import ISSUE_SOURCE_UNAVAILABLE, NOT_FOUND, VALIDATION_FAILED
+from nanobim_backend.app.messages import (
+    FORBIDDEN,
+    ISSUE_SOURCE_UNAVAILABLE,
+    NOT_FOUND,
+    PROJECT_ARCHIVED,
+    VALIDATION_FAILED,
+)
 from nanobim_backend.app.notifications import notify
 from nanobim_backend.app.ports import IssueFilters, IssueRow, UnitOfWork
-from nanobim_backend.domain.capabilities import MEMBER_WRITE, capabilities_for_roles
+from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE, capabilities_for_roles
 from nanobim_backend.domain.issues import ISSUE_STATUSES
 
 SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
@@ -121,6 +127,24 @@ def get_issue(
     return row
 
 
+def _lock_for_issue_manage(uow: UnitOfWork, scope: ProjectScope) -> None:
+    """Lock the project, then decide the caller's membership, ``issue.manage`` and the archive
+    state from the locked state. The route's earlier authorization may be stale by now, and
+    the lock keeps a concurrent archive or member removal from committing past this check
+    (a removal's open-work check then sees the new issue).
+    """
+    row = uow.projects.lock(scope.tenant_id, scope.project_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, scope.user_id)
+    if membership is None or not membership.active:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if row.archived_at is not None:
+        raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
+    if ISSUE_MANAGE not in capabilities_for_roles(membership.roles):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+
+
 def create_issue(
     uow: UnitOfWork,
     scope: ProjectScope,
@@ -134,15 +158,14 @@ def create_issue(
     resources they reference can be verified. Self-assignment appends ``issue.assigned`` but
     creates no notification.
     """
-    source_error = AppError(
-        422,
-        ISSUE_SOURCE_UNAVAILABLE,
-        "source is not available yet",
-        False,
-        (FieldError("/body/source/kind", "invalid", "only GENERAL sources are supported"),),
-    )
     if body["source"]["kind"] != "GENERAL":
-        raise source_error
+        raise AppError(
+            422,
+            ISSUE_SOURCE_UNAVAILABLE,
+            "source is not available yet",
+            False,
+            (FieldError("/body/source/kind", "invalid", "only GENERAL sources are supported"),),
+        )
     for field in ("viewpointId", "findingId"):
         if body.get(field) is not None:
             raise AppError(
@@ -152,6 +175,7 @@ def create_issue(
                 False,
                 (FieldError(f"/body/{field}", "invalid", f"{field} cannot be verified yet"),),
             )
+    _lock_for_issue_manage(uow, scope)
     assignee_id = uuid.UUID(str(body["assigneeId"]))
     membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, assignee_id)
     eligible = (
