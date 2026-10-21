@@ -30,6 +30,7 @@ class AppError(Exception):
         retryable: bool,
         field_errors: tuple[FieldError, ...] = (),
         details: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.status = status
@@ -38,3 +39,4 @@ class AppError(Exception):
         self.retryable = retryable
         self.field_errors = field_errors
         self.details = details
+        self.headers = headers

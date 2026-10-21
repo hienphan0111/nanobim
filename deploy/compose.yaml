@@ -9,6 +9,11 @@ x-backend-env: &backend-env
   NANOBIM_OIDC_ISSUER: ${OIDC_ISSUER}
   NANOBIM_OIDC_AUDIENCE: ${OIDC_AUDIENCE}
   NANOBIM_CURSOR_SECRET: ${CURSOR_SECRET}
+  # Tokens carry iss=https://localhost:8443/...; inside a container `localhost` is the container,
+  # so discovery and JWKS are fetched from the keycloak service. `iss` is still compared exactly.
+  NANOBIM_OIDC_DISCOVERY_URL: https://keycloak:8443/realms/nanobim-dev/.well-known/openid-configuration
+  # Trust the mkcert root CA mounted below (python's ssl honours SSL_CERT_FILE).
+  SSL_CERT_FILE: /certs/rootCA.pem
 
 services:
   postgres:
@@ -93,6 +98,8 @@ services:
     build:
       context: ../apps/backend
     environment: *backend-env
+    volumes:
+      - ./certs/rootCA.pem:/certs/rootCA.pem:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -108,6 +115,8 @@ services:
       context: ../apps/backend
     command: ["python", "-m", "nanobim_backend.worker"]
     environment: *backend-env
+    volumes:
+      - ./certs/rootCA.pem:/certs/rootCA.pem:ro
     depends_on:
       migrate:
         condition: service_completed_successfully

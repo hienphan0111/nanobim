@@ -9,6 +9,9 @@ from datetime import datetime
 from types import TracebackType
 from typing import Protocol, Self
 
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+
 from nanobim_backend.domain.jobs import JobSpec, JobState
 from nanobim_backend.domain.leases import ClaimedJob, ExpiredJob, Lease
 
@@ -259,6 +262,34 @@ class IdempotencyRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class UserRecord:
+    user_id: uuid.UUID
+    tenant_id: uuid.UUID
+    active: bool
+
+
+@dataclass(frozen=True)
+class MembershipRecord:
+    """A user's standing in a project; a user without a membership has no roles and is inactive."""
+
+    project_archived: bool
+    roles: frozenset[str]
+    active: bool
+
+
+class ScopeRepository(Protocol):
+    """Read-only identity lookups; the tenant always comes from the principal (never the client)."""
+
+    def resolve_user(self, issuer: str, subject: str) -> UserRecord | None: ...
+
+    def project_membership(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> MembershipRecord | None:
+        """None if the project is not in ``tenant_id``; archived/inactive are flags."""
+        ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -283,6 +314,9 @@ class UnitOfWork(Protocol):
     @property
     def results(self) -> ResultRepository: ...
 
+    @property
+    def scopes(self) -> ScopeRepository: ...
+
     def __enter__(self) -> Self: ...
 
     def __exit__(
@@ -294,4 +328,19 @@ class UnitOfWork(Protocol):
 
     def rollback(self) -> None:
         """Discard all writes and end the transaction; further repository use is an error."""
+        ...
+
+
+PublicKey = RSAPublicKey | EllipticCurvePublicKey
+
+
+class SigningKeysUnavailable(Exception):
+    """The identity provider's signing keys could not be obtained (network, TLS, bad document)."""
+
+
+class SigningKeySource(Protocol):
+    """Public keys that verify access tokens, looked up by the JWS ``kid`` header."""
+
+    def get_key(self, kid: str) -> PublicKey | None:
+        """Key for ``kid`` or ``None`` if unknown; ``SigningKeysUnavailable`` if the IdP fails."""
         ...
