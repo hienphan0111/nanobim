@@ -13,6 +13,7 @@ from nanobim_backend.app.ports import (
     IdempotencyRepository,
     LeaseRepository,
     ResultRepository,
+    ScopeRepository,
     SweepRepository,
 )
 from nanobim_backend.domain.jobs import JobSpec, JobState, RetryClass
@@ -94,6 +95,10 @@ class FakeUnitOfWork:
 
     @property
     def results(self) -> ResultRepository:
+        raise NotImplementedError
+
+    @property
+    def scopes(self) -> ScopeRepository:
         raise NotImplementedError
 
     def __enter__(self) -> Self:
