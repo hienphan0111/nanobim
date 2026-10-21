@@ -5,11 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
+from typing import Any
+from zoneinfo import available_timezones
 
+from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.errors import AppError, FieldError
-from nanobim_backend.app.messages import NOT_FOUND, VALIDATION_FAILED
+from nanobim_backend.app.messages import NOT_FOUND, PROJECT_CODE_CONFLICT, VALIDATION_FAILED
 from nanobim_backend.app.ports import ProjectFilters, ProjectRow, UnitOfWork
 
 STATUS_ACTIVE = "ACTIVE"
@@ -89,3 +93,68 @@ def to_public_project(row: ProjectRow) -> dict[str, str | int | bool]:
     if row.end_date is not None:
         public["endDate"] = row.end_date.isoformat()
     return public
+
+
+@dataclass(frozen=True)
+class Caller:
+    tenant_id: uuid.UUID
+    user_id: uuid.UUID
+
+
+MANAGER_ROLE = "PROJECT_MANAGER"
+
+
+def _body_invalid(field: str, code: str, message: str) -> AppError:
+    return _invalid(f"/body/{field}", code, message)
+
+
+def create_project(
+    uow: UnitOfWork, caller: Caller, body: Mapping[str, Any], correlation_id: uuid.UUID | str
+) -> ProjectRow:
+    """Create a project with the caller as its active ``PROJECT_MANAGER``, audited, atomically.
+    Call inside the caller's ``with uow:``; any exception rolls all three writes back.
+
+    ``body`` is already schema-valid. Raises 422 for semantic errors and 409
+    ``PROJECT_CODE_CONFLICT`` for a duplicate normalized code in the tenant.
+    """
+    owner_id = uuid.UUID(str(body["ownerId"]))
+    timezone = str(body["timezone"])
+    if timezone not in available_timezones():
+        raise _body_invalid("timezone", "invalid", "timezone must be an IANA name")
+    start = date.fromisoformat(body["startDate"]) if "startDate" in body else None
+    end = date.fromisoformat(body["endDate"]) if "endDate" in body else None
+    if start is not None and end is not None and end < start:
+        raise _body_invalid("endDate", "invalid", "endDate must not be before startDate")
+    code = str(body["code"]).strip()
+    if not code:
+        raise _body_invalid("code", "minLength", "code must not be blank")
+    if owner_id not in uow.members.active_tenant_users(caller.tenant_id, [owner_id]):
+        raise _body_invalid("ownerId", "invalid", "owner must be an active user of the tenant")
+    project_id = uuid.uuid4()
+    row = uow.projects.insert(
+        project_id,
+        caller.tenant_id,
+        code=code,
+        code_normalized=code.casefold(),
+        name=str(body["name"]),
+        owner_id=owner_id,
+        mode=str(body["mode"]),
+        phase=body.get("phase"),
+        timezone=timezone,
+        start_date=start,
+        end_date=end,
+    )
+    if row is None:
+        raise AppError(409, PROJECT_CODE_CONFLICT, "project code already exists", False)
+    uow.members.save(
+        caller.tenant_id, project_id, caller.user_id, (MANAGER_ROLE,), True, exists=False
+    )
+    record_audit(
+        uow,
+        scope_or_ids=(caller.tenant_id, project_id, caller.user_id),
+        action="createProject",
+        entity_id=project_id,
+        entity_revision=row.revision,
+        correlation_id=correlation_id,
+    )
+    return row

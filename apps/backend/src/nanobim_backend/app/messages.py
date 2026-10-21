@@ -27,6 +27,7 @@ MEMBER_ALREADY_ACTIVE = "MEMBER_ALREADY_ACTIVE"
 MEMBER_NOT_FOUND = "MEMBER_NOT_FOUND"
 MEMBER_HAS_OPEN_WORK = "MEMBER_HAS_OPEN_WORK"
 LAST_PROJECT_MANAGER = "LAST_PROJECT_MANAGER"
+PROJECT_CODE_CONFLICT = "PROJECT_CODE_CONFLICT"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -70,6 +71,7 @@ MESSAGES = MappingProxyType(
             "Thành viên còn issue mở hoặc approval đang chờ. Hãy bàn giao trước khi gỡ."
         ),
         LAST_PROJECT_MANAGER: "Dự án phải còn ít nhất một quản lý dự án đang hoạt động.",
+        PROJECT_CODE_CONFLICT: "Mã dự án đã tồn tại trong tổ chức.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",

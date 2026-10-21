@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -23,6 +23,13 @@ _LIST = f"""
 """
 _ORDER = " ORDER BY p.created_at DESC, p.id DESC LIMIT :limit"
 _GET = text(f"SELECT {_COLUMNS} FROM projects p WHERE p.tenant_id = :tenant AND p.id = :project")
+_INSERT = text(
+    "INSERT INTO projects (id, tenant_id, code, code_normalized, name, owner_id, mode, phase, "
+    "timezone, start_date, end_date) "
+    "VALUES (:id, :tenant, :code, :normalized, :name, :owner, :mode, :phase, :tz, :start, :end) "
+    "ON CONFLICT ON CONSTRAINT uq_projects_tenant_code DO NOTHING "
+    "RETURNING " + _COLUMNS.replace("p.", "")
+)
 
 
 def _escape_like(value: str) -> str:
@@ -64,3 +71,37 @@ class SqlProjectRepository:
         rows = self._session.execute(_GET, {"tenant": tenant_id, "project": project_id}).mappings()
         found = rows.one_or_none()
         return None if found is None else ProjectRow(**found)
+
+    def insert(
+        self,
+        project_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        *,
+        code: str,
+        code_normalized: str,
+        name: str,
+        owner_id: uuid.UUID,
+        mode: str,
+        phase: str | None,
+        timezone: str,
+        start_date: date | None,
+        end_date: date | None,
+    ) -> ProjectRow | None:
+        rows = self._session.execute(
+            _INSERT,
+            {
+                "id": project_id,
+                "tenant": tenant_id,
+                "code": code,
+                "normalized": code_normalized,
+                "name": name,
+                "owner": owner_id,
+                "mode": mode,
+                "phase": phase,
+                "tz": timezone,
+                "start": start_date,
+                "end": end_date,
+            },
+        ).mappings()
+        created = rows.one_or_none()
+        return None if created is None else ProjectRow(**created)

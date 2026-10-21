@@ -530,6 +530,28 @@ class ProjectRepository(Protocol):
 
     def get(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None: ...
 
+    def insert(
+        self,
+        project_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        *,
+        code: str,
+        code_normalized: str,
+        name: str,
+        owner_id: uuid.UUID,
+        mode: str,
+        phase: str | None,
+        timezone: str,
+        start_date: date | None,
+        end_date: date | None,
+    ) -> ProjectRow | None:
+        """Insert with revision 1; None when ``(tenant, code_normalized)`` is already taken.
+
+        The unique constraint decides (``ON CONFLICT DO NOTHING``), so concurrent inserts of the
+        same code cannot both succeed, and the open transaction stays usable.
+        """
+        ...
+
 
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
