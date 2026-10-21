@@ -304,7 +304,8 @@ def test_add_update_remove_bump_once_with_audit(client: TestClient, db_engine: E
     assert resp.headers["ETag"] == etag_of(client, pid, sub)
     members = {m["userId"]: m for m in resp.json()["members"]}
     assert members[str(a)]["revision"] == 1 and members[str(b)]["revision"] == 2
-    assert [(r[0], r[2]) for r in audit_rows(db_engine, pid)] == [(a, "join"), (b, "promote")]
+    # rows from one transaction share occurred_at, so their relative order is unspecified
+    assert {(r[0], r[2]) for r in audit_rows(db_engine, pid)} == {(a, "join"), (b, "promote")}
     resp2 = patch(
         client,
         pid,
