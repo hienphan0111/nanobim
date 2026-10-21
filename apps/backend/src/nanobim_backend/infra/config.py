@@ -46,6 +46,10 @@ class Settings:
     job_retry_base_seconds: float = 5.0
     job_retry_cap_seconds: float = 300.0
     job_staging_retention_hours: float = 24.0
+    sse_replay_limit: int = 1000
+    sse_heartbeat_seconds: float = 15.0
+    sse_poll_seconds: float = 1.0
+    sse_max_stream_seconds: float = 300.0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -121,6 +125,14 @@ class Settings:
             job_retry_cap_seconds=retry_cap,
             job_staging_retention_hours=_positive(
                 env, "job_staging_retention_hours", float, cls.job_staging_retention_hours
+            ),
+            sse_replay_limit=int(_positive(env, "sse_replay_limit", int, cls.sse_replay_limit)),
+            sse_heartbeat_seconds=_positive(
+                env, "sse_heartbeat_seconds", float, cls.sse_heartbeat_seconds
+            ),
+            sse_poll_seconds=_positive(env, "sse_poll_seconds", float, cls.sse_poll_seconds),
+            sse_max_stream_seconds=_positive(
+                env, "sse_max_stream_seconds", float, cls.sse_max_stream_seconds
             ),
         )
 

@@ -328,6 +328,10 @@ class EventRepository(Protocol):
 
     def oldest_seq(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> int | None: ...
 
+    def latest_seq(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> int | None:
+        """Highest ``seq`` of the project, or ``None`` when it has no events."""
+        ...
+
 
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""

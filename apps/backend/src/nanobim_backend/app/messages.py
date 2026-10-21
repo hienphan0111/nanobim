@@ -18,6 +18,7 @@ JOB_RETRY_EXHAUSTED = "JOB_RETRY_EXHAUSTED"
 JOB_LEASE_EXPIRED_RECONCILE = "JOB_LEASE_EXPIRED_RECONCILE"
 JOB_ALREADY_TERMINAL = "JOB_ALREADY_TERMINAL"
 CURSOR_INVALID = "CURSOR_INVALID"
+EVENT_CURSOR_EXPIRED = "EVENT_CURSOR_EXPIRED"
 UNAUTHENTICATED = "UNAUTHENTICATED"
 FORBIDDEN = "FORBIDDEN"
 PROJECT_ARCHIVED = "PROJECT_ARCHIVED"
@@ -54,6 +55,7 @@ MESSAGES = MappingProxyType(
         JOB_LEASE_EXPIRED_RECONCILE: "Tác vụ mất quyền thực thi và cần đối soát trước khi xử lý.",
         JOB_ALREADY_TERMINAL: "Tác vụ đã kết thúc nên không thể hủy.",
         CURSOR_INVALID: "Con trỏ phân trang không hợp lệ hoặc không thuộc yêu cầu này.",
+        EVENT_CURSOR_EXPIRED: "Con trỏ sự kiện đã hết hạn. Hãy tải lại dữ liệu rồi đăng ký lại.",
         UNAUTHENTICATED: "Chưa xác thực hoặc phiên đăng nhập không hợp lệ.",
         FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
         PROJECT_ARCHIVED: "Dự án đã lưu trữ nên không thể thay đổi.",
