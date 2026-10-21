@@ -6,6 +6,7 @@ from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.messages import UNAUTHENTICATED
 from nanobim_backend.app.ports import UnitOfWork, UserRecord
+from nanobim_backend.domain.capabilities import ORG_ADMIN, ORG_ADMIN_REALM_ROLE
 
 MAX_DISPLAY_NAME = 200
 MAX_EMAIL = 320
@@ -64,3 +65,8 @@ def resolve_caller(uow: UnitOfWork, principal: Principal) -> UserRecord:
     if user.display_name != name or user.email != email:
         uow.scopes.refresh_user_profile(user.user_id, name, email)
     return user
+
+
+def org_capabilities(principal: Principal) -> frozenset[str]:
+    """Org-scoped capabilities from the token's realm roles; never stored, checked per request."""
+    return frozenset({ORG_ADMIN}) if ORG_ADMIN_REALM_ROLE in principal.realm_roles else frozenset()

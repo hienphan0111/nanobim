@@ -18,14 +18,18 @@ from httpx import Response
 from sqlalchemy import Engine, Row, text
 from sqlalchemy.exc import IntegrityError
 
-from nanobim_backend.api.authorization import require_project_capability
+from nanobim_backend.api.authorization import (
+    OrgScope,
+    require_org_capability,
+    require_project_capability,
+)
 from nanobim_backend.api.main import create_app
-from nanobim_backend.app.auth import Principal
+from nanobim_backend.app.auth import Principal, verify_access_token
 from nanobim_backend.app.authorization import ProjectScope
-from nanobim_backend.app.identity import resolve_caller
+from nanobim_backend.app.identity import org_capabilities, resolve_caller
 from nanobim_backend.app.messages import message_for
 from nanobim_backend.app.ports import UserRecord
-from nanobim_backend.domain.capabilities import MEMBER_WRITE, PROJECT_READ
+from nanobim_backend.domain.capabilities import MEMBER_WRITE, ORG_ADMIN, PROJECT_READ
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 
@@ -444,3 +448,98 @@ def test_backfill_sets_single_issuer_and_refuses_ambiguity(pg_server: str) -> No
     with pytest.raises(RuntimeError, match="used by users of more than one tenant"):
         run_upgrade(shared)
     shared.dispose()
+
+
+ORG_ADMIN_ROUTE = require_org_capability(ORG_ADMIN)
+ADMIN_CLAIMS = {"realm_access": {"roles": ["nanobim-org-admin"]}}
+
+
+@pytest.fixture
+def org_client(env: dict[str, str], db_engine: Engine) -> TestClient:
+    settings = Settings.from_env({**env, "NANOBIM_OIDC_ISSUER": ISSUER})
+    app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: SqlUnitOfWork(db_engine))
+    app.state.clock = lambda: NOW
+
+    @app.get("/_o/admin")
+    def admin(scope: Annotated[OrgScope, Depends(ORG_ADMIN_ROUTE)]) -> dict[str, object]:
+        return {"caps": sorted(scope.capabilities)}
+
+    @app.get("/_p/{projectId}/read")
+    def read(
+        scope: Annotated[ProjectScope, Depends(require_project_capability(PROJECT_READ))],
+    ) -> dict[str, str]:
+        return {"ok": "1"}
+
+    return TestClient(app)
+
+
+@pytest.mark.parametrize(
+    ("claims", "expected"),
+    [
+        ({"realm_access": {"roles": ["nanobim-org-admin"]}}, {ORG_ADMIN}),
+        ({"realm_access": {"roles": ["x", 1, None, "nanobim-org-admin"]}}, {ORG_ADMIN}),
+        ({}, set()),
+        ({"realm_access": {"roles": "nanobim-org-admin"}}, set()),
+        ({"realm_access": {"roles": [1, None]}}, set()),
+        ({"realm_access": ["nanobim-org-admin"]}, set()),
+        ({"realm_access": {}}, set()),
+    ],
+)
+def test_org_capabilities_from_token(claims: dict[str, object], expected: set[str]) -> None:
+    principal = verify_access_token(
+        token("s", claims=claims)["Authorization"].removeprefix("Bearer "),
+        Keys(),
+        ISSUER,
+        AUDIENCE,
+        NOW,
+    )
+    assert org_capabilities(principal) == expected
+
+
+def test_org_dependency_403_without_role_and_follows_token(
+    org_client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    _, sub = user(db_engine, t)
+    plain = org_client.get("/_o/admin", headers=token(sub))
+    assert plain.status_code == 403
+    assert plain.json()["code"] == "FORBIDDEN"
+    granted = org_client.get("/_o/admin", headers=token(sub, claims=ADMIN_CLAIMS))
+    assert granted.status_code == 200
+    assert granted.json() == {"caps": [ORG_ADMIN]}
+    assert org_client.get("/_o/admin", headers=token(sub)).status_code == 403
+
+
+def test_org_dependency_401_for_unknown_issuer_and_inactive_user(
+    org_client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    _, inactive = user(db_engine, t, active=False)
+    resp = org_client.get("/_o/admin", headers=token(inactive, claims=ADMIN_CLAIMS))
+    assert resp.status_code == 401
+    assert resp.json()["code"] == "UNAUTHENTICATED"
+    other = org_client.get(
+        "/_o/admin", headers=token("x", issuer="https://nope.example", claims=ADMIN_CLAIMS)
+    )
+    assert other.status_code == 401
+
+
+def test_org_dependency_401_for_trusted_issuer_without_tenant(
+    org_client: TestClient, db_engine: Engine
+) -> None:
+    # The token passes verification, but its configured issuer has no tenant row.
+    resp = org_client.get("/_o/admin", headers=token("new-admin", claims=ADMIN_CLAIMS))
+    assert resp.status_code == 401
+    assert resp.json()["code"] == "UNAUTHENTICATED"
+    assert resp.headers["WWW-Authenticate"] == "Bearer"
+    assert user_rows(db_engine) == []
+
+
+def test_org_admin_without_membership_still_404_on_project(
+    org_client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    _, sub = user(db_engine, t)
+    pid = project(db_engine, t)
+    resp = org_client.get(f"/_p/{pid}/read", headers=token(sub, claims=ADMIN_CLAIMS))
+    assert resp.status_code == 404

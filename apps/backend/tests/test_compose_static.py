@@ -205,3 +205,12 @@ def test_realm_desktop_client_maps_api_audience(compose: dict[str, Any]) -> None
     assert mapper["config"]["access.token.claim"] == "true"
     env = (DEPLOY / ".env.example").read_text(encoding="utf-8")
     assert "OIDC_AUDIENCE=nanobim-api" in env.splitlines()
+
+
+def test_realm_defines_org_admin_role_and_assigns_it_to_dev_admin() -> None:
+    realm = json.loads((DEPLOY / "keycloak" / "realm-dev.json").read_text(encoding="utf-8"))
+    assert "nanobim-org-admin" in [r["name"] for r in realm["roles"]["realm"]]
+    admins = [u for u in realm["users"] if "nanobim-org-admin" in u.get("realmRoles", [])]
+    assert [u["username"] for u in admins] == ["dev-admin@nanobim.test"]
+    (client,) = [c for c in realm["clients"] if c["clientId"] == "nanobim-desktop"]
+    assert "roles" in client["defaultClientScopes"]
