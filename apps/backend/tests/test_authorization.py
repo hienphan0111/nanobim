@@ -524,6 +524,17 @@ def test_org_dependency_401_for_unknown_issuer_and_inactive_user(
     assert other.status_code == 401
 
 
+def test_org_dependency_401_for_trusted_issuer_without_tenant(
+    org_client: TestClient, db_engine: Engine
+) -> None:
+    # The token passes verification, but its configured issuer has no tenant row.
+    resp = org_client.get("/_o/admin", headers=token("new-admin", claims=ADMIN_CLAIMS))
+    assert resp.status_code == 401
+    assert resp.json()["code"] == "UNAUTHENTICATED"
+    assert resp.headers["WWW-Authenticate"] == "Bearer"
+    assert user_rows(db_engine) == []
+
+
 def test_org_admin_without_membership_still_404_on_project(
     org_client: TestClient, db_engine: Engine
 ) -> None:

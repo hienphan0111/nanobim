@@ -40,8 +40,11 @@ current stable release if not) when first running the stack. `compose.yaml` is t
 ## Keycloak
 
 Realm `nanobim-dev` is imported from `deploy/keycloak/realm-dev.json`: public client
-`nanobim-desktop` (PKCE S256, redirect `http://127.0.0.1/*`) and one synthetic user
-`dev-user@nanobim.test` whose password is `KEYCLOAK_TEST_USER_PASSWORD` from `deploy/.env`.
+`nanobim-desktop` (PKCE S256, redirect `http://127.0.0.1/*`) and two synthetic users:
+`dev-user@nanobim.test` and `dev-admin@nanobim.test`. Both use the password
+`KEYCLOAK_TEST_USER_PASSWORD` from `deploy/.env`. The admin holds the realm role
+`nanobim-org-admin`, which grants `org.admin`; it grants no project membership or project
+capabilities. The client's default `roles` scope includes realm roles in access tokens.
 
 ## Desktop `desktop-config.json`
 
