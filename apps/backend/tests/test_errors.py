@@ -13,9 +13,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from nanobim_backend.api.contracts import default_contracts_dir, get_registry
 from nanobim_backend.api.errors import CORRELATION_HEADER
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.contracts import default_contracts_dir, get_registry
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.messages import (
     FIELD_CODES,
@@ -228,7 +228,8 @@ def test_messages_come_from_catalog(settings: Settings) -> None:
 
 
 def test_catalog_covers_every_emitted_code() -> None:
-    from nanobim_backend.api import contracts, errors
+    from nanobim_backend.api import errors
+    from nanobim_backend.app import contracts
 
     emitted = {
         VALIDATION_FAILED,

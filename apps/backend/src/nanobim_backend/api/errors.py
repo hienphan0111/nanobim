@@ -13,7 +13,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from nanobim_backend.api.contracts import json_pointer
+from nanobim_backend.app.contracts import json_pointer
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.messages import (
     HTTP_ERROR,

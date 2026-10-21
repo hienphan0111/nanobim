@@ -290,6 +290,45 @@ class ScopeRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class EventRecord:
+    """A stored event envelope. ``seq`` is the internal replay order and is never exposed."""
+
+    seq: int
+    event_id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    type: str
+    schema_version: str
+    aggregate_id: uuid.UUID
+    aggregate_revision: int
+    occurred_at: datetime
+    correlation_id: uuid.UUID
+    causation_id: uuid.UUID | None
+    payload: Mapping[str, object]
+
+
+class EventRepository(Protocol):
+    def append(self, event: EventRecord) -> None:
+        """Insert in the open transaction; ``event.seq`` is ignored (assigned by the database).
+
+        A duplicate (aggregate, type, revision) raises the driver's integrity error.
+        """
+        ...
+
+    def read_after(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, after_seq: int, limit: int
+    ) -> list[EventRecord]:
+        """Events of the project with ``seq > after_seq`` in ``seq`` order, at most ``limit``."""
+        ...
+
+    def seq_of(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, event_id: uuid.UUID
+    ) -> int | None: ...
+
+    def oldest_seq(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> int | None: ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -316,6 +355,9 @@ class UnitOfWork(Protocol):
 
     @property
     def scopes(self) -> ScopeRepository: ...
+
+    @property
+    def events(self) -> EventRepository: ...
 
     def __enter__(self) -> Self: ...
 

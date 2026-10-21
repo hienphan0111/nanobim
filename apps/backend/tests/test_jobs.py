@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
-from nanobim_backend.api.contracts import get_registry
+from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.jobs import accept_job, to_public_job
 from nanobim_backend.domain.jobs import JobSpec, JobState, RetryClass, is_terminal
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
