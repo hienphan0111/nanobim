@@ -12,13 +12,16 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "generate": "tsx scripts/generate-bridge-registry.ts",
-    "generate:validators": "tsx scripts/generate-validators.ts"
+    "generate:validators": "tsx scripts/generate-validators.ts",
+    "baseline:contracts": "tsx scripts/write-contract-baseline.ts"
   },
   "dependencies": {
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1"
   },
   "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "js-yaml": "^4.3.2",
     "json-schema-to-typescript": "16.0.0"
   }
 }
