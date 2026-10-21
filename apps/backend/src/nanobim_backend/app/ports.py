@@ -9,6 +9,9 @@ from datetime import datetime
 from types import TracebackType
 from typing import Protocol, Self
 
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+
 from nanobim_backend.domain.jobs import JobSpec, JobState
 from nanobim_backend.domain.leases import ClaimedJob, ExpiredJob, Lease
 
@@ -294,4 +297,19 @@ class UnitOfWork(Protocol):
 
     def rollback(self) -> None:
         """Discard all writes and end the transaction; further repository use is an error."""
+        ...
+
+
+PublicKey = RSAPublicKey | EllipticCurvePublicKey
+
+
+class SigningKeysUnavailable(Exception):
+    """The identity provider's signing keys could not be obtained (network, TLS, bad document)."""
+
+
+class SigningKeySource(Protocol):
+    """Public keys that verify access tokens, looked up by the JWS ``kid`` header."""
+
+    def get_key(self, kid: str) -> PublicKey | None:
+        """Key for ``kid`` or ``None`` if unknown; ``SigningKeysUnavailable`` if the IdP fails."""
         ...

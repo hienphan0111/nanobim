@@ -30,7 +30,9 @@ Environment variables (all required): `NANOBIM_DATABASE_URL`, `NANOBIM_OBJECT_ST
 `NANOBIM_OBJECT_STORE_BUCKET`, `NANOBIM_OIDC_ISSUER`, `NANOBIM_OIDC_AUDIENCE`, `NANOBIM_CURSOR_SECRET` (cursor HMAC key, at least
 32 bytes, never logged).
 Optional: `NANOBIM_OBJECT_STORE_ACCESS_KEY` and `NANOBIM_OBJECT_STORE_SECRET_KEY` (set together; never
-logged), `NANOBIM_OBJECT_STORE_REGION` (default `us-east-1`).
+logged), `NANOBIM_OBJECT_STORE_REGION` (default `us-east-1`),
+`NANOBIM_OIDC_DISCOVERY_URL` (where OIDC discovery/JWKS are *fetched*; default
+`{issuer}/.well-known/openid-configuration`. `iss` is still compared to `NANOBIM_OIDC_ISSUER`).
 
 ## Run locally
 

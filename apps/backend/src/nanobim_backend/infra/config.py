@@ -31,6 +31,7 @@ class Settings:
     oidc_audience: str
     cursor_secret: str = field(repr=False)
     contracts_dir: str | None = None
+    oidc_discovery_url: str | None = None
     object_store_access_key: str | None = field(default=None, repr=False)
     object_store_secret_key: str | None = field(default=None, repr=False)
     object_store_region: str = "us-east-1"
@@ -65,6 +66,7 @@ class Settings:
         if len(values["cursor_secret"].encode()) < MIN_CURSOR_SECRET_BYTES:
             raise ConfigError((ENV_PREFIX + "CURSOR_SECRET",))
         contracts_dir = env.get(ENV_PREFIX + "CONTRACTS_DIR", "").strip()
+        discovery_url = env.get(ENV_PREFIX + "OIDC_DISCOVERY_URL", "").strip()
         access_key = env.get(ENV_PREFIX + "OBJECT_STORE_ACCESS_KEY", "").strip()
         secret_key = env.get(ENV_PREFIX + "OBJECT_STORE_SECRET_KEY", "").strip()
         if bool(access_key) != bool(secret_key):
@@ -92,6 +94,7 @@ class Settings:
         return cls(
             **values,
             contracts_dir=contracts_dir or None,
+            oidc_discovery_url=discovery_url or None,
             object_store_access_key=access_key or None,
             object_store_secret_key=secret_key or None,
             object_store_region=region or cls.object_store_region,

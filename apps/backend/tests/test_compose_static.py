@@ -172,3 +172,36 @@ def test_checker_rejects_missing_certificate_file() -> None:
 def test_no_http_issuer_documented(name: str) -> None:
     text = (DEPLOY / name).read_text(encoding="utf-8")
     assert not re.search(r"http://(localhost|127\.0\.0\.1):\d+/realms", text)
+
+
+def test_backend_services_fetch_oidc_from_keycloak_service_and_trust_dev_ca(
+    compose: dict[str, Any],
+) -> None:
+    for name in ("api", "worker"):
+        service = compose["services"][name]
+        env = service["environment"]
+        assert env["NANOBIM_OIDC_DISCOVERY_URL"] == (
+            "https://keycloak:8443/realms/nanobim-dev/.well-known/openid-configuration"
+        )
+        assert env["SSL_CERT_FILE"] == "/certs/rootCA.pem"
+        assert "./certs/rootCA.pem:/certs/rootCA.pem:ro" in service["volumes"]
+
+
+@pytest.mark.parametrize("name", ["dev-certs.sh", "dev-certs.ps1"])
+def test_dev_certificate_covers_keycloak_service_name(name: str) -> None:
+    text = (DEPLOY / name).read_text(encoding="utf-8")
+    (mkcert_line,) = [ln for ln in text.splitlines() if "-cert-file" in ln]
+    assert mkcert_line.split()[-3:] == ["localhost", "127.0.0.1", "keycloak"]
+    assert "rootCA.pem" in text
+
+
+def test_realm_desktop_client_maps_api_audience(compose: dict[str, Any]) -> None:
+    realm = json.loads((DEPLOY / "keycloak" / "realm-dev.json").read_text(encoding="utf-8"))
+    (client,) = [c for c in realm["clients"] if c["clientId"] == "nanobim-desktop"]
+    (mapper,) = [
+        m for m in client["protocolMappers"] if m["protocolMapper"] == "oidc-audience-mapper"
+    ]
+    assert mapper["config"]["included.custom.audience"] == "nanobim-api"
+    assert mapper["config"]["access.token.claim"] == "true"
+    env = (DEPLOY / ".env.example").read_text(encoding="utf-8")
+    assert "OIDC_AUDIENCE=nanobim-api" in env.splitlines()

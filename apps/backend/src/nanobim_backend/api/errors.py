@@ -167,7 +167,7 @@ async def _app_error(request: Request, exc: Exception) -> JSONResponse:
         exc.field_errors,
         exc.details,
     )
-    return _render(exc.status, body)
+    return _render(exc.status, body, exc.headers)
 
 
 async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
