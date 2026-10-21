@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 import httpx
 import pytest
@@ -400,7 +401,7 @@ def test_readd_inactive_reactivates(client: TestClient, db_engine: Engine) -> No
         "SELECT created_at FROM project_memberships WHERE project_id = :p AND user_id = :u"
     )
     with db_engine.connect() as conn:
-        before = conn.execute(created, {"p": pid, "u": gone}).scalar_one()
+        before: datetime = conn.execute(created, {"p": pid, "u": gone}).scalar_one()
     resp = patch(
         client,
         pid,
