@@ -367,6 +367,39 @@ class EventRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class AuditRecord:
+    """A stored audit row. ``reason`` is internal and never exposed by ``readAudit``."""
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    actor_id: uuid.UUID
+    action: str
+    entity_id: uuid.UUID
+    entity_revision: int
+    outcome: str
+    correlation_id: uuid.UUID
+    reason: str | None
+    occurred_at: datetime
+
+
+class AuditRepository(Protocol):
+    def append(self, record: AuditRecord) -> None:
+        """Insert in the open transaction; ``occurred_at`` is assigned by the database."""
+        ...
+
+    def read_page(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[AuditRecord]:
+        """Rows by ``occurred_at DESC, id DESC`` strictly after the keyset position."""
+        ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -396,6 +429,9 @@ class UnitOfWork(Protocol):
 
     @property
     def events(self) -> EventRepository: ...
+
+    @property
+    def audit(self) -> AuditRepository: ...
 
     def __enter__(self) -> Self: ...
 

@@ -8,6 +8,7 @@ from typing import Self
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from nanobim_backend.infra.audit_repo import SqlAuditRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
 from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepository
@@ -68,6 +69,10 @@ class SqlUnitOfWork:
     @property
     def events(self) -> SqlEventRepository:
         return SqlEventRepository(self.session)
+
+    @property
+    def audit(self) -> SqlAuditRepository:
+        return SqlAuditRepository(self.session)
 
     def __enter__(self) -> Self:
         if self._session is not None:

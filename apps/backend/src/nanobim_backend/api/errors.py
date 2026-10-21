@@ -126,6 +126,11 @@ def _correlation_id(request: Request) -> str:
     return value
 
 
+def request_correlation_id(request: Request) -> uuid.UUID:
+    """The correlation id of this request, as set by ``CorrelationIdMiddleware``."""
+    return uuid.UUID(_correlation_id(request))
+
+
 def error_body(
     correlation_id: str,
     code: str,
