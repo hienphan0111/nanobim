@@ -15,6 +15,7 @@ from nanobim_backend.app.ports import (
     IdempotencyRepository,
     LeaseRepository,
     MemberRepository,
+    OpenWorkCheck,
     ResultRepository,
     ScopeRepository,
     SweepRepository,
@@ -114,6 +115,10 @@ class FakeUnitOfWork:
 
     @property
     def members(self) -> MemberRepository:
+        raise NotImplementedError
+
+    @property
+    def open_work(self) -> OpenWorkCheck:
         raise NotImplementedError
 
     def __enter__(self) -> Self:

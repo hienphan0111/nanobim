@@ -23,6 +23,10 @@ UNAUTHENTICATED = "UNAUTHENTICATED"
 FORBIDDEN = "FORBIDDEN"
 PROJECT_ARCHIVED = "PROJECT_ARCHIVED"
 DEPENDENCY_UNAVAILABLE = "DEPENDENCY_UNAVAILABLE"
+MEMBER_ALREADY_ACTIVE = "MEMBER_ALREADY_ACTIVE"
+MEMBER_NOT_FOUND = "MEMBER_NOT_FOUND"
+MEMBER_HAS_OPEN_WORK = "MEMBER_HAS_OPEN_WORK"
+LAST_PROJECT_MANAGER = "LAST_PROJECT_MANAGER"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -60,6 +64,12 @@ MESSAGES = MappingProxyType(
         FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
         PROJECT_ARCHIVED: "Dự án đã lưu trữ nên không thể thay đổi.",
         DEPENDENCY_UNAVAILABLE: "Dịch vụ xác thực tạm thời không khả dụng. Vui lòng thử lại sau.",
+        MEMBER_ALREADY_ACTIVE: "Người dùng đã là thành viên đang hoạt động của dự án.",
+        MEMBER_NOT_FOUND: "Người dùng không phải là thành viên đang hoạt động của dự án.",
+        MEMBER_HAS_OPEN_WORK: (
+            "Thành viên còn issue mở hoặc approval đang chờ. Hãy bàn giao trước khi gỡ."
+        ),
+        LAST_PROJECT_MANAGER: "Dự án phải còn ít nhất một quản lý dự án đang hoạt động.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -21,6 +22,28 @@ _AFTER = text(
 # Keep a concurrent member mutation (and its revision bump) from committing between
 # this read and list() under READ COMMITTED. Concurrent readers can share the lock.
 _REVISION = text("SELECT members_revision FROM projects WHERE id = :p FOR SHARE")
+_LOCK_REVISION = text("SELECT members_revision FROM projects WHERE id = :p FOR UPDATE")
+_LOCK_MEMBERS = text(
+    f"SELECT {_COLUMNS} FROM project_memberships WHERE tenant_id = :t AND project_id = :p "
+    "AND user_id = ANY(:u) ORDER BY user_id FOR UPDATE"
+)
+_MANAGERS = text(
+    "SELECT user_id FROM project_memberships WHERE tenant_id = :t AND project_id = :p "
+    "AND active AND 'PROJECT_MANAGER' = ANY(roles)"
+)
+_ACTIVE_USERS = text("SELECT id FROM users WHERE tenant_id = :t AND active AND id = ANY(:u)")
+_INSERT = text(
+    "INSERT INTO project_memberships (tenant_id, project_id, user_id, roles, active) "
+    "VALUES (:t, :p, :u, :r, :a) RETURNING revision"
+)
+_UPDATE = text(
+    "UPDATE project_memberships SET roles = :r, active = :a, revision = revision + 1 "
+    "WHERE tenant_id = :t AND project_id = :p AND user_id = :u RETURNING revision"
+)
+_BUMP = text(
+    "UPDATE projects SET members_revision = members_revision + 1 WHERE id = :p "
+    "RETURNING members_revision"
+)
 
 
 class SqlMemberRepository:
@@ -43,4 +66,48 @@ class SqlMemberRepository:
 
     def members_revision(self, project_id: uuid.UUID) -> int:
         value: int = self._session.execute(_REVISION, {"p": project_id}).scalar_one()
+        return value
+
+    def lock_members_revision(self, project_id: uuid.UUID) -> int:
+        value: int = self._session.execute(_LOCK_REVISION, {"p": project_id}).scalar_one()
+        return value
+
+    def lock_members(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
+    ) -> dict[uuid.UUID, MemberRow]:
+        rows = self._session.execute(
+            _LOCK_MEMBERS, {"t": tenant_id, "p": project_id, "u": list(user_ids)}
+        ).mappings()
+        return {
+            r["user_id"]: MemberRow(r["user_id"], tuple(r["roles"]), r["active"], r["revision"])
+            for r in rows
+        }
+
+    def active_manager_ids(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> set[uuid.UUID]:
+        rows = self._session.execute(_MANAGERS, {"t": tenant_id, "p": project_id})
+        return {r[0] for r in rows}
+
+    def active_tenant_users(
+        self, tenant_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
+    ) -> set[uuid.UUID]:
+        rows = self._session.execute(_ACTIVE_USERS, {"t": tenant_id, "u": list(user_ids)})
+        return {r[0] for r in rows}
+
+    def save(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        user_id: uuid.UUID,
+        roles: tuple[str, ...],
+        active: bool,
+        *,
+        exists: bool,
+    ) -> int:
+        params = {"t": tenant_id, "p": project_id, "u": user_id, "r": list(roles), "a": active}
+        statement = _UPDATE if exists else _INSERT
+        value: int = self._session.execute(statement, params).scalar_one()
+        return value
+
+    def bump_members_revision(self, project_id: uuid.UUID) -> int:
+        value: int = self._session.execute(_BUMP, {"p": project_id}).scalar_one()
         return value

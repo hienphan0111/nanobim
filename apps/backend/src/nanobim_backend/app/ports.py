@@ -425,6 +425,57 @@ class MemberRepository(Protocol):
         """
         ...
 
+    def lock_members_revision(self, project_id: uuid.UUID) -> int:
+        """Lock the project row ``FOR UPDATE`` and return its member-set revision."""
+        ...
+
+    def lock_members(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
+    ) -> dict[uuid.UUID, MemberRow]:
+        """Lock and return the existing membership rows (active or not) of ``user_ids``."""
+        ...
+
+    def active_manager_ids(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> set[uuid.UUID]:
+        """Users with an active ``PROJECT_MANAGER`` membership."""
+        ...
+
+    def active_tenant_users(
+        self, tenant_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
+    ) -> set[uuid.UUID]:
+        """The subset of ``user_ids`` that are active users of the tenant."""
+        ...
+
+    def save(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        user_id: uuid.UUID,
+        roles: tuple[str, ...],
+        active: bool,
+        *,
+        exists: bool,
+    ) -> int:
+        """Insert (revision 1) or update a membership, bumping its revision; returns it."""
+        ...
+
+    def bump_members_revision(self, project_id: uuid.UUID) -> int:
+        """Increment ``projects.members_revision`` by one; returns the new value."""
+        ...
+
+
+@dataclass(frozen=True)
+class OpenWork:
+    open_issue_count: int
+    pending_approval_count: int
+
+
+class OpenWorkCheck(Protocol):
+    def open_work(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> OpenWork:
+        """Open issues assigned to, and pending approvals awaiting, ``user_id`` in the project."""
+        ...
+
 
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
@@ -461,6 +512,9 @@ class UnitOfWork(Protocol):
 
     @property
     def members(self) -> MemberRepository: ...
+
+    @property
+    def open_work(self) -> OpenWorkCheck: ...
 
     def __enter__(self) -> Self: ...
 
