@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from types import TracebackType
 from typing import Protocol, Self
 
@@ -410,11 +410,30 @@ class MemberRow:
     revision: int
 
 
+@dataclass(frozen=True)
+class ListedMember(MemberRow):
+    """A listed membership with its keyset position (``created_at`` is never exposed)."""
+
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class LockedProject:
+    """Project state read under the row lock."""
+
+    members_revision: int
+    archived: bool
+
+
 class MemberRepository(Protocol):
     def list(
-        self, tenant_id: uuid.UUID, project_id: uuid.UUID, after: uuid.UUID | None, limit: int
-    ) -> list[MemberRow]:
-        """Memberships (active and inactive) by ``user_id`` ascending, strictly after ``after``."""
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[ListedMember]:
+        """Memberships (active and inactive) by ``(created_at, user_id)``, after ``after``."""
         ...
 
     def members_revision(self, project_id: uuid.UUID) -> int:
@@ -423,6 +442,144 @@ class MemberRepository(Protocol):
         Call before ``list`` so the revision and rows describe the same member set.
         Member mutations must bump this revision in the same transaction as their row changes.
         """
+        ...
+
+    def lock_project(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> LockedProject | None:
+        """Lock the project row ``FOR UPDATE``; None if it is not in ``tenant_id``."""
+        ...
+
+    def lock_members(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
+    ) -> dict[uuid.UUID, MemberRow]:
+        """Lock and return the existing membership rows (active or not) of ``user_ids``."""
+        ...
+
+    def active_manager_ids(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> set[uuid.UUID]:
+        """Users with an active ``PROJECT_MANAGER`` membership."""
+        ...
+
+    def active_tenant_users(
+        self, tenant_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
+    ) -> set[uuid.UUID]:
+        """The subset of ``user_ids`` that are active users of the tenant."""
+        ...
+
+    def save(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        user_id: uuid.UUID,
+        roles: tuple[str, ...],
+        active: bool,
+        *,
+        exists: bool,
+    ) -> int:
+        """Insert (revision 1) or update a membership, bumping its revision; returns it."""
+        ...
+
+    def bump_members_revision(self, project_id: uuid.UUID) -> int:
+        """Increment ``projects.members_revision`` by one; returns the new value."""
+        ...
+
+
+@dataclass(frozen=True)
+class OpenWork:
+    open_issue_count: int
+    pending_approval_count: int
+
+
+class OpenWorkCheck(Protocol):
+    def open_work(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> OpenWork:
+        """Open issues assigned to, and pending approvals awaiting, ``user_id`` in the project."""
+        ...
+
+
+@dataclass(frozen=True)
+class ProjectFilters:
+    """Already-validated list filters; ``archived`` ``None`` means both states."""
+
+    q: str | None = None
+    phase: str | None = None
+    archived: bool | None = None
+
+
+@dataclass(frozen=True)
+class ProjectRow:
+    """One ``projects`` row as read by ``listProjects`` and ``getProject``."""
+
+    id: uuid.UUID
+    code: str
+    name: str
+    owner_id: uuid.UUID
+    mode: str
+    phase: str | None
+    timezone: str
+    start_date: date | None
+    end_date: date | None
+    archived_at: datetime | None
+    revision: int
+    created_at: datetime
+
+
+class ProjectRepository(Protocol):
+    def list_for_member(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        filters: ProjectFilters,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[ProjectRow]:
+        """Projects where ``user_id`` has an active membership, newest first.
+
+        Ordered ``created_at DESC, id DESC``, strictly after the ``(created_at, id)`` keyset
+        position of the last row already delivered.
+        """
+        ...
+
+    def get(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None: ...
+
+    def insert(
+        self,
+        project_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        *,
+        code: str,
+        code_normalized: str,
+        name: str,
+        owner_id: uuid.UUID,
+        mode: str,
+        phase: str | None,
+        timezone: str,
+        start_date: date | None,
+        end_date: date | None,
+    ) -> ProjectRow | None:
+        """Insert with revision 1; None when ``(tenant, code_normalized)`` is already taken.
+
+        The unique constraint decides (``ON CONFLICT DO NOTHING``), so concurrent inserts of the
+        same code cannot both succeed, and the open transaction stays usable.
+        """
+        ...
+
+    def lock(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
+        """Read the project ``FOR UPDATE``; None if it is not in ``tenant_id``."""
+        ...
+
+    def update(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, changes: Mapping[str, object]
+    ) -> ProjectRow | None:
+        """Apply column ``changes`` to a locked project, bumping ``revision`` and ``updated_at``.
+
+        ``changes`` keys are ``code``, ``code_normalized``, ``name``, ``owner_id``, ``mode``,
+        ``phase``, ``timezone``, ``start_date``, ``end_date``. None when the unique code
+        constraint rejects it; the open transaction stays usable.
+        """
+        ...
+
+    def archive(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow:
+        """Set ``archived_at`` on a locked project, bumping ``revision`` and ``updated_at``."""
         ...
 
 
@@ -461,6 +618,12 @@ class UnitOfWork(Protocol):
 
     @property
     def members(self) -> MemberRepository: ...
+
+    @property
+    def projects(self) -> ProjectRepository: ...
+
+    @property
+    def open_work(self) -> OpenWorkCheck: ...
 
     def __enter__(self) -> Self: ...
 

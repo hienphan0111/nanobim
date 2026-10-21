@@ -90,6 +90,16 @@ def test_date_time_is_rfc3339(value: str, valid: bool) -> None:
     assert all(e.path == "/createdAt" and e.code == "format" for e in errors)
 
 
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [("2026-10-20", True), ("2026-02-30", False), ("20261020", False), ("2026-W43-2", False)],
+)
+def test_date_is_rfc3339_full_date(value: str, valid: bool) -> None:
+    errors = get_registry().validate("project", load("project") | {"startDate": value})
+    assert (errors == []) is valid
+    assert all(e.path == "/startDate" and e.code == "format" for e in errors)
+
+
 def test_operation_is_immutable() -> None:
     op = get_registry().operation("getJob")
     with pytest.raises(TypeError):
