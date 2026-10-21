@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
+from nanobim_backend.app.contracts import default_contracts_dir
+from nanobim_backend.domain.capabilities import ISSUE_MANAGE, ISSUE_VERIFY, MEMBER_WRITE
 from nanobim_backend.domain.issues import (
     ISSUE_STATUSES,
     TRANSITION_ACTIONS,
@@ -22,12 +25,12 @@ from nanobim_backend.domain.issues import (
 ASSIGNEE = uuid4()
 OTHER = uuid4()
 NEW = uuid4()
-ALL_CAPS = frozenset({"member.write", "issue.manage", "issue.verify"})
+ALL_CAPS = frozenset({MEMBER_WRITE, ISSUE_MANAGE, ISSUE_VERIFY})
 ACTOR_FOR = {"START": ASSIGNEE, "SUBMIT": ASSIGNEE}
 
 
 def call(status: str, action: str, **over: Any) -> TransitionDecision:
-    args: dict[str, object] = {
+    args: dict[str, Any] = {
         "status": status,
         "action": action,
         "actor_id": ACTOR_FOR.get(action, OTHER),
@@ -40,7 +43,7 @@ def call(status: str, action: str, **over: Any) -> TransitionDecision:
         "repair_revision_id": None,
     }
     args.update(over)
-    return decide_transition(**args)  # type: ignore[arg-type]
+    return decide_transition(**args)
 
 
 PAIRS = [(s, a) for s in ISSUE_STATUSES for a in TRANSITION_ACTIONS]
@@ -59,7 +62,15 @@ def test_every_pair(status: str, action: str) -> None:
 def test_table_is_immutable_and_complete() -> None:
     assert set(TRANSITIONS) == set(TRANSITION_ACTIONS)
     with pytest.raises(TypeError):
-        TRANSITIONS["X"] = (frozenset(), "OPEN")  # type: ignore[index]
+        TRANSITIONS["X"] = (frozenset(), "OPEN")  # type: ignore[index]  # asserting mutation is rejected
+
+
+def test_enums_match_contracts() -> None:
+    schemas = default_contracts_dir() / "schemas"
+    issue = json.loads((schemas / "issue.json").read_text(encoding="utf-8"))
+    transition = json.loads((schemas / "issue-transition.json").read_text(encoding="utf-8"))
+    assert list(ISSUE_STATUSES) == issue["properties"]["status"]["enum"]
+    assert list(TRANSITION_ACTIONS) == transition["properties"]["action"]["enum"]
 
 
 def test_illegal_wins_over_capability() -> None:
@@ -73,7 +84,7 @@ def test_start_submit_need_assignee_and_member_write(action: str) -> None:
     with pytest.raises(CapabilityDenied):
         call(status, action, actor_id=OTHER)
     with pytest.raises(CapabilityDenied):
-        call(status, action, actor_capabilities=frozenset({"issue.manage"}))
+        call(status, action, actor_capabilities=frozenset({ISSUE_MANAGE}))
 
 
 @pytest.mark.parametrize(
@@ -91,7 +102,7 @@ def test_dual_control(status: str, action: str) -> None:
 @pytest.mark.parametrize("action", ["TRIAGE", "REASSIGN"])
 def test_manage_required(action: str) -> None:
     with pytest.raises(CapabilityDenied):
-        call("OPEN", action, actor_capabilities=frozenset({"member.write"}))
+        call("OPEN", action, actor_capabilities=frozenset({MEMBER_WRITE}))
 
 
 def test_reassign_validation() -> None:
