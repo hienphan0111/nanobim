@@ -418,7 +418,11 @@ class MemberRepository(Protocol):
         ...
 
     def members_revision(self, project_id: uuid.UUID) -> int:
-        """The project's member-set revision."""
+        """Read the member-set revision and prevent changes until this transaction ends.
+
+        Call before ``list`` so the revision and rows describe the same member set.
+        Member mutations must bump this revision in the same transaction as their row changes.
+        """
         ...
 
 

@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from nanobim_backend.api.main import create_app
 from nanobim_backend.infra.config import Settings
@@ -132,6 +132,54 @@ def test_members_revision_must_be_positive(db_engine: Engine) -> None:
         db_engine.begin() as c,
     ):
         c.execute(text("UPDATE projects SET members_revision = 0 WHERE id = :p"), {"p": pid})
+
+
+def test_member_changes_cannot_commit_between_revision_and_rows(db_engine: Engine) -> None:
+    t, pid, uid, _ = setup(db_engine)
+    update_member = text(
+        "UPDATE project_memberships SET roles = ARRAY['ENGINEER'], revision = revision + 1 "
+        "WHERE project_id = :p AND user_id = :u"
+    )
+    bump_revision = text(
+        "UPDATE projects SET members_revision = members_revision + 1 WHERE id = :p"
+    )
+    params = {"p": pid, "u": uid}
+    with SqlUnitOfWork(db_engine) as reader:
+        assert reader.members.members_revision(pid) == 1
+        # A writer must not publish new rows while this page still carries revision 1.
+        with (
+            pytest.raises(OperationalError, match="lock timeout"),
+            db_engine.begin() as writer,
+        ):
+            writer.execute(text("SET LOCAL lock_timeout = '200ms'"))
+            writer.execute(update_member, params)
+            writer.execute(bump_revision, params)
+        rows = reader.members.list(t, pid, None, 50)
+        assert [(row.roles, row.revision) for row in rows] == [(("VIEWER",), 1)]
+    # The lock lasts only for the page transaction; subsequent reads see the new set.
+    with db_engine.begin() as writer:
+        writer.execute(text("SET LOCAL lock_timeout = '1s'"))
+        writer.execute(update_member, params)
+        writer.execute(bump_revision, params)
+    with SqlUnitOfWork(db_engine) as reader:
+        assert reader.members.members_revision(pid) == 2
+        rows = reader.members.list(t, pid, None, 50)
+        assert [(row.roles, row.revision) for row in rows] == [(("ENGINEER",), 2)]
+
+
+def test_cursor_is_bound_to_caller_and_project(client: TestClient, db_engine: Engine) -> None:
+    t, pid, uid, sub = setup(db_engine)
+    other, other_sub = user(db_engine, t)
+    member(db_engine, t, pid, other, "VIEWER")
+    second_project = project(db_engine, t)
+    member(db_engine, t, second_project, uid, "VIEWER")
+    cursor = client.get(url(pid), params={"limit": 1}, headers=token(sub)).json()["nextCursor"]
+    assert cursor
+    for target, caller in ((pid, other_sub), (second_project, sub)):
+        resp = client.get(url(target), params={"cursor": cursor}, headers=token(caller))
+        assert resp.status_code == 422
+        assert resp.json()["code"] == "CURSOR_INVALID"
+        conforms(client, resp)
 
 
 def test_migration_0010_roundtrip(pg_server: str) -> None:

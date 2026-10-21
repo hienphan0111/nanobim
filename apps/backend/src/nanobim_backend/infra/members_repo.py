@@ -18,7 +18,9 @@ _AFTER = text(
     f"SELECT {_COLUMNS} FROM project_memberships WHERE tenant_id = :t AND project_id = :p "
     "AND user_id > :after ORDER BY user_id LIMIT :n"
 )
-_REVISION = text("SELECT members_revision FROM projects WHERE id = :p")
+# Keep a concurrent member mutation (and its revision bump) from committing between
+# this read and list() under READ COMMITTED. Concurrent readers can share the lock.
+_REVISION = text("SELECT members_revision FROM projects WHERE id = :p FOR SHARE")
 
 
 class SqlMemberRepository:
