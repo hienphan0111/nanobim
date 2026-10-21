@@ -8,6 +8,7 @@ from typing import Self
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from nanobim_backend.app.ports import OpenWorkCheck
 from nanobim_backend.infra.audit_repo import SqlAuditRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
@@ -81,7 +82,7 @@ class SqlUnitOfWork:
         return SqlMemberRepository(self.session)
 
     @property
-    def open_work(self) -> NoOpenWork:
+    def open_work(self) -> OpenWorkCheck:
         # Replaced by the real issue/approval check when the issue tables exist.
         return NoOpenWork()
 

@@ -1,9 +1,10 @@
-"""GET /v2/projects/{projectId}/members (listMembers) on real PostgreSQL."""
+"""/v2/projects/{projectId}/members (listMembers, manageMembers) on real PostgreSQL."""
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -13,8 +14,14 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.authorization import ProjectScope
+from nanobim_backend.app.errors import AppError
+from nanobim_backend.app.members import manage_members
+from nanobim_backend.app.ports import OpenWork
+from nanobim_backend.domain.capabilities import PROJECT_MANAGE
 from nanobim_backend.domain.etag import make_etag
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.open_work_none import NoOpenWork
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
@@ -226,9 +233,9 @@ class FakeOpenWork:
     def __init__(self, issues: int = 0, approvals: int = 0) -> None:
         self.counts = (issues, approvals)
 
-    def open_work(self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID) -> object:
-        from nanobim_backend.app.ports import OpenWork
-
+    def open_work(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> OpenWork:
         return OpenWork(*self.counts)
 
 
@@ -354,8 +361,6 @@ def test_stale_and_missing_if_match(client: TestClient, db_engine: Engine) -> No
 
 
 def test_concurrent_same_etag_one_wins(client: TestClient, db_engine: Engine) -> None:
-    from concurrent.futures import ThreadPoolExecutor
-
     t, pid, _, sub = manager_setup(db_engine)
     etag = etag_of(client, pid, sub)
     users = [user(db_engine, t)[0] for _ in range(2)]
@@ -407,7 +412,7 @@ def test_open_work_blocks_remove_and_changes_nothing(client: TestClient, db_engi
 
     class BusyUnitOfWork(SqlUnitOfWork):
         @property
-        def open_work(self) -> FakeOpenWork:  # type: ignore[override]
+        def open_work(self) -> FakeOpenWork:
             return FakeOpenWork(issues=1)
 
     def factory() -> SqlUnitOfWork:
@@ -429,8 +434,6 @@ def test_open_work_blocks_remove_and_changes_nothing(client: TestClient, db_engi
 
 
 def test_default_open_work_port_returns_none() -> None:
-    from nanobim_backend.infra.open_work_none import NoOpenWork
-
     work = NoOpenWork().open_work(uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
     assert (work.open_issue_count, work.pending_approval_count) == (0, 0)
 
@@ -523,19 +526,11 @@ def test_authorization_outcomes(client: TestClient, db_engine: Engine) -> None:
     change = [{"action": "ADD", "userId": str(uuid.uuid4()), "roles": ["VIEWER"], "reason": "r"}]
     assert patch(client, pid, eng_sub, change, '"x"').status_code == 403
     assert patch(client, pid, stranger, change, '"x"').status_code == 404
-    _, archived_sub = user(db_engine, t)
+    archived_mgr, archived_sub = user(db_engine, t)
     archived = project(db_engine, t, archived=True)
-    member(db_engine, t, archived, archived_sub_id(db_engine, archived_sub), "PROJECT_MANAGER")
+    member(db_engine, t, archived, archived_mgr, "PROJECT_MANAGER")
     resp = patch(client, archived, archived_sub, change, '"x"')
     assert resp.status_code == 409 and resp.json()["code"] == "PROJECT_ARCHIVED"
-
-
-def archived_sub_id(engine: Engine, sub: str) -> uuid.UUID:
-    with engine.connect() as conn:
-        value: uuid.UUID = conn.execute(
-            text("SELECT id FROM users WHERE oidc_subject = :s"), {"s": sub}
-        ).scalar_one()
-        return value
 
 
 def test_idempotent_replay(client: TestClient, db_engine: Engine) -> None:
@@ -552,20 +547,12 @@ def test_idempotent_replay(client: TestClient, db_engine: Engine) -> None:
     assert len(audit_rows(db_engine, pid)) == 1
 
 
-def _stale_scope(t: uuid.UUID, pid: uuid.UUID, uid: uuid.UUID) -> object:
-    from nanobim_backend.app.authorization import ProjectScope
-    from nanobim_backend.domain.capabilities import PROJECT_MANAGE
-
+def _stale_scope(t: uuid.UUID, pid: uuid.UUID, uid: uuid.UUID) -> ProjectScope:
     # What the route computed before another transaction changed the project.
     return ProjectScope(t, pid, uid, frozenset({PROJECT_MANAGE}))
 
 
-def _run_manage(engine: Engine, scope: object, target: uuid.UUID) -> object:
-    from nanobim_backend.app.authorization import ProjectScope
-    from nanobim_backend.app.errors import AppError
-    from nanobim_backend.app.members import manage_members
-
-    assert isinstance(scope, ProjectScope)
+def _run_manage(engine: Engine, scope: ProjectScope, target: uuid.UUID) -> AppError | None:
     uow = SqlUnitOfWork(engine)
     change = [{"action": "ADD", "userId": str(target), "roles": ["PROJECT_MANAGER"], "reason": "r"}]
     try:
@@ -606,7 +593,7 @@ def test_revoked_manager_cannot_write_after_authorizing(db_engine: Engine) -> No
             {"p": pid, "u": uid},
         )
     err = _run_manage(db_engine, scope, target)
-    assert getattr(err, "status", None) == 403
+    assert err is not None and err.status == 403
     assert _counts(db_engine, pid) == before
 
     with db_engine.begin() as conn:  # now removed entirely
@@ -617,7 +604,7 @@ def test_revoked_manager_cannot_write_after_authorizing(db_engine: Engine) -> No
             {"p": pid, "u": uid},
         )
     err = _run_manage(db_engine, scope, target)
-    assert getattr(err, "status", None) == 404
+    assert err is not None and err.status == 404
     assert _counts(db_engine, pid) == before
 
 
@@ -629,5 +616,5 @@ def test_archive_after_authorizing_gives_project_archived(db_engine: Engine) -> 
     with db_engine.begin() as conn:
         conn.execute(text("UPDATE projects SET archived_at = now() WHERE id = :p"), {"p": pid})
     err = _run_manage(db_engine, scope, target)
-    assert getattr(err, "code", None) == "PROJECT_ARCHIVED"
+    assert err is not None and err.code == "PROJECT_ARCHIVED"
     assert _counts(db_engine, pid) == before

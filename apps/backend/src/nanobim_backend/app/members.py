@@ -1,4 +1,4 @@
-"""Project membership wire mapping."""
+"""Project memberships: wire mapping and the ``manageMembers`` use case."""
 
 from __future__ import annotations
 
