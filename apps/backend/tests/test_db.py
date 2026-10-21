@@ -80,7 +80,7 @@ def test_concurrent_migrate_cli_leaves_single_version_row(pg_url: str) -> None:
                 process.kill()
             process.communicate()
         engine.dispose()
-    assert [r[0] for r in rows] == ["0008"]
+    assert [r[0] for r in rows] == ["0010"]
 
 
 def test_create_app_does_not_connect_to_database() -> None:

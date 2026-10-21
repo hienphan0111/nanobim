@@ -2,11 +2,20 @@
   "realm": "nanobim-dev",
   "enabled": true,
   "sslRequired": "external",
+  "roles": {
+    "realm": [
+      {
+        "name": "nanobim-org-admin",
+        "description": "Organisation administrator (org.admin capability)"
+      }
+    ]
+  },
   "clients": [
     {
       "clientId": "nanobim-desktop",
       "name": "NanoBIM desktop",
       "enabled": true,
+      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "email"],
       "publicClient": true,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
@@ -38,6 +47,22 @@
       "enabled": true,
       "firstName": "Dev",
       "lastName": "User",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KEYCLOAK_TEST_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "dev-admin@nanobim.test",
+      "email": "dev-admin@nanobim.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Dev",
+      "lastName": "Admin",
+      "realmRoles": ["nanobim-org-admin"],
       "credentials": [
         {
           "type": "password",

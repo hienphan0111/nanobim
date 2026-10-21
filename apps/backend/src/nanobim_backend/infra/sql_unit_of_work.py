@@ -8,10 +8,12 @@ from typing import Self
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from nanobim_backend.infra.audit_repo import SqlAuditRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
 from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepository
 from nanobim_backend.infra.leases import SqlLeaseRepository
+from nanobim_backend.infra.members_repo import SqlMemberRepository
 from nanobim_backend.infra.projects_repo import SqlProjectRepository
 from nanobim_backend.infra.results_repo import SqlResultRepository
 from nanobim_backend.infra.scopes_repo import SqlScopeRepository
@@ -69,6 +71,14 @@ class SqlUnitOfWork:
     @property
     def events(self) -> SqlEventRepository:
         return SqlEventRepository(self.session)
+
+    @property
+    def audit(self) -> SqlAuditRepository:
+        return SqlAuditRepository(self.session)
+
+    @property
+    def members(self) -> SqlMemberRepository:
+        return SqlMemberRepository(self.session)
 
     @property
     def projects(self) -> SqlProjectRepository:
