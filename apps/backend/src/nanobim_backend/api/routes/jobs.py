@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 
@@ -44,7 +44,7 @@ def get_job(
     request: Request,
     response: Response,
     scope: Annotated[ProjectScope, Depends(require_project_capability(PROJECT_READ))],
-) -> dict[str, Any]:
+) -> dict[str, object]:
     job_id = _job_id(jobId)
     uow = request.app.state.uow_factory()
     with uow:

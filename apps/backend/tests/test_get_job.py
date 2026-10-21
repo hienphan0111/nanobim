@@ -5,17 +5,19 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from nanobim_backend.api.main import create_app
 from nanobim_backend.api.routes.jobs import job_location
 from nanobim_backend.app.jobs import accept_job
+from nanobim_backend.domain.etag import make_etag
 from nanobim_backend.domain.jobs import JobSpec, RetryClass
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
-from tests.test_authorization import ISSUER, Keys, member, project, tenant, token, user
+from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
 
 SPEC = JobSpec("ifc.import", RetryClass.IDEMPOTENT_READ, 3)
 JOB_KEYS = {"jobId", "state", "progress", "correlationId"}
@@ -25,6 +27,7 @@ JOB_KEYS = {"jobId", "state", "progress", "correlationId"}
 def app_client(env: dict[str, str], db_engine: Engine) -> TestClient:
     settings = Settings.from_env({**env, "NANOBIM_OIDC_ISSUER": ISSUER})
     app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: SqlUnitOfWork(db_engine))
+    app.state.clock = lambda: NOW
     return TestClient(app)
 
 
@@ -45,10 +48,10 @@ def test_get_job_matches_contract(app_client: TestClient, db_engine: Engine) -> 
     jid = make_job(db_engine, t, pid)
     resp = app_client.get(job_location(pid, jid), headers=token(sub))
     assert resp.status_code == 200
-    assert set(resp.json()) <= JOB_KEYS | {"resultRef", "error"}
-    assert set(resp.json()) >= JOB_KEYS
-    assert resp.headers["ETag"].startswith('"')
-    assert_route_matches_contract(app_client.app, "getJob", resp)  # type: ignore[arg-type]
+    assert set(resp.json()) == JOB_KEYS
+    assert resp.headers["ETag"] == make_etag("job", str(jid), 1)
+    assert isinstance(app_client.app, FastAPI)
+    assert_route_matches_contract(app_client.app, "getJob", resp)
 
 
 def update(engine: Engine, jid: uuid.UUID, sets: str) -> None:
@@ -71,6 +74,33 @@ def test_etag_tracks_revision(app_client: TestClient, db_engine: Engine) -> None
     assert second != first
     update(db_engine, jid, "state = 'RUNNING'")
     assert etag() != second
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("result_ref", "'result-1'"),
+        (
+            "error",
+            "jsonb_build_object('code', 'INTERNAL_ERROR', 'message', 'test failure', "
+            "'correlationId', '00000000-0000-4000-8000-000000000001', 'retryable', false)",
+        ),
+        ("cancel_requested_at", "'2026-10-21T12:00:00Z'::timestamptz"),
+    ],
+)
+def test_nullable_fields_bump_revision_only_when_changed(
+    app_client: TestClient, db_engine: Engine, column: str, value: str
+) -> None:
+    t, pid, sub = setup(db_engine)
+    jid = make_job(db_engine, t, pid)
+    assert isinstance(app_client.app, FastAPI)
+
+    for assignment, revision in [(value, 2), (value, 2), ("NULL", 3), ("NULL", 3)]:
+        update(db_engine, jid, f"{column} = {assignment}")
+        resp = app_client.get(job_location(pid, jid), headers=token(sub))
+        assert resp.status_code == 200
+        assert resp.headers["ETag"] == make_etag("job", str(jid), revision)
+        assert_route_matches_contract(app_client.app, "getJob", resp)
 
 
 def test_other_project_and_tenant_are_identical_404(
