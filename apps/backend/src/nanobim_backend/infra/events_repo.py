@@ -30,6 +30,7 @@ _READ = text(
 )
 _SEQ_OF = text("SELECT seq FROM events WHERE tenant_id = :t AND project_id = :p AND event_id = :e")
 _OLDEST = text("SELECT min(seq) FROM events WHERE tenant_id = :t AND project_id = :p")
+_LATEST = text("SELECT max(seq) FROM events WHERE tenant_id = :t AND project_id = :p")
 
 
 def _record(row: Any) -> EventRecord:
@@ -69,5 +70,11 @@ class SqlEventRepository:
     def oldest_seq(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> int | None:
         value: int | None = self._session.execute(
             _OLDEST, {"t": tenant_id, "p": project_id}
+        ).scalar_one()
+        return value
+
+    def latest_seq(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> int | None:
+        value: int | None = self._session.execute(
+            _LATEST, {"t": tenant_id, "p": project_id}
         ).scalar_one()
         return value

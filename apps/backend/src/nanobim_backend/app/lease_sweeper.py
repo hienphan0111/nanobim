@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from nanobim_backend.app.job_events import append_job_completed
 from nanobim_backend.app.messages import (
     JOB_LEASE_EXPIRED_RECONCILE,
     JOB_RETRY_EXHAUSTED,
@@ -84,16 +85,33 @@ def _apply(
             uow.sweeps.requeue(job, delay)
             return "requeued"
         case Cancel():
-            uow.sweeps.finish(job, JobState.CANCELLED, None)
+            _finish(uow, job, JobState.CANCELLED, None)
             return "cancelled"
         case ReconcileRequired():
             error = _error(job, JOB_LEASE_EXPIRED_RECONCILE)
             error["details"] = {"reconciliationRequired": True}
-            uow.sweeps.finish(job, JobState.FAILED, error)
+            _finish(uow, job, JobState.FAILED, error)
             return "reconcile_required"
         case FailExhausted() | FailNever():
-            uow.sweeps.finish(job, JobState.FAILED, _error(job, JOB_RETRY_EXHAUSTED))
+            _finish(uow, job, JobState.FAILED, _error(job, JOB_RETRY_EXHAUSTED))
             return "failed"
+
+
+def _finish(
+    uow: UnitOfWork, job: ExpiredJob, state: JobState, error: dict[str, object] | None
+) -> None:
+    revision = uow.sweeps.finish(job, state, error)
+    append_job_completed(
+        uow,
+        {
+            "id": job.job_id,
+            "tenant_id": job.tenant_id,
+            "project_id": job.project_id,
+            "correlation_id": job.correlation_id,
+            "revision": revision,
+            "state": state.value,
+        },
+    )
 
 
 def _error(job: ExpiredJob, code: str) -> dict[str, object]:

@@ -16,7 +16,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import LeasedJob
+from nanobim_backend.app.ports import FencedWrite, LeasedJob
 from nanobim_backend.domain.jobs import JobState, RetryClass
 from nanobim_backend.domain.leases import ClaimedJob, Lease, LeaseLost
 
@@ -27,7 +27,7 @@ _HOLDER = (
     "id = :job AND fencing_token = :token AND lease_owner = :owner"
     " AND state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until > clock_timestamp()"
 )
-_LOCK_HOLDER = text(f"SELECT id FROM jobs WHERE {_HOLDER} FOR UPDATE")
+_LOCK_HOLDER = text(f"SELECT revision FROM jobs WHERE {_HOLDER} FOR UPDATE")
 _READ_STATE = text(f"SELECT state FROM jobs WHERE {_HOLDER}")
 _LEASE_COLUMNS = (
     "id, tenant_id, project_id, requested_by, kind, correlation_id, lease_owner, lease_until,"
@@ -47,7 +47,7 @@ _CLAIM = text(
         ORDER BY not_before, created_at
         FOR UPDATE SKIP LOCKED LIMIT 1
     )
-    RETURNING {_LEASE_COLUMNS}
+    RETURNING {_LEASE_COLUMNS}, revision
     """
 )
 # The authorization check ran after the claim; restart the lease so it cannot eat the lease.
@@ -73,6 +73,7 @@ _FAIL_REVOKED = text(
     UPDATE jobs SET state = 'FAILED', error = :error, lease_owner = NULL, lease_until = NULL,
            updated_at = clock_timestamp()
     WHERE id = :job AND fencing_token = :token AND state = 'RUNNING'
+    RETURNING revision
     """
 ).bindparams(bindparam("error", type_=JSONB))
 _LOCK_JOB = text(
@@ -88,7 +89,7 @@ _PUBLISH = text(
            result_sha256 = :sha, lease_owner = NULL, lease_until = NULL,
            updated_at = clock_timestamp()
     WHERE {_HOLDER}
-    RETURNING id
+    RETURNING revision
     """
 )
 _FAIL_LEASED = text(
@@ -96,7 +97,7 @@ _FAIL_LEASED = text(
     UPDATE jobs SET state = 'FAILED', error = :error, lease_owner = NULL, lease_until = NULL,
            updated_at = clock_timestamp()
     WHERE {_HOLDER}
-    RETURNING id
+    RETURNING revision
     """
 ).bindparams(bindparam("error", type_=JSONB))
 
@@ -151,6 +152,7 @@ class SqlLeaseRepository:
             fencing_token=row["fencing_token"],
             max_attempts=row["max_attempts"],
             retry_class=RetryClass(row["retry_class"]),
+            revision=row["revision"],
         )
 
     def mark_authorized(self, claimed: ClaimedJob, lease_seconds: float) -> Lease:
@@ -184,11 +186,12 @@ class SqlLeaseRepository:
             project_id=claimed.project_id,
         )
 
-    def fail_authorization_revoked(self, claimed: ClaimedJob, error: Mapping[str, object]) -> None:
-        self._session.execute(
+    def fail_authorization_revoked(self, claimed: ClaimedJob, error: Mapping[str, object]) -> int:
+        row = self._session.execute(
             _FAIL_REVOKED,
             {"job": claimed.job_id, "token": claimed.fencing_token, "error": error},
-        )
+        ).one()
+        return int(row[0])
 
     def heartbeat(self, lease: Lease) -> Lease:
         params = {
@@ -203,11 +206,13 @@ class SqlLeaseRepository:
             raise LeaseLost(lease.job_id)
         return _lease(dict(row), lease.lease_seconds)
 
-    def _lock_holder(self, lease: Lease, params: Mapping[str, object]) -> None:
+    def _lock_holder(self, lease: Lease, params: Mapping[str, object]) -> int:
         # UPDATE can evaluate its WHERE before waiting for an unchanged locked row.
         # Acquire the lock first, then let the UPDATE recheck expiry with a fresh clock.
-        if self._session.execute(_LOCK_HOLDER, params).first() is None:
+        row = self._session.execute(_LOCK_HOLDER, params).first()
+        if row is None:
             raise LeaseLost(lease.job_id)
+        return int(row[0])
 
     def read_state(self, lease: Lease) -> JobState:
         params = {"job": lease.job_id, "token": lease.fencing_token, "owner": lease.lease_owner}
@@ -216,7 +221,7 @@ class SqlLeaseRepository:
             raise LeaseLost(lease.job_id)
         return JobState(row[0])
 
-    def fenced_update(self, lease: Lease, **changes: object) -> None:
+    def fenced_update(self, lease: Lease, **changes: object) -> FencedWrite:
         if not changes or set(changes) - FENCED_COLUMNS:
             raise ValueError(f"changes must be a non-empty subset of {sorted(FENCED_COLUMNS)}")
         params: dict[str, object] = {
@@ -224,7 +229,7 @@ class SqlLeaseRepository:
             "token": lease.fencing_token,
             "owner": lease.lease_owner,
         }
-        self._lock_holder(lease, params)
+        previous = self._lock_holder(lease, params)
         assignments = ["updated_at = clock_timestamp()"]
         for column, value in changes.items():
             if column == "state":
@@ -238,11 +243,15 @@ class SqlLeaseRepository:
                 assignments.append(f"{column} = :v_{column}")
             params[f"v_{column}"] = value
         row = self._session.execute(
-            text(f"UPDATE jobs SET {', '.join(assignments)} WHERE {_HOLDER} RETURNING id"),
+            text(
+                f"UPDATE jobs SET {', '.join(assignments)} WHERE {_HOLDER}"
+                " RETURNING revision, state"
+            ),
             params,
         ).first()
         if row is None:
             raise LeaseLost(lease.job_id)
+        return FencedWrite(previous, int(row[0]), str(row[1]))
 
     def lock_job(self, lease: Lease) -> LeasedJob:
         row = self._session.execute(_LOCK_JOB, self._holder_params(lease)).mappings().first()
@@ -259,20 +268,24 @@ class SqlLeaseRepository:
 
     def publish_result(
         self, lease: Lease, state: str, result_object_key: str, result_sha256: str
-    ) -> None:
+    ) -> int:
         params = {
             **self._holder_params(lease),
             "state": JobState(state).value,
             "key": result_object_key,
             "sha": result_sha256,
         }
-        if self._session.execute(_PUBLISH, params).first() is None:
+        row = self._session.execute(_PUBLISH, params).first()
+        if row is None:
             raise LeaseLost(lease.job_id)
+        return int(row[0])
 
-    def fail_leased(self, lease: Lease, error: Mapping[str, object]) -> None:
+    def fail_leased(self, lease: Lease, error: Mapping[str, object]) -> int:
         params = {**self._holder_params(lease), "error": error}
-        if self._session.execute(_FAIL_LEASED, params).first() is None:
+        row = self._session.execute(_FAIL_LEASED, params).first()
+        if row is None:
             raise LeaseLost(lease.job_id)
+        return int(row[0])
 
     @staticmethod
     def _holder_params(lease: Lease) -> dict[str, object]:

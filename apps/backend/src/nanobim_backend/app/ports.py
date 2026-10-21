@@ -92,6 +92,15 @@ class IdempotencyRecord:
     response_headers: Mapping[str, str] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class FencedWrite:
+    """Outcome of a fenced update: revision before and after, and the resulting state."""
+
+    previous_revision: int
+    revision: int
+    state: str
+
+
 class JobRepository(Protocol):
     def insert_job(
         self,
@@ -124,7 +133,7 @@ class JobRepository(Protocol):
         bump_fencing_token: bool,
     ) -> Mapping[str, object]:
         """Move a locked job to ``state``, store the reason and ``cancel_requested_at`` (database
-        statement clock) and return the updated row."""
+        statement clock) and return the updated row (including the post-update ``revision``)."""
         ...
 
 
@@ -158,9 +167,9 @@ class LeaseRepository(Protocol):
         """Stamp ``authorization_checked_at`` and restart the lease from the statement clock."""
         ...
 
-    def fail_authorization_revoked(
-        self, claimed: ClaimedJob, error: Mapping[str, object]
-    ) -> None: ...
+    def fail_authorization_revoked(self, claimed: ClaimedJob, error: Mapping[str, object]) -> int:
+        """Fail the claimed job; return its post-update ``revision``."""
+        ...
 
     def heartbeat(self, lease: Lease) -> Lease:
         """Extend the lease; raises ``LeaseLost`` unless the caller holds the current token."""
@@ -170,7 +179,7 @@ class LeaseRepository(Protocol):
         """Current state under the caller's fencing token; raises ``LeaseLost`` otherwise."""
         ...
 
-    def fenced_update(self, lease: Lease, **changes: object) -> None:
+    def fenced_update(self, lease: Lease, **changes: object) -> FencedWrite:
         """Write ``changes`` under the fencing token; raises ``LeaseLost`` on zero rows."""
         ...
 
@@ -183,12 +192,14 @@ class LeaseRepository(Protocol):
 
     def publish_result(
         self, lease: Lease, state: str, result_object_key: str, result_sha256: str
-    ) -> None:
-        """Fenced: terminal ``state``, progress 1 and the result columns; ``LeaseLost`` if stale."""
+    ) -> int:
+        """Fenced: terminal ``state``, progress 1 and the result columns; ``LeaseLost`` if stale.
+        Returns the post-update ``revision``."""
         ...
 
-    def fail_leased(self, lease: Lease, error: Mapping[str, object]) -> None:
-        """Fenced: mark the leased job ``FAILED`` with ``error``; ``LeaseLost`` if stale."""
+    def fail_leased(self, lease: Lease, error: Mapping[str, object]) -> int:
+        """Fenced: mark the leased job ``FAILED`` with ``error``; ``LeaseLost`` if stale.
+        Returns the post-update ``revision``."""
         ...
 
 
@@ -224,7 +235,9 @@ class SweepRepository(Protocol):
         """Back to QUEUED with ``not_before`` = statement clock + delay."""
         ...
 
-    def finish(self, job: ExpiredJob, state: str, error: Mapping[str, object] | None) -> None: ...
+    def finish(self, job: ExpiredJob, state: str, error: Mapping[str, object] | None) -> int:
+        """Terminal transition; returns the post-update ``revision``."""
+        ...
 
 
 class DiagnosticsRepository(Protocol):
@@ -327,6 +340,10 @@ class EventRepository(Protocol):
     ) -> int | None: ...
 
     def oldest_seq(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> int | None: ...
+
+    def latest_seq(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> int | None:
+        """Highest ``seq`` of the project, or ``None`` when it has no events."""
+        ...
 
 
 class UnitOfWork(Protocol):
