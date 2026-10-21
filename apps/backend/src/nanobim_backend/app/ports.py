@@ -400,6 +400,28 @@ class AuditRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class MemberRow:
+    """One project membership as listed by ``listMembers``."""
+
+    user_id: uuid.UUID
+    roles: tuple[str, ...]
+    active: bool
+    revision: int
+
+
+class MemberRepository(Protocol):
+    def list(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, after: uuid.UUID | None, limit: int
+    ) -> list[MemberRow]:
+        """Memberships (active and inactive) by ``user_id`` ascending, strictly after ``after``."""
+        ...
+
+    def members_revision(self, project_id: uuid.UUID) -> int:
+        """The project's member-set revision."""
+        ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -432,6 +454,9 @@ class UnitOfWork(Protocol):
 
     @property
     def audit(self) -> AuditRepository: ...
+
+    @property
+    def members(self) -> MemberRepository: ...
 
     def __enter__(self) -> Self: ...
 
