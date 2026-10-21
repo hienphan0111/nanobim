@@ -13,6 +13,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from nanobim_backend.api.main import create_app
+from nanobim_backend.domain.etag import make_etag
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
@@ -346,7 +347,9 @@ def test_stale_and_missing_if_match(client: TestClient, db_engine: Engine) -> No
     a, _ = user(db_engine, t)
     change = [{"action": "ADD", "userId": str(a), "roles": ["VIEWER"], "reason": "r"}]
     assert patch(client, pid, sub, change, None).status_code == 428
-    assert patch(client, pid, sub, change, '"stale"').status_code == 409
+    stale = patch(client, pid, sub, change, '"stale"')
+    assert stale.status_code == 409
+    assert stale.json()["details"]["currentRevision"] == 1
     assert set_revision(db_engine, pid) == 1
 
 
@@ -547,3 +550,84 @@ def test_idempotent_replay(client: TestClient, db_engine: Engine) -> None:
     assert second.json() == first.json()
     assert set_revision(db_engine, pid) == 2
     assert len(audit_rows(db_engine, pid)) == 1
+
+
+def _stale_scope(t: uuid.UUID, pid: uuid.UUID, uid: uuid.UUID) -> object:
+    from nanobim_backend.app.authorization import ProjectScope
+    from nanobim_backend.domain.capabilities import PROJECT_MANAGE
+
+    # What the route computed before another transaction changed the project.
+    return ProjectScope(t, pid, uid, frozenset({PROJECT_MANAGE}))
+
+
+def _run_manage(engine: Engine, scope: object, target: uuid.UUID) -> object:
+    from nanobim_backend.app.authorization import ProjectScope
+    from nanobim_backend.app.errors import AppError
+    from nanobim_backend.app.members import manage_members
+
+    assert isinstance(scope, ProjectScope)
+    uow = SqlUnitOfWork(engine)
+    change = [{"action": "ADD", "userId": str(target), "roles": ["PROJECT_MANAGER"], "reason": "r"}]
+    try:
+        with uow:
+            manage_members(
+                uow,
+                scope,
+                make_etag("project-members", str(scope.project_id), 1),
+                change,
+                uuid.uuid4(),
+            )
+    except AppError as exc:
+        return exc
+    return None
+
+
+def _counts(engine: Engine, pid: uuid.UUID) -> tuple[int, int, int]:
+    with engine.connect() as conn:
+        n: int = conn.execute(
+            text("SELECT count(*) FROM project_memberships WHERE project_id = :p"), {"p": pid}
+        ).scalar_one()
+    return n, set_revision(engine, pid), len(audit_rows(engine, pid))
+
+
+def test_revoked_manager_cannot_write_after_authorizing(db_engine: Engine) -> None:
+    t, pid, uid, _ = manager_setup(db_engine)
+    other, _ = user(db_engine, t)
+    member(db_engine, t, pid, other, "PROJECT_MANAGER")
+    target, _ = user(db_engine, t)
+    scope = _stale_scope(t, pid, uid)
+    before = _counts(db_engine, pid)
+    with db_engine.begin() as conn:  # B demotes A and commits after A authorized
+        conn.execute(
+            text(
+                "UPDATE project_memberships SET roles = '{VIEWER}' "
+                "WHERE project_id = :p AND user_id = :u"
+            ),
+            {"p": pid, "u": uid},
+        )
+    err = _run_manage(db_engine, scope, target)
+    assert getattr(err, "status", None) == 403
+    assert _counts(db_engine, pid) == before
+
+    with db_engine.begin() as conn:  # now removed entirely
+        conn.execute(
+            text(
+                "UPDATE project_memberships SET active = false WHERE project_id=:p AND user_id=:u"
+            ),
+            {"p": pid, "u": uid},
+        )
+    err = _run_manage(db_engine, scope, target)
+    assert getattr(err, "status", None) == 404
+    assert _counts(db_engine, pid) == before
+
+
+def test_archive_after_authorizing_gives_project_archived(db_engine: Engine) -> None:
+    t, pid, uid, _ = manager_setup(db_engine)
+    target, _ = user(db_engine, t)
+    scope = _stale_scope(t, pid, uid)
+    before = _counts(db_engine, pid)
+    with db_engine.begin() as conn:
+        conn.execute(text("UPDATE projects SET archived_at = now() WHERE id = :p"), {"p": pid})
+    err = _run_manage(db_engine, scope, target)
+    assert getattr(err, "code", None) == "PROJECT_ARCHIVED"
+    assert _counts(db_engine, pid) == before

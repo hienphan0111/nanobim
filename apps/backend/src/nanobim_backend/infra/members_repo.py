@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import MemberRow
+from nanobim_backend.app.ports import LockedProject, MemberRow
 
 _COLUMNS = "user_id, roles, active, revision"
 _FIRST = text(
@@ -22,7 +22,10 @@ _AFTER = text(
 # Keep a concurrent member mutation (and its revision bump) from committing between
 # this read and list() under READ COMMITTED. Concurrent readers can share the lock.
 _REVISION = text("SELECT members_revision FROM projects WHERE id = :p FOR SHARE")
-_LOCK_REVISION = text("SELECT members_revision FROM projects WHERE id = :p FOR UPDATE")
+_LOCK_PROJECT = text(
+    "SELECT members_revision, archived_at IS NOT NULL FROM projects "
+    "WHERE id = :p AND tenant_id = :t FOR UPDATE"
+)
 _LOCK_MEMBERS = text(
     f"SELECT {_COLUMNS} FROM project_memberships WHERE tenant_id = :t AND project_id = :p "
     "AND user_id = ANY(:u) ORDER BY user_id FOR UPDATE"
@@ -68,9 +71,9 @@ class SqlMemberRepository:
         value: int = self._session.execute(_REVISION, {"p": project_id}).scalar_one()
         return value
 
-    def lock_members_revision(self, project_id: uuid.UUID) -> int:
-        value: int = self._session.execute(_LOCK_REVISION, {"p": project_id}).scalar_one()
-        return value
+    def lock_project(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> LockedProject | None:
+        row = self._session.execute(_LOCK_PROJECT, {"p": project_id, "t": tenant_id}).first()
+        return None if row is None else LockedProject(row[0], row[1])
 
     def lock_members(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_ids: Iterable[uuid.UUID]

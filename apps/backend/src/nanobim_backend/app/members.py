@@ -10,14 +10,18 @@ from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.messages import (
+    FORBIDDEN,
     LAST_PROJECT_MANAGER,
     MEMBER_ALREADY_ACTIVE,
     MEMBER_HAS_OPEN_WORK,
     MEMBER_NOT_FOUND,
+    NOT_FOUND,
     PRECONDITION_FAILED_STALE,
+    PROJECT_ARCHIVED,
     VALIDATION_FAILED,
 )
 from nanobim_backend.app.ports import MemberRow, UnitOfWork
+from nanobim_backend.domain.capabilities import PROJECT_MANAGE, capabilities_for_roles
 from nanobim_backend.domain.etag import make_etag, matches
 
 
@@ -68,10 +72,25 @@ def manage_members(
     Any failing change raises before the first write, so nothing is partially applied.
     """
     members = uow.members
-    revision = members.lock_members_revision(scope.project_id)
+    project = members.lock_project(scope.tenant_id, scope.project_id)
+    if project is None:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    # Authorization is decided here, under the lock: it may have changed since the route ran.
+    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, scope.user_id)
+    if membership is None or not membership.active:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if project.archived:
+        raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
+    if PROJECT_MANAGE not in capabilities_for_roles(membership.roles):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    revision = project.members_revision
     if not matches(if_match, make_etag("project-members", str(scope.project_id), revision)):
         raise AppError(
-            409, PRECONDITION_FAILED_STALE, "If-Match does not match current ETag", False
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": revision},
         )
     ids = [uuid.UUID(str(c["userId"])) for c in changes]
     handovers = {

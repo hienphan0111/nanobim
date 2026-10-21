@@ -410,6 +410,14 @@ class MemberRow:
     revision: int
 
 
+@dataclass(frozen=True)
+class LockedProject:
+    """Project state read under the row lock."""
+
+    members_revision: int
+    archived: bool
+
+
 class MemberRepository(Protocol):
     def list(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, after: uuid.UUID | None, limit: int
@@ -425,8 +433,8 @@ class MemberRepository(Protocol):
         """
         ...
 
-    def lock_members_revision(self, project_id: uuid.UUID) -> int:
-        """Lock the project row ``FOR UPDATE`` and return its member-set revision."""
+    def lock_project(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> LockedProject | None:
+        """Lock the project row ``FOR UPDATE``; None if it is not in ``tenant_id``."""
         ...
 
     def lock_members(
