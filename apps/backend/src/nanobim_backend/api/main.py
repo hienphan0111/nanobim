@@ -1,6 +1,7 @@
 """FastAPI application factory (HTTP boundary only)."""
 
 from collections.abc import Callable
+from functools import partial
 
 from fastapi import FastAPI
 
@@ -26,7 +27,7 @@ def create_app(
     )
     if uow_factory is None:
         engine = make_engine(settings.database_url)  # connects lazily
-        uow_factory = lambda: SqlUnitOfWork(engine)  # noqa: E731
+        uow_factory = partial(SqlUnitOfWork, engine)
     app.state.uow_factory = uow_factory
     app.state.contracts = get_registry(settings.contracts_dir)
     install_error_handling(app)

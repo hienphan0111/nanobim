@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import Depends
 from fastapi.testclient import TestClient
+from httpx import Response
 from sqlalchemy import Engine, text
 
 from nanobim_backend.api.authorization import require_project_capability
@@ -30,7 +31,7 @@ ARCHIVED_WRITE = require_project_capability(MEMBER_WRITE, allow_archived=True)
 
 
 class Keys:
-    def get_key(self, kid: str) -> Any:
+    def get_key(self, kid: str) -> rsa.RSAPublicKey:
         return PRIVATE.public_key()
 
 
@@ -100,27 +101,27 @@ def client(env: dict[str, str], db_engine: Engine) -> TestClient:
 
     @app.get("/_p/{projectId}/read")
     def read(
-        scope: ProjectScope = Depends(require_project_capability(PROJECT_READ)),  # noqa: B008
-    ) -> dict[str, Any]:
+        scope: Annotated[ProjectScope, Depends(require_project_capability(PROJECT_READ))],
+    ) -> dict[str, object]:
         return {"tenant": str(scope.tenant_id), "caps": sorted(scope.capabilities)}
 
     @app.post("/_p/{projectId}/write")
     def write(
-        scope: ProjectScope = Depends(require_project_capability(MEMBER_WRITE)),  # noqa: B008
+        scope: Annotated[ProjectScope, Depends(require_project_capability(MEMBER_WRITE))],
     ) -> dict[str, str]:
         return {"ok": "1"}
 
     @app.post("/_p/{projectId}/write-archived")
     def write_archived(
-        scope: ProjectScope = Depends(ARCHIVED_WRITE),  # noqa: B008
+        scope: Annotated[ProjectScope, Depends(ARCHIVED_WRITE)],
     ) -> dict[str, str]:
         return {"ok": "1"}
 
     return TestClient(app)
 
 
-def stripped(resp: Any) -> dict[str, Any]:
-    body: dict[str, Any] = resp.json()
+def stripped(resp: Response) -> dict[str, object]:
+    body: dict[str, object] = resp.json()
     body.pop("correlationId")
     return body
 
@@ -191,6 +192,17 @@ def test_archived_project(client: TestClient, db_engine: Engine) -> None:
     assert resp.status_code == 409
     assert resp.json()["code"] == "PROJECT_ARCHIVED"
     assert client.post(f"/_p/{pid}/write-archived", headers=token(sub)).status_code == 200
+
+
+def test_allow_archived_still_requires_capability(client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    uid, sub = user(db_engine, t)
+    pid = project(db_engine, t, archived=True)
+    member(db_engine, t, pid, uid, "VIEWER")
+    resp = client.post(f"/_p/{pid}/write-archived", headers=token(sub))
+    assert resp.status_code == 403
+    assert resp.json()["code"] == "FORBIDDEN"
+    assert "details" not in resp.json()
 
 
 def test_malformed_project_id_is_400(client: TestClient, db_engine: Engine) -> None:

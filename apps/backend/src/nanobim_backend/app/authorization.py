@@ -37,9 +37,12 @@ def authorize_project(
         user = uow.scopes.resolve_user(principal.issuer, principal.subject)
         if user is None or not user.active:
             raise AppError(
-                401, UNAUTHENTICATED, "unknown or inactive user", False,
+                401,
+                UNAUTHENTICATED,
+                "unknown or inactive user",
+                False,
                 headers={"WWW-Authenticate": "Bearer"},
-            )  # fmt: skip
+            )
         membership = uow.scopes.project_membership(user.tenant_id, project_id, user.user_id)
     if membership is None or not membership.active:
         raise AppError(404, NOT_FOUND, "project not found", False)
