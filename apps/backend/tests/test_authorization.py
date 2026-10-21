@@ -236,6 +236,7 @@ def test_first_request_provisions_user_without_membership(
     assert len(user_rows(db_engine, "new-sub")) == 1
 
 
+@pytest.mark.parametrize("existing_user", [False, True])
 @pytest.mark.parametrize(
     ("claims", "name", "email"),
     [
@@ -247,6 +248,11 @@ def test_first_request_provisions_user_without_membership(
         ({"email": "a@b@c"}, "sub-x", None),
         ({"email": "nobody"}, "sub-x", None),
         ({"name": ["x"], "preferred_username": {"a": 1}}, "sub-x", None),
+        ({"name": "Ada\u0000", "preferred_username": "ada"}, "ada", None),
+        ({"name": "\ud800", "preferred_username": "ada"}, "ada", None),
+        ({"preferred_username": "ada\u0000"}, "sub-x", None),
+        ({"email": "ada\u0000@example.com"}, "sub-x", None),
+        ({"email": "\udfff@example.com"}, "sub-x", None),
     ],
 )
 def test_odd_profile_claims_never_fail_the_request(
@@ -255,9 +261,16 @@ def test_odd_profile_claims_never_fail_the_request(
     claims: dict[str, object],
     name: str,
     email: str | None,
+    existing_user: bool,
 ) -> None:
     t = tenant(db_engine)
     pid = project(db_engine, t)
+    if existing_user:
+        resp = client.get(
+            f"/_p/{pid}/read",
+            headers=token("sub-x", claims={"name": "Old", "email": "old@example.com"}),
+        )
+        assert resp.status_code == 404
     resp = client.get(f"/_p/{pid}/read", headers=token("sub-x", claims=claims))
     assert resp.status_code == 404
     (row,) = user_rows(db_engine, "sub-x")
@@ -371,6 +384,7 @@ def test_backfill_sets_single_issuer_and_refuses_ambiguity(pg_server: str) -> No
     with admin.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         conn.execute(text("CREATE DATABASE backfill_ok"))
         conn.execute(text("CREATE DATABASE backfill_bad"))
+        conn.execute(text("CREATE DATABASE backfill_shared"))
     admin.dispose()
 
     def seed(url: str, issuers: list[str]) -> tuple[Engine, uuid.UUID, uuid.UUID]:
@@ -417,3 +431,16 @@ def test_backfill_sets_single_issuer_and_refuses_ambiguity(pg_server: str) -> No
     with pytest.raises(RuntimeError, match="more than one issuer"):
         run_upgrade(bad)
     bad.dispose()
+
+    shared, _, other_tenant = seed(f"{pg_server}/backfill_shared", ["https://one.example"])
+    with shared.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (id, tenant_id, oidc_issuer, oidc_subject) "
+                "VALUES (:i, :t, 'https://one.example', 'other-subject')"
+            ),
+            {"i": uuid.uuid4(), "t": other_tenant},
+        )
+    with pytest.raises(RuntimeError, match="used by users of more than one tenant"):
+        run_upgrade(shared)
+    shared.dispose()

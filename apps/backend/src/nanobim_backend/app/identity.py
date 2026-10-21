@@ -15,9 +15,22 @@ def _unauthenticated(reason: str) -> AppError:
     return AppError(401, UNAUTHENTICATED, reason, False, headers={"WWW-Authenticate": "Bearer"})
 
 
+def _profile_text(value: str | None) -> str | None:
+    # JSON permits NUL and lone surrogates, but PostgreSQL text cannot store them.
+    # Optional profile data must never prevent authentication.
+    if value is None or "\u0000" in value:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
 def display_name_for(principal: Principal) -> str:
     """``name``, else ``preferred_username``, else ``sub``; trimmed, at most 200 characters."""
     for candidate in (principal.name, principal.preferred_username):
+        candidate = _profile_text(candidate)
         if candidate is not None and candidate.strip():
             return candidate.strip()[:MAX_DISPLAY_NAME]
     return principal.subject.strip()[:MAX_DISPLAY_NAME]
@@ -25,7 +38,7 @@ def display_name_for(principal: Principal) -> str:
 
 def email_for(principal: Principal) -> str | None:
     """The email claim if it has a single ``@`` and at most 320 characters, else None."""
-    email = principal.email
+    email = _profile_text(principal.email)
     if email is None or len(email) > MAX_EMAIL or email.count("@") != 1:
         return None
     return email
