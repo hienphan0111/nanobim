@@ -7,7 +7,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -153,7 +153,7 @@ def get_events(
         scope, request.app.state.uow_factory(), cursor, settings.sse_replay_limit
     )
     clock = getattr(request.app.state, "clock", None)
-    now: datetime = datetime.now(principal.expires_at.tzinfo) if clock is None else clock()
+    now: datetime = datetime.now(UTC) if clock is None else clock()
     remaining = max((principal.expires_at - now).total_seconds(), 0.0)
     return StreamingResponse(
         _stream(request, principal, scope, last_seq, replay, remaining),

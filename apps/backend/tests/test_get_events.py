@@ -8,8 +8,10 @@ import time
 import uuid
 from typing import Any
 
+import httpx
 import jwt
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
@@ -18,6 +20,7 @@ from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.events import append_event
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
+from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import (
     AUDIENCE,
     ISSUER,
@@ -101,6 +104,11 @@ def url(pid: uuid.UUID) -> str:
     return f"/v2/projects/{pid}/events"
 
 
+def conforms(client: TestClient, resp: httpx.Response) -> None:
+    assert isinstance(client.app, FastAPI)
+    assert_route_matches_contract(client.app, "getEvents", resp)
+
+
 def test_no_cursor_receives_only_live_events(client: TestClient, db_engine: Engine) -> None:
     t, pid, _, sub = setup(db_engine)
     add(db_engine, t, pid)
@@ -109,6 +117,7 @@ def test_no_cursor_receives_only_live_events(client: TestClient, db_engine: Engi
     resp = client.get(url(pid), headers=token(sub))
     thread.join()
     assert resp.status_code == 200
+    conforms(client, resp)
     assert resp.headers["content-type"].startswith("text/event-stream")
     assert resp.headers["cache-control"] == "no-store"
     assert resp.headers["x-accel-buffering"] == "no"
@@ -144,6 +153,7 @@ def test_after_event_id_query_matches_header(client: TestClient, db_engine: Engi
         headers={**token(sub), "Last-Event-ID": str(ids[0])},
     )
     assert same.status_code == 200
+    assert [f["id"] for f in frames(same.text)] == [str(i) for i in ids[1:]]
 
 
 def test_header_and_query_differing_is_400(client: TestClient, db_engine: Engine) -> None:
@@ -155,12 +165,14 @@ def test_header_and_query_differing_is_400(client: TestClient, db_engine: Engine
     )
     assert resp.status_code == 400
     assert resp.json()["code"] == "VALIDATION_FAILED"
+    conforms(client, resp)
 
 
 def test_malformed_cursor_is_400(client: TestClient, db_engine: Engine) -> None:
     _, pid, _, sub = setup(db_engine)
     resp = client.get(url(pid), headers={**token(sub), "Last-Event-ID": "nope"})
     assert resp.status_code == 400
+    assert resp.json()["code"] == "VALIDATION_FAILED"
 
 
 def test_unknown_and_foreign_project_cursor_is_410(client: TestClient, db_engine: Engine) -> None:
@@ -173,6 +185,7 @@ def test_unknown_and_foreign_project_cursor_is_410(client: TestClient, db_engine
         assert resp.status_code == 410
         assert resp.json()["code"] == "EVENT_CURSOR_EXPIRED"
         assert resp.headers["content-type"].startswith("application/json")
+        conforms(client, resp)
 
 
 def test_replay_limit_exceeded_is_410(env: dict[str, str], db_engine: Engine) -> None:
@@ -245,5 +258,9 @@ def test_token_expiry_ends_stream(env: dict[str, str], db_engine: Engine) -> Non
 def test_non_member_404_and_no_token_401(client: TestClient, db_engine: Engine) -> None:
     t, _, _, sub = setup(db_engine)
     other = project(db_engine, t)
-    assert client.get(url(other), headers=token(sub)).status_code == 404
-    assert client.get(url(other)).status_code == 401
+    for resp, status in (
+        (client.get(url(other), headers=token(sub)), 404),
+        (client.get(url(other)), 401),
+    ):
+        assert resp.status_code == status
+        conforms(client, resp)
