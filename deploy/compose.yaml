@@ -94,7 +94,7 @@ services:
       - -c
       - >-
         python -m nanobim_backend.infra.migrate upgrade &&
-        python -m nanobim_backend.infra.seed seed-tenant --issuer "${OIDC_ISSUER}"
+        python -m nanobim_backend.infra.seed seed-tenant --issuer "$${NANOBIM_OIDC_ISSUER}"
     environment: *backend-env
     depends_on:
       postgres:

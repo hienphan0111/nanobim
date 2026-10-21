@@ -76,6 +76,11 @@ def test_concurrent_seeds_leave_one_row(
         "https://",
         "https://localhost:8443/realms/x/",
         "https://localhost:8443/realms/x ",
+        "https://local host/realms/x",
+        "https://localhost:8443/realms/x\ny",
+        "https://localhost:8443/realms/x\ty",
+        "https://localhost:8443/realms/x\x00y",
+        "https://localhost:8443/realms/x\x7fy",
     ],
 )
 def test_invalid_issuer_exits_2_and_writes_nothing(

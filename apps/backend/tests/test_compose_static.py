@@ -89,6 +89,8 @@ def test_commands(compose: dict[str, Any]) -> None:
     script = migrate[2]
     assert "nanobim_backend.infra.migrate upgrade" in script
     assert "seed-tenant" in script
+    # Expand the container environment, so issuer characters cannot become shell source.
+    assert '--issuer "$${NANOBIM_OIDC_ISSUER}"' in script
     assert script.index("migrate upgrade") < script.index("seed-tenant")
     assert "&&" in script
     assert services["keycloak"]["command"] == ["start-dev", "--import-realm"]
@@ -111,7 +113,7 @@ def test_checker_rejects_secret_literal() -> None:
 
 def test_env_example_covers_every_variable(compose: dict[str, Any]) -> None:
     text = (DEPLOY / "compose.yaml").read_text(encoding="utf-8")
-    used = set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)", text))
+    used = set(re.findall(r"(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)", text))
     listed = {
         line.split("=", 1)[0]
         for line in (DEPLOY / ".env.example").read_text(encoding="utf-8").splitlines()

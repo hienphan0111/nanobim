@@ -29,8 +29,11 @@ _SELECT = text("SELECT id FROM tenants WHERE oidc_issuer = :issuer")
 
 def validate_issuer(issuer: str) -> str | None:
     """Return a problem description, or ``None`` when ``issuer`` is acceptable."""
-    if issuer != issuer.strip() or not issuer.startswith("https://"):
+    if not issuer.startswith("https://"):
         return "issuer must be an absolute https:// URL"
+    # urlsplit silently removes some control characters; never seed a different literal iss.
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in issuer):
+        return "issuer must not contain whitespace or control characters"
     try:
         parts = urlsplit(issuer)
         parts.port  # noqa: B018 - raises ValueError on a malformed port
