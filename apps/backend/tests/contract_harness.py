@@ -6,9 +6,10 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI
-from fastapi.routing import APIRoute
 
 from nanobim_backend.app.contracts import ContractRegistry, get_registry
+
+SERVER_BASE_PATH = "/v2"  # openapi.yaml server base; paths in the spec are relative to it
 
 
 def assert_route_matches_contract(
@@ -23,11 +24,12 @@ def assert_route_matches_contract(
     if registry is None:
         registry = get_registry(contracts_dir) if contracts_dir else app.state.contracts
     op = registry.operation(operation_id)
+    paths = app.openapi()["paths"]
     methods_for_path = [
-        r.methods for r in app.routes if isinstance(r, APIRoute) and r.path == op.path
+        {m.upper() for m in paths[p]} for p in (op.path, SERVER_BASE_PATH + op.path) if p in paths
     ]
     assert methods_for_path, f"{operation_id}: no route at {op.path}"
-    assert any(op.method in (m or set()) for m in methods_for_path), (
+    assert any(op.method in m for m in methods_for_path), (
         f"{operation_id}: route {op.path} does not accept {op.method}"
     )
     if response is None:

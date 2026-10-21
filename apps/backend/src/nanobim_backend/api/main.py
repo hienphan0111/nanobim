@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from nanobim_backend.api.cache import CachePolicyMiddleware
 from nanobim_backend.api.errors import install_error_handling
+from nanobim_backend.api.routes.jobs import router as jobs_router
 from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.ports import SigningKeySource, UnitOfWork
 from nanobim_backend.infra.config import Settings
@@ -31,6 +32,7 @@ def create_app(
     app.state.uow_factory = uow_factory
     app.state.contracts = get_registry(settings.contracts_dir)
     install_error_handling(app)
+    app.include_router(jobs_router)
     # Added last so it is outermost and also covers the 500 rendered by CorrelationIdMiddleware.
     app.add_middleware(CachePolicyMiddleware)
     return app
