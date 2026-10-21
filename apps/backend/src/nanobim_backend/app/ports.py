@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from types import TracebackType
@@ -583,6 +583,193 @@ class ProjectRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class NotificationFilters:
+    """Already-validated inbox filters; ``read`` ``None`` means both states."""
+
+    q: str | None = None
+    read: bool | None = None
+
+
+@dataclass(frozen=True)
+class NotificationRow:
+    """One ``notifications`` row."""
+
+    id: uuid.UUID
+    event_id: uuid.UUID
+    recipient_id: uuid.UUID
+    project_id: uuid.UUID
+    issue_id: uuid.UUID | None
+    type: str
+    created_at: datetime
+    read_at: datetime | None
+
+
+class NotificationRepository(Protocol):
+    def insert(
+        self,
+        notification_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        *,
+        recipient_id: uuid.UUID,
+        project_id: uuid.UUID,
+        event_id: uuid.UUID,
+        issue_id: uuid.UUID | None,
+        type: str,
+    ) -> bool:
+        """Insert unread; False when ``(recipient_id, event_id)`` already exists (no duplicate)."""
+        ...
+
+    def list_for_recipient(
+        self,
+        tenant_id: uuid.UUID,
+        recipient_id: uuid.UUID,
+        filters: NotificationFilters,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[NotificationRow]:
+        """The recipient's notifications, ``created_at DESC, id DESC``, strictly after ``after``."""
+        ...
+
+    def lock(
+        self, tenant_id: uuid.UUID, recipient_id: uuid.UUID, notification_id: uuid.UUID
+    ) -> NotificationRow | None:
+        """Read the recipient's notification ``FOR UPDATE``; None if absent or not theirs."""
+        ...
+
+    def mark_read(self, tenant_id: uuid.UUID, notification_id: uuid.UUID) -> NotificationRow:
+        """Set ``read_at = now()`` on a locked, unread notification."""
+        ...
+
+
+@dataclass(frozen=True)
+class IssueFilters:
+    """Already-validated issue list filters; ``overdue`` ``None`` means both."""
+
+    q: str | None = None
+    status: str | None = None
+    assignee_id: uuid.UUID | None = None
+    severity: str | None = None
+    source_revision_id: uuid.UUID | None = None
+    overdue: bool | None = None
+
+
+@dataclass(frozen=True)
+class IssueRow:
+    """One ``issues`` row."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    revision: int
+    status: str
+    title: str
+    description: str
+    severity: str
+    assignee_id: uuid.UUID
+    created_by: uuid.UUID | None
+    due_date: date | None
+    source_kind: str
+    source_snapshot_id: uuid.UUID | None
+    source_binding_id: uuid.UUID | None
+    source_document_revision_id: uuid.UUID | None
+    source_page_index: int | None
+    viewpoint_id: uuid.UUID | None
+    finding_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class IssueCommentRow:
+    """One ``issue_comments`` row."""
+
+    id: uuid.UUID
+    issue_id: uuid.UUID
+    author_id: uuid.UUID
+    text: str
+    attachment_revision_ids: list[uuid.UUID]
+    created_at: datetime
+
+
+class IssueRepository(Protocol):
+    def get(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+    ) -> IssueRow | None:
+        """The issue if it belongs to this tenant and project, else None."""
+        ...
+
+    def list(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: IssueFilters,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+        now: datetime,
+    ) -> list[IssueRow]:
+        """Newest first (``created_at DESC, id DESC``) after the keyset position.
+
+        ``now`` is the instant "today" is derived from, in the project's timezone.
+        """
+        ...
+
+    def lock_for_update(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+    ) -> IssueRow | None:
+        """Lock the issue row ``FOR UPDATE``; None if it is not in this project."""
+        ...
+
+    def apply_transition(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        *,
+        status: str,
+        assignee_id: uuid.UUID | None,
+    ) -> IssueRow:
+        """Set ``status`` (and ``assignee_id`` when not None), bump ``revision``, stamp
+        ``updated_at``; return the stored row. The row must already be locked."""
+        ...
+
+    def insert(
+        self,
+        issue_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        *,
+        title: str,
+        description: str,
+        severity: str,
+        assignee_id: uuid.UUID,
+        created_by: uuid.UUID,
+        due_date: date | None,
+        source_kind: str,
+    ) -> IssueRow:
+        """Insert an ``OPEN`` revision-1 issue and return the stored row."""
+        ...
+
+    def lock_for_share(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+    ) -> IssueRow | None:
+        """Lock the issue row ``FOR SHARE``; None if it is not in this project."""
+        ...
+
+    def insert_comment(
+        self,
+        comment_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        *,
+        author_id: uuid.UUID,
+        text: str,
+        attachment_revision_ids: Sequence[uuid.UUID],
+    ) -> IssueCommentRow:
+        """Insert an immutable comment and return the stored row."""
+        ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -621,6 +808,12 @@ class UnitOfWork(Protocol):
 
     @property
     def projects(self) -> ProjectRepository: ...
+
+    @property
+    def notifications(self) -> NotificationRepository: ...
+
+    @property
+    def issues(self) -> IssueRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...

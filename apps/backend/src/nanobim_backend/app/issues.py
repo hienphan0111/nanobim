@@ -1,0 +1,445 @@
+"""Issue use cases and the public projection."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Any
+
+from nanobim_backend.app.audit import record_audit
+from nanobim_backend.app.authorization import ProjectScope
+from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.events import append_event
+from nanobim_backend.app.messages import (
+    FORBIDDEN,
+    ISSUE_SOURCE_UNAVAILABLE,
+    ISSUE_TRANSITION_INVALID,
+    NOT_FOUND,
+    PRECONDITION_FAILED_STALE,
+    PROJECT_ARCHIVED,
+    VALIDATION_FAILED,
+)
+from nanobim_backend.app.notifications import notify
+from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow, UnitOfWork
+from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE, capabilities_for_roles
+from nanobim_backend.domain.etag import make_etag, matches
+from nanobim_backend.domain.issues import (
+    ISSUE_STATUSES,
+    CapabilityDenied,
+    DualControlViolation,
+    IllegalTransition,
+    TransitionInvalid,
+    decide_transition,
+)
+
+MAX_COMMENT_ATTACHMENTS = 20
+SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+
+
+def _iso(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def to_public_issue(row: IssueRow) -> dict[str, object]:
+    """Project a row to exactly the ``issue.json`` properties; NULL optional ids are omitted."""
+    source: dict[str, object] = {"kind": row.source_kind}
+    if row.source_snapshot_id is not None:
+        source["snapshotId"] = str(row.source_snapshot_id)
+    if row.source_binding_id is not None:
+        source["bindingId"] = str(row.source_binding_id)
+    if row.source_document_revision_id is not None:
+        source["documentRevisionId"] = str(row.source_document_revision_id)
+    if row.source_page_index is not None:
+        source["pageIndex"] = row.source_page_index
+    return {
+        "id": str(row.id),
+        "projectId": str(row.project_id),
+        "revision": row.revision,
+        "status": row.status,
+        "title": row.title,
+        "assigneeId": str(row.assignee_id),
+        "source": source,
+        "createdAt": _iso(row.created_at),
+    }
+
+
+def to_public_comment(row: IssueCommentRow) -> dict[str, object]:
+    """Project a row to exactly the ``issue-comment.json`` properties."""
+    return {
+        "id": str(row.id),
+        "issueId": str(row.issue_id),
+        "authorId": str(row.author_id),
+        "text": row.text,
+        "attachmentRevisionIds": [str(i) for i in row.attachment_revision_ids],
+        "createdAt": _iso(row.created_at),
+    }
+
+
+def _invalid(path: str, code: str, message: str) -> AppError:
+    return AppError(422, VALIDATION_FAILED, message, False, (FieldError(path, code, message),))
+
+
+def build_filters(
+    q: str | None,
+    status: str | None,
+    discipline: str | None,
+    assignee_id: uuid.UUID | None,
+    severity: str | None,
+    source_revision_id: uuid.UUID | None,
+    overdue: bool | None,
+) -> IssueFilters:
+    """Validate list filters; a ``status`` outside the enum or any ``discipline`` is 422."""
+    if discipline:
+        raise _invalid("/query/discipline", "invalid", "issues have no discipline")
+    if status and status not in ISSUE_STATUSES:
+        raise _invalid("/query/status", "enum", "status is not an issue status")
+    return IssueFilters(
+        q or None, status or None, assignee_id, severity, source_revision_id, overdue
+    )
+
+
+def filter_hash(filters: IssueFilters) -> str:
+    canonical = json.dumps(
+        [
+            filters.q,
+            filters.status,
+            None if filters.assignee_id is None else str(filters.assignee_id),
+            filters.severity,
+            None if filters.source_revision_id is None else str(filters.source_revision_id),
+            filters.overdue,
+        ],
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class IssuePage:
+    rows: list[IssueRow]
+    next_position: tuple[datetime, uuid.UUID] | None
+
+
+def list_issues(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    filters: IssueFilters,
+    after: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+    now: datetime,
+) -> IssuePage:
+    with uow:
+        rows = uow.issues.list(tenant_id, project_id, filters, after, limit + 1, now)
+    if len(rows) <= limit:
+        return IssuePage(rows, None)
+    page = rows[:limit]
+    return IssuePage(page, (page[-1].created_at, page[-1].id))
+
+
+def get_issue(
+    uow: UnitOfWork, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+) -> IssueRow:
+    with uow:
+        row = uow.issues.get(tenant_id, project_id, issue_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "issue not found", False)
+    return row
+
+
+def _lock_caller(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
+    """Lock the project, then decide the caller's membership and the archive state from the
+    locked state and return the caller's capabilities. The route's earlier authorization may
+    be stale by now, and the lock keeps a concurrent archive or member removal from
+    committing past this check (a removal's open-work check then sees the new issue).
+    """
+    row = uow.projects.lock(scope.tenant_id, scope.project_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, scope.user_id)
+    if membership is None or not membership.active:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if row.archived_at is not None:
+        raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
+    return frozenset(capabilities_for_roles(membership.roles))
+
+
+def _lock_for_issue_manage(uow: UnitOfWork, scope: ProjectScope) -> None:
+    if ISSUE_MANAGE not in _lock_caller(uow, scope):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+
+
+def _assignee_eligible(uow: UnitOfWork, scope: ProjectScope, user_id: uuid.UUID) -> bool:
+    """An active tenant user with an active membership whose roles grant ``member.write``."""
+    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, user_id)
+    return (
+        membership is not None
+        and membership.active
+        and MEMBER_WRITE in capabilities_for_roles(membership.roles)
+        and user_id in uow.members.active_tenant_users(scope.tenant_id, [user_id])
+    )
+
+
+def create_issue(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    body: Mapping[str, Any],
+    correlation_id: uuid.UUID | str,
+) -> IssueRow:
+    """Create an ``OPEN`` GENERAL issue with its events, assignee notification and audit.
+
+    Call inside the caller's ``with uow:``; any exception rolls everything back. ``body`` is
+    already schema-valid. MODEL/DOCUMENT sources and viewpoint/finding ids are 422 until the
+    resources they reference can be verified. Self-assignment appends ``issue.assigned`` but
+    creates no notification.
+    """
+    if body["source"]["kind"] != "GENERAL":
+        raise AppError(
+            422,
+            ISSUE_SOURCE_UNAVAILABLE,
+            "source is not available yet",
+            False,
+            (FieldError("/body/source/kind", "invalid", "only GENERAL sources are supported"),),
+        )
+    for field in ("viewpointId", "findingId"):
+        if body.get(field) is not None:
+            raise AppError(
+                422,
+                ISSUE_SOURCE_UNAVAILABLE,
+                "referenced resource cannot be verified yet",
+                False,
+                (FieldError(f"/body/{field}", "invalid", f"{field} cannot be verified yet"),),
+            )
+    _lock_for_issue_manage(uow, scope)
+    assignee_id = uuid.UUID(str(body["assigneeId"]))
+    if not _assignee_eligible(uow, scope, assignee_id):
+        raise _invalid(
+            "/body/assigneeId", "invalid", "assignee must be an active member who can be assigned"
+        )
+    due = body.get("dueDate")
+    row = uow.issues.insert(
+        uuid.uuid4(),
+        scope.tenant_id,
+        scope.project_id,
+        title=str(body["title"]),
+        description=str(body["description"]),
+        severity=str(body["severity"]),
+        assignee_id=assignee_id,
+        created_by=scope.user_id,
+        due_date=None if due is None else date.fromisoformat(str(due)),
+        source_kind="GENERAL",
+    )
+    payload: dict[str, Any] = {"issueId": str(row.id)}
+    append_event(
+        uow,
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+        type="issue.created",
+        aggregate_id=row.id,
+        aggregate_revision=row.revision,
+        correlation_id=correlation_id,
+        causation_id=None,
+        payload={**payload, "status": row.status},
+    )
+    assigned_id = append_event(
+        uow,
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+        type="issue.assigned",
+        aggregate_id=row.id,
+        aggregate_revision=row.revision,
+        correlation_id=correlation_id,
+        causation_id=None,
+        payload=payload,
+    )
+    if assignee_id != scope.user_id:
+        notify(
+            uow,
+            tenant_id=scope.tenant_id,
+            recipient_id=assignee_id,
+            project_id=scope.project_id,
+            event_id=assigned_id,
+            type="issue.assigned",
+            issue_id=row.id,
+        )
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="createIssue",
+        entity_id=row.id,
+        entity_revision=row.revision,
+        correlation_id=correlation_id,
+    )
+    return row
+
+
+def transition_issue(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    issue_id: uuid.UUID,
+    if_match: str,
+    body: Mapping[str, Any],
+    correlation_id: uuid.UUID | str,
+) -> IssueRow:
+    """Apply one lifecycle action with server authority; call inside the caller's ``with uow:``.
+
+    Order: caller and archive state under the project lock, issue lock (404), ``If-Match``
+    (409 stale), then the domain decision (409 illegal, 403, 422). Any exception rolls
+    everything back. ``body`` is already schema-valid.
+    """
+    capabilities = _lock_caller(uow, scope)
+    row = uow.issues.lock_for_update(scope.tenant_id, scope.project_id, issue_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "issue not found", False)
+    if not matches(if_match, make_etag("issue", str(row.id), row.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": row.revision},
+        )
+    action = str(body["action"])
+    note = str(body["note"])
+    raw_new = body.get("newAssigneeId")
+    new_assignee = None if raw_new is None else uuid.UUID(str(raw_new))
+    eligible = new_assignee is not None and _assignee_eligible(uow, scope, new_assignee)
+    repair = body.get("repairRevisionId")
+    try:
+        decision = decide_transition(
+            status=row.status,
+            action=action,
+            actor_id=scope.user_id,
+            actor_capabilities=capabilities,
+            assignee_id=row.assignee_id,
+            new_assignee_id=new_assignee,
+            new_assignee_eligible=eligible,
+            note=note,
+            evidence_revision_ids=[uuid.UUID(str(i)) for i in body["evidenceRevisionIds"]],
+            repair_revision_id=None if repair is None else uuid.UUID(str(repair)),
+        )
+    except IllegalTransition:
+        raise AppError(
+            409,
+            ISSUE_TRANSITION_INVALID,
+            "transition is not allowed from the current status",
+            False,
+            details={"from": row.status, "action": action},
+        ) from None
+    except (CapabilityDenied, DualControlViolation):
+        raise AppError(403, FORBIDDEN, "capability denied", False) from None
+    except TransitionInvalid as exc:
+        code = "required" if exc.code == "required" else "invalid"
+        raise _invalid(f"/body/{exc.field}", code, f"{exc.field} is {exc.code}") from None
+    previous = row.assignee_id
+    changed = decision.new_assignee_id is not None and decision.new_assignee_id != previous
+    new_row = uow.issues.apply_transition(
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        status=decision.to_status,
+        assignee_id=decision.new_assignee_id if changed else None,
+    )
+    common: dict[str, Any] = {
+        "tenant_id": scope.tenant_id,
+        "project_id": scope.project_id,
+        "aggregate_id": new_row.id,
+        "aggregate_revision": new_row.revision,
+        "correlation_id": correlation_id,
+        "causation_id": None,
+    }
+    append_event(
+        uow,
+        type="issue.transitioned",
+        payload={"issueId": str(new_row.id), "status": new_row.status},
+        **common,
+    )
+    if changed:
+        assigned_id = append_event(
+            uow, type="issue.assigned", payload={"issueId": str(new_row.id)}, **common
+        )
+        for recipient in (new_row.assignee_id, previous):
+            if recipient != scope.user_id:
+                notify(
+                    uow,
+                    tenant_id=scope.tenant_id,
+                    recipient_id=recipient,
+                    project_id=scope.project_id,
+                    event_id=assigned_id,
+                    type="issue.assigned",
+                    issue_id=new_row.id,
+                )
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action=f"transitionIssue:{action}",
+        entity_id=new_row.id,
+        entity_revision=new_row.revision,
+        correlation_id=correlation_id,
+        reason=note,
+    )
+    return new_row
+
+
+def add_issue_comment(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    issue_id: uuid.UUID,
+    if_match: str,
+    body: Mapping[str, Any],
+    correlation_id: uuid.UUID | str,
+) -> tuple[IssueCommentRow, IssueRow]:
+    """Append an immutable comment; call inside the caller's ``with uow:``.
+
+    The comment does not bump the issue revision, so ``If-Match`` must equal the issue's
+    current ETag and the same ETag stays valid for further comments. Attachment ids are
+    deduplicated in order and not checked for existence. The text is never audited.
+    ``body`` is already schema-valid. Returns the comment and the (unchanged) issue.
+    """
+    if len(body["attachmentRevisionIds"]) > MAX_COMMENT_ATTACHMENTS:
+        raise AppError(
+            422,
+            VALIDATION_FAILED,
+            "too many attachments",
+            False,
+            (
+                FieldError(
+                    "/body/attachmentRevisionIds", "maxItems", "at most 20 attachments allowed"
+                ),
+            ),
+        )
+    attachments = list(dict.fromkeys(uuid.UUID(str(i)) for i in body["attachmentRevisionIds"]))
+    if MEMBER_WRITE not in _lock_caller(uow, scope):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    issue = uow.issues.lock_for_share(scope.tenant_id, scope.project_id, issue_id)
+    if issue is None:
+        raise AppError(404, NOT_FOUND, "issue not found", False)
+    if not matches(if_match, make_etag("issue", str(issue.id), issue.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": issue.revision},
+        )
+    comment = uow.issues.insert_comment(
+        uuid.uuid4(),
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        author_id=scope.user_id,
+        text=str(body["text"]),
+        attachment_revision_ids=attachments,
+    )
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="addIssueComment",
+        entity_id=comment.id,
+        entity_revision=1,
+        correlation_id=correlation_id,
+    )
+    return comment, issue
