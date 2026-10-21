@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -80,16 +81,17 @@ def test_org_admin_without_memberships_sees_nothing(
 def test_paging_120_projects(app_client: TestClient, db_engine: Engine) -> None:
     t = tenant(db_engine)
     uid, sub = user(db_engine, t)
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    created: dict[uuid.UUID, datetime] = {}
     for n in range(120):
         pid = make_project(db_engine, t, f"{'Ab'[n % 2]}-{n:03d}")
         member(db_engine, t, pid, uid, "VIEWER")
-    with db_engine.begin() as conn:  # distinct and equal created_at, so the id tiebreak is used
+        # 30 distinct instants, four projects each, so the id tiebreak is exercised.
+        created[pid] = base + timedelta(seconds=n % 30, microseconds=n % 2)
+    with db_engine.begin() as conn:
         conn.execute(
-            text(
-                "UPDATE projects SET created_at = TIMESTAMPTZ '2026-01-01 00:00:00+00' "
-                "+ (floor(random() * 30) * interval '1 second') WHERE tenant_id = :t"
-            ),
-            {"t": t},
+            text("UPDATE projects SET created_at = :at WHERE id = :i"),
+            [{"at": at, "i": pid} for pid, at in created.items()],
         )
     seen: list[str] = []
     cursor: str | None = None
@@ -107,17 +109,9 @@ def test_paging_120_projects(app_client: TestClient, db_engine: Engine) -> None:
             break
     assert pages == 3
     assert len(seen) == len(set(seen)) == 120
-    with db_engine.connect() as conn:
-        order: list[str] = list(
-            conn.execute(
-                text(
-                    "SELECT p.id::text FROM projects p WHERE p.tenant_id = :t "
-                    "ORDER BY p.created_at DESC, p.id DESC"
-                ),
-                {"t": t},
-            ).scalars()
-        )
-        assert seen == order
+    # PostgreSQL orders uuid bytewise, which matches Python's integer order of UUIDs.
+    expected = sorted(created, key=lambda pid: (created[pid], pid), reverse=True)
+    assert seen == [str(pid) for pid in expected]
 
 
 def test_cursor_bound_to_filters_and_caller(app_client: TestClient, db_engine: Engine) -> None:

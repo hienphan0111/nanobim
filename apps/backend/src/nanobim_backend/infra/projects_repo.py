@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
-from typing import Any
+from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import ProjectFilters
+from nanobim_backend.app.ports import ProjectFilters, ProjectRow
 
 _COLUMNS = (
     "p.id, p.code, p.name, p.owner_id, p.mode, p.phase, p.timezone, p.start_date, "
@@ -31,6 +30,8 @@ def _escape_like(value: str) -> str:
 
 
 class SqlProjectRepository:
+    """Implements ``ProjectRepository``."""
+
     def __init__(self, session: Session) -> None:
         self._session = session
 
@@ -39,11 +40,11 @@ class SqlProjectRepository:
         tenant_id: uuid.UUID,
         user_id: uuid.UUID,
         filters: ProjectFilters,
-        after: tuple[str, str] | None,
+        after: tuple[datetime, uuid.UUID] | None,
         limit: int,
-    ) -> list[Mapping[str, Any]]:
+    ) -> list[ProjectRow]:
         sql = _LIST
-        params: dict[str, Any] = {"tenant": tenant_id, "user": user_id, "limit": limit}
+        params: dict[str, object] = {"tenant": tenant_id, "user": user_id, "limit": limit}
         if filters.q:
             sql += " AND (p.code ILIKE :q ESCAPE '\\' OR p.name ILIKE :q ESCAPE '\\')"
             params["q"] = f"%{_escape_like(filters.q)}%"
@@ -54,15 +55,12 @@ class SqlProjectRepository:
             sql += " AND (p.archived_at IS NOT NULL) = :archived"
             params["archived"] = filters.archived
         if after is not None:
-            sql += (
-                " AND (p.created_at, p.id) <"
-                " (CAST(:after_at AS timestamptz), CAST(:after_id AS uuid))"
-            )
+            sql += " AND (p.created_at, p.id) < (:after_at, :after_id)"
             params["after_at"], params["after_id"] = after
-        rows = self._session.execute(text(sql + _ORDER), params).mappings().all()
-        return [dict(r) for r in rows]
+        rows = self._session.execute(text(sql + _ORDER), params).mappings()
+        return [ProjectRow(**r) for r in rows]
 
-    def get(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> Mapping[str, Any] | None:
-        row = self._session.execute(_GET, {"tenant": tenant_id, "project": project_id}).mappings()
-        found = row.one_or_none()
-        return None if found is None else dict(found)
+    def get(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
+        rows = self._session.execute(_GET, {"tenant": tenant_id, "project": project_id}).mappings()
+        found = rows.one_or_none()
+        return None if found is None else ProjectRow(**found)

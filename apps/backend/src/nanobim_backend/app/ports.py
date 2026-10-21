@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from types import TracebackType
-from typing import Any, Protocol, Self
+from typing import Protocol, Self
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -435,23 +435,41 @@ class ProjectFilters:
     archived: bool | None = None
 
 
+@dataclass(frozen=True)
+class ProjectRow:
+    """One ``projects`` row as read by ``listProjects`` and ``getProject``."""
+
+    id: uuid.UUID
+    code: str
+    name: str
+    owner_id: uuid.UUID
+    mode: str
+    phase: str | None
+    timezone: str
+    start_date: date | None
+    end_date: date | None
+    archived_at: datetime | None
+    revision: int
+    created_at: datetime
+
+
 class ProjectRepository(Protocol):
     def list_for_member(
         self,
         tenant_id: uuid.UUID,
         user_id: uuid.UUID,
         filters: ProjectFilters,
-        after: tuple[str, str] | None,
+        after: tuple[datetime, uuid.UUID] | None,
         limit: int,
-    ) -> list[Mapping[str, Any]]:
+    ) -> list[ProjectRow]:
         """Projects where ``user_id`` has an active membership, newest first.
 
-        Ordered ``created_at DESC, id DESC``; ``after`` is the ISO ``(created_at, id)`` of the
-        last row already delivered. Rows carry ``created_at`` for building the next cursor.
+        Ordered ``created_at DESC, id DESC``, strictly after the ``(created_at, id)`` keyset
+        position of the last row already delivered.
         """
         ...
 
-    def get(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> Mapping[str, Any] | None: ...
+    def get(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None: ...
 
 
 class UnitOfWork(Protocol):

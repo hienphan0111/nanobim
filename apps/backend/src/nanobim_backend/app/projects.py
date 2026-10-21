@@ -5,13 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime
 
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.messages import NOT_FOUND, VALIDATION_FAILED
-from nanobim_backend.app.ports import ProjectFilters, UnitOfWork
+from nanobim_backend.app.ports import ProjectFilters, ProjectRow, UnitOfWork
 
 STATUS_ACTIVE = "ACTIVE"
 STATUS_ARCHIVED = "ARCHIVED"
@@ -42,8 +41,8 @@ def filter_hash(filters: ProjectFilters) -> str:
 
 @dataclass(frozen=True)
 class ProjectPage:
-    rows: list[Mapping[str, Any]]
-    next_position: tuple[str, str] | None
+    rows: list[ProjectRow]
+    next_position: tuple[datetime, uuid.UUID] | None
 
 
 def list_member_projects(
@@ -51,7 +50,7 @@ def list_member_projects(
     tenant_id: uuid.UUID,
     user_id: uuid.UUID,
     filters: ProjectFilters,
-    after: tuple[str, str] | None,
+    after: tuple[datetime, uuid.UUID] | None,
     limit: int,
 ) -> ProjectPage:
     with uow:
@@ -60,10 +59,10 @@ def list_member_projects(
         return ProjectPage(rows, None)
     page = rows[:limit]
     last = page[-1]
-    return ProjectPage(page, (last["created_at"].isoformat(), str(last["id"])))
+    return ProjectPage(page, (last.created_at, last.id))
 
 
-def get_project(uow: UnitOfWork, tenant_id: uuid.UUID, project_id: uuid.UUID) -> Mapping[str, Any]:
+def get_project(uow: UnitOfWork, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow:
     with uow:
         row = uow.projects.get(tenant_id, project_id)
     if row is None:
@@ -71,22 +70,22 @@ def get_project(uow: UnitOfWork, tenant_id: uuid.UUID, project_id: uuid.UUID) ->
     return row
 
 
-def to_public_project(row: Mapping[str, Any]) -> dict[str, Any]:
+def to_public_project(row: ProjectRow) -> dict[str, str | int | bool]:
     """Project a ``projects`` row to exactly the ``project.json`` properties."""
-    public: dict[str, Any] = {
-        "id": str(row["id"]),
-        "code": row["code"],
-        "name": row["name"],
-        "ownerId": str(row["owner_id"]),
-        "mode": row["mode"],
-        "timezone": row["timezone"],
-        "archived": row["archived_at"] is not None,
-        "revision": int(row["revision"]),
+    public: dict[str, str | int | bool] = {
+        "id": str(row.id),
+        "code": row.code,
+        "name": row.name,
+        "ownerId": str(row.owner_id),
+        "mode": row.mode,
+        "timezone": row.timezone,
+        "archived": row.archived_at is not None,
+        "revision": row.revision,
     }
-    if row.get("phase") is not None:
-        public["phase"] = row["phase"]
-    if row.get("start_date") is not None:
-        public["startDate"] = row["start_date"].isoformat()
-    if row.get("end_date") is not None:
-        public["endDate"] = row["end_date"].isoformat()
+    if row.phase is not None:
+        public["phase"] = row.phase
+    if row.start_date is not None:
+        public["startDate"] = row.start_date.isoformat()
+    if row.end_date is not None:
+        public["endDate"] = row.end_date.isoformat()
     return public
