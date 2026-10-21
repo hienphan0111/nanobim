@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from http.client import HTTPException
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -43,7 +44,10 @@ def urllib_fetch(url: str, timeout: float) -> bytes:
 
 
 def _allowed_url(url: str) -> bool:
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
     if not parts.hostname:
         return False
     # Plain HTTP only for the loopback IP used by the local test server (not ``localhost``).
@@ -103,7 +107,7 @@ class HttpJwksKeySource:
     def _get_json(self, url: str) -> dict[str, Any]:
         try:
             data = json.loads(self._fetch(url, self._timeout))
-        except (OSError, ValueError, urllib.error.URLError) as exc:
+        except (OSError, ValueError, urllib.error.URLError, HTTPException) as exc:
             logger.debug("jwks fetch failed class=%s", type(exc).__name__)
             raise SigningKeysUnavailable("fetch failed") from None
         if not isinstance(data, dict):
@@ -121,7 +125,10 @@ class HttpJwksKeySource:
             raise SigningKeysUnavailable("missing jwks_uri")
         if self._rewrite_host:
             base = urlsplit(self._discovery_url)
-            parts = urlsplit(jwks_uri)
+            try:
+                parts = urlsplit(jwks_uri)
+            except ValueError:
+                raise SigningKeysUnavailable("malformed jwks_uri") from None
             jwks_uri = urlunsplit((base.scheme, base.netloc, parts.path, parts.query, ""))
         if not _allowed_url(jwks_uri):
             raise SigningKeysUnavailable("jwks_uri not allowed")

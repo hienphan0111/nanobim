@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import jwt
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 
 from nanobim_backend.app.ports import SigningKeySource
 
@@ -33,14 +35,20 @@ class Principal:
 
 
 def _number(claims: dict[str, Any], name: str, required: bool) -> float | None:
-    value = claims.get(name)
-    if value is None:
+    if name not in claims:
         if required:
             raise InvalidToken(f"missing_{name}")
         return None
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+    value = claims[name]
+    if isinstance(value, bool) or not isinstance(value, int | float):
         raise InvalidToken(f"bad_{name}")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        raise InvalidToken(f"bad_{name}") from None
+    if not math.isfinite(number):
+        raise InvalidToken(f"bad_{name}")
+    return number
 
 
 def verify_access_token(
@@ -68,6 +76,10 @@ def verify_access_token(
         key = keys.get_key(kid)
         if key is None:
             raise InvalidToken("unknown_kid")
+        if (alg == "RS256" and not isinstance(key, RSAPublicKey)) or (
+            alg == "ES256" and not isinstance(key, EllipticCurvePublicKey)
+        ):
+            raise InvalidToken("key_algorithm_mismatch")
         # Time claims are checked below against the injected ``now``, not the wall clock.
         claims: dict[str, Any] = jwt.decode(
             token,
@@ -103,9 +115,13 @@ def verify_access_token(
         raise InvalidToken("not_yet_valid")
     if iat is not None and iat > moment + leeway_seconds:
         raise InvalidToken("issued_in_future")
+    try:
+        expires_at = datetime.fromtimestamp(exp, UTC)
+    except (OverflowError, OSError, ValueError):
+        raise InvalidToken("bad_exp") from None
     return Principal(
         issuer=issuer,
         subject=subject,
         token_id=token_id,
-        expires_at=datetime.fromtimestamp(exp, UTC),
+        expires_at=expires_at,
     )

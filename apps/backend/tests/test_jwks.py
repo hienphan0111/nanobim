@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from http.client import IncompleteRead
 from typing import Any
 
 import jwt
@@ -87,6 +88,16 @@ def test_rejects_insecure_jwks_uri(uri: str) -> None:
     assert len(http.calls) == 1  # the JWKS itself was never requested
 
 
+@pytest.mark.parametrize(
+    "override", [None, "https://keycloak:8443/.well-known/openid-configuration"]
+)
+def test_malformed_jwks_url_is_dependency_unavailable(override: str | None) -> None:
+    http = FakeHttp(jwks_uri="https://[")
+    with pytest.raises(SigningKeysUnavailable):
+        source(http, discovery_url=override).get_key("k1")
+    assert len(http.calls) == 1
+
+
 def test_allows_http_on_127_0_0_1() -> None:
     http = FakeHttp(jwks_uri="http://127.0.0.1:9/certs")
     assert source(http).get_key("k1") is not None
@@ -124,9 +135,10 @@ def test_discovery_url_override_still_requires_issuer_equality() -> None:
         HttpJwksKeySource(ISSUER, discovery, fetch=http, clock=Clock()).get_key("k1")
 
 
-def test_timeout_is_unavailable_then_503(env: dict[str, str]) -> None:
+@pytest.mark.parametrize("error", [TimeoutError("timed out"), IncompleteRead(b"", 100)])
+def test_fetch_failure_is_unavailable_then_503(env: dict[str, str], error: Exception) -> None:
     http = FakeHttp()
-    http.error = TimeoutError("timed out")
+    http.error = error
     keys = source(http)
     with pytest.raises(SigningKeysUnavailable):
         keys.get_key("k1")

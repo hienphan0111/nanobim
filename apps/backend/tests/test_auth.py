@@ -9,7 +9,7 @@ from typing import Any
 import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi import Depends
 from fastapi.testclient import TestClient
 
@@ -25,11 +25,12 @@ AUDIENCE = "nanobim-api"
 NOW = datetime(2026, 10, 21, 12, 0, 0, tzinfo=UTC)
 PRIVATE = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 PUBLIC = PRIVATE.public_key()
+EC_PRIVATE = ec.generate_private_key(ec.SECP256R1())
 
 
 class FakeKeys:
     def __init__(self, keys: dict[str, PublicKey] | None = None) -> None:
-        self.keys = {"k1": PUBLIC} if keys is None else keys
+        self.keys: dict[str, PublicKey] = {"k1": PUBLIC} if keys is None else keys
         self.unavailable = False
 
     def get_key(self, kid: str) -> PublicKey | None:
@@ -102,6 +103,14 @@ def bad_tokens() -> dict[str, str]:
         "missing_kid": sign(claims(), kid=None),
         "tampered": ".".join([payload[0], other[1], payload[2]]),
         "garbage": "not-a-jwt",
+        "key_algorithm_mismatch": jwt.encode(
+            claims(), EC_PRIVATE, algorithm="ES256", headers={"kid": "k1"}
+        ),
+        "exp_out_of_datetime_range": sign(claims(exp=1e30)),
+        "exp_integer_overflow": sign(claims(exp=10**400)),
+        "iat_future": sign(claims(iat=ts(61))),
+        "null_iat": sign({**claims(), "iat": None}),
+        "null_nbf": sign({**claims(), "nbf": None}),
     }
 
 
@@ -151,6 +160,19 @@ def test_valid_request(client: TestClient) -> None:
     response = client.get("/_whoami", headers={"Authorization": "bEaReR " + sign(claims())})
     assert response.status_code == 200
     assert response.json() == {"issuer": ISSUER, "subject": "user-1"}
+
+
+def test_es256_request_and_rsa_token_with_ec_key(client: TestClient, keys: FakeKeys) -> None:
+    keys.keys["k1"] = EC_PRIVATE.public_key()
+    token = jwt.encode(claims(), EC_PRIVATE, algorithm="ES256", headers={"kid": "k1"})
+    response = client.get("/_whoami", headers={"Authorization": "Bearer " + token})
+    assert response.status_code == 200
+    assert response.json() == {"issuer": ISSUER, "subject": "user-1"}
+
+    response = client.get("/_whoami", headers={"Authorization": "Bearer " + sign(claims())})
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert response.json()["message"] == message_for("UNAUTHENTICATED")
 
 
 def request_cases() -> dict[str, list[tuple[str, str]]]:
