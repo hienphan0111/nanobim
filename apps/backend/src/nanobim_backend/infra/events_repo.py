@@ -15,6 +15,9 @@ _COLUMNS = (
     "seq, event_id, tenant_id, project_id, type, schema_version, aggregate_id, "
     "aggregate_revision, occurred_at, correlation_id, causation_id, payload"
 )
+# First key of the two-key advisory lock; keeps event locks apart from other advisory locks.
+EVENTS_LOCK_NS = 0x6576_6E74
+_LOCK = text("SELECT pg_advisory_xact_lock(:ns, hashtext(CAST(:p AS text)))")
 _INSERT = text(
     "INSERT INTO events (event_id, tenant_id, project_id, type, schema_version, aggregate_id, "
     "aggregate_revision, occurred_at, correlation_id, causation_id, payload) "
@@ -40,6 +43,10 @@ class SqlEventRepository:
         self._session = session
 
     def append(self, event: EventRecord) -> None:
+        # Held until the domain transaction ends, so a project's seq is allocated in commit
+        # order and read_after(after_seq) can never skip a row that commits later. Rollback
+        # leaves gaps in seq; readers skip them and nothing may assume contiguity.
+        self._session.execute(_LOCK, {"ns": EVENTS_LOCK_NS, "p": str(event.project_id)})
         params = {k: v for k, v in event.__dict__.items() if k != "seq"}
         self._session.execute(_INSERT, params)
 
