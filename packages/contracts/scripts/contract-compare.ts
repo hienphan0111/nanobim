@@ -1,4 +1,4 @@
-import type { ContractSurface } from "./contract-surface.js";
+import type { ContractSurface, SchemaSurface } from "./contract-surface.js";
 
 const BASELINE_STATUS = "SCHEMA_BASELINE";
 
@@ -7,6 +7,7 @@ export function findBreakingChanges(baseline: ContractSurface, current: Contract
   const out: string[] = [];
   const requestSide = new Set(current.requestSchemaFiles);
   const wasRequestSide = new Set(baseline.requestSchemaFiles);
+  const wasResponseSide = new Set(baseline.responseSchemaFiles);
 
   for (const [id, was] of Object.entries(baseline.operations)) {
     const now = current.operations[id];
@@ -40,7 +41,7 @@ export function findBreakingChanges(baseline: ContractSurface, current: Contract
       continue;
     }
     const isRequest = requestSide.has(file);
-    const requestOnly = wasRequestSide.has(file) && !isResponseSide(baseline, file);
+    const requestOnly = wasRequestSide.has(file) && !wasResponseSide.has(file);
     for (const [pointer, shape] of Object.entries(was.objects)) {
       const where = `schema ${file}#${pointer}`;
       const cur = now.objects[pointer];
@@ -51,14 +52,26 @@ export function findBreakingChanges(baseline: ContractSurface, current: Contract
       if (shape.additionalProperties === false && cur.additionalProperties !== false) {
         out.push(`${where}: additionalProperties relaxed from false`);
       }
-      if (isRequest) {
-        for (const name of cur.required) {
-          if (!shape.required.includes(name)) out.push(`${where}: new required field ${name}`);
-        }
-      }
       if (!requestOnly) {
         for (const name of shape.properties) {
           if (!cur.properties.includes(name)) out.push(`${where}: property ${name} removed`);
+        }
+      }
+    }
+    for (const [pointer, ref] of Object.entries(was.refs)) {
+      const cur = now.refs[pointer];
+      if (cur !== ref) {
+        out.push(`schema ${file}#${pointer}: $ref ${ref} changed to ${cur === undefined ? "(removed)" : cur}`);
+      }
+    }
+    if (isRequest) {
+      for (const [pointer, cur] of Object.entries(now.objects)) {
+        const before = was.objects[pointer];
+        if (before === undefined && isNewBranch(was, pointer)) continue;
+        for (const name of cur.required) {
+          if (!(before?.required ?? []).includes(name)) {
+            out.push(`schema ${file}#${pointer}: new required field ${name}`);
+          }
         }
       }
     }
@@ -98,7 +111,21 @@ export function findBreakingChanges(baseline: ContractSurface, current: Contract
   return out;
 }
 
-// A file is also response-side when some operation responds with it (or it is not request-side).
-function isResponseSide(surface: ContractSurface, file: string): boolean {
-  return Object.values(surface.operations).some((op) => Object.values(op.responseSchemas).includes(file));
+/**
+ * True when `pointer` sits under a property or definition that the baseline does not have, so a
+ * `required` there only constrains payloads that opt in to the new branch.
+ */
+function isNewBranch(was: SchemaSurface, pointer: string): boolean {
+  const segments = pointer.split("/").slice(1);
+  for (let i = 0; i + 1 < segments.length; i++) {
+    const parent = i === 0 ? "/" : `/${segments.slice(0, i).join("/")}`;
+    const name = (segments[i + 1] ?? "").replaceAll("~1", "/").replaceAll("~0", "~");
+    if (segments[i] === "properties" && was.objects[parent]?.properties.includes(name) === false) return true;
+    const prefix = `/${segments.slice(0, i + 2).join("/")}`;
+    if (segments[i] === "$defs" || segments[i] === "definitions") {
+      const known = [...Object.keys(was.objects), ...Object.keys(was.refs), ...Object.keys(was.enums)];
+      if (!known.some((p) => p === prefix || p.startsWith(`${prefix}/`))) return true;
+    }
+  }
+  return false;
 }

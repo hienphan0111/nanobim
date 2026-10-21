@@ -20,6 +20,8 @@ export interface OperationSurface {
 }
 
 export interface SchemaSurface {
+  /** Every `$ref` target as written, by JSON pointer. */
+  refs: Record<string, string>;
   objects: Record<string, ObjectShape>;
   enums: Record<string, unknown[]>;
 }
@@ -29,6 +31,8 @@ export interface ContractSurface {
   schemas: Record<string, SchemaSurface>;
   /** Schema files reachable from a request body (transitively via $ref). */
   requestSchemaFiles: string[];
+  /** Schema files reachable from a response body (transitively via $ref). */
+  responseSchemaFiles: string[];
   bridge: Record<string, string | null>;
   catalog: Record<string, string>;
 }
@@ -67,6 +71,8 @@ function walkSchema(node: Json, pointer: string, out: SchemaSurface): void {
     return;
   }
   if (!isDict(node)) return;
+  const ref = refOf(node);
+  if (ref !== null) out.refs[pointer || "/"] = ref;
   const props = node["properties"];
   const required = node["required"];
   const additional = node["additionalProperties"];
@@ -155,7 +161,7 @@ function extractOperations(openapi: Dict): Record<string, OperationSurface> {
       for (const status of Object.keys(responses).sort()) {
         const response = responses[status];
         const ref = isDict(response) ? jsonContentRef(response["content"]) : null;
-        responseSchemas[status] = ref === null ? null : fileOfRef(ref);
+        responseSchemas[status] = ref;
       }
       const body = isDict(op["requestBody"]) ? jsonContentRef(op["requestBody"]["content"]) : null;
       operations[op["operationId"]] = {
@@ -163,7 +169,7 @@ function extractOperations(openapi: Dict): Record<string, OperationSurface> {
         path,
         statusCodes: Object.keys(responses).sort(),
         requiredParameters: sortedUnique(requiredParameters),
-        requestSchema: body === null ? null : fileOfRef(body),
+        requestSchema: body,
         responseSchemas,
       };
     }
@@ -193,7 +199,7 @@ export function extractSurface(contractsDir: string): ContractSurface {
   const schemasDir = join(contractsDir, "schemas");
   for (const file of readdirSync(schemasDir).filter((f) => f.endsWith(".json")).sort()) {
     const schema = JSON.parse(readFileSync(join(schemasDir, file), "utf8")) as Json;
-    const surface: SchemaSurface = { objects: {}, enums: {} };
+    const surface: SchemaSurface = { refs: {}, objects: {}, enums: {} };
     walkSchema(schema, "", surface);
     schemas[file] = surface;
     const refs = new Set<string>();
@@ -201,16 +207,19 @@ export function extractSurface(contractsDir: string): ContractSurface {
     refGraph.set(file, refs);
   }
 
-  const requestSide = new Set<string>();
-  const queue = Object.values(operations)
-    .map((op) => op.requestSchema)
-    .filter((file): file is string => file !== null);
-  while (queue.length > 0) {
-    const file = queue.pop() as string;
-    if (requestSide.has(file)) continue;
-    requestSide.add(file);
-    queue.push(...(refGraph.get(file) ?? []));
-  }
+  const reach = (roots: (string | null)[]): string[] => {
+    const seen = new Set<string>();
+    const queue = roots.filter((ref): ref is string => ref !== null).map(fileOfRef);
+    while (queue.length > 0) {
+      const file = queue.pop() as string;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      queue.push(...(refGraph.get(file) ?? []));
+    }
+    return [...seen].sort();
+  };
+  const requestSchemaFiles = reach(Object.values(operations).map((op) => op.requestSchema));
+  const responseSchemaFiles = reach(Object.values(operations).flatMap((op) => Object.values(op.responseSchemas)));
 
   const bridgeJson = JSON.parse(readFileSync(join(contractsDir, "desktop-bridge.json"), "utf8")) as Dict;
   const bridge: Record<string, string | null> = {};
@@ -230,7 +239,8 @@ export function extractSurface(contractsDir: string): ContractSurface {
   return sortKeys({
     operations,
     schemas,
-    requestSchemaFiles: [...requestSide].sort(),
+    requestSchemaFiles,
+    responseSchemaFiles,
     bridge,
     catalog,
   }) as ContractSurface;
