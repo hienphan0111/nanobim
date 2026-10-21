@@ -583,6 +583,65 @@ class ProjectRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class NotificationFilters:
+    """Already-validated inbox filters; ``read`` ``None`` means both states."""
+
+    q: str | None = None
+    read: bool | None = None
+
+
+@dataclass(frozen=True)
+class NotificationRow:
+    """One ``notifications`` row."""
+
+    id: uuid.UUID
+    event_id: uuid.UUID
+    recipient_id: uuid.UUID
+    project_id: uuid.UUID
+    issue_id: uuid.UUID | None
+    type: str
+    created_at: datetime
+    read_at: datetime | None
+
+
+class NotificationRepository(Protocol):
+    def insert(
+        self,
+        notification_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        *,
+        recipient_id: uuid.UUID,
+        project_id: uuid.UUID,
+        event_id: uuid.UUID,
+        issue_id: uuid.UUID | None,
+        type: str,
+    ) -> bool:
+        """Insert unread; False when ``(recipient_id, event_id)`` already exists (no duplicate)."""
+        ...
+
+    def list_for_recipient(
+        self,
+        tenant_id: uuid.UUID,
+        recipient_id: uuid.UUID,
+        filters: NotificationFilters,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[NotificationRow]:
+        """The recipient's notifications, ``created_at DESC, id DESC``, strictly after ``after``."""
+        ...
+
+    def lock(
+        self, tenant_id: uuid.UUID, recipient_id: uuid.UUID, notification_id: uuid.UUID
+    ) -> NotificationRow | None:
+        """Read the recipient's notification ``FOR UPDATE``; None if absent or not theirs."""
+        ...
+
+    def mark_read(self, tenant_id: uuid.UUID, notification_id: uuid.UUID) -> NotificationRow:
+        """Set ``read_at = now()`` on a locked, unread notification."""
+        ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -621,6 +680,9 @@ class UnitOfWork(Protocol):
 
     @property
     def projects(self) -> ProjectRepository: ...
+
+    @property
+    def notifications(self) -> NotificationRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...
