@@ -13,6 +13,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.authorization import ProjectScope
+from nanobim_backend.app.errors import AppError
+from nanobim_backend.app.issues import transition_issue
+from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
@@ -239,6 +243,8 @@ def test_if_match_required_and_stale(client: TestClient, db_engine: Engine) -> N
     before = w.totals()
     resp = w.act(w.assignee_sub, "START", etag=stale)
     assert resp.status_code == 409 and resp.json()["code"] == "PRECONDITION_FAILED_STALE"
+    assert resp.json()["details"] == {"currentRevision": 2}
+    conforms(client, resp)
     # Stale wins over an authority error.
     resp = w.act(w.spare_sub, "START", etag=stale)
     assert resp.json()["code"] == "PRECONDITION_FAILED_STALE"
@@ -262,9 +268,104 @@ def test_concurrent_transitions_with_same_etag(client: TestClient, db_engine: En
 def test_idempotent_replay(client: TestClient, db_engine: Engine) -> None:
     w = World(client, db_engine)
     key = str(uuid.uuid4())
+    original_etag = w.etag
     first = w.act(w.reviewer_sub, "TRIAGE", key=key)
     snapshot = w.totals()
-    again = w.act(w.reviewer_sub, "TRIAGE", key=key, etag=first.headers["ETag"])
+    again = w.act(w.reviewer_sub, "TRIAGE", key=key, etag=original_etag)
     assert first.status_code == again.status_code == 200
     assert again.json() == first.json()
+    assert again.headers["ETag"] == first.headers["ETag"]
+    conflict = w.act(w.reviewer_sub, "TRIAGE", "different intent", key=key)
+    assert conflict.status_code == 409 and conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    conforms(client, conflict)
     assert w.totals() == snapshot
+
+
+def test_ineligible_reassignment_changes_nothing(client: TestClient, db_engine: Engine) -> None:
+    w = World(client, db_engine)
+    viewer, _ = w._member("VIEWER")
+    inactive_member, _ = user(db_engine, w.tenant)
+    member(db_engine, w.tenant, w.project, inactive_member, "ENGINEER", active=False)
+    inactive_user, _ = user(db_engine, w.tenant, active=False)
+    member(db_engine, w.tenant, w.project, inactive_user, "ENGINEER")
+    stranger, _ = user(db_engine, w.tenant)
+    foreign, _ = user(db_engine, tenant(db_engine))
+    before, issue = w.totals(), w.rows("SELECT * FROM issues WHERE id = :i")
+    for candidate in (viewer, inactive_member, inactive_user, stranger, foreign, w.assignee):
+        resp = w.act(w.reviewer_sub, "REASSIGN", newAssigneeId=str(candidate))
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["code"] == "VALIDATION_FAILED"
+        assert resp.json()["fieldErrors"][0]["path"] == "/body/newAssigneeId"
+        conforms(client, resp)
+        assert w.totals() == before
+        assert w.rows("SELECT * FROM issues WHERE id = :i") == issue
+
+
+def test_transition_cannot_address_an_issue_through_another_project(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w = World(client, db_engine)
+    own_project = project(db_engine, w.tenant)
+    member(db_engine, w.tenant, own_project, w.reviewer, "REVIEWER")
+    foreign_project = project(db_engine, tenant(db_engine))
+    before, issue = w.totals(), w.rows("SELECT * FROM issues WHERE id = :i")
+    for pid in (own_project, foreign_project):
+        resp = client.post(
+            f"/v2/projects/{pid}/issues/{w.issue}/transitions",
+            json={"action": "TRIAGE", "note": "ok", "evidenceRevisionIds": []},
+            headers={
+                **token(w.reviewer_sub),
+                "Idempotency-Key": str(uuid.uuid4()),
+                "If-Match": w.etag,
+            },
+        )
+        assert resp.status_code == 404 and resp.json()["code"] == "NOT_FOUND"
+        conforms(client, resp)
+    assert w.totals() == before
+    assert w.rows("SELECT * FROM issues WHERE id = :i") == issue
+
+
+@pytest.mark.parametrize("revoked", [False, True])
+def test_transition_rechecks_caller_after_route_authorization(
+    client: TestClient, db_engine: Engine, revoked: bool
+) -> None:
+    w = World(client, db_engine)
+    scope = ProjectScope(w.tenant, w.project, w.reviewer, frozenset({ISSUE_MANAGE, MEMBER_WRITE}))
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE project_memberships SET roles = '{VIEWER}', active = :active "
+                "WHERE project_id = :p AND user_id = :u"
+            ),
+            {"p": w.project, "u": w.reviewer, "active": not revoked},
+        )
+    before, issue = w.totals(), w.rows("SELECT * FROM issues WHERE id = :i")
+    uow = SqlUnitOfWork(db_engine)
+    with pytest.raises(AppError) as exc, uow:
+        transition_issue(
+            uow,
+            scope,
+            uuid.UUID(w.issue),
+            w.etag,
+            {"action": "TRIAGE", "note": "ok", "evidenceRevisionIds": []},
+            uuid.uuid4(),
+        )
+    assert exc.value.status == (404 if revoked else 403)
+    assert w.totals() == before
+    assert w.rows("SELECT * FROM issues WHERE id = :i") == issue
+
+
+def test_notification_failure_rolls_back_transition_and_events(
+    client: TestClient, db_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = World(client, db_engine)
+    before, issue = w.totals(), w.rows("SELECT * FROM issues WHERE id = :i")
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("notification failure")
+
+    monkeypatch.setattr("nanobim_backend.app.issues.notify", fail)
+    resp = w.act(w.reviewer_sub, "REASSIGN", newAssigneeId=str(w.spare))
+    assert resp.status_code == 500
+    assert w.totals() == before
+    assert w.rows("SELECT * FROM issues WHERE id = :i") == issue

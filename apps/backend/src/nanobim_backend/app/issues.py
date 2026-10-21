@@ -283,7 +283,11 @@ def transition_issue(
         raise AppError(404, NOT_FOUND, "issue not found", False)
     if not matches(if_match, make_etag("issue", str(row.id), row.revision)):
         raise AppError(
-            409, PRECONDITION_FAILED_STALE, "If-Match does not match current ETag", False
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": row.revision},
         )
     action = str(body["action"])
     note = str(body["note"])
