@@ -148,8 +148,7 @@ def test_overdue_uses_project_timezone(client: TestClient, db_engine: Engine) ->
 def overdue_now(client: TestClient, pid: uuid.UUID, sub: str, now: datetime, flag: str) -> set[str]:
     headers = token(sub)
     assert isinstance(client.app, FastAPI)
-    client.app.state.clock = lambda: NOW
-    # Authentication reads the clock too, so switch it only for the query via a one-shot.
+    # Authentication reads the clock first and must see NOW; every later read is the query's now.
     calls = iter([NOW])
     client.app.state.clock = lambda: next(calls, now)
     return ids(client.get(url(pid), params={"overdue": flag}, headers=headers))
