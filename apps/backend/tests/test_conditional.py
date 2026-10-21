@@ -9,8 +9,8 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from nanobim_backend.api.conditional import check_precondition, etag_headers, require_if_match
-from nanobim_backend.api.contracts import get_registry
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.domain.etag import make_etag, matches
 from nanobim_backend.infra.config import Settings

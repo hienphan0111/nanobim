@@ -10,6 +10,7 @@ import pytest
 from nanobim_backend.app.jobs import JOB_ACCEPTED_TOPIC, accept_job
 from nanobim_backend.app.ports import (
     DiagnosticsRepository,
+    EventRepository,
     IdempotencyRepository,
     LeaseRepository,
     ResultRepository,
@@ -99,6 +100,10 @@ class FakeUnitOfWork:
 
     @property
     def scopes(self) -> ScopeRepository:
+        raise NotImplementedError
+
+    @property
+    def events(self) -> EventRepository:
         raise NotImplementedError
 
     def __enter__(self) -> Self:

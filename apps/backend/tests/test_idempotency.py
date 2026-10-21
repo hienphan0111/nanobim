@@ -10,9 +10,9 @@ from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
-from nanobim_backend.api.contracts import default_contracts_dir, get_registry
 from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.contracts import default_contracts_dir, get_registry
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.idempotency import (
     IdempotencyScope,

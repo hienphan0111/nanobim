@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, text
 
-from nanobim_backend.api.contracts import get_registry
+from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.job_results import (
     PublishOutcome,
     cleanup_orphans,

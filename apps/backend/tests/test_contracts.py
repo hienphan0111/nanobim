@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from nanobim_backend.api.contracts import ContractError, default_contracts_dir, get_registry
+from nanobim_backend.app.contracts import ContractError, default_contracts_dir, get_registry
 
 EXAMPLES = default_contracts_dir() / "examples"
 

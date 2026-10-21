@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, text
 
-from nanobim_backend.api.contracts import get_registry
+from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.diagnostics import job_diagnostics
 from nanobim_backend.app.jobs import accept_job
 from nanobim_backend.app.lease_sweeper import sweep_expired

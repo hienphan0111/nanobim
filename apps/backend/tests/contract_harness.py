@@ -8,7 +8,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 
-from nanobim_backend.api.contracts import ContractRegistry, get_registry
+from nanobim_backend.app.contracts import ContractRegistry, get_registry
 
 
 def assert_route_matches_contract(
