@@ -87,7 +87,14 @@ services:
   migrate:
     build:
       context: ../apps/backend
-    command: ["python", "-m", "nanobim_backend.infra.migrate", "upgrade"]
+    # One-shot: migrate, then ensure the tenant for OIDC_ISSUER exists (idempotent). `&&` keeps a
+    # failed upgrade from seeding, and the shell's exit code is what api/worker wait on.
+    command:
+      - sh
+      - -c
+      - >-
+        python -m nanobim_backend.infra.migrate upgrade &&
+        python -m nanobim_backend.infra.seed seed-tenant --issuer "${OIDC_ISSUER}"
     environment: *backend-env
     depends_on:
       postgres:

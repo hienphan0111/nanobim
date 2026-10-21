@@ -43,6 +43,24 @@ Realm `nanobim-dev` is imported from `deploy/keycloak/realm-dev.json`: public cl
 `nanobim-desktop` (PKCE S256, redirect `http://127.0.0.1/*`) and one synthetic user
 `dev-user@nanobim.test` whose password is `KEYCLOAK_TEST_USER_PASSWORD` from `deploy/.env`.
 
+## Tenant bootstrap
+
+The API resolves the tenant from the token `iss`; an issuer with no tenant row gets **401**. The
+one-shot `migrate` service therefore runs `upgrade` and then
+`python -m nanobim_backend.infra.seed seed-tenant --issuer "$OIDC_ISSUER"`, so a fresh stack can sign in.
+
+`seed-tenant` inserts the tenant with `ON CONFLICT (oidc_issuer) DO NOTHING` and prints the tenant id
+(existing or new) to stdout. It is idempotent and safe to run concurrently; an existing tenant keeps
+its `name`. `--issuer` must be an absolute `https://` URL without a trailing slash, equal to the
+token `iss`; otherwise the command exits 2 with a message on stderr and writes nothing.
+
+Run it by hand (for example for a second issuer):
+
+```sh
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm migrate \
+  sh -c 'python -m nanobim_backend.infra.seed seed-tenant --issuer https://localhost:8443/realms/nanobim-dev --name Dev'
+```
+
 ## Desktop `desktop-config.json`
 
 ```json

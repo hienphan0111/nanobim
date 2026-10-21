@@ -84,12 +84,13 @@ def test_required_services_and_healthchecks(compose: dict[str, Any]) -> None:
 def test_commands(compose: dict[str, Any]) -> None:
     services = compose["services"]
     assert services["worker"]["command"] == ["python", "-m", "nanobim_backend.worker"]
-    assert services["migrate"]["command"] == [
-        "python",
-        "-m",
-        "nanobim_backend.infra.migrate",
-        "upgrade",
-    ]
+    migrate = services["migrate"]["command"]
+    assert migrate[:2] == ["sh", "-c"]
+    script = migrate[2]
+    assert "nanobim_backend.infra.migrate upgrade" in script
+    assert "seed-tenant" in script
+    assert script.index("migrate upgrade") < script.index("seed-tenant")
+    assert "&&" in script
     assert services["keycloak"]["command"] == ["start-dev", "--import-realm"]
 
 
