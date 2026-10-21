@@ -146,19 +146,23 @@ def test_replay_and_conflict(app_client: TestClient, db_engine: Engine) -> None:
 
 def test_concurrent_cancels_one_wins(app_client: TestClient, db_engine: Engine) -> None:
     _, pid, sub, jid = setup(db_engine)
-    statuses: list[int] = []
+    results: list[httpx.Response] = []
     barrier = threading.Barrier(2)
 
     def run() -> None:
         barrier.wait()
-        statuses.append(post(app_client, pid, jid, sub, if_match=etag(jid)).status_code)
+        results.append(post(app_client, pid, jid, sub, if_match=etag(jid)))
 
     threads = [threading.Thread(target=run) for _ in range(2)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    assert sorted(statuses) == [202, 409]
+    winner, loser = sorted(results, key=lambda r: r.status_code)
+    assert (winner.status_code, loser.status_code) == (202, 409)
+    # The loser re-reads the bumped revision under the lock; a check made before the lock would
+    # pass and end in JOB_ALREADY_TERMINAL instead.
+    assert loser.json()["code"] == "PRECONDITION_FAILED_STALE"
     assert outbox_count(db_engine, jid) == 1
 
 

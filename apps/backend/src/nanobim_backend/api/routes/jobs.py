@@ -1,4 +1,4 @@
-"""Generic job status endpoint."""
+"""Generic job status and cancel endpoints."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from nanobim_backend.api.authorization import require_project_capability
 from nanobim_backend.api.conditional import check_precondition, require_if_match
@@ -99,7 +100,10 @@ async def cancel_job(
             },
         )
 
-    stored = run_idempotent(
+    # The body is read asynchronously; the blocking DB work (row lock wait included) must not
+    # stall the event loop.
+    stored = await run_in_threadpool(
+        run_idempotent,
         uow,
         IdempotencyScope(
             str(scope.tenant_id),
