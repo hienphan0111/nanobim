@@ -15,6 +15,7 @@ from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
 from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepository
 from nanobim_backend.infra.leases import SqlLeaseRepository
 from nanobim_backend.infra.members_repo import SqlMemberRepository
+from nanobim_backend.infra.notifications_repo import SqlNotificationRepository
 from nanobim_backend.infra.open_work_none import NoOpenWork
 from nanobim_backend.infra.projects_repo import SqlProjectRepository
 from nanobim_backend.infra.results_repo import SqlResultRepository
@@ -85,6 +86,10 @@ class SqlUnitOfWork:
     @property
     def projects(self) -> SqlProjectRepository:
         return SqlProjectRepository(self.session)
+
+    @property
+    def notifications(self) -> SqlNotificationRepository:
+        return SqlNotificationRepository(self.session)
 
     @property
     def open_work(self) -> OpenWorkCheck:
