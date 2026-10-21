@@ -238,6 +238,20 @@ def test_ack_requires_idempotency_key_and_ignores_if_match(
     nid = seed(db_engine, t, uid, pid)
     assert client.post(f"{LIST}/{nid}/read", headers=token(sub)).status_code == 400
     assert read_at(db_engine, nid) is None
+    headers = {**token(sub), "Idempotency-Key": str(uuid.uuid4()), "If-Match": '"stale"'}
+    assert client.post(f"{LIST}/{nid}/read", headers=headers).status_code == 200
+
+
+def test_ack_key_reused_for_another_notification_is_409(
+    client: TestClient, db_engine: Engine
+) -> None:
+    t, uid, sub, pid = setup(db_engine)
+    first, second = seed(db_engine, t, uid, pid), seed(db_engine, t, uid, pid)
+    key = uuid.uuid4()
+    assert ack(client, sub, first, key).status_code == 200
+    reused = ack(client, sub, second, key)
+    assert reused.status_code == 409 and reused.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert read_at(db_engine, second) is None
 
 
 def test_concurrent_acks_return_the_same_read_at(client: TestClient, db_engine: Engine) -> None:
