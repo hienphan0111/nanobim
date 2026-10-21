@@ -259,6 +259,34 @@ class IdempotencyRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class UserRecord:
+    user_id: uuid.UUID
+    tenant_id: uuid.UUID
+    active: bool
+
+
+@dataclass(frozen=True)
+class MembershipRecord:
+    """A user's standing in a project; a user without a membership has no roles and is inactive."""
+
+    project_archived: bool
+    roles: frozenset[str]
+    active: bool
+
+
+class ScopeRepository(Protocol):
+    """Read-only identity lookups; the tenant always comes from the principal (never the client)."""
+
+    def resolve_user(self, issuer: str, subject: str) -> UserRecord | None: ...
+
+    def project_membership(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> MembershipRecord | None:
+        """None if the project is not in ``tenant_id``; archived/inactive are flags."""
+        ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -282,6 +310,9 @@ class UnitOfWork(Protocol):
 
     @property
     def results(self) -> ResultRepository: ...
+
+    @property
+    def scopes(self) -> ScopeRepository: ...
 
     def __enter__(self) -> Self: ...
 
