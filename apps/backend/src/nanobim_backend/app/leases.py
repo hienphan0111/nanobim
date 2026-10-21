@@ -43,9 +43,23 @@ def claim_next(
         if authorization.still_allowed(
             claimed.tenant_id, claimed.project_id, claimed.requested_by, claimed.kind
         ):
-            return uow.leases.mark_authorized(claimed, lease_seconds)
+            lease = uow.leases.mark_authorized(claimed, lease_seconds)
+            # mark_authorized touches no client-visible column, so the claim's revision stands.
+            append_job_progressed(uow, _event_row(claimed, claimed.revision, JobState.RUNNING))
+            return lease
         _revoke(uow, claimed)
         return None
+
+
+def _event_row(claimed: ClaimedJob, revision: int, state: JobState) -> dict[str, object]:
+    return {
+        "id": claimed.job_id,
+        "tenant_id": claimed.tenant_id,
+        "project_id": claimed.project_id,
+        "correlation_id": claimed.correlation_id,
+        "revision": revision,
+        "state": state.value,
+    }
 
 
 def _revoke(uow: UnitOfWork, claimed: ClaimedJob) -> None:
@@ -56,17 +70,7 @@ def _revoke(uow: UnitOfWork, claimed: ClaimedJob) -> None:
         "retryable": False,
     }
     revision = uow.leases.fail_authorization_revoked(claimed, error)
-    append_job_completed(
-        uow,
-        {
-            "id": claimed.job_id,
-            "tenant_id": claimed.tenant_id,
-            "project_id": claimed.project_id,
-            "correlation_id": claimed.correlation_id,
-            "revision": revision,
-            "state": JobState.FAILED.value,
-        },
-    )
+    append_job_completed(uow, _event_row(claimed, revision, JobState.FAILED))
     uow.outbox.insert_outbox(
         uuid.uuid4(),
         claimed.tenant_id,

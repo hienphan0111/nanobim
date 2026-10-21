@@ -47,7 +47,7 @@ _CLAIM = text(
         ORDER BY not_before, created_at
         FOR UPDATE SKIP LOCKED LIMIT 1
     )
-    RETURNING {_LEASE_COLUMNS}
+    RETURNING {_LEASE_COLUMNS}, revision
     """
 )
 # The authorization check ran after the claim; restart the lease so it cannot eat the lease.
@@ -152,6 +152,7 @@ class SqlLeaseRepository:
             fencing_token=row["fencing_token"],
             max_attempts=row["max_attempts"],
             retry_class=RetryClass(row["retry_class"]),
+            revision=row["revision"],
         )
 
     def mark_authorized(self, claimed: ClaimedJob, lease_seconds: float) -> Lease:

@@ -7,10 +7,11 @@ import pytest
 from sqlalchemy import Engine, text
 
 from nanobim_backend.app.contracts import get_registry
+from nanobim_backend.app.job_events import append_job_progressed
 from nanobim_backend.app.job_results import publish_result, stage_result
 from nanobim_backend.app.jobs import accept_job, request_job_cancel
 from nanobim_backend.app.lease_sweeper import sweep_expired
-from nanobim_backend.app.leases import claim_next, fenced_update, finish
+from nanobim_backend.app.leases import claim_next, fenced_update, finish, heartbeat
 from nanobim_backend.domain.jobs import JobSpec, JobState, RetryClass
 from nanobim_backend.domain.leases import Lease, LeaseLost
 from nanobim_backend.infra.object_store_memory import InMemoryObjectStore
@@ -63,6 +64,13 @@ def events(engine: Engine, job_id: uuid.UUID) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
 
+def after_claim(engine: Engine, job_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Events after the claim's own ``job.progressed`` RUNNING."""
+    claimed, *rest = events(engine, job_id)
+    assert (claimed["type"], claimed["payload"]["status"]) == ("job.progressed", "RUNNING")
+    return rest
+
+
 def revision(engine: Engine, job_id: uuid.UUID) -> int:
     with engine.connect() as conn:
         return int(
@@ -91,10 +99,23 @@ def check_envelope(engine: Engine, job_id: uuid.UUID) -> None:
         assert e["causation_id"] is None
 
 
+def test_claim_appends_progressed_running_with_new_revision(db_engine: Engine) -> None:
+    job, _, _ = accept(db_engine)
+    lease = claim(db_engine)
+    assert lease is not None
+    (event,) = events(db_engine, job)
+    assert (event["type"], event["payload"]) == (
+        "job.progressed",
+        {"jobId": str(job), "status": "RUNNING"},
+    )
+    assert event["aggregate_revision"] == revision(db_engine, job)
+    check_envelope(db_engine, job)
+
+
 def test_progress_update_appends_progressed_with_new_revision(db_engine: Engine) -> None:
     lease = running(db_engine)
     fenced_update(uow(db_engine), lease, progress=0.5)
-    (event,) = events(db_engine, lease.job_id)
+    (event,) = after_claim(db_engine, lease.job_id)
     assert event["type"] == "job.progressed"
     assert event["aggregate_revision"] == revision(db_engine, lease.job_id)
     assert event["payload"] == {"jobId": str(lease.job_id), "status": "RUNNING"}
@@ -104,12 +125,10 @@ def test_progress_update_appends_progressed_with_new_revision(db_engine: Engine)
 
 
 def test_heartbeat_and_unchanged_progress_emit_nothing(db_engine: Engine) -> None:
-    from nanobim_backend.app.leases import heartbeat
-
     lease = running(db_engine)
     heartbeat(uow(db_engine), lease)
     fenced_update(uow(db_engine), lease, progress=0)  # already 0: no revision bump
-    assert events(db_engine, lease.job_id) == []
+    assert after_claim(db_engine, lease.job_id) == []
 
 
 def test_publish_result_appends_completed(db_engine: Engine) -> None:
@@ -118,7 +137,7 @@ def test_publish_result_appends_completed(db_engine: Engine) -> None:
         store = InMemoryObjectStore()
         staged = stage_result(store, lease, "r.bin", b"x")
         publish_result(uow(db_engine), Check(), lease, staged, final)
-        (event,) = events(db_engine, lease.job_id)
+        (event,) = after_claim(db_engine, lease.job_id)
         assert event["type"] == "job.completed"
         assert event["payload"] == {"jobId": str(lease.job_id), "status": final.value}
         assert event["aggregate_revision"] == revision(db_engine, lease.job_id)
@@ -129,7 +148,7 @@ def test_publish_with_revoked_authorization_appends_failed(db_engine: Engine) ->
     lease = running(db_engine)
     staged = stage_result(InMemoryObjectStore(), lease, "r.bin", b"x")
     publish_result(uow(db_engine), Check(False), lease, staged, JobState.SUCCEEDED)
-    (event,) = events(db_engine, lease.job_id)
+    (event,) = after_claim(db_engine, lease.job_id)
     assert (event["type"], event["payload"]["status"]) == ("job.completed", "FAILED")
     assert event["aggregate_revision"] == revision(db_engine, lease.job_id)
 
@@ -137,7 +156,7 @@ def test_publish_with_revoked_authorization_appends_failed(db_engine: Engine) ->
 def test_handler_failure_appends_failed(db_engine: Engine) -> None:
     lease = running(db_engine)
     finish(uow(db_engine), lease, JobState.FAILED, "job.failed")
-    (event,) = events(db_engine, lease.job_id)
+    (event,) = after_claim(db_engine, lease.job_id)
     assert (event["type"], event["payload"]["status"]) == ("job.completed", "FAILED")
     assert event["aggregate_revision"] == revision(db_engine, lease.job_id)
     check_envelope(db_engine, lease.job_id)
@@ -164,7 +183,7 @@ def test_sweeper_exhausted_appends_failed(db_engine: Engine) -> None:
     lease = running(db_engine, NEVER)
     expire(db_engine, lease.job_id)
     sweep_expired(uow(db_engine), 100)
-    (event,) = events(db_engine, lease.job_id)
+    (event,) = after_claim(db_engine, lease.job_id)
     assert (event["type"], event["payload"]["status"]) == ("job.completed", "FAILED")
     assert event["aggregate_revision"] == revision(db_engine, lease.job_id)
 
@@ -184,7 +203,7 @@ def test_sweeper_requeue_emits_nothing(db_engine: Engine) -> None:
     lease = running(db_engine)
     expire(db_engine, lease.job_id)
     sweep_expired(uow(db_engine), 100)
-    assert events(db_engine, lease.job_id) == []
+    assert after_claim(db_engine, lease.job_id) == []
 
 
 def test_cancel_queued_appends_cancelled(db_engine: Engine) -> None:
@@ -199,7 +218,7 @@ def test_cancel_queued_appends_cancelled(db_engine: Engine) -> None:
 def test_cancel_running_appends_progressed_cancel_requested(db_engine: Engine) -> None:
     lease = running(db_engine)
     request_job_cancel(uow(db_engine), lease.tenant_id, lease.project_id, lease.job_id, "stop")
-    (event,) = events(db_engine, lease.job_id)
+    (event,) = after_claim(db_engine, lease.job_id)
     assert (event["type"], event["payload"]["status"]) == ("job.progressed", "CANCEL_REQUESTED")
     assert event["aggregate_revision"] == revision(db_engine, lease.job_id)
 
@@ -209,7 +228,8 @@ def test_full_lifecycle_revisions_strictly_increase(db_engine: Engine) -> None:
     seen = [revision(db_engine, job)]
     lease = claim(db_engine)
     assert lease is not None
-    fenced_update(uow(db_engine), lease, state="RUNNING", progress=0.25)
+    seen.append(revision(db_engine, job))
+    fenced_update(uow(db_engine), lease, progress=0.25)
     seen.append(revision(db_engine, job))
     fenced_update(uow(db_engine), lease, progress=0.75)
     seen.append(revision(db_engine, job))
@@ -217,7 +237,12 @@ def test_full_lifecycle_revisions_strictly_increase(db_engine: Engine) -> None:
     publish_result(uow(db_engine), Check(), lease, staged, JobState.SUCCEEDED)
     seen.append(revision(db_engine, job))
     got = events(db_engine, job)
-    assert [e["type"] for e in got] == ["job.progressed", "job.progressed", "job.completed"]
+    assert [(e["type"], e["payload"]["status"]) for e in got] == [
+        ("job.progressed", "RUNNING"),
+        ("job.progressed", "RUNNING"),
+        ("job.progressed", "RUNNING"),
+        ("job.completed", "SUCCEEDED"),
+    ]
     revs = [e["aggregate_revision"] for e in got]
     assert revs == sorted(set(revs)) and revs == seen[1:]
     check_envelope(db_engine, job)
@@ -230,15 +255,13 @@ def test_stale_fencing_token_raises_and_leaves_no_event(db_engine: Engine) -> No
         fenced_update(uow(db_engine), stale, progress=0.5)
     with pytest.raises(LeaseLost):
         finish(uow(db_engine), stale, JobState.FAILED, "job.failed")
-    assert events(db_engine, lease.job_id) == []
+    assert after_claim(db_engine, lease.job_id) == []
 
 
 def test_rollback_leaves_no_event(db_engine: Engine) -> None:
     lease = running(db_engine)
     with pytest.raises(RuntimeError), uow(db_engine) as u:
         u.leases.fenced_update(lease, progress=0.5)
-        from nanobim_backend.app.job_events import append_job_progressed
-
         append_job_progressed(
             u,
             {
@@ -251,4 +274,4 @@ def test_rollback_leaves_no_event(db_engine: Engine) -> None:
             },
         )
         raise RuntimeError("boom")
-    assert events(db_engine, lease.job_id) == []
+    assert after_claim(db_engine, lease.job_id) == []

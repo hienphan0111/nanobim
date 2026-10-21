@@ -42,6 +42,7 @@ class ClaimedJob:
     fencing_token: int
     max_attempts: int
     retry_class: RetryClass
+    revision: int
 
 
 @dataclass(frozen=True)
