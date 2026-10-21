@@ -411,6 +411,13 @@ class MemberRow:
 
 
 @dataclass(frozen=True)
+class ListedMember(MemberRow):
+    """A listed membership with its keyset position (``created_at`` is never exposed)."""
+
+    created_at: datetime
+
+
+@dataclass(frozen=True)
 class LockedProject:
     """Project state read under the row lock."""
 
@@ -420,9 +427,13 @@ class LockedProject:
 
 class MemberRepository(Protocol):
     def list(
-        self, tenant_id: uuid.UUID, project_id: uuid.UUID, after: uuid.UUID | None, limit: int
-    ) -> list[MemberRow]:
-        """Memberships (active and inactive) by ``user_id`` ascending, strictly after ``after``."""
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[ListedMember]:
+        """Memberships (active and inactive) by ``(created_at, user_id)``, after ``after``."""
         ...
 
     def members_revision(self, project_id: uuid.UUID) -> int:

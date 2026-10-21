@@ -4,20 +4,22 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable
+from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import LockedProject, MemberRow
+from nanobim_backend.app.ports import ListedMember, LockedProject, MemberRow
 
 _COLUMNS = "user_id, roles, active, revision"
+_PAGE_COLUMNS = f"{_COLUMNS}, created_at"
 _FIRST = text(
-    f"SELECT {_COLUMNS} FROM project_memberships WHERE tenant_id = :t AND project_id = :p "
-    "ORDER BY user_id LIMIT :n"
+    f"SELECT {_PAGE_COLUMNS} FROM project_memberships WHERE tenant_id = :t AND project_id = :p "
+    "ORDER BY created_at, user_id LIMIT :n"
 )
 _AFTER = text(
-    f"SELECT {_COLUMNS} FROM project_memberships WHERE tenant_id = :t AND project_id = :p "
-    "AND user_id > :after ORDER BY user_id LIMIT :n"
+    f"SELECT {_PAGE_COLUMNS} FROM project_memberships WHERE tenant_id = :t AND project_id = :p "
+    "AND (created_at, user_id) > (:at, :uid) ORDER BY created_at, user_id LIMIT :n"
 )
 # Keep a concurrent member mutation (and its revision bump) from committing between
 # this read and list() under READ COMMITTED. Concurrent readers can share the lock.
@@ -56,15 +58,23 @@ class SqlMemberRepository:
         self._session = session
 
     def list(
-        self, tenant_id: uuid.UUID, project_id: uuid.UUID, after: uuid.UUID | None, limit: int
-    ) -> list[MemberRow]:
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[ListedMember]:
         params: dict[str, object] = {"t": tenant_id, "p": project_id, "n": limit}
         if after is None:
             rows = self._session.execute(_FIRST, params).mappings()
         else:
-            rows = self._session.execute(_AFTER, {**params, "after": after}).mappings()
+            at, uid = after
+            rows = self._session.execute(_AFTER, {**params, "at": at, "uid": uid}).mappings()
         return [
-            MemberRow(r["user_id"], tuple(r["roles"]), r["active"], r["revision"]) for r in rows
+            ListedMember(
+                r["user_id"], tuple(r["roles"]), r["active"], r["revision"], r["created_at"]
+            )
+            for r in rows
         ]
 
     def members_revision(self, project_id: uuid.UUID) -> int:

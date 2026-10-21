@@ -71,7 +71,7 @@ def test_viewer_lists_active_and_inactive_with_etag(client: TestClient, db_engin
         "revision": 1,
     }
     assert by_user[str(gone)]["active"] is False
-    assert [m["userId"] for m in body["items"]] == sorted(by_user)
+    assert [m["userId"] for m in body["items"]] == [str(uid), str(gone)]
 
 
 def test_non_member_and_other_tenant_are_404(client: TestClient, db_engine: Engine) -> None:
@@ -86,9 +86,32 @@ def test_non_member_and_other_tenant_are_404(client: TestClient, db_engine: Engi
 
 def test_pages_ordered_without_duplicates(client: TestClient, db_engine: Engine) -> None:
     t, pid, _, sub = setup(db_engine)
+    # 120 members over 4 distinct instants (30 each), so the user_id tiebreak is exercised
+    # across page boundaries.
     for _ in range(119):
         other, _ = user(db_engine, t)
         member(db_engine, t, pid, other, "VIEWER")
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE project_memberships SET created_at = TIMESTAMPTZ '2026-01-01 00:00:00+00' "
+                "+ (rn % 4) * INTERVAL '1 hour' FROM ("
+                "SELECT user_id AS u, row_number() OVER (ORDER BY user_id) AS rn "
+                "FROM project_memberships WHERE project_id = :p) s "
+                "WHERE project_id = :p AND user_id = s.u"
+            ),
+            {"p": pid},
+        )
+        expected = [
+            str(r[0])
+            for r in conn.execute(
+                text(
+                    "SELECT user_id FROM project_memberships WHERE project_id = :p "
+                    "ORDER BY created_at, user_id"
+                ),
+                {"p": pid},
+            )
+        ]
     seen: list[str] = []
     cursor = None
     pages = 0
@@ -107,7 +130,8 @@ def test_pages_ordered_without_duplicates(client: TestClient, db_engine: Engine)
             break
     assert pages == 3
     assert len(seen) == len(set(seen)) == 120
-    assert seen == sorted(seen)
+    assert seen == expected
+    assert seen != sorted(seen)
 
 
 def test_revision_bump_invalidates_cursor_and_changes_etag(
@@ -189,6 +213,45 @@ def test_cursor_is_bound_to_caller_and_project(client: TestClient, db_engine: En
         assert resp.status_code == 422
         assert resp.json()["code"] == "CURSOR_INVALID"
         conforms(client, resp)
+
+
+def test_migration_0011_roundtrip(pg_server: str) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    from nanobim_backend.infra.db import make_engine
+    from nanobim_backend.infra.migrate import MIGRATIONS_DIR, upgrade
+
+    name = f"nanobim_{uuid.uuid4().hex}"
+    admin = make_engine(f"{pg_server}/postgres")
+    with admin.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.execute(text(f'CREATE DATABASE "{name}"'))
+    admin.dispose()
+    url_ = f"{pg_server}/{name}"
+    upgrade(url_)
+    engine = make_engine(url_)
+    column = text(
+        "SELECT 1 FROM information_schema.columns "
+        "WHERE table_name = 'project_memberships' AND column_name = 'created_at'"
+    )
+    index = text("SELECT 1 FROM pg_indexes WHERE indexname = 'ix_project_memberships_page'")
+    try:
+        config = Config()
+        config.set_main_option("script_location", str(MIGRATIONS_DIR))
+        with engine.connect() as conn:
+            config.attributes["connection"] = conn
+            assert conn.execute(column).first()
+            assert conn.execute(index).first()
+            command.downgrade(config, "0010")
+            conn.commit()
+            assert not conn.execute(column).first()
+            assert not conn.execute(index).first()
+            command.upgrade(config, "head")
+            conn.commit()
+            assert conn.execute(column).first()
+            assert conn.execute(index).first()
+    finally:
+        engine.dispose()
 
 
 def test_migration_0010_roundtrip(pg_server: str) -> None:
@@ -333,6 +396,11 @@ def test_readd_inactive_reactivates(client: TestClient, db_engine: Engine) -> No
     t, pid, _, sub = manager_setup(db_engine)
     gone, _ = user(db_engine, t)
     member(db_engine, t, pid, gone, "VIEWER", active=False)
+    created = text(
+        "SELECT created_at FROM project_memberships WHERE project_id = :p AND user_id = :u"
+    )
+    with db_engine.connect() as conn:
+        before = conn.execute(created, {"p": pid, "u": gone}).scalar_one()
     resp = patch(
         client,
         pid,
@@ -341,6 +409,8 @@ def test_readd_inactive_reactivates(client: TestClient, db_engine: Engine) -> No
         etag_of(client, pid, sub),
     )
     assert resp.status_code == 200
+    with db_engine.connect() as conn:
+        assert conn.execute(created, {"p": pid, "u": gone}).scalar_one() == before
     assert resp.json()["members"][0] == {
         "userId": str(gone),
         "roles": ["ENGINEER"],
