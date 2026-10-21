@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
 
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.ports import AuditRecord, UnitOfWork
@@ -55,7 +54,7 @@ def record_audit(
     return audit_id
 
 
-def to_public_audit(row: AuditRecord) -> dict[str, Any]:
+def to_public_audit(row: AuditRecord) -> dict[str, str | int]:
     """The ``audit-event.json`` wire form (``reason`` is deliberately omitted)."""
     return {
         "id": str(row.id),

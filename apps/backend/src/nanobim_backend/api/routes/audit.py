@@ -6,7 +6,7 @@ import hashlib
 import json
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
@@ -30,9 +30,9 @@ _UNSUPPORTED = ("q", "status", "discipline")
 
 def _reject_filters(request: Request) -> None:
     errors = tuple(
-        FieldError(f"/query/{name}", "unsupported", "filter is not supported by readAudit")
+        FieldError(f"/query/{name}", "invalid", "filter is not supported by readAudit")
         for name in _UNSUPPORTED
-        if request.query_params.get(name)
+        if any(request.query_params.getlist(name))
     )
     if errors:
         raise AppError(422, VALIDATION_FAILED, "unsupported filter", False, errors)
@@ -55,7 +55,7 @@ def read_audit(
         ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
     ],
     page: Annotated[PageParams, Depends(page_params)],
-) -> dict[str, Any]:
+) -> dict[str, object]:
     _reject_filters(request)
     secret = request.app.state.settings.cursor_secret
     binding = CursorBinding(

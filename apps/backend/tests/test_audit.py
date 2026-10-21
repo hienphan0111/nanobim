@@ -14,6 +14,7 @@ from sqlalchemy.exc import DBAPIError
 
 from nanobim_backend.api.main import create_app
 from nanobim_backend.app.audit import record_audit
+from nanobim_backend.app.messages import message_for
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
@@ -95,6 +96,24 @@ def test_raise_after_record_leaves_no_row(db_engine: Engine) -> None:
         assert conn.execute(text("SELECT count(*) FROM audit_records")).scalar_one() == 0
 
 
+def test_application_role_cannot_update_or_delete(db_engine: Engine) -> None:
+    t, pid, uid, _ = setup(db_engine)
+    add(db_engine, t, pid, uid)
+    # Connection close rolls back the temporary role and grants as well as test writes.
+    with db_engine.connect() as conn:
+        conn.execute(text("CREATE ROLE audit_test_writer NOSUPERUSER NOCREATEDB NOCREATEROLE"))
+        conn.execute(text("GRANT USAGE ON SCHEMA public TO audit_test_writer"))
+        conn.execute(
+            text("GRANT SELECT, INSERT, UPDATE, DELETE ON audit_records TO audit_test_writer")
+        )
+        conn.execute(text("SET LOCAL ROLE audit_test_writer"))
+        assert conn.execute(text("SELECT current_user")).scalar_one() == "audit_test_writer"
+        for sql in ("UPDATE audit_records SET action = 'x'", "DELETE FROM audit_records"):
+            with pytest.raises(DBAPIError, match="append-only"), conn.begin_nested():
+                conn.execute(text(sql))
+        assert conn.execute(text("SELECT count(*) FROM audit_records")).scalar_one() == 1
+
+
 def test_reason_is_truncated_and_not_exposed(client: TestClient, db_engine: Engine) -> None:
     t, pid, uid, sub = setup(db_engine)
     add(db_engine, t, pid, uid, reason="r" * 3000)
@@ -169,13 +188,19 @@ def test_limit_out_of_range_is_400(client: TestClient, db_engine: Engine, limit:
 
 
 @pytest.mark.parametrize("name", ["q", "status", "discipline"])
-def test_meaningless_filters_are_422(client: TestClient, db_engine: Engine, name: str) -> None:
+@pytest.mark.parametrize("values", [("x",), ("x", ""), ("", "x")])
+def test_meaningless_filters_are_422(
+    client: TestClient, db_engine: Engine, name: str, values: tuple[str, ...]
+) -> None:
     _, pid, _, sub = setup(db_engine)
-    resp = client.get(url(pid), params={name: "x"}, headers=token(sub))
+    resp = client.get(url(pid), params=[(name, value) for value in values], headers=token(sub))
     assert resp.status_code == 422
     body = resp.json()
     assert body["code"] == "VALIDATION_FAILED"
     assert body["fieldErrors"][0]["path"] == f"/query/{name}"
+    assert body["fieldErrors"][0]["code"] == "invalid"
+    assert body["fieldErrors"][0]["message"] == message_for("invalid")
+    conforms(client, resp)
     assert client.get(url(pid), params={name: ""}, headers=token(sub)).status_code == 200
 
 
