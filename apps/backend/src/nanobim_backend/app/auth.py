@@ -35,6 +35,16 @@ class Principal:
     name: str | None = None
     preferred_username: str | None = None
     email: str | None = None
+    realm_roles: frozenset[str] = frozenset()
+
+
+def _realm_roles(claims: dict[str, Any]) -> frozenset[str]:
+    """``realm_access.roles`` string entries; a malformed claim yields none (never rejects)."""
+    access = claims.get("realm_access")
+    roles = access.get("roles") if isinstance(access, dict) else None
+    if not isinstance(roles, list):
+        return frozenset()
+    return frozenset(role for role in roles if isinstance(role, str))
 
 
 def _claim_text(claims: dict[str, Any], name: str) -> str | None:
@@ -136,4 +146,5 @@ def verify_access_token(
         name=_claim_text(claims, "name"),
         preferred_username=_claim_text(claims, "preferred_username"),
         email=_claim_text(claims, "email"),
+        realm_roles=_realm_roles(claims),
     )

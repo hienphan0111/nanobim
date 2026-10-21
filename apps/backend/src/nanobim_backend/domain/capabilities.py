@@ -6,6 +6,8 @@ from collections.abc import Iterable
 from types import MappingProxyType
 
 ORG_ADMIN = "org.admin"
+# Keycloak realm role that grants ORG_ADMIN; read from the access token on every request.
+ORG_ADMIN_REALM_ROLE = "nanobim-org-admin"
 PROJECT_MANAGE = "project.manage"
 PROJECT_READ = "project.read"
 MEMBER_WRITE = "member.write"
