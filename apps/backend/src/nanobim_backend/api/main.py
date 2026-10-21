@@ -1,21 +1,33 @@
 """FastAPI application factory (HTTP boundary only)."""
 
+from collections.abc import Callable
+
 from fastapi import FastAPI
 
 from nanobim_backend.api.cache import CachePolicyMiddleware
 from nanobim_backend.api.contracts import get_registry
 from nanobim_backend.api.errors import install_error_handling
-from nanobim_backend.app.ports import SigningKeySource
+from nanobim_backend.app.ports import SigningKeySource, UnitOfWork
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.db import make_engine
 from nanobim_backend.infra.jwks import HttpJwksKeySource
+from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 
 
-def create_app(settings: Settings, signing_keys: SigningKeySource | None = None) -> FastAPI:
+def create_app(
+    settings: Settings,
+    signing_keys: SigningKeySource | None = None,
+    uow_factory: Callable[[], UnitOfWork] | None = None,
+) -> FastAPI:
     app = FastAPI(title="NanoBIM", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.signing_keys = signing_keys or HttpJwksKeySource(
         settings.oidc_issuer, settings.oidc_discovery_url
     )
+    if uow_factory is None:
+        engine = make_engine(settings.database_url)  # connects lazily
+        uow_factory = lambda: SqlUnitOfWork(engine)  # noqa: E731
+    app.state.uow_factory = uow_factory
     app.state.contracts = get_registry(settings.contracts_dir)
     install_error_handling(app)
     # Added last so it is outermost and also covers the 500 rendered by CorrelationIdMiddleware.
