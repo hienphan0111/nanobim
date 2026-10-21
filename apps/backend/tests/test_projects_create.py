@@ -106,6 +106,16 @@ def test_bad_shape_is_400_and_missing_key_is_400(client: TestClient, db_engine: 
     assert client.post("/v2/projects", json=body(uid), headers=headers).status_code == 400
 
 
+def test_malformed_date_is_400_not_500(client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    uid, headers = admin(db_engine, t)
+    resp = post(client, headers, body(uid, startDate="2026-13-01"))
+    assert resp.status_code == 400 and resp.json()["code"] == "VALIDATION_FAILED"
+    assert resp.json()["fieldErrors"][0]["path"] == "/startDate"
+    check(client, resp)
+    assert count(db_engine, "SELECT count(*) FROM projects WHERE tenant_id = :t", t=t) == 0
+
+
 def test_duplicate_code_after_normalization_conflicts_per_tenant(
     client: TestClient, db_engine: Engine
 ) -> None:

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from functools import cache
 from pathlib import Path
 from types import MappingProxyType
@@ -62,6 +64,9 @@ class Operation:
     response_schemas: Mapping[int, str | None]
 
 
+_FULL_DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+
+
 def _format_checker() -> FormatChecker:
     checker = FormatChecker(formats=())
 
@@ -80,6 +85,19 @@ def _format_checker() -> FormatChecker:
             return True
         # RFC 3339 allows lowercase "t"/"z"; the validator package only accepts uppercase.
         return bool(validate_rfc3339(value.upper()))
+
+    @checker.checks("date")
+    def is_date(value: object) -> bool:
+        if not isinstance(value, str):
+            return True
+        # RFC 3339 full-date only; ``date.fromisoformat`` alone also takes "20261020" and weeks.
+        if _FULL_DATE.fullmatch(value) is None:
+            return False
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return False
+        return True
 
     return checker
 
