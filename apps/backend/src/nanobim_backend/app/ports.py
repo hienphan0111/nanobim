@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import TracebackType
-from typing import Protocol, Self
+from typing import Any, Protocol, Self
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -367,6 +367,34 @@ class EventRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class ProjectFilters:
+    """Already-validated list filters; ``archived`` ``None`` means both states."""
+
+    q: str | None = None
+    phase: str | None = None
+    archived: bool | None = None
+
+
+class ProjectRepository(Protocol):
+    def list_for_member(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        filters: ProjectFilters,
+        after: tuple[str, str] | None,
+        limit: int,
+    ) -> list[Mapping[str, Any]]:
+        """Projects where ``user_id`` has an active membership, ordered ``lower(code), id``.
+
+        ``after`` is the ``(lower(code), id)`` of the last row already delivered. Each row also
+        carries ``sort_code`` (``lower(code)``) for building the next cursor.
+        """
+        ...
+
+    def get(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> Mapping[str, Any] | None: ...
+
+
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""
 
@@ -396,6 +424,9 @@ class UnitOfWork(Protocol):
 
     @property
     def events(self) -> EventRepository: ...
+
+    @property
+    def projects(self) -> ProjectRepository: ...
 
     def __enter__(self) -> Self: ...
 

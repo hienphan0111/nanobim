@@ -12,6 +12,7 @@ from nanobim_backend.infra.events_repo import SqlEventRepository
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
 from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepository
 from nanobim_backend.infra.leases import SqlLeaseRepository
+from nanobim_backend.infra.projects_repo import SqlProjectRepository
 from nanobim_backend.infra.results_repo import SqlResultRepository
 from nanobim_backend.infra.scopes_repo import SqlScopeRepository
 from nanobim_backend.infra.sweeps import SqlDiagnosticsRepository, SqlSweepRepository
@@ -68,6 +69,10 @@ class SqlUnitOfWork:
     @property
     def events(self) -> SqlEventRepository:
         return SqlEventRepository(self.session)
+
+    @property
+    def projects(self) -> SqlProjectRepository:
+        return SqlProjectRepository(self.session)
 
     def __enter__(self) -> Self:
         if self._session is not None:

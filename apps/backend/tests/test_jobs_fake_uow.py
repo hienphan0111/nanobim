@@ -13,6 +13,7 @@ from nanobim_backend.app.ports import (
     EventRepository,
     IdempotencyRepository,
     LeaseRepository,
+    ProjectRepository,
     ResultRepository,
     ScopeRepository,
     SweepRepository,
@@ -104,6 +105,10 @@ class FakeUnitOfWork:
 
     @property
     def events(self) -> EventRepository:
+        raise NotImplementedError
+
+    @property
+    def projects(self) -> ProjectRepository:
         raise NotImplementedError
 
     def __enter__(self) -> Self:
