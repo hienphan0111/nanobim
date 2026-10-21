@@ -563,6 +563,25 @@ class ProjectRepository(Protocol):
         """
         ...
 
+    def lock(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
+        """Read the project ``FOR UPDATE``; None if it is not in ``tenant_id``."""
+        ...
+
+    def update(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, changes: Mapping[str, object]
+    ) -> ProjectRow | None:
+        """Apply column ``changes`` to a locked project, bumping ``revision`` and ``updated_at``.
+
+        ``changes`` keys are ``code``, ``code_normalized``, ``name``, ``owner_id``, ``mode``,
+        ``phase``, ``timezone``, ``start_date``, ``end_date``. None when the unique code
+        constraint rejects it; the open transaction stays usable.
+        """
+        ...
+
+    def archive(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow:
+        """Set ``archived_at`` on a locked project, bumping ``revision`` and ``updated_at``."""
+        ...
+
 
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""

@@ -12,9 +12,19 @@ from typing import Any
 from zoneinfo import available_timezones
 
 from nanobim_backend.app.audit import record_audit
+from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
-from nanobim_backend.app.messages import NOT_FOUND, PROJECT_CODE_CONFLICT, VALIDATION_FAILED
+from nanobim_backend.app.messages import (
+    FORBIDDEN,
+    NOT_FOUND,
+    PRECONDITION_FAILED_STALE,
+    PROJECT_ARCHIVED,
+    PROJECT_CODE_CONFLICT,
+    VALIDATION_FAILED,
+)
 from nanobim_backend.app.ports import ProjectFilters, ProjectRow, UnitOfWork
+from nanobim_backend.domain.capabilities import PROJECT_MANAGE, capabilities_for_roles
+from nanobim_backend.domain.etag import make_etag, matches
 
 STATUS_ACTIVE = "ACTIVE"
 STATUS_ARCHIVED = "ARCHIVED"
@@ -156,5 +166,113 @@ def create_project(
         entity_id=project_id,
         entity_revision=row.revision,
         correlation_id=correlation_id,
+    )
+    return row
+
+
+def _lock_for_manage(uow: UnitOfWork, scope: ProjectScope, if_match: str) -> ProjectRow:
+    """Lock the project, then decide everything from the locked state: the caller's current
+    membership and ``project.manage``, the archive state and the ``If-Match`` precondition.
+
+    The route's earlier authorization only hides scope; it may be stale by now.
+    """
+    row = uow.projects.lock(scope.tenant_id, scope.project_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, scope.user_id)
+    if membership is None or not membership.active:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if row.archived_at is not None:
+        raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
+    if PROJECT_MANAGE not in capabilities_for_roles(membership.roles):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    if not matches(if_match, make_etag("project", str(scope.project_id), row.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": row.revision},
+        )
+    return row
+
+
+def update_project(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    if_match: str,
+    body: Mapping[str, Any],
+    correlation_id: uuid.UUID | str,
+) -> ProjectRow:
+    """Apply a partial update to the locked project, audited. Call inside ``with uow:``.
+
+    ``body`` is already schema-valid. Date order is checked on the merged result; ``ownerId``
+    is checked only when it changes (an existing owner who was deactivated must not block
+    unrelated edits). A no-op PATCH still bumps the revision and writes audit.
+    """
+    current = _lock_for_manage(uow, scope, if_match)
+    changes: dict[str, object] = {}
+    if "code" in body:
+        code = str(body["code"]).strip()
+        if not code:
+            raise _body_invalid("code", "minLength", "code must not be blank")
+        changes["code"], changes["code_normalized"] = code, code.casefold()
+    if "name" in body:
+        changes["name"] = str(body["name"])
+    if "mode" in body:
+        changes["mode"] = str(body["mode"])
+    if "phase" in body:
+        changes["phase"] = str(body["phase"])
+    if "timezone" in body:
+        timezone = str(body["timezone"])
+        if timezone not in available_timezones():
+            raise _body_invalid("timezone", "invalid", "timezone must be an IANA name")
+        changes["timezone"] = timezone
+    start = date.fromisoformat(body["startDate"]) if "startDate" in body else current.start_date
+    end = date.fromisoformat(body["endDate"]) if "endDate" in body else current.end_date
+    if start is not None and end is not None and end < start:
+        field = "endDate" if "endDate" in body else "startDate"
+        raise _body_invalid(field, "invalid", "endDate must not be before startDate")
+    if "startDate" in body:
+        changes["start_date"] = start
+    if "endDate" in body:
+        changes["end_date"] = end
+    if "ownerId" in body:
+        owner_id = uuid.UUID(str(body["ownerId"]))
+        if owner_id not in uow.members.active_tenant_users(scope.tenant_id, [owner_id]):
+            raise _body_invalid("ownerId", "invalid", "owner must be an active user of the tenant")
+        changes["owner_id"] = owner_id
+    row = uow.projects.update(scope.tenant_id, scope.project_id, changes)
+    if row is None:
+        raise AppError(409, PROJECT_CODE_CONFLICT, "project code already exists", False)
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="updateProject",
+        entity_id=scope.project_id,
+        entity_revision=row.revision,
+        correlation_id=correlation_id,
+    )
+    return row
+
+
+def archive_project(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    if_match: str,
+    reason: str,
+    correlation_id: uuid.UUID | str,
+) -> ProjectRow:
+    """Archive the locked project with the audited ``reason``. Call inside ``with uow:``."""
+    _lock_for_manage(uow, scope, if_match)
+    row = uow.projects.archive(scope.tenant_id, scope.project_id)
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="archiveProject",
+        entity_id=scope.project_id,
+        entity_revision=row.revision,
+        correlation_id=correlation_id,
+        reason=reason,
     )
     return row

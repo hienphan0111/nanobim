@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
@@ -16,6 +17,7 @@ from nanobim_backend.api.authorization import (
     require_org_capability,
     require_project_capability,
 )
+from nanobim_backend.api.conditional import require_if_match
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.api.paging import PageParams, decode_page_cursor, page_params
@@ -25,16 +27,19 @@ from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.identity import resolve_caller
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
+from nanobim_backend.app.ports import ProjectRow, UnitOfWork
 from nanobim_backend.app.projects import (
     Caller,
+    archive_project,
     build_filters,
     create_project,
     filter_hash,
     get_project,
     list_member_projects,
     to_public_project,
+    update_project,
 )
-from nanobim_backend.domain.capabilities import ORG_ADMIN, PROJECT_READ
+from nanobim_backend.domain.capabilities import ORG_ADMIN, PROJECT_MANAGE, PROJECT_READ
 from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
 from nanobim_backend.domain.etag import make_etag
 
@@ -149,3 +154,90 @@ async def create_project_route(
         execute,
     )
     return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+async def _validated_body(request: Request, operation_id: str) -> Any:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation(operation_id).request_schema
+    if schema is None:
+        raise AssertionError(f"{operation_id} has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    return body
+
+
+async def _mutate_project(
+    request: Request,
+    scope: ProjectScope,
+    key: uuid.UUID,
+    operation_id: str,
+    body: Any,
+    apply: Callable[[UnitOfWork], ProjectRow],
+) -> JSONResponse:
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        row = apply(uow)
+        return StoredResponse(
+            200,
+            to_public_project(row),
+            {"ETag": make_etag("project", str(row.id), row.revision)},
+        )
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            operation_id,
+            {"projectId": str(scope.project_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.patch("/projects/{projectId}", operation_id="updateProject")
+async def update_project_route(
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(PROJECT_MANAGE))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    body = await _validated_body(request, "updateProject")
+    correlation_id = request_correlation_id(request)
+    return await _mutate_project(
+        request,
+        scope,
+        key,
+        "updateProject",
+        body,
+        lambda uow: update_project(uow, scope, if_match, body, correlation_id),
+    )
+
+
+@router.post("/projects/{projectId}/archive", operation_id="archiveProject")
+async def archive_project_route(
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(PROJECT_MANAGE))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    body = await _validated_body(request, "archiveProject")
+    correlation_id = request_correlation_id(request)
+    return await _mutate_project(
+        request,
+        scope,
+        key,
+        "archiveProject",
+        body,
+        lambda uow: archive_project(uow, scope, if_match, str(body["reason"]), correlation_id),
+    )

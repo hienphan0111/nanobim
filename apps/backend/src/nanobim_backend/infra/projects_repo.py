@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import date, datetime
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from nanobim_backend.app.ports import ProjectFilters, ProjectRow
@@ -29,6 +31,25 @@ _INSERT = text(
     "VALUES (:id, :tenant, :code, :normalized, :name, :owner, :mode, :phase, :tz, :start, :end) "
     "ON CONFLICT ON CONSTRAINT uq_projects_tenant_code DO NOTHING "
     "RETURNING " + _COLUMNS.replace("p.", "")
+)
+_LOCK = text(f"{_GET.text} FOR UPDATE")
+_UPDATABLE = frozenset(
+    {
+        "code",
+        "code_normalized",
+        "name",
+        "owner_id",
+        "mode",
+        "phase",
+        "timezone",
+        "start_date",
+        "end_date",
+    }
+)
+_RETURNING = " RETURNING " + _COLUMNS.replace("p.", "")
+_ARCHIVE = text(
+    "UPDATE projects SET archived_at = now(), revision = revision + 1, updated_at = now() "
+    "WHERE tenant_id = :tenant AND id = :project" + _RETURNING
 )
 
 
@@ -105,3 +126,34 @@ class SqlProjectRepository:
         ).mappings()
         created = rows.one_or_none()
         return None if created is None else ProjectRow(**created)
+
+    def lock(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
+        rows = self._session.execute(_LOCK, {"tenant": tenant_id, "project": project_id})
+        found = rows.mappings().one_or_none()
+        return None if found is None else ProjectRow(**found)
+
+    def update(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, changes: Mapping[str, object]
+    ) -> ProjectRow | None:
+        unknown = set(changes) - _UPDATABLE
+        if unknown:
+            raise ValueError(f"not updatable: {sorted(unknown)}")
+        assignments = "".join(f"{column} = :{column}, " for column in changes)
+        statement = text(
+            f"UPDATE projects SET {assignments}revision = revision + 1, updated_at = now() "
+            "WHERE tenant_id = :tenant AND id = :project" + _RETURNING
+        )
+        params = {**changes, "tenant": tenant_id, "project": project_id}
+        try:
+            with self._session.begin_nested():
+                rows = self._session.execute(statement, params).mappings()
+                updated = rows.one()
+        except IntegrityError as exc:
+            if "uq_projects_tenant_code" not in str(exc.orig):
+                raise
+            return None
+        return ProjectRow(**updated)
+
+    def archive(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow:
+        rows = self._session.execute(_ARCHIVE, {"tenant": tenant_id, "project": project_id})
+        return ProjectRow(**rows.mappings().one())
