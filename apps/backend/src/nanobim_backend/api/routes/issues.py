@@ -20,11 +20,13 @@ from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.issues import (
     SEVERITIES,
+    add_issue_comment,
     build_filters,
     create_issue,
     filter_hash,
     get_issue,
     list_issues,
+    to_public_comment,
     to_public_issue,
     transition_issue,
 )
@@ -224,6 +226,59 @@ async def transition_issue_route(
             str(scope.tenant_id),
             str(scope.user_id),
             "transitionIssue",
+            {"projectId": str(scope.project_id), "issueId": str(issue_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.post(
+    "/projects/{projectId}/issues/{issueId}/comments",
+    operation_id="addIssueComment",
+    status_code=201,
+)
+async def add_issue_comment_route(
+    issueId: str,
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(MEMBER_WRITE))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    issue_id = _uuid(issueId, "/path/issueId")
+    if issue_id is None:
+        raise AssertionError("path parameter is always present")
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation("addIssueComment").request_schema
+    if schema is None:
+        raise AssertionError("addIssueComment has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    correlation_id = request_correlation_id(request)
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        comment, issue = add_issue_comment(uow, scope, issue_id, if_match, body, correlation_id)
+        return StoredResponse(
+            201,
+            to_public_comment(comment),
+            {"ETag": make_etag("issue", str(issue.id), issue.revision)},
+        )
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            "addIssueComment",
             {"projectId": str(scope.project_id), "issueId": str(issue_id)},
         ),
         key,

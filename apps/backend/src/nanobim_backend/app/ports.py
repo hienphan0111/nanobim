@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from types import TracebackType
@@ -679,6 +679,18 @@ class IssueRow:
     updated_at: datetime
 
 
+@dataclass(frozen=True)
+class IssueCommentRow:
+    """One ``issue_comments`` row."""
+
+    id: uuid.UUID
+    issue_id: uuid.UUID
+    author_id: uuid.UUID
+    text: str
+    attachment_revision_ids: list[uuid.UUID]
+    created_at: datetime
+
+
 class IssueRepository(Protocol):
     def get(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
@@ -735,6 +747,26 @@ class IssueRepository(Protocol):
         source_kind: str,
     ) -> IssueRow:
         """Insert an ``OPEN`` revision-1 issue and return the stored row."""
+        ...
+
+    def lock_for_share(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+    ) -> IssueRow | None:
+        """Lock the issue row ``FOR SHARE``; None if it is not in this project."""
+        ...
+
+    def insert_comment(
+        self,
+        comment_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        *,
+        author_id: uuid.UUID,
+        text: str,
+        attachment_revision_ids: Sequence[uuid.UUID],
+    ) -> IssueCommentRow:
+        """Insert an immutable comment and return the stored row."""
         ...
 
 

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import date, datetime
 
 from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import IssueFilters, IssueRow
+from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow
 
 _COLUMNS = (
     "i.id, i.project_id, i.revision, i.status, i.title, i.description, i.severity, "
@@ -28,6 +29,13 @@ _TRANSITION = text(
     "UPDATE issues SET status = :status, assignee_id = coalesce(:assignee, assignee_id), "
     "revision = revision + 1, updated_at = now() WHERE tenant_id = :tenant AND "
     "project_id = :project AND id = :id RETURNING " + _COLUMNS.replace("i.", "")
+)
+_SHARE = text(f"{_BY_ID.text} FOR SHARE")
+_INSERT_COMMENT = text(
+    "INSERT INTO issue_comments (id, tenant_id, project_id, issue_id, author_id, text, "
+    "attachment_revision_ids) VALUES (:id, :tenant, :project, :issue, :author, :text, "
+    ":attachments) "
+    "RETURNING id, issue_id, author_id, text, attachment_revision_ids, created_at"
 )
 _ORDER = " ORDER BY i.created_at DESC, i.id DESC LIMIT :limit"
 # "Today" in the project's timezone; same rule as packages/issue-core isOverdue.
@@ -58,6 +66,36 @@ class SqlIssueRepository:
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
     ) -> IssueRow | None:
         return self._one(_LOCK, tenant_id, project_id, issue_id)
+
+    def lock_for_share(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
+    ) -> IssueRow | None:
+        return self._one(_SHARE, tenant_id, project_id, issue_id)
+
+    def insert_comment(
+        self,
+        comment_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        *,
+        author_id: uuid.UUID,
+        text: str,
+        attachment_revision_ids: Sequence[uuid.UUID],
+    ) -> IssueCommentRow:
+        row = self._session.execute(
+            _INSERT_COMMENT,
+            {
+                "id": comment_id,
+                "tenant": tenant_id,
+                "project": project_id,
+                "issue": issue_id,
+                "author": author_id,
+                "text": text,
+                "attachments": attachment_revision_ids,
+            },
+        ).mappings()
+        return IssueCommentRow(**row.one())
 
     def _one(
         self,

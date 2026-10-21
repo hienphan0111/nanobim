@@ -24,7 +24,7 @@ from nanobim_backend.app.messages import (
     VALIDATION_FAILED,
 )
 from nanobim_backend.app.notifications import notify
-from nanobim_backend.app.ports import IssueFilters, IssueRow, UnitOfWork
+from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow, UnitOfWork
 from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE, capabilities_for_roles
 from nanobim_backend.domain.etag import make_etag, matches
 from nanobim_backend.domain.issues import (
@@ -36,6 +36,7 @@ from nanobim_backend.domain.issues import (
     decide_transition,
 )
 
+MAX_COMMENT_ATTACHMENTS = 20
 SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 
@@ -62,6 +63,18 @@ def to_public_issue(row: IssueRow) -> dict[str, object]:
         "title": row.title,
         "assigneeId": str(row.assignee_id),
         "source": source,
+        "createdAt": _iso(row.created_at),
+    }
+
+
+def to_public_comment(row: IssueCommentRow) -> dict[str, object]:
+    """Project a row to exactly the ``issue-comment.json`` properties."""
+    return {
+        "id": str(row.id),
+        "issueId": str(row.issue_id),
+        "authorId": str(row.author_id),
+        "text": row.text,
+        "attachmentRevisionIds": [str(i) for i in row.attachment_revision_ids],
         "createdAt": _iso(row.created_at),
     }
 
@@ -369,3 +382,64 @@ def transition_issue(
         reason=note,
     )
     return new_row
+
+
+def add_issue_comment(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    issue_id: uuid.UUID,
+    if_match: str,
+    body: Mapping[str, Any],
+    correlation_id: uuid.UUID | str,
+) -> tuple[IssueCommentRow, IssueRow]:
+    """Append an immutable comment; call inside the caller's ``with uow:``.
+
+    The comment does not bump the issue revision, so ``If-Match`` must equal the issue's
+    current ETag and the same ETag stays valid for further comments. Attachment ids are
+    deduplicated in order and not checked for existence. The text is never audited.
+    ``body`` is already schema-valid. Returns the comment and the (unchanged) issue.
+    """
+    attachments = list(dict.fromkeys(uuid.UUID(str(i)) for i in body["attachmentRevisionIds"]))
+    if len(attachments) > MAX_COMMENT_ATTACHMENTS:
+        raise AppError(
+            422,
+            VALIDATION_FAILED,
+            "too many attachments",
+            False,
+            (
+                FieldError(
+                    "/body/attachmentRevisionIds", "maxItems", "at most 20 attachments allowed"
+                ),
+            ),
+        )
+    if MEMBER_WRITE not in _lock_caller(uow, scope):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    issue = uow.issues.lock_for_share(scope.tenant_id, scope.project_id, issue_id)
+    if issue is None:
+        raise AppError(404, NOT_FOUND, "issue not found", False)
+    if not matches(if_match, make_etag("issue", str(issue.id), issue.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": issue.revision},
+        )
+    comment = uow.issues.insert_comment(
+        uuid.uuid4(),
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        author_id=scope.user_id,
+        text=str(body["text"]),
+        attachment_revision_ids=attachments,
+    )
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="addIssueComment",
+        entity_id=comment.id,
+        entity_revision=1,
+        correlation_id=correlation_id,
+    )
+    return comment, issue
