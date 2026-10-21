@@ -5,12 +5,19 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from typing import Any
 
+from nanobim_backend.app.audit import record_audit
+from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
-from nanobim_backend.app.messages import NOT_FOUND, VALIDATION_FAILED
+from nanobim_backend.app.events import append_event
+from nanobim_backend.app.messages import ISSUE_SOURCE_UNAVAILABLE, NOT_FOUND, VALIDATION_FAILED
+from nanobim_backend.app.notifications import notify
 from nanobim_backend.app.ports import IssueFilters, IssueRow, UnitOfWork
+from nanobim_backend.domain.capabilities import MEMBER_WRITE, capabilities_for_roles
 from nanobim_backend.domain.issues import ISSUE_STATUSES
 
 SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
@@ -111,4 +118,104 @@ def get_issue(
         row = uow.issues.get(tenant_id, project_id, issue_id)
     if row is None:
         raise AppError(404, NOT_FOUND, "issue not found", False)
+    return row
+
+
+def create_issue(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    body: Mapping[str, Any],
+    correlation_id: uuid.UUID | str,
+) -> IssueRow:
+    """Create an ``OPEN`` GENERAL issue with its events, assignee notification and audit.
+
+    Call inside the caller's ``with uow:``; any exception rolls everything back. ``body`` is
+    already schema-valid. MODEL/DOCUMENT sources and viewpoint/finding ids are 422 until the
+    resources they reference can be verified. Self-assignment appends ``issue.assigned`` but
+    creates no notification.
+    """
+    source_error = AppError(
+        422,
+        ISSUE_SOURCE_UNAVAILABLE,
+        "source is not available yet",
+        False,
+        (FieldError("/body/source/kind", "invalid", "only GENERAL sources are supported"),),
+    )
+    if body["source"]["kind"] != "GENERAL":
+        raise source_error
+    for field in ("viewpointId", "findingId"):
+        if body.get(field) is not None:
+            raise AppError(
+                422,
+                ISSUE_SOURCE_UNAVAILABLE,
+                "referenced resource cannot be verified yet",
+                False,
+                (FieldError(f"/body/{field}", "invalid", f"{field} cannot be verified yet"),),
+            )
+    assignee_id = uuid.UUID(str(body["assigneeId"]))
+    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, assignee_id)
+    eligible = (
+        membership is not None
+        and membership.active
+        and MEMBER_WRITE in capabilities_for_roles(membership.roles)
+        and assignee_id in uow.members.active_tenant_users(scope.tenant_id, [assignee_id])
+    )
+    if not eligible:
+        raise _invalid(
+            "/body/assigneeId", "invalid", "assignee must be an active member who can be assigned"
+        )
+    due = body.get("dueDate")
+    row = uow.issues.insert(
+        uuid.uuid4(),
+        scope.tenant_id,
+        scope.project_id,
+        title=str(body["title"]),
+        description=str(body["description"]),
+        severity=str(body["severity"]),
+        assignee_id=assignee_id,
+        created_by=scope.user_id,
+        due_date=None if due is None else date.fromisoformat(str(due)),
+        source_kind="GENERAL",
+    )
+    payload: dict[str, Any] = {"issueId": str(row.id)}
+    append_event(
+        uow,
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+        type="issue.created",
+        aggregate_id=row.id,
+        aggregate_revision=row.revision,
+        correlation_id=correlation_id,
+        causation_id=None,
+        payload={**payload, "status": row.status},
+    )
+    assigned_id = append_event(
+        uow,
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+        type="issue.assigned",
+        aggregate_id=row.id,
+        aggregate_revision=row.revision,
+        correlation_id=correlation_id,
+        causation_id=None,
+        payload=payload,
+    )
+    if assignee_id != scope.user_id:
+        notify(
+            uow,
+            tenant_id=scope.tenant_id,
+            recipient_id=assignee_id,
+            project_id=scope.project_id,
+            event_id=assigned_id,
+            type="issue.assigned",
+            issue_id=row.id,
+        )
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="createIssue",
+        entity_id=row.id,
+        entity_revision=row.revision,
+        correlation_id=correlation_id,
+    )
     return row

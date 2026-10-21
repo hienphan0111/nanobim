@@ -7,21 +7,27 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 
 from nanobim_backend.api.authorization import require_project_capability
+from nanobim_backend.api.errors import request_correlation_id
+from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.api.paging import PageParams, decode_page_cursor, page_params
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.issues import (
     SEVERITIES,
     build_filters,
+    create_issue,
     filter_hash,
     get_issue,
     list_issues,
     to_public_issue,
 )
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
-from nanobim_backend.domain.capabilities import PROJECT_READ
+from nanobim_backend.domain.capabilities import ISSUE_MANAGE, PROJECT_READ
 from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
 from nanobim_backend.domain.etag import make_etag
 
@@ -134,3 +140,45 @@ def get_issue_route(
     row = get_issue(request.app.state.uow_factory(), scope.tenant_id, scope.project_id, issue_id)
     response.headers["ETag"] = make_etag("issue", str(row.id), row.revision)
     return to_public_issue(row)
+
+
+@router.post("/projects/{projectId}/issues", operation_id="createIssue", status_code=201)
+async def create_issue_route(
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(ISSUE_MANAGE))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+) -> JSONResponse:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation("createIssue").request_schema
+    if schema is None:
+        raise AssertionError("createIssue has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    correlation_id = request_correlation_id(request)
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        row = create_issue(uow, scope, body, correlation_id)
+        return StoredResponse(
+            201, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+        )
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            "createIssue",
+            {"projectId": str(scope.project_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))

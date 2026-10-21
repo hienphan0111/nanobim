@@ -707,6 +707,23 @@ class IssueRepository(Protocol):
         """Lock the issue row ``FOR UPDATE``; None if it is not in this project."""
         ...
 
+    def insert(
+        self,
+        issue_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        *,
+        title: str,
+        description: str,
+        severity: str,
+        assignee_id: uuid.UUID,
+        created_by: uuid.UUID,
+        due_date: date | None,
+        source_kind: str,
+    ) -> IssueRow:
+        """Insert an ``OPEN`` revision-1 issue and return the stored row."""
+        ...
+
 
 class UnitOfWork(Protocol):
     """One transaction. A clean exit commits; an exception rolls back. Nesting is an error."""

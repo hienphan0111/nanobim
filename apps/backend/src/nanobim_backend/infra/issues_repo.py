@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
@@ -19,6 +19,11 @@ _COLUMNS = (
 _GET = f"SELECT {_COLUMNS} FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project"
 _BY_ID = text(f"{_GET} AND i.id = :id")
 _LOCK = text(f"{_BY_ID.text} FOR UPDATE")
+_INSERT = text(
+    "INSERT INTO issues (id, tenant_id, project_id, title, description, severity, assignee_id, "
+    "created_by, due_date, source_kind) VALUES (:id, :tenant, :project, :title, :description, "
+    ":severity, :assignee, :creator, :due, :kind) RETURNING " + _COLUMNS.replace("i.", "")
+)
 _ORDER = " ORDER BY i.created_at DESC, i.id DESC LIMIT :limit"
 # "Today" in the project's timezone; same rule as packages/issue-core isOverdue.
 _IS_OVERDUE = (
@@ -62,6 +67,37 @@ class SqlIssueRepository:
         ).mappings()
         found = rows.one_or_none()
         return None if found is None else IssueRow(**found)
+
+    def insert(
+        self,
+        issue_id: uuid.UUID,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        *,
+        title: str,
+        description: str,
+        severity: str,
+        assignee_id: uuid.UUID,
+        created_by: uuid.UUID,
+        due_date: date | None,
+        source_kind: str,
+    ) -> IssueRow:
+        row = self._session.execute(
+            _INSERT,
+            {
+                "id": issue_id,
+                "tenant": tenant_id,
+                "project": project_id,
+                "title": title,
+                "description": description,
+                "severity": severity,
+                "assignee": assignee_id,
+                "creator": created_by,
+                "due": due_date,
+                "kind": source_kind,
+            },
+        ).mappings()
+        return IssueRow(**row.one())
 
     def list(
         self,
