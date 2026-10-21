@@ -98,7 +98,15 @@ def test_normalized_code_unique_per_tenant_only(db_engine: Engine) -> None:
     _project(db_engine, b, "ab-1", normalized="AB-1")
 
 
-@pytest.mark.parametrize("roles", ["ARRAY['ADMIN']", "ARRAY['VIEWER','ADMIN']", "ARRAY[]::text[]"])
+@pytest.mark.parametrize(
+    "roles",
+    [
+        "ARRAY['ADMIN']",
+        "ARRAY['VIEWER','ADMIN']",
+        "ARRAY[]::text[]",
+        "ARRAY[['VIEWER','ENGINEER']]",
+    ],
+)
 def test_invalid_roles_rejected(db_engine: Engine, roles: str) -> None:
     t = _tenant(db_engine)
     project, user = _project(db_engine, t), _user(db_engine, t)

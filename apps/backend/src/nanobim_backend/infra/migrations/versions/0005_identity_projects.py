@@ -89,7 +89,8 @@ def upgrade() -> None:
             name="fk_memberships_user",
         ),
         sa.CheckConstraint(
-            f"cardinality(roles) >= 1 AND roles <@ {ROLES}::text[]", name="ck_memberships_roles"
+            f"array_ndims(roles) = 1 AND cardinality(roles) >= 1 AND roles <@ {ROLES}::text[]",
+            name="ck_memberships_roles",
         ),
         sa.CheckConstraint("revision >= 1", name="ck_memberships_revision"),
     )
