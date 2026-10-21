@@ -19,6 +19,8 @@ JOB_LEASE_EXPIRED_RECONCILE = "JOB_LEASE_EXPIRED_RECONCILE"
 JOB_ALREADY_TERMINAL = "JOB_ALREADY_TERMINAL"
 CURSOR_INVALID = "CURSOR_INVALID"
 UNAUTHENTICATED = "UNAUTHENTICATED"
+FORBIDDEN = "FORBIDDEN"
+PROJECT_ARCHIVED = "PROJECT_ARCHIVED"
 DEPENDENCY_UNAVAILABLE = "DEPENDENCY_UNAVAILABLE"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
@@ -53,6 +55,8 @@ MESSAGES = MappingProxyType(
         JOB_ALREADY_TERMINAL: "Tác vụ đã kết thúc nên không thể hủy.",
         CURSOR_INVALID: "Con trỏ phân trang không hợp lệ hoặc không thuộc yêu cầu này.",
         UNAUTHENTICATED: "Chưa xác thực hoặc phiên đăng nhập không hợp lệ.",
+        FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
+        PROJECT_ARCHIVED: "Dự án đã lưu trữ nên không thể thay đổi.",
         DEPENDENCY_UNAVAILABLE: "Dịch vụ xác thực tạm thời không khả dụng. Vui lòng thử lại sau.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
