@@ -24,6 +24,11 @@ _INSERT = text(
     "created_by, due_date, source_kind) VALUES (:id, :tenant, :project, :title, :description, "
     ":severity, :assignee, :creator, :due, :kind) RETURNING " + _COLUMNS.replace("i.", "")
 )
+_TRANSITION = text(
+    "UPDATE issues SET status = :status, assignee_id = coalesce(:assignee, assignee_id), "
+    "revision = revision + 1, updated_at = now() WHERE tenant_id = :tenant AND "
+    "project_id = :project AND id = :id RETURNING " + _COLUMNS.replace("i.", "")
+)
 _ORDER = " ORDER BY i.created_at DESC, i.id DESC LIMIT :limit"
 # "Today" in the project's timezone; same rule as packages/issue-core isOverdue.
 _IS_OVERDUE = (
@@ -67,6 +72,27 @@ class SqlIssueRepository:
         ).mappings()
         found = rows.one_or_none()
         return None if found is None else IssueRow(**found)
+
+    def apply_transition(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        *,
+        status: str,
+        assignee_id: uuid.UUID | None,
+    ) -> IssueRow:
+        row = self._session.execute(
+            _TRANSITION,
+            {
+                "tenant": tenant_id,
+                "project": project_id,
+                "id": issue_id,
+                "status": status,
+                "assignee": assignee_id,
+            },
+        ).mappings()
+        return IssueRow(**row.one())
 
     def insert(
         self,

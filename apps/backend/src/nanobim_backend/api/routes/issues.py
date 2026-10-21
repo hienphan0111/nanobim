@@ -11,6 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from nanobim_backend.api.authorization import require_project_capability
+from nanobim_backend.api.conditional import require_if_match
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.api.paging import PageParams, decode_page_cursor, page_params
@@ -25,9 +26,10 @@ from nanobim_backend.app.issues import (
     get_issue,
     list_issues,
     to_public_issue,
+    transition_issue,
 )
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
-from nanobim_backend.domain.capabilities import ISSUE_MANAGE, PROJECT_READ
+from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE, PROJECT_READ
 from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
 from nanobim_backend.domain.etag import make_etag
 
@@ -176,6 +178,53 @@ async def create_issue_route(
             str(scope.user_id),
             "createIssue",
             {"projectId": str(scope.project_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.post("/projects/{projectId}/issues/{issueId}/transitions", operation_id="transitionIssue")
+async def transition_issue_route(
+    issueId: str,
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(MEMBER_WRITE))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    issue_id = _uuid(issueId, "/path/issueId")
+    if issue_id is None:
+        raise AssertionError("path parameter is always present")
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation("transitionIssue").request_schema
+    if schema is None:
+        raise AssertionError("transitionIssue has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    correlation_id = request_correlation_id(request)
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        row = transition_issue(uow, scope, issue_id, if_match, body, correlation_id)
+        return StoredResponse(
+            200, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+        )
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            "transitionIssue",
+            {"projectId": str(scope.project_id), "issueId": str(issue_id)},
         ),
         key,
         body,

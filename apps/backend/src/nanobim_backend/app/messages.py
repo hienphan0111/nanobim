@@ -29,6 +29,7 @@ MEMBER_HAS_OPEN_WORK = "MEMBER_HAS_OPEN_WORK"
 LAST_PROJECT_MANAGER = "LAST_PROJECT_MANAGER"
 PROJECT_CODE_CONFLICT = "PROJECT_CODE_CONFLICT"
 ISSUE_SOURCE_UNAVAILABLE = "ISSUE_SOURCE_UNAVAILABLE"
+ISSUE_TRANSITION_INVALID = "ISSUE_TRANSITION_INVALID"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -74,6 +75,9 @@ MESSAGES = MappingProxyType(
         LAST_PROJECT_MANAGER: "Dự án phải còn ít nhất một quản lý dự án đang hoạt động.",
         PROJECT_CODE_CONFLICT: "Mã dự án đã tồn tại trong tổ chức.",
         ISSUE_SOURCE_UNAVAILABLE: "Nguồn vấn đề này chưa được hỗ trợ. Hãy chọn nguồn chung.",
+        ISSUE_TRANSITION_INVALID: (
+            "Không thể thực hiện thao tác này ở trạng thái hiện tại của issue."
+        ),
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",

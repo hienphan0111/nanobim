@@ -707,6 +707,19 @@ class IssueRepository(Protocol):
         """Lock the issue row ``FOR UPDATE``; None if it is not in this project."""
         ...
 
+    def apply_transition(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        *,
+        status: str,
+        assignee_id: uuid.UUID | None,
+    ) -> IssueRow:
+        """Set ``status`` (and ``assignee_id`` when not None), bump ``revision``, stamp
+        ``updated_at``; return the stored row. The row must already be locked."""
+        ...
+
     def insert(
         self,
         issue_id: uuid.UUID,

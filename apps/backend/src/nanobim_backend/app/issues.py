@@ -17,14 +17,24 @@ from nanobim_backend.app.events import append_event
 from nanobim_backend.app.messages import (
     FORBIDDEN,
     ISSUE_SOURCE_UNAVAILABLE,
+    ISSUE_TRANSITION_INVALID,
     NOT_FOUND,
+    PRECONDITION_FAILED_STALE,
     PROJECT_ARCHIVED,
     VALIDATION_FAILED,
 )
 from nanobim_backend.app.notifications import notify
 from nanobim_backend.app.ports import IssueFilters, IssueRow, UnitOfWork
 from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE, capabilities_for_roles
-from nanobim_backend.domain.issues import ISSUE_STATUSES
+from nanobim_backend.domain.etag import make_etag, matches
+from nanobim_backend.domain.issues import (
+    ISSUE_STATUSES,
+    CapabilityDenied,
+    DualControlViolation,
+    IllegalTransition,
+    TransitionInvalid,
+    decide_transition,
+)
 
 SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 
@@ -127,11 +137,11 @@ def get_issue(
     return row
 
 
-def _lock_for_issue_manage(uow: UnitOfWork, scope: ProjectScope) -> None:
-    """Lock the project, then decide the caller's membership, ``issue.manage`` and the archive
-    state from the locked state. The route's earlier authorization may be stale by now, and
-    the lock keeps a concurrent archive or member removal from committing past this check
-    (a removal's open-work check then sees the new issue).
+def _lock_caller(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
+    """Lock the project, then decide the caller's membership and the archive state from the
+    locked state and return the caller's capabilities. The route's earlier authorization may
+    be stale by now, and the lock keeps a concurrent archive or member removal from
+    committing past this check (a removal's open-work check then sees the new issue).
     """
     row = uow.projects.lock(scope.tenant_id, scope.project_id)
     if row is None:
@@ -141,8 +151,23 @@ def _lock_for_issue_manage(uow: UnitOfWork, scope: ProjectScope) -> None:
         raise AppError(404, NOT_FOUND, "project not found", False)
     if row.archived_at is not None:
         raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
-    if ISSUE_MANAGE not in capabilities_for_roles(membership.roles):
+    return frozenset(capabilities_for_roles(membership.roles))
+
+
+def _lock_for_issue_manage(uow: UnitOfWork, scope: ProjectScope) -> None:
+    if ISSUE_MANAGE not in _lock_caller(uow, scope):
         raise AppError(403, FORBIDDEN, "capability denied", False)
+
+
+def _assignee_eligible(uow: UnitOfWork, scope: ProjectScope, user_id: uuid.UUID) -> bool:
+    """An active tenant user with an active membership whose roles grant ``member.write``."""
+    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, user_id)
+    return (
+        membership is not None
+        and membership.active
+        and MEMBER_WRITE in capabilities_for_roles(membership.roles)
+        and user_id in uow.members.active_tenant_users(scope.tenant_id, [user_id])
+    )
 
 
 def create_issue(
@@ -177,14 +202,7 @@ def create_issue(
             )
     _lock_for_issue_manage(uow, scope)
     assignee_id = uuid.UUID(str(body["assigneeId"]))
-    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, assignee_id)
-    eligible = (
-        membership is not None
-        and membership.active
-        and MEMBER_WRITE in capabilities_for_roles(membership.roles)
-        and assignee_id in uow.members.active_tenant_users(scope.tenant_id, [assignee_id])
-    )
-    if not eligible:
+    if not _assignee_eligible(uow, scope, assignee_id):
         raise _invalid(
             "/body/assigneeId", "invalid", "assignee must be an active member who can be assigned"
         )
@@ -243,3 +261,107 @@ def create_issue(
         correlation_id=correlation_id,
     )
     return row
+
+
+def transition_issue(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    issue_id: uuid.UUID,
+    if_match: str,
+    body: Mapping[str, Any],
+    correlation_id: uuid.UUID | str,
+) -> IssueRow:
+    """Apply one lifecycle action with server authority; call inside the caller's ``with uow:``.
+
+    Order: caller and archive state under the project lock, issue lock (404), ``If-Match``
+    (409 stale), then the domain decision (409 illegal, 403, 422). Any exception rolls
+    everything back. ``body`` is already schema-valid.
+    """
+    capabilities = _lock_caller(uow, scope)
+    row = uow.issues.lock_for_update(scope.tenant_id, scope.project_id, issue_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "issue not found", False)
+    if not matches(if_match, make_etag("issue", str(row.id), row.revision)):
+        raise AppError(
+            409, PRECONDITION_FAILED_STALE, "If-Match does not match current ETag", False
+        )
+    action = str(body["action"])
+    note = str(body["note"])
+    raw_new = body.get("newAssigneeId")
+    new_assignee = None if raw_new is None else uuid.UUID(str(raw_new))
+    eligible = new_assignee is not None and _assignee_eligible(uow, scope, new_assignee)
+    repair = body.get("repairRevisionId")
+    try:
+        decision = decide_transition(
+            status=row.status,
+            action=action,
+            actor_id=scope.user_id,
+            actor_capabilities=capabilities,
+            assignee_id=row.assignee_id,
+            new_assignee_id=new_assignee,
+            new_assignee_eligible=eligible,
+            note=note,
+            evidence_revision_ids=[uuid.UUID(str(i)) for i in body["evidenceRevisionIds"]],
+            repair_revision_id=None if repair is None else uuid.UUID(str(repair)),
+        )
+    except IllegalTransition:
+        raise AppError(
+            409,
+            ISSUE_TRANSITION_INVALID,
+            "transition is not allowed from the current status",
+            False,
+            details={"from": row.status, "action": action},
+        ) from None
+    except (CapabilityDenied, DualControlViolation):
+        raise AppError(403, FORBIDDEN, "capability denied", False) from None
+    except TransitionInvalid as exc:
+        code = "required" if exc.code == "required" else "invalid"
+        raise _invalid(f"/body/{exc.field}", code, f"{exc.field} is {exc.code}") from None
+    previous = row.assignee_id
+    changed = decision.new_assignee_id is not None and decision.new_assignee_id != previous
+    new_row = uow.issues.apply_transition(
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        status=decision.to_status,
+        assignee_id=decision.new_assignee_id if changed else None,
+    )
+    common: dict[str, Any] = {
+        "tenant_id": scope.tenant_id,
+        "project_id": scope.project_id,
+        "aggregate_id": new_row.id,
+        "aggregate_revision": new_row.revision,
+        "correlation_id": correlation_id,
+        "causation_id": None,
+    }
+    append_event(
+        uow,
+        type="issue.transitioned",
+        payload={"issueId": str(new_row.id), "status": new_row.status},
+        **common,
+    )
+    if changed:
+        assigned_id = append_event(
+            uow, type="issue.assigned", payload={"issueId": str(new_row.id)}, **common
+        )
+        for recipient in (new_row.assignee_id, previous):
+            if recipient != scope.user_id:
+                notify(
+                    uow,
+                    tenant_id=scope.tenant_id,
+                    recipient_id=recipient,
+                    project_id=scope.project_id,
+                    event_id=assigned_id,
+                    type="issue.assigned",
+                    issue_id=new_row.id,
+                )
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action=f"transitionIssue:{action}",
+        entity_id=new_row.id,
+        entity_revision=new_row.revision,
+        correlation_id=correlation_id,
+        reason=note,
+    )
+    return new_row
