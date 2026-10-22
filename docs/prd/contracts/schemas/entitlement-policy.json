@@ -61,11 +61,30 @@
         "additionalProperties": false
       }
     },
+    "settingsScopeIds": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "tenant": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "user",
+        "tenant"
+      ],
+      "additionalProperties": false,
+      "description": "Settings scope ids for the USER and TENANT scopes of the signed-in user; the DEVICE scope has no id until device enrollment (BE-GAP-01, locked 2026-10-21)."
+    },
     "licenseToken": {
       "type": "string",
       "minLength": 1,
       "maxLength": 8192,
-      "description": "Opaque license token signed by the backend. Consumed only by main, which verifies it and stores it in the vault; never part of a bridge result (PRD 14:44, 22:32)."
+      "description": "Compact JWS (ES256) signed by the backend, with claims tid, state, modules (enabled module ids), iat and exp, where exp = checkedAt + 14 days. Consumed only by main, which verifies it and stores it in the vault; never part of a bridge result (PRD 14:44, 22:32)."
     },
     "exp": {
       "type": "string",
@@ -86,6 +105,7 @@
     "tenantId",
     "state",
     "modules",
+    "settingsScopeIds",
     "licenseToken",
     "exp",
     "checkedAt",

@@ -1810,6 +1810,21 @@ components:
             type: string
             minLength: 1
             maxLength: 200
+        settingsScopeIds:
+          type: object
+          properties:
+            user:
+              type: string
+              format: uuid
+            tenant:
+              type: string
+              format: uuid
+          required:
+          - user
+          - tenant
+          additionalProperties: false
+          description: Present only when authState is SIGNED_IN; copied by main from the
+            entitlement policy.
       required:
       - bridgeVersion
       - specVersion
@@ -9073,6 +9088,9 @@ components:
         revision:
           type: integer
           minimum: 1
+        settingsScopeId:
+          type: string
+          format: uuid
       required:
       - id
       - code
@@ -10158,14 +10176,14 @@ components:
       additionalProperties: false
     entitlement-policy:
       $schema: https://json-schema.org/draft/2020-12/schema
-      description: 'HTTP response of getEntitlements (EntitlementPolicy), consumed
-        by main only. INTERIM (pending DEC2-18; PRD 14:44, 19:765-771): product-owner
-        defaults, replaced when DEC2-18 closes. Online entitlement check at sign-in
-        and at least every 24 hours. Offline grace is 14 days from the last successful
-        check, bounded by the signed token exp; the client never judges entitlement
-        from its own clock alone. On EXPIRED or NO_SEAT, block new jobs and mutations
-        but allow reading evidence, exporting permitted data and reconciling open
-        operations. Module rights are claims (14:44).'
+      description: 'HTTP response of getEntitlements (EntitlementPolicy), consumed by
+        main only. INTERIM (pending DEC2-18; PRD 14:44, 19:765-771): product-owner defaults,
+        replaced when DEC2-18 closes. Online entitlement check at sign-in and at least
+        every 24 hours. Offline grace is 14 days from the last successful check, bounded
+        by the signed token exp; the client never judges entitlement from its own clock
+        alone. On EXPIRED or NO_SEAT, block new jobs and mutations but allow reading evidence,
+        exporting permitted data and reconciling open operations. Module rights are claims
+        (14:44).'
       type: object
       properties:
         tenantId:
@@ -10208,18 +10226,35 @@ components:
                 reasonCode:
                   type: string
             additionalProperties: false
+        settingsScopeIds:
+          type: object
+          properties:
+            user:
+              type: string
+              format: uuid
+            tenant:
+              type: string
+              format: uuid
+          required:
+          - user
+          - tenant
+          additionalProperties: false
+          description: Settings scope ids for the USER and TENANT scopes of the signed-in
+            user; the DEVICE scope has no id until device enrollment (BE-GAP-01, locked
+            2026-10-21).
         licenseToken:
           type: string
           minLength: 1
           maxLength: 8192
-          description: Opaque license token signed by the backend. Consumed only by
-            main, which verifies it and stores it in the vault; never part of a bridge
-            result (PRD 14:44, 22:32).
+          description: Compact JWS (ES256) signed by the backend, with claims tid, state,
+            modules (enabled module ids), iat and exp, where exp = checkedAt + 14 days.
+            Consumed only by main, which verifies it and stores it in the vault; never
+            part of a bridge result (PRD 14:44, 22:32).
         exp:
           type: string
           format: date-time
-          description: Expiry of the signed license token; offline grace is judged
-            against this value.
+          description: Expiry of the signed license token; offline grace is judged against
+            this value.
         checkedAt:
           type: string
           format: date-time
@@ -10231,6 +10266,7 @@ components:
       - tenantId
       - state
       - modules
+      - settingsScopeIds
       - licenseToken
       - exp
       - checkedAt
@@ -10239,13 +10275,13 @@ components:
     entitlement-summary:
       $schema: https://json-schema.org/draft/2020-12/schema
       description: 'Renderer-facing bridge result of getEntitlements (EntitlementSummary):
-        the EntitlementPolicy without licenseToken. INTERIM (pending DEC2-18; PRD
-        14:44, 19:765-771): product-owner defaults, replaced when DEC2-18 closes.
-        Online entitlement check at sign-in and at least every 24 hours. Offline grace
-        is 14 days from the last successful check, bounded by the signed token exp;
-        the client never judges entitlement from its own clock alone. On EXPIRED or
-        NO_SEAT, block new jobs and mutations but allow reading evidence, exporting
-        permitted data and reconciling open operations. Module rights are claims (14:44).'
+        the EntitlementPolicy without licenseToken. INTERIM (pending DEC2-18; PRD 14:44,
+        19:765-771): product-owner defaults, replaced when DEC2-18 closes. Online entitlement
+        check at sign-in and at least every 24 hours. Offline grace is 14 days from the
+        last successful check, bounded by the signed token exp; the client never judges
+        entitlement from its own clock alone. On EXPIRED or NO_SEAT, block new jobs and
+        mutations but allow reading evidence, exporting permitted data and reconciling
+        open operations. Module rights are claims (14:44).'
       type: object
       properties:
         tenantId:
@@ -10288,11 +10324,27 @@ components:
                 reasonCode:
                   type: string
             additionalProperties: false
+        settingsScopeIds:
+          type: object
+          properties:
+            user:
+              type: string
+              format: uuid
+            tenant:
+              type: string
+              format: uuid
+          required:
+          - user
+          - tenant
+          additionalProperties: false
+          description: Settings scope ids for the USER and TENANT scopes of the signed-in
+            user; the DEVICE scope has no id until device enrollment (BE-GAP-01, locked
+            2026-10-21).
         exp:
           type: string
           format: date-time
-          description: Expiry of the signed license token; offline grace is judged
-            against this value.
+          description: Expiry of the signed license token; offline grace is judged against
+            this value.
         checkedAt:
           type: string
           format: date-time
@@ -10304,6 +10356,7 @@ components:
       - tenantId
       - state
       - modules
+      - settingsScopeIds
       - exp
       - checkedAt
       - interim

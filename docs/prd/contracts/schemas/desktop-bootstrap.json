@@ -45,6 +45,25 @@
         "minLength": 1,
         "maxLength": 200
       }
+    },
+    "settingsScopeIds": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "tenant": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "user",
+        "tenant"
+      ],
+      "additionalProperties": false,
+      "description": "Present only when authState is SIGNED_IN; copied by main from the entitlement policy."
     }
   },
   "required": [

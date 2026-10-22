@@ -92,4 +92,39 @@ describe("entitlement schemas", () => {
   it("rejects a summary that carries licenseToken", () => {
     expect(validate("entitlement-summary", { ...summary, licenseToken: "x" }).ok).toBe(false);
   });
+
+  it("requires settingsScopeIds with exactly {user, tenant} uuids", () => {
+    const { settingsScopeIds, ...withoutIds } = policy;
+    const { settingsScopeIds: _summaryIds, ...summaryWithoutIds } = summary;
+    expect(settingsScopeIds).toBeDefined();
+    expect(validate("entitlement-policy", withoutIds).ok).toBe(false);
+    expect(validate("entitlement-summary", summaryWithoutIds).ok).toBe(false);
+    const ids = settingsScopeIds as Record<string, string>;
+    expect(validate("entitlement-policy", { ...policy, settingsScopeIds: { ...ids, device: ids["user"] } }).ok).toBe(false);
+    expect(validate("entitlement-policy", { ...policy, settingsScopeIds: { ...ids, user: "not-a-uuid" } }).ok).toBe(false);
+    expect(validate("entitlement-summary", { ...summary, settingsScopeIds: { user: ids["user"] } }).ok).toBe(false);
+  });
+});
+
+describe("settings scope ids on bootstrap and project", () => {
+  const read = (name: string): Record<string, unknown> =>
+    readJson(join(CONTRACTS_DIR, "examples", name)) as Record<string, unknown>;
+
+  it("keeps settingsScopeIds optional on desktop-bootstrap and checks its uuids", () => {
+    const signedOut = read("desktop-bootstrap.json");
+    const signedIn = read("desktop-bootstrap-signed-in.json");
+    expect(signedOut["settingsScopeIds"]).toBeUndefined();
+    expect(validate("desktop-bootstrap", signedOut)).toEqual({ ok: true });
+    expect(validate("desktop-bootstrap", signedIn)).toEqual({ ok: true });
+    const ids = signedIn["settingsScopeIds"] as Record<string, string>;
+    expect(validate("desktop-bootstrap", { ...signedIn, settingsScopeIds: { ...ids, user: "x" } }).ok).toBe(false);
+  });
+
+  it("accepts project settingsScopeId as an optional uuid", () => {
+    const project = read("project.json");
+    expect(validate("project", project)).toEqual({ ok: true });
+    const { settingsScopeId: _id, ...without } = project;
+    expect(validate("project", without)).toEqual({ ok: true });
+    expect(validate("project", { ...project, settingsScopeId: "nope" }).ok).toBe(false);
+  });
 });

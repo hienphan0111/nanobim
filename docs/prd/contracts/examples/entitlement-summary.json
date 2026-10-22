@@ -12,6 +12,10 @@
       "reasonCode": "MODULE_NOT_LICENSED"
     }
   ],
+  "settingsScopeIds": {
+    "user": "00000000-0000-4000-8000-000000000102",
+    "tenant": "00000000-0000-4000-8000-000000000103"
+  },
   "exp": "2026-11-14T14:00:00Z",
   "checkedAt": "2026-10-14T14:00:00Z",
   "interim": true
