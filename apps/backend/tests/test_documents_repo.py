@@ -123,9 +123,11 @@ def test_page_count_none_without_manifest(db_engine: Engine) -> None:
 def test_dangling_current_revision_fails_at_commit(db_engine: Engine) -> None:
     w = World(db_engine)
     doc, _ = _doc(w, _source(w).id)
-    with pytest.raises(IntegrityError, match="fk_design_documents_current_revision"):  # noqa: SIM117
-        with SqlUnitOfWork(db_engine) as uow:
-            uow.session.execute(_INSERT_DOCUMENT, vars(doc))
+    with (
+        pytest.raises(IntegrityError, match="fk_design_documents_current_revision"),
+        SqlUnitOfWork(db_engine) as uow,
+    ):
+        uow.session.execute(_INSERT_DOCUMENT, vars(doc))
 
 
 def test_revision_source_in_other_project_or_tenant_rejected(db_engine: Engine) -> None:
