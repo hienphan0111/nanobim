@@ -56,7 +56,7 @@ _SET_STATE = text(
 )
 _EXPIRED = text(
     f"SELECT {_INTENT} FROM upload_intents WHERE state = 'PENDING' AND expires_at <= :now "
-    "ORDER BY expires_at, id LIMIT :limit"
+    "ORDER BY expires_at, id LIMIT :limit FOR UPDATE SKIP LOCKED"
 )
 
 

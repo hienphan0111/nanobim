@@ -33,7 +33,9 @@ def main(argv: Sequence[str] | None = None, *, stop: threading.Event | None = No
     engine = make_engine(settings.database_url)  # connects lazily
     uow_factory = partial(SqlUnitOfWork, engine)
     deps = HandlerDeps(settings, S3ObjectStore.from_settings(settings), uow_factory)
-    runner = JobRunner(uow_factory, settings, CapabilityAuthorization())
+    runner = JobRunner(
+        uow_factory, settings, CapabilityAuthorization(), object_store=deps.object_store
+    )
     registry = build_handler_registry(deps)
     if stop is None:
         for signum in (signal.SIGTERM, signal.SIGINT):

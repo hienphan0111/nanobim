@@ -12,10 +12,11 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 
-from nanobim_backend.app import idempotency, lease_sweeper, leases
+from nanobim_backend.app import idempotency, lease_sweeper, leases, upload_sweeper
 from nanobim_backend.app.messages import INTERNAL_ERROR, message_for
-from nanobim_backend.app.ports import AuthorizationCheck, UnitOfWork
+from nanobim_backend.app.ports import AuthorizationCheck, ObjectStore, UnitOfWork
 from nanobim_backend.domain.jobs import JobState
 from nanobim_backend.domain.leases import CancelAtCheckpoint, Lease, LeaseLost
 from nanobim_backend.infra.config import Settings
@@ -104,6 +105,7 @@ class JobRunner:
         settings: Settings,
         authorization: AuthorizationCheck,
         worker_id: uuid.UUID | None = None,
+        object_store: ObjectStore | None = None,
     ) -> None:
         self._uow_factory = uow_factory
         self._settings = settings
@@ -111,6 +113,8 @@ class JobRunner:
         self.worker_id = worker_id or uuid.uuid4()
         self._last_sweep: float | None = None
         self._last_purge: float | None = None
+        self._last_upload_sweep: float | None = None
+        self._object_store = object_store
 
     def sweep_if_due(self) -> lease_sweeper.SweepResult | None:
         """Sweep expired leases when the configured interval has elapsed since the last sweep."""
@@ -161,6 +165,32 @@ class JobRunner:
             log.info("purged expired idempotency records: %d", purged)
         return purged
 
+    def sweep_uploads_if_due(self) -> int | None:
+        """Sweep expired unfinalized upload intents when the interval has elapsed."""
+        if self._object_store is None:
+            return None
+        now = time.monotonic()
+        if (
+            self._last_upload_sweep is not None
+            and now - self._last_upload_sweep < self._settings.upload_sweep_interval_seconds
+        ):
+            return None
+        self._last_upload_sweep = now
+        try:
+            swept = upload_sweeper.sweep_expired_uploads(
+                self._uow_factory,
+                self._object_store,
+                datetime.now(UTC),
+                timedelta(seconds=self._settings.upload_sweep_grace_seconds),
+                self._settings.upload_sweep_limit,
+            )
+        except Exception as exc:
+            log.error("upload sweep failed: %s (%s)", type(exc).__name__, INTERNAL_ERROR)
+            return None
+        if swept:
+            log.info("swept expired upload intents: %d", swept)
+        return swept
+
     def run_once(self, handler_registry: Mapping[str, Handler]) -> bool:
         """Claim and process at most one job; ``True`` when a job was claimed.
 
@@ -169,6 +199,7 @@ class JobRunner:
         """
         self.sweep_if_due()
         self.purge_idempotency_if_due()
+        self.sweep_uploads_if_due()
         lease = leases.claim_next(
             self._uow_factory(),
             self.worker_id,
