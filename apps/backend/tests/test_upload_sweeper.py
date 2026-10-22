@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from dataclasses import replace
 from datetime import timedelta
@@ -25,8 +26,6 @@ DATA = b"x"
 
 
 def _put(store: InMemoryObjectStore, intent: UploadIntentRow) -> None:
-    import hashlib
-
     store.put(intent.object_key, DATA, hashlib.sha256(DATA).hexdigest())
 
 
@@ -111,26 +110,33 @@ def test_concurrent_sweeps_never_process_an_intent_twice(db_engine: Engine) -> N
     lock = threading.Lock()
 
     class Store(InMemoryObjectStore):
+        def __init__(self, *, block: bool) -> None:
+            super().__init__()
+            self._block = block
+
         def delete(self, key: str) -> None:
             with lock:
                 deleted.append(key)
-            inside.set()
-            assert release.wait(10)
+            if self._block:
+                inside.set()
+                assert release.wait(10)
 
     factory = partial(SqlUnitOfWork, db_engine)
     results: list[int] = []
     first = threading.Thread(
-        target=lambda: results.append(sweep_expired_uploads(factory, Store(), T0, GRACE, 2))
+        target=lambda: results.append(
+            sweep_expired_uploads(factory, Store(block=True), T0, GRACE, 2)
+        )
     )
     first.start()
     assert inside.wait(10)
     # first holds two locked rows mid-transaction; the second must take the other two
-    second = InMemoryObjectStore()
-    other = sweep_expired_uploads(factory, second, T0, GRACE, 4)
+    other = sweep_expired_uploads(factory, Store(block=False), T0, GRACE, 4)
     release.set()
     first.join(10)
+    assert not first.is_alive()
     assert results == [2] and other == 2
-    assert len(set(deleted)) == len(deleted) == 2
+    assert sorted(deleted) == sorted(i.object_key for i in intents)
     assert {_state(db_engine, i) for i in intents} == {"FAILED"}
 
 
