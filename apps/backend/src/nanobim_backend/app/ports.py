@@ -870,6 +870,7 @@ class DocumentFilters:
 
     kind: str | None = None
     source_states: Sequence[str] | None = None
+    q: str | None = None
 
 
 class DocumentCodeTaken(Exception):

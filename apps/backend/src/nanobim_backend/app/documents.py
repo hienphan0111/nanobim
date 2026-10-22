@@ -1,0 +1,104 @@
+"""Document reads: list and get, and the public projection."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.messages import NOT_FOUND, VALIDATION_FAILED
+from nanobim_backend.app.ports import DocumentFilters, DocumentView, UnitOfWork
+
+DOCUMENT_STATES = ("PROCESSING", "READY", "REJECTED")
+MAX_QUERY_LENGTH = 200
+# A source that is still being scanned or processed shows as PROCESSING.
+_SOURCE_STATES = {
+    "PROCESSING": ("QUARANTINED", "PROCESSING"),
+    "READY": ("READY",),
+    "REJECTED": ("REJECTED",),
+}
+_STATE_OF = {s: state for state, sources in _SOURCE_STATES.items() for s in sources}
+
+
+def _bad(path: str, code: str, message: str) -> AppError:
+    return AppError(400, VALIDATION_FAILED, message, False, (FieldError(path, code, message),))
+
+
+def to_public_document(view: DocumentView) -> dict[str, object]:
+    """Project a view to exactly the ``design-document.json`` properties.
+
+    ``pageCount`` is omitted when the page count is unknown, never ``0``.
+    """
+    doc = view.document
+    out: dict[str, object] = {
+        "id": str(doc.id),
+        "projectId": str(doc.project_id),
+        "code": doc.code,
+        "name": doc.name,
+        "kind": doc.kind,
+        "sourceRevisionId": str(view.source_revision_id),
+        "currentRevisionId": str(doc.current_revision_id),
+        "calcRunId": None if doc.calc_run_id is None else str(doc.calc_run_id),
+        "ownerId": str(doc.owner_id),
+        "revision": doc.revision,
+        "state": _STATE_OF[view.source_state],
+    }
+    if view.page_count is not None:
+        out["pageCount"] = view.page_count
+    return out
+
+
+def build_document_filters(
+    q: str | None, status: str | None, discipline: str | None
+) -> DocumentFilters:
+    """Validate list filters; a bad ``q``/``status`` or any ``discipline`` is 400."""
+    if discipline:
+        raise _bad("/discipline", "FILTER_UNSUPPORTED", "documents have no discipline")
+    if status and status not in DOCUMENT_STATES:
+        raise _bad("/status", "enum", "status must be PROCESSING, READY or REJECTED")
+    term = None if q is None else q.strip()
+    if q is not None and not 1 <= len(term or "") <= MAX_QUERY_LENGTH:
+        raise _bad("/q", "length", "q must be 1 to 200 characters")
+    return DocumentFilters(q=term, source_states=_SOURCE_STATES[status] if status else None)
+
+
+def filter_hash(filters: DocumentFilters) -> str:
+    states = None if filters.source_states is None else list(filters.source_states)
+    canonical = json.dumps([filters.q, filters.kind, states], separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class DocumentPage:
+    rows: list[DocumentView]
+    next_position: tuple[datetime, uuid.UUID] | None
+
+
+def list_documents(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    filters: DocumentFilters,
+    after: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> DocumentPage:
+    with uow:
+        rows = uow.documents.list_documents(tenant_id, project_id, filters, after, limit + 1)
+    if len(rows) <= limit:
+        return DocumentPage(rows, None)
+    page = rows[:limit]
+    last = page[-1].document
+    return DocumentPage(page, (last.created_at, last.id))
+
+
+def get_document(
+    uow: UnitOfWork, tenant_id: uuid.UUID, project_id: uuid.UUID, document_id: uuid.UUID
+) -> DocumentView:
+    with uow:
+        row = uow.documents.get_document(tenant_id, project_id, document_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "document not found", False)
+    return row

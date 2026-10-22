@@ -1,0 +1,101 @@
+"""Document reads: ``listDocuments`` and ``getDocument``."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response
+
+from nanobim_backend.api.authorization import require_project_capability
+from nanobim_backend.api.paging import PageParams, decode_page_cursor, page_params
+from nanobim_backend.app.authorization import ProjectScope
+from nanobim_backend.app.documents import (
+    build_document_filters,
+    filter_hash,
+    get_document,
+    list_documents,
+    to_public_document,
+)
+from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
+from nanobim_backend.domain.capabilities import PROJECT_READ
+from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
+from nanobim_backend.domain.etag import make_etag
+
+router = APIRouter(prefix="/v2")
+
+
+def _after(position: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
+    try:
+        if len(position) != 2:
+            raise ValueError(position)
+        return datetime.fromisoformat(position[0]), uuid.UUID(position[1])
+    except ValueError:
+        raise AppError(422, CURSOR_INVALID, "cursor is invalid", False) from None
+
+
+@router.get("/projects/{projectId}/documents", operation_id="listDocuments")
+def list_documents_route(
+    request: Request,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+    params: Annotated[PageParams, Depends(page_params)],
+    q: str | None = None,
+    status: str | None = None,
+    discipline: str | None = None,
+) -> dict[str, object]:
+    filters = build_document_filters(q, status, discipline)
+    binding = CursorBinding(
+        "listDocuments",
+        str(scope.tenant_id),
+        str(scope.user_id),
+        str(scope.project_id),
+        filter_hash(filters),
+        None,
+    )
+    secret = request.app.state.settings.cursor_secret
+    position = decode_page_cursor(secret, params, binding)
+    after = None if position is None else _after(position)
+    page = list_documents(
+        request.app.state.uow_factory(),
+        scope.tenant_id,
+        scope.project_id,
+        filters,
+        after,
+        params.limit,
+    )
+    next_cursor = None
+    if page.next_position is not None:
+        created_at, document_id = page.next_position
+        next_cursor = encode_cursor(secret, binding, (created_at.isoformat(), str(document_id)))
+    return {"items": [to_public_document(r) for r in page.rows], "nextCursor": next_cursor}
+
+
+@router.get("/projects/{projectId}/documents/{documentId}", operation_id="getDocument")
+def get_document_route(
+    documentId: str,
+    request: Request,
+    response: Response,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+) -> dict[str, object]:
+    try:
+        parsed = uuid.UUID(documentId)
+        if str(parsed) != documentId.lower():
+            raise ValueError(documentId)
+    except ValueError:
+        message = "invalid uuid"
+        raise AppError(
+            400,
+            VALIDATION_FAILED,
+            message,
+            False,
+            (FieldError("/path/documentId", "format", message),),
+        ) from None
+    view = get_document(request.app.state.uow_factory(), scope.tenant_id, scope.project_id, parsed)
+    response.headers["ETag"] = make_etag("document", str(view.document.id), view.document.revision)
+    return to_public_document(view)
