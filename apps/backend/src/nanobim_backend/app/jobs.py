@@ -39,16 +39,37 @@ def accept_job(
     correlation_id: uuid.UUID,
 ) -> uuid.UUID:
     """Insert the job and its outbox row in one transaction; return the id after COMMIT."""
-    job_id = uuid.uuid4()
     with uow:
-        uow.jobs.insert_job(job_id, tenant_id, project_id, requested_by, spec, correlation_id)
-        uow.outbox.insert_outbox(
-            uuid.uuid4(),
-            tenant_id,
-            project_id,
-            JOB_ACCEPTED_TOPIC,
-            {"jobId": str(job_id), "kind": spec.kind, "correlationId": str(correlation_id)},
-        )
+        return accept_job_in_uow(uow, tenant_id, project_id, requested_by, spec, correlation_id)
+
+
+def accept_job_in_uow(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    requested_by: uuid.UUID,
+    spec: JobSpec,
+    correlation_id: uuid.UUID,
+    payload: Mapping[str, Any] | None = None,
+) -> uuid.UUID:
+    """``accept_job`` inside the caller's open uow; the job commits or rolls back with it.
+
+    ``payload`` travels in the ``job.accepted`` outbox row (jobs have no payload column).
+    """
+    job_id = uuid.uuid4()
+    uow.jobs.insert_job(job_id, tenant_id, project_id, requested_by, spec, correlation_id)
+    uow.outbox.insert_outbox(
+        uuid.uuid4(),
+        tenant_id,
+        project_id,
+        JOB_ACCEPTED_TOPIC,
+        {
+            "jobId": str(job_id),
+            "kind": spec.kind,
+            "correlationId": str(correlation_id),
+            **({"payload": dict(payload)} if payload else {}),
+        },
+    )
     return job_id
 
 

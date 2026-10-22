@@ -1,4 +1,4 @@
-"""Upload grants: ``createUploadIntent``."""
+"""Upload grants and finalization: ``createUploadIntent``, ``finalizeUpload``."""
 
 from __future__ import annotations
 
@@ -13,11 +13,17 @@ from fastapi.responses import JSONResponse
 from nanobim_backend.api.authorization import require_project_capability
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
+from nanobim_backend.api.routes.jobs import job_location
 from nanobim_backend.app.authorization import ProjectScope
-from nanobim_backend.app.errors import AppError
+from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.messages import DEPENDENCY_UNAVAILABLE, VALIDATION_FAILED
-from nanobim_backend.app.uploads import create_upload_intent
+from nanobim_backend.app.uploads import (
+    UploadRejected,
+    create_upload_intent,
+    fail_upload,
+    finalize_upload,
+)
 from nanobim_backend.domain.capabilities import MEMBER_WRITE
 
 router = APIRouter(prefix="/v2")
@@ -74,4 +80,72 @@ async def create_upload_intent_route(
         body,
         execute,
     )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.post(
+    "/projects/{projectId}/uploads/{uploadId}/finalize",
+    operation_id="finalizeUpload",
+    status_code=202,
+)
+async def finalize_upload_route(
+    uploadId: str,
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(MEMBER_WRITE))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+) -> JSONResponse:
+    try:
+        upload_id = uuid.UUID(uploadId)
+        if str(upload_id) != uploadId.lower():
+            raise ValueError(uploadId)
+    except ValueError:
+        raise AppError(
+            400,
+            VALIDATION_FAILED,
+            "malformed uploadId",
+            False,
+            (FieldError("/path/uploadId", "format", "invalid uuid"),),
+        ) from None
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation("finalizeUpload").request_schema
+    if schema is None:
+        raise AssertionError("finalizeUpload has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    state = request.app.state
+    store = state.object_store
+    if store is None:
+        raise AppError(503, DEPENDENCY_UNAVAILABLE, "object store is not configured", True)
+    clock = getattr(state, "clock", None)
+    now = datetime.now(UTC) if clock is None else clock()
+    correlation_id = request_correlation_id(request)
+    uow = state.uow_factory()
+
+    def execute() -> StoredResponse:
+        asset = finalize_upload(uow, store, scope, upload_id, body, correlation_id, now)
+        location = job_location(scope.project_id, str(asset["jobId"]))
+        return StoredResponse(202, asset, {"Location": location})
+
+    try:
+        stored = await run_in_threadpool(
+            run_idempotent,
+            uow,
+            IdempotencyScope(
+                str(scope.tenant_id),
+                str(scope.user_id),
+                "finalizeUpload",
+                {"projectId": str(scope.project_id), "uploadId": str(upload_id)},
+            ),
+            key,
+            body,
+            execute,
+        )
+    except UploadRejected as rejected:
+        await run_in_threadpool(fail_upload, state.uow_factory(), store, scope, rejected)
+        raise
     return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))

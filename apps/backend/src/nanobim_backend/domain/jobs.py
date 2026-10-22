@@ -35,7 +35,7 @@ TERMINAL_STATES = frozenset(
 
 # Job kinds are free text in the database; this registry is the single place that
 # says which kinds the backend accepts. Extend it when a new job type is implemented.
-_KINDS: set[str] = {"ifc.import", "check.run", "export.generate"}
+_KINDS: set[str] = {"ifc.import", "check.run", "export.generate", "source.scan"}
 
 
 def register_kind(kind: str) -> None:
