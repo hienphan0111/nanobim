@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field
 from urllib.parse import urlsplit
 
+from nanobim_backend.domain.uploads import DEFAULT_UPLOAD_MAX_BYTES, PURPOSES
+
 ENV_PREFIX = "NANOBIM_"
 MIN_CURSOR_SECRET_BYTES = 32
 MIN_IDEMPOTENCY_RETENTION_DAYS = 7
@@ -55,6 +57,12 @@ class Settings:
     sse_max_stream_seconds: float = 300.0
     license_signing_key_file: str | None = None
     license_modules: tuple[str, ...] = ()
+    upload_max_bytes: int = DEFAULT_UPLOAD_MAX_BYTES
+    upload_max_bytes_by_purpose: tuple[tuple[str, int], ...] = ()
+
+    def max_bytes_for(self, purpose: str) -> int:
+        """The size limit for ``purpose``: its override, else the default."""
+        return dict(self.upload_max_bytes_by_purpose).get(purpose, self.upload_max_bytes)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -102,8 +110,13 @@ class Settings:
         if retention_days < MIN_IDEMPOTENCY_RETENTION_DAYS:
             raise ConfigError((ENV_PREFIX + "IDEMPOTENCY_RETENTION_DAYS",))
         key_file = env.get(ENV_PREFIX + "LICENSE_SIGNING_KEY_FILE", "").strip()
+        upload_default, upload_overrides = _upload_limits(
+            env.get(ENV_PREFIX + "UPLOAD_MAX_BYTES", "")
+        )
         return cls(
             **values,
+            upload_max_bytes=upload_default,
+            upload_max_bytes_by_purpose=upload_overrides,
             license_signing_key_file=key_file or None,
             license_modules=_modules(env.get(ENV_PREFIX + "LICENSE_MODULES", "")),
             contracts_dir=contracts_dir or None,
@@ -162,6 +175,27 @@ def _public_endpoint(env: Mapping[str, str]) -> str | None:
     if not valid:
         raise ConfigError((key,))
     return raw
+
+
+def _upload_limits(raw: str) -> tuple[int, tuple[tuple[str, int], ...]]:
+    """``DEFAULT=n,PURPOSE=n,…``: a default plus per-purpose overrides, all positive integers."""
+    key = ENV_PREFIX + "UPLOAD_MAX_BYTES"
+    default = DEFAULT_UPLOAD_MAX_BYTES
+    overrides: dict[str, int] = {}
+    for part in (p.strip() for p in raw.split(",")):
+        if not part:
+            continue
+        name, sep, number = part.partition("=")
+        name, number = name.strip(), number.strip()
+        if not sep or not number.isascii() or not number.isdigit() or int(number) <= 0:
+            raise ConfigError((key,))
+        if name == "DEFAULT":
+            default = int(number)
+        elif name in PURPOSES:
+            overrides[name] = int(number)
+        else:
+            raise ConfigError((key,))
+    return default, tuple(sorted(overrides.items()))
 
 
 def _modules(raw: str) -> tuple[str, ...]:
