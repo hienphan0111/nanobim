@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from nanobim_backend.app.errors import AppError, FieldError
-from nanobim_backend.app.messages import NOT_FOUND, VALIDATION_FAILED
+from nanobim_backend.app.messages import FILTER_UNSUPPORTED, NOT_FOUND, VALIDATION_FAILED
 from nanobim_backend.app.ports import DocumentFilters, DocumentView, UnitOfWork
 
 DOCUMENT_STATES = ("PROCESSING", "READY", "REJECTED")
@@ -56,12 +56,15 @@ def build_document_filters(
 ) -> DocumentFilters:
     """Validate list filters; a bad ``q``/``status`` or any ``discipline`` is 400."""
     if discipline:
-        raise _bad("/discipline", "FILTER_UNSUPPORTED", "documents have no discipline")
-    if status and status not in DOCUMENT_STATES:
-        raise _bad("/status", "enum", "status must be PROCESSING, READY or REJECTED")
+        raise _bad("/query/discipline", FILTER_UNSUPPORTED, "documents have no discipline")
+    if status is not None and status not in DOCUMENT_STATES:
+        raise _bad("/query/status", "enum", "status must be PROCESSING, READY or REJECTED")
     term = None if q is None else q.strip()
-    if q is not None and not 1 <= len(term or "") <= MAX_QUERY_LENGTH:
-        raise _bad("/q", "length", "q must be 1 to 200 characters")
+    if term is not None:
+        if not term:
+            raise _bad("/query/q", "minLength", "q must be at least 1 character")
+        if len(term) > MAX_QUERY_LENGTH:
+            raise _bad("/query/q", "maxLength", "q must be at most 200 characters")
     return DocumentFilters(q=term, source_states=_SOURCE_STATES[status] if status else None)
 
 

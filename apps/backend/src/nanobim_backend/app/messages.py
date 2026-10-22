@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import MappingProxyType
 
 VALIDATION_FAILED = "VALIDATION_FAILED"
+FILTER_UNSUPPORTED = "FILTER_UNSUPPORTED"
 INTERNAL_ERROR = "INTERNAL_ERROR"
 NOT_FOUND = "NOT_FOUND"
 METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
@@ -58,6 +59,7 @@ FIELD_CODES = (
 MESSAGES = MappingProxyType(
     {
         VALIDATION_FAILED: "Dữ liệu yêu cầu không hợp lệ.",
+        FILTER_UNSUPPORTED: "Bộ lọc này chưa được hỗ trợ.",
         INTERNAL_ERROR: "Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.",
         NOT_FOUND: "Không tìm thấy tài nguyên được yêu cầu.",
         METHOD_NOT_ALLOWED: "Phương thức không được hỗ trợ cho tài nguyên này.",

@@ -167,24 +167,38 @@ def test_q_matches_literal_wildcards_case_insensitively(
 
 
 @pytest.mark.parametrize(
-    ("params", "path"),
+    ("params", "path", "code", "message"),
     [
-        ({"status": "DONE"}, "/status"),
-        ({"discipline": "ARCH"}, "/discipline"),
-        ({"q": " "}, "/q"),
-        ({"q": "x" * 201}, "/q"),
+        (
+            {"status": "DONE"},
+            "/query/status",
+            "enum",
+            "Giá trị không nằm trong danh sách cho phép.",
+        ),
+        ({"status": ""}, "/query/status", "enum", "Giá trị không nằm trong danh sách cho phép."),
+        (
+            {"discipline": "ARCH"},
+            "/query/discipline",
+            "FILTER_UNSUPPORTED",
+            "Bộ lọc này chưa được hỗ trợ.",
+        ),
+        ({"q": " "}, "/query/q", "minLength", "Giá trị quá ngắn."),
+        ({"q": "x" * 201}, "/query/q", "maxLength", "Giá trị quá dài."),
     ],
 )
 def test_invalid_filters(
-    client: TestClient, db_engine: Engine, params: dict[str, str], path: str
+    client: TestClient,
+    db_engine: Engine,
+    params: dict[str, str],
+    path: str,
+    code: str,
+    message: str,
 ) -> None:
     w, sub = setup(db_engine)
     resp = client.get(url(w.project), params=params, headers=token(sub))
     assert resp.status_code == 400
     assert resp.json()["code"] == "VALIDATION_FAILED"
-    assert resp.json()["fieldErrors"][0]["path"] == path
-    if "discipline" in params:
-        assert resp.json()["fieldErrors"][0]["code"] == "FILTER_UNSUPPORTED"
+    assert resp.json()["fieldErrors"] == [{"path": path, "code": code, "message": message}]
 
 
 def test_status_filter_treats_quarantined_as_processing(
@@ -233,3 +247,32 @@ def test_get_document_etag_page_count_and_not_found(client: TestClient, db_engin
     _, outsider = user(db_engine, w.tenant)
     assert client.get(url(w.project, pdf), headers=token(outsider)).status_code == 404
     assert client.get(url(w.project), headers=token(outsider)).status_code == 404
+
+
+def test_document_reads_hide_foreign_tenants_and_revoked_membership(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w, sub = setup(db_engine)
+    local = add(w)
+    foreign = World(db_engine)
+    foreign_id = add(foreign)
+    for path in (url(foreign.project), url(foreign.project, foreign_id)):
+        resp = client.get(path, headers=token(sub))
+        assert resp.status_code == 404
+        assert resp.json()["code"] == "NOT_FOUND"
+    assert client.get(url(w.project, foreign_id), headers=token(sub)).status_code == 404
+    assert codes(client.get(url(w.project), headers=token(sub))) == ["D-1"]
+    assert client.get(url(w.project, local), headers=token(sub)).status_code == 200
+
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE project_memberships SET active = false "
+                "WHERE tenant_id = :t AND project_id = :p AND user_id = :u"
+            ),
+            {"t": w.tenant, "p": w.project, "u": w.user},
+        )
+    for path in (url(w.project), url(w.project, local)):
+        resp = client.get(path, headers=token(sub))
+        assert resp.status_code == 404
+        assert resp.json()["code"] == "NOT_FOUND"
