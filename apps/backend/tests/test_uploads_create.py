@@ -6,8 +6,10 @@ import base64
 import hashlib
 import logging
 import uuid
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -23,6 +25,7 @@ from nanobim_backend.domain.capabilities import MEMBER_WRITE
 from nanobim_backend.domain.uploads import object_key_for
 from nanobim_backend.infra.config import ConfigError, Settings
 from nanobim_backend.infra.object_store_memory import InMemoryObjectStore
+from nanobim_backend.infra.object_store_s3 import S3ObjectStore
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
@@ -184,19 +187,32 @@ def test_replay_returns_identical_body_and_conflict_on_other_body(
     assert other.status_code == 409 and other.json()["code"] == "IDEMPOTENCY_CONFLICT"
 
 
+@pytest.mark.parametrize("store_kind", ["memory", "s3"])
 def test_audit_row_and_logs_do_not_leak_file_name_or_url(
-    client: TestClient, db_engine: Engine, caplog: pytest.LogCaptureFixture
+    client: TestClient, db_engine: Engine, caplog: pytest.LogCaptureFixture, store_kind: str
 ) -> None:
     _, pid, _, sub = setup(db_engine)
+    assert isinstance(client.app, FastAPI)
+    if store_kind == "s3":
+        # Presigning is local: exercise the production signer without an S3 server.
+        client.app.state.object_store = S3ObjectStore.from_settings(
+            replace(
+                client.app.state.settings,
+                object_store_access_key="synthetic-access",
+                object_store_secret_key="synthetic-secret",
+            )
+        )
     with caplog.at_level(logging.DEBUG):
         resp = post(client, pid, sub, body())
+    assert resp.status_code == 201, resp.text
     grant = resp.json()
     with db_engine.begin() as conn:
         audit = conn.execute(
             text("SELECT * FROM audit_records WHERE action = 'upload.intent.created'")
         ).all()
     assert len(audit) == 1 and str(audit[0].entity_id) == grant["uploadId"]
-    signature = grant["uploadUrl"].split("?", 1)[1]
+    query = urlsplit(grant["uploadUrl"]).query
+    signature = parse_qs(query)["X-Amz-Signature"][0] if store_kind == "s3" else query
     dump = repr(audit) + caplog.text
     assert "Secret plan" not in dump and grant["uploadUrl"] not in dump and signature not in dump
 

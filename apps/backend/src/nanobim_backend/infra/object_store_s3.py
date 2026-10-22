@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 from collections.abc import Callable, Iterable
 from datetime import timedelta
 from typing import TYPE_CHECKING, BinaryIO
@@ -29,12 +30,19 @@ _BAD_CHECKSUM = {"BadDigest", "InvalidDigest", "XAmzContentSHA256Mismatch", "Inv
 CHUNK_SIZE = 1024 * 1024
 
 
+def _safe_signing_log(record: logging.LogRecord) -> bool:
+    # SEC-10: botocore's debug diagnostics include canonical requests and raw signatures.
+    return record.levelno >= logging.WARNING
+
+
 class S3ObjectStore:
     """Implements ``nanobim_backend.app.ports.ObjectStore`` with path-style addressing."""
 
     def __init__(
         self, client: S3Client, bucket: str, presign_client: S3Client | None = None
     ) -> None:
+        # A persistent logger filter also covers concurrent signers when DEBUG is enabled.
+        logging.getLogger("botocore.auth").addFilter(_safe_signing_log)
         self._client = client
         self._bucket = bucket
         # SigV4 signs the Host header: presigned URLs need a client built from the public endpoint.
