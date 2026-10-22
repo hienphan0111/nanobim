@@ -823,7 +823,11 @@ class SourcesRepository(Protocol):
         ...
 
     def list_expired_pending_intents(self, now: datetime, limit: int) -> list[UploadIntentRow]:
-        """``PENDING`` intents with ``expires_at <= now``, oldest first, at most ``limit``."""
+        """``PENDING`` intents with ``expires_at <= now``, oldest first, at most ``limit``.
+
+        The rows are locked ``FOR UPDATE SKIP LOCKED`` until the transaction ends: rows another
+        transaction holds are skipped, so concurrent callers never get the same intent.
+        """
         ...
 
 
