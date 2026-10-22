@@ -560,7 +560,8 @@ class ProjectRepository(Protocol):
         """Insert with revision 1; None when ``(tenant, code_normalized)`` is already taken.
 
         The unique constraint decides (``ON CONFLICT DO NOTHING``), so concurrent inserts of the
-        same code cannot both succeed, and the open transaction stays usable.
+        same code cannot both succeed, and the open transaction stays usable. The project's
+        PROJECT settings scope is created in the same statement; its id is ``settings_scope_id``.
         """
         ...
 

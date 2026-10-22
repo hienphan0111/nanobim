@@ -86,6 +86,9 @@ def test_admin_creates_project_as_manager(client: TestClient, db_engine: Engine)
         scope_id: str = conn.execute(text(scope_sql), {"p": project["id"]}).scalar_one()
     assert project["settingsScopeId"] == scope_id
     assert listed.json()["items"][0]["settingsScopeId"] == scope_id
+    settings = client.get(f"/v2/settings/{scope_id}", headers=headers)
+    assert settings.status_code == 200
+    check(client, settings, "getSettings")
     assert (
         count(
             db_engine,

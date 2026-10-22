@@ -116,6 +116,19 @@ def test_update_with_current_etag(client: TestClient, db_engine: Engine) -> None
     assert [r[0] for r in audits(db_engine, pid, "updateProject")] == [2]
 
 
+def test_update_and_archive_keep_the_project_scope_id(
+    client: TestClient, db_engine: Engine
+) -> None:
+    _, pid, sub = setup(db_engine)
+    scope_sql = "SELECT id::text FROM settings_scopes WHERE kind = 'PROJECT' AND owner_id = :p"
+    expected = rows(db_engine, scope_sql, p=pid)[0][0]
+    updated = update(client, pid, sub, {"name": "Renamed"}, etag_of(client, pid, sub))
+    assert updated.status_code == 200 and updated.json()["settingsScopeId"] == expected
+    archived = archive(client, pid, sub, updated.headers["ETag"])
+    assert archived.status_code == 200 and archived.json()["settingsScopeId"] == expected
+    assert client.get(url(pid), headers=token(sub)).json()["settingsScopeId"] == expected
+
+
 def test_noop_update_still_bumps_revision_and_audits(client: TestClient, db_engine: Engine) -> None:
     _, pid, sub = setup(db_engine)
     resp = update(client, pid, sub, {"name": "n"}, etag_of(client, pid, sub))
