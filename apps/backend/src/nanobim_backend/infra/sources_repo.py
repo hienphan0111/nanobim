@@ -49,7 +49,10 @@ _GET_REVISION = text(
 )
 _GET_INTENT_OF_REVISION = text(
     "SELECT " + ", ".join(f"i.{c}" for c in _INTENT.split(", ")) + " FROM source_revisions r "
-    "JOIN source_assets a ON a.id = r.asset_id JOIN upload_intents i ON i.id = a.upload_id "
+    "JOIN source_assets a ON a.tenant_id = r.tenant_id AND a.project_id = r.project_id "
+    "AND a.id = r.asset_id "
+    "JOIN upload_intents i ON i.tenant_id = a.tenant_id AND i.project_id = a.project_id "
+    "AND i.id = a.upload_id "
     "WHERE r.tenant_id = :tenant AND r.project_id = :project AND r.id = :id"
 )
 _LOCK_REVISION = text(f"{_GET_REVISION.text} FOR UPDATE")

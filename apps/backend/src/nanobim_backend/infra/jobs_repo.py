@@ -25,9 +25,11 @@ _INSERT_OUTBOX = text(
     VALUES (:event_id, :tenant, :project, :topic, CAST(:payload AS jsonb))
     """
 )
+# Scoped by tenant and project like ``_GET_JOB`` (SEC-1).
 _ACCEPTED_PAYLOAD = text(
     "SELECT payload -> 'payload' FROM outbox "
-    "WHERE topic = 'job.accepted' AND payload ->> 'jobId' = :job ORDER BY id LIMIT 1"
+    "WHERE tenant_id = :tenant AND project_id = :project AND topic = 'job.accepted' "
+    "AND payload ->> 'jobId' = :job ORDER BY id LIMIT 1"
 )
 # Scoped by tenant and project so a job id alone never reads across tenants (SEC-1).
 _GET_JOB = text(
@@ -149,6 +151,10 @@ class SqlOutboxRepository:
             },
         )
 
-    def accepted_job_payload(self, job_id: uuid.UUID) -> Mapping[str, object] | None:
-        found = self._session.execute(_ACCEPTED_PAYLOAD, {"job": str(job_id)}).scalar_one_or_none()
+    def accepted_job_payload(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, object] | None:
+        found = self._session.execute(
+            _ACCEPTED_PAYLOAD, {"tenant": tenant_id, "project": project_id, "job": str(job_id)}
+        ).scalar_one_or_none()
         return None if found is None else dict(found)

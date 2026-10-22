@@ -29,6 +29,7 @@ REJECTED = "REJECTED"
 AUDIT_READY = "source.ready"
 AUDIT_REJECTED = "source.rejected"
 EVENT_READY = "source.ready"
+PDF = "application/pdf"
 
 
 class StaleSourceRevision(Exception):
@@ -50,7 +51,9 @@ def make_source_scan_handler(
         lease = ctx.lease
         uow = uow_factory()
         with uow:
-            payload = uow.outbox.accepted_job_payload(lease.job_id)
+            payload = uow.outbox.accepted_job_payload(
+                lease.tenant_id, lease.project_id, lease.job_id
+            )
             revision_id = uuid.UUID(str((payload or {})["sourceRevisionId"]))
             row = uow.sources.get_source_revision(lease.tenant_id, lease.project_id, revision_id)
             intent = uow.sources.get_intent_of_revision(
@@ -67,12 +70,14 @@ def make_source_scan_handler(
                 ):
                     raise StaleSourceRevision
         if finished:
-            with ctx.committing():  # a retry after the commit: nothing left to do
-                return
-        ctx.heartbeat()
-        verdict, manifest = _decide(store, pdf_inspector, settings, row, intent)
-        _commit(ctx, uow_factory, revision_id, verdict, manifest)
-        if verdict.state == REJECTED:
+            with ctx.committing():  # a retry after the commit: nothing left to commit
+                final_state = row.state
+        else:
+            ctx.heartbeat()
+            verdict, manifest = _decide(store, pdf_inspector, settings, row, intent)
+            final_state = _commit(ctx, uow_factory, revision_id, verdict, manifest)
+        # Also on a retry: the attempt that committed REJECTED may have died before its delete.
+        if final_state == REJECTED:
             _delete_rejected(store, row.object_key)
 
     return handle
@@ -99,7 +104,7 @@ def _decide(
     )
     if verdict.state != READY:
         return verdict, None
-    manifest = inspector.page_manifest(row.object_key) if verdict.detected_type else None
+    manifest = inspector.page_manifest(row.object_key) if verdict.detected_type == PDF else None
     return verdict, None if manifest is None else dict(manifest)
 
 
@@ -109,7 +114,8 @@ def _commit(
     revision_id: uuid.UUID,
     verdict: ScanVerdict,
     manifest: dict[str, object] | None,
-) -> None:
+) -> str:
+    """Commit ``verdict`` under the fencing token; return the state the revision ends in."""
     lease = ctx.lease
     with ctx.committing():
         uow = uow_factory()
@@ -121,7 +127,7 @@ def _commit(
             if row is None:
                 raise LookupError("source revision not found")
             if row.state in (READY, REJECTED):
-                return
+                return row.state
             if not uow.sources.set_source_state(
                 row.id,
                 row.revision,
@@ -154,6 +160,7 @@ def _commit(
                     causation_id=lease.job_id,
                     payload={"sourceRevisionId": str(revision_id), "status": READY},
                 )
+    return verdict.state
 
 
 def _delete_rejected(store: ObjectStore, object_key: str) -> None:

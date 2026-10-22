@@ -19,6 +19,7 @@ from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.object_store_memory import InMemoryObjectStore
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from nanobim_backend.worker.handlers import HandlerDeps, build_handler_registry
+from nanobim_backend.worker.handlers.source_scan import make_source_scan_handler
 from nanobim_backend.worker.runner import JobRunner
 from tests.test_authorization import ISSUER, NOW, Keys, token
 from tests.test_uploads_create import PDF, body, setup
@@ -128,12 +129,16 @@ def _no_queued_jobs(db_engine: Engine) -> None:
 
 
 def upload(
-    client: TestClient, db_engine: Engine, data: bytes = PDF, file_name: str = "Secret plan.pdf"
+    client: TestClient,
+    db_engine: Engine,
+    data: bytes = PDF,
+    file_name: str = "Secret plan.pdf",
+    **extra: str,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     """A finalized upload of ``data``; returns (project id, source revision id)."""
     _, pid, _, sub = setup(db_engine)
     digest = hashlib.sha256(data).hexdigest()
-    payload = body(fileName=file_name, sizeBytes=len(data), sha256=digest)
+    payload = body(fileName=file_name, sizeBytes=len(data), sha256=digest, **extra)
     headers = {**token(sub), "Idempotency-Key": str(uuid.uuid4())}
     resp = client.post(f"/v2/projects/{pid}/uploads", json=payload, headers=headers)
     assert resp.status_code == 201, resp.text
@@ -308,3 +313,64 @@ def test_failed_delete_is_logged_by_class_name_only(
         run.run_once(registry)
     assert revision(db_engine, rid).state == "REJECTED"
     assert "RuntimeError" in caplog.text and "secret" not in caplog.text
+
+
+def test_retry_after_rejected_commit_deletes_the_object(
+    client: TestClient, db_engine: Engine, settings: Settings, store: SpyStore
+) -> None:
+    pid, rid = upload(client, db_engine, b"MZ\x90\x00")
+    key = row(db_engine, "SELECT object_key FROM source_revisions WHERE id = :i", i=rid)[0][0]
+    store.delete = lambda key: None  # type: ignore[method-assign]  # the delete never happened
+    run, registry = runner(db_engine, settings, store)
+    assert run.run_once(registry)
+    assert list(store.list(key)) != []
+    del store.delete
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE jobs SET state = 'QUEUED', attempt = 0 WHERE project_id = :p"), {"p": pid}
+        )
+    assert run.run_once(registry)
+    assert list(store.list(key)) == []
+    assert len(audits(db_engine, rid)) == 1
+
+
+class SpyInspector:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def page_manifest(self, object_key: str) -> dict[str, object] | None:
+        self.calls += 1
+        return None
+
+
+@pytest.mark.parametrize(
+    ("data", "file_name", "extra", "calls"),
+    [
+        (PDF, "a.pdf", {}, 1),
+        (
+            b"\x89PNG\r\n\x1a\n image",
+            "a.png",
+            {"mimeType": "image/png", "purpose": "PROJECT_REFERENCE"},
+            0,
+        ),
+    ],
+)
+def test_pdf_inspector_runs_for_pdfs_only(
+    client: TestClient,
+    db_engine: Engine,
+    settings: Settings,
+    store: SpyStore,
+    data: bytes,
+    file_name: str,
+    extra: dict[str, str],
+    calls: int,
+) -> None:
+    _, rid = upload(client, db_engine, data, file_name, **extra)
+    run, _ = runner(db_engine, settings, store)
+    inspector = SpyInspector()
+    scan = make_source_scan_handler(
+        settings, store, lambda: SqlUnitOfWork(db_engine), inspector=inspector
+    )
+    assert run.run_once({"source.scan": scan})
+    assert revision(db_engine, rid).state == "READY"
+    assert inspector.calls == calls

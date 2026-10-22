@@ -177,7 +177,9 @@ class OutboxRepository(Protocol):
         payload: Mapping[str, object],
     ) -> None: ...
 
-    def accepted_job_payload(self, job_id: uuid.UUID) -> Mapping[str, object] | None:
+    def accepted_job_payload(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, object] | None:
         """The ``payload`` of the job's ``job.accepted`` row (jobs have no payload column)."""
         ...
 
