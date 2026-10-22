@@ -5,27 +5,37 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections.abc import Mapping
+from dataclasses import replace
 
+import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import Engine
 
+from nanobim_backend.app.auth import Principal
+from nanobim_backend.app.errors import AppError
+from nanobim_backend.app.settings import authorize_scope
 from nanobim_backend.domain.etag import make_etag
-from nanobim_backend.domain.settings import effective_hash
+from nanobim_backend.domain.settings import effective_hash, public_values
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
-from tests.test_authorization import member, tenant, token, user
+from tests.test_authorization import ISSUER, NOW, member, tenant, token, user
 from tests.test_projects_read import app_client, check, make_project
 
 __all__ = ["app_client"]
 
 
 def scope(
-    engine: Engine, tid: uuid.UUID, kind: str, owner: uuid.UUID, values: object = None
+    engine: Engine,
+    tid: uuid.UUID,
+    kind: str,
+    owner: uuid.UUID,
+    values: Mapping[str, object] | None = None,
 ) -> uuid.UUID:
     with SqlUnitOfWork(engine) as uow:
         row = uow.settings_scopes.ensure(tid, kind, owner)
         if values is not None:
-            uow.settings_scopes.update_values(tid, row.id, values, 2)  # type: ignore[arg-type]
+            uow.settings_scopes.update_values(tid, row.id, values, 2)
         return row.id
 
 
@@ -103,6 +113,70 @@ def test_credential_refs_always_empty(app_client: TestClient, db_engine: Engine)
     assert app_client.get(f"/v2/settings/{sid}", headers=token(sub)).json()["credentialRefs"] == []
 
 
+def test_inactive_user_cannot_read_tenant_scope(app_client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    _, sub = user(db_engine, t, active=False)
+    sid = scope(db_engine, t, "TENANT", t)
+    resp = app_client.get(f"/v2/settings/{sid}", headers=token(sub))
+    assert resp.status_code == 401
+    assert resp.json()["code"] == "UNAUTHENTICATED"
+    check(app_client, resp, "getSettings")
+
+
+def test_tenant_write_requires_current_org_admin_role(db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    _, sub = user(db_engine, t)
+    sid = scope(db_engine, t, "TENANT", t)
+    caller = Principal(ISSUER, sub, None, NOW)
+    admin = replace(caller, realm_roles=frozenset({"nanobim-org-admin"}))
+    assert authorize_scope(SqlUnitOfWork(db_engine), admin, sid, write=True).id == sid
+    with pytest.raises(AppError) as denied:
+        authorize_scope(SqlUnitOfWork(db_engine), caller, sid, write=True)
+    assert (denied.value.status, denied.value.code) == (403, "FORBIDDEN")
+
+
+@pytest.mark.parametrize(
+    ("role", "active", "expected"),
+    [
+        ("PROJECT_MANAGER", True, 200),
+        ("VIEWER", True, 403),
+        ("PROJECT_MANAGER", False, 404),
+        (None, True, 404),
+    ],
+)
+def test_project_write_requires_active_manager_membership(
+    db_engine: Engine, role: str | None, active: bool, expected: int
+) -> None:
+    t = tenant(db_engine)
+    uid, sub = user(db_engine, t)
+    pid = make_project(db_engine, t, "WRITE")
+    sid = scope(db_engine, t, "PROJECT", pid)
+    if role is not None:
+        member(db_engine, t, pid, uid, role, active=active)
+    # Org administration must not bypass project membership or project.manage.
+    caller = Principal(ISSUER, sub, None, NOW, realm_roles=frozenset({"nanobim-org-admin"}))
+    if expected == 200:
+        assert authorize_scope(SqlUnitOfWork(db_engine), caller, sid, write=True).id == sid
+    else:
+        with pytest.raises(AppError) as denied:
+            authorize_scope(SqlUnitOfWork(db_engine), caller, sid, write=True)
+        assert denied.value.status == expected
+        assert denied.value.code == ("FORBIDDEN" if expected == 403 else "NOT_FOUND")
+
+
+def test_user_write_requires_owner(db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    uid, sub = user(db_engine, t)
+    _, other_sub = user(db_engine, t)
+    sid = scope(db_engine, t, "USER", uid)
+    owner = Principal(ISSUER, sub, None, NOW)
+    assert authorize_scope(SqlUnitOfWork(db_engine), owner, sid, write=True).id == sid
+    other = replace(owner, subject=other_sub, realm_roles=frozenset({"nanobim-org-admin"}))
+    with pytest.raises(AppError) as denied:
+        authorize_scope(SqlUnitOfWork(db_engine), other, sid, write=True)
+    assert (denied.value.status, denied.value.code) == (404, "NOT_FOUND")
+
+
 def test_effective_hash() -> None:
     assert effective_hash([]) == hashlib.sha256(b"[]").hexdigest()
     one: list[dict[str, object]] = [{"key": "k", "value": "é", "origin": "USER"}]
@@ -110,3 +184,17 @@ def test_effective_hash() -> None:
     assert effective_hash(one) == effective_hash(reordered)
     expected = json.dumps(one, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     assert effective_hash(one) == hashlib.sha256(expected.encode()).hexdigest()
+
+
+def test_effective_hash_stable_across_stored_key_order() -> None:
+    first = public_values("USER", {"b": True, "a": "é"})
+    second = public_values("USER", {"a": "é", "b": True})
+    canonical = '[{"key":"a","origin":"USER","value":"é"},{"key":"b","origin":"USER","value":true}]'
+    expected = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    assert effective_hash(first) == effective_hash(second) == expected
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_effective_hash_rejects_nonfinite_numbers(value: float) -> None:
+    with pytest.raises(ValueError):
+        effective_hash([{"key": "k", "value": value, "origin": "USER"}])
