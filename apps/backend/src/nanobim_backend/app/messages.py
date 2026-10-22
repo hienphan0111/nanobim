@@ -33,6 +33,7 @@ UPLOAD_PURPOSE_UNSUPPORTED = "UPLOAD_PURPOSE_UNSUPPORTED"
 UPLOAD_TOO_LARGE = "UPLOAD_TOO_LARGE"
 UPLOAD_TYPE_NOT_ALLOWED = "UPLOAD_TYPE_NOT_ALLOWED"
 ISSUE_TRANSITION_INVALID = "ISSUE_TRANSITION_INVALID"
+SOURCE_NOT_READY = "SOURCE_NOT_READY"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -84,6 +85,7 @@ MESSAGES = MappingProxyType(
         ISSUE_TRANSITION_INVALID: (
             "Không thể thực hiện thao tác này ở trạng thái hiện tại của issue."
         ),
+        SOURCE_NOT_READY: "Tài liệu chưa sẵn sàng để tải xuống.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
