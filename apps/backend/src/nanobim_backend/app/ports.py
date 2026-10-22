@@ -801,6 +801,97 @@ class SourcesRepository(Protocol):
 
 
 @dataclass(frozen=True)
+class DesignDocumentRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    code: str
+    name: str
+    kind: str
+    owner_id: uuid.UUID
+    calc_run_id: uuid.UUID | None
+    current_revision_id: uuid.UUID
+    revision: int
+    created_by: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class DocumentRevisionRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    document_id: uuid.UUID
+    source_revision_id: uuid.UUID
+    revision_label: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class DocumentView:
+    """A document joined with its current revision's source revision."""
+
+    document: DesignDocumentRow
+    source_revision_id: uuid.UUID
+    source_state: str
+    page_count: int | None
+
+
+@dataclass(frozen=True)
+class DocumentRevisionView:
+    """A document revision joined with its source revision."""
+
+    revision: DocumentRevisionRow
+    source_state: str
+    sha256: str
+    page_manifest: Mapping[str, object] | None
+    asset_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class DocumentFilters:
+    """Already-validated document list filters; ``None`` means no filter."""
+
+    kind: str | None = None
+    source_states: Sequence[str] | None = None
+
+
+class DocumentCodeTaken(Exception):
+    """Another document in the project already uses the code."""
+
+
+class DocumentsRepository(Protocol):
+    def insert_document_with_first_revision(
+        self, document: DesignDocumentRow, revision: DocumentRevisionRow
+    ) -> None:
+        """Insert both rows; the deferred FK is checked at commit.
+
+        Raises ``DocumentCodeTaken`` on a duplicate ``(project_id, code)``.
+        """
+        ...
+
+    def get_document(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, document_id: uuid.UUID
+    ) -> DocumentView | None: ...
+
+    def list_documents(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: DocumentFilters,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[DocumentView]:
+        """Ascending ``(created_at, id)`` strictly after ``after``, at most ``limit``."""
+        ...
+
+    def get_document_revision(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> DocumentRevisionView | None: ...
+
+
+@dataclass(frozen=True)
 class IssueFilters:
     """Already-validated issue list filters; ``overdue`` ``None`` means both."""
 
@@ -978,6 +1069,9 @@ class UnitOfWork(Protocol):
 
     @property
     def sources(self) -> SourcesRepository: ...
+
+    @property
+    def documents(self) -> DocumentsRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...
