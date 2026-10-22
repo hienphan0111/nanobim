@@ -7,12 +7,13 @@ import uuid
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from nanobim_backend.api.main import create_app
 from nanobim_backend.infra.config import Settings
@@ -25,7 +26,7 @@ from tests.test_sources_repo import SHA, _asset, _intent, _revision
 
 class SpyStore(InMemoryObjectStore):
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(clock=lambda: NOW)
         self.presigned: list[str] = []
 
     def presign_get(self, key: str, *, expires_in: timedelta) -> str:
@@ -89,7 +90,10 @@ def test_ready_revision_gets_five_minute_grant(
     assert body["sourceRevisionId"] == str(rid)
     assert body["sha256"] == SHA
     assert (NOW + timedelta(minutes=5)).isoformat() == body["expiresAt"]
-    assert "X-Amz-Expires=300" in body["downloadUrl"]
+    query = parse_qs(urlsplit(body["downloadUrl"]).query)
+    assert query["method"] == ["GET"]
+    assert query["X-Amz-Expires"] == ["300"]
+    assert query["expires"] == [str(int((NOW + timedelta(minutes=5)).timestamp()))]
     assert resp.headers["Cache-Control"] == "no-store"
     assert "ETag" not in resp.headers
     assert len(store.presigned) == 1
@@ -129,3 +133,40 @@ def test_malformed_revision_id_is_400(client: TestClient, db_engine: Engine) -> 
     resp: httpx.Response = client.get(url(pid, "nope"), headers=token(sub))
     assert resp.status_code == 400
     assert resp.json()["fieldErrors"][0]["path"] == "/revisionId"
+
+
+def test_other_tenant_revision_is_404_without_presign(
+    client: TestClient, db_engine: Engine, store: SpyStore
+) -> None:
+    _, pid, _, sub = setup(db_engine)
+    other_tenant = tenant(db_engine)
+    other_user, _ = user(db_engine, other_tenant)
+    other_project = project(db_engine, other_tenant)
+    rid = seed_revision(db_engine, other_tenant, other_project, other_user, "READY")
+    for requested_project in (pid, other_project):
+        resp = client.get(url(requested_project, rid), headers=token(sub))
+        assert resp.status_code == 404
+        assert resp.json()["code"] == "NOT_FOUND"
+        assert "details" not in resp.json()
+    assert store.presigned == []
+
+
+def test_revoked_membership_cannot_get_another_grant(
+    client: TestClient, db_engine: Engine, store: SpyStore
+) -> None:
+    t, pid, uid, sub = setup(db_engine)
+    rid = seed_revision(db_engine, t, pid, uid, "READY")
+    assert client.get(url(pid, rid), headers=token(sub)).status_code == 200
+    store.presigned.clear()
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE project_memberships SET active = false "
+                "WHERE tenant_id = :tenant AND project_id = :project AND user_id = :user"
+            ),
+            {"tenant": t, "project": pid, "user": uid},
+        )
+    resp = client.get(url(pid, rid), headers=token(sub))
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "NOT_FOUND"
+    assert store.presigned == []
