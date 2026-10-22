@@ -97,14 +97,17 @@ def upgrade() -> None:
             name="fk_document_revisions_source",
         ),
         sa.UniqueConstraint("document_id", "revision_label", name="uq_document_revisions_label"),
+        sa.UniqueConstraint(
+            "tenant_id", "project_id", "document_id", "id", name="uq_document_revisions_scope_id"
+        ),
     )
     op.create_index("ix_document_revisions_source", "document_revisions", ["source_revision_id"])
     op.create_foreign_key(
         "fk_design_documents_current_revision",
         "design_documents",
         "document_revisions",
-        ["current_revision_id"],
-        ["id"],
+        ["tenant_id", "project_id", "id", "current_revision_id"],
+        ["tenant_id", "project_id", "document_id", "id"],
         deferrable=True,
         initially="DEFERRED",
     )

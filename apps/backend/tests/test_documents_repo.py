@@ -227,3 +227,25 @@ def test_migration_roundtrip(pg_server: str) -> None:
             conn.commit()
     finally:
         engine.dispose()
+
+
+def test_current_revision_of_foreign_scope_or_document_rejected(db_engine: Engine) -> None:
+    w = World(db_engine)
+    other_project = _project(db_engine, w.tenant, code="P-2")
+    other_world = World(db_engine)
+    foreign_tenant = _doc(other_world, _source(other_world).id, code="F-1")
+    foreign_project = _doc(w, _source(w, other_project).id, code="F-2", project=other_project)
+    foreign_document = _doc(w, _source(w).id, code="F-3")
+    for foreign_doc, foreign_rev in (foreign_tenant, foreign_project, foreign_document):
+        _store(
+            other_world if foreign_doc.tenant_id == other_world.tenant else w,
+            foreign_doc,
+            foreign_rev,
+        )
+        local, _ = _doc(w, _source(w).id, code=f"L-{foreign_doc.code}")
+        local = replace(local, current_revision_id=foreign_rev.id)
+        with (
+            pytest.raises(IntegrityError, match="fk_design_documents_current_revision"),
+            SqlUnitOfWork(db_engine) as uow,
+        ):
+            uow.session.execute(_INSERT_DOCUMENT, vars(local))

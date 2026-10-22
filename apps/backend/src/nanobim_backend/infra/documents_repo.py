@@ -40,7 +40,9 @@ _SELECT_VIEW = (
     "THEN jsonb_array_length(sr.page_manifest -> 'pages') END AS page_count "
     "FROM design_documents d "
     "JOIN document_revisions r ON r.id = d.current_revision_id "
+    "AND r.tenant_id = d.tenant_id AND r.project_id = d.project_id AND r.document_id = d.id "
     "JOIN source_revisions sr ON sr.id = r.source_revision_id "
+    "AND sr.tenant_id = r.tenant_id AND sr.project_id = r.project_id "
     "WHERE d.tenant_id = :tenant AND d.project_id = :project"
 )
 _GET = text(f"{_SELECT_VIEW} AND d.id = :id")
@@ -49,6 +51,7 @@ _GET_REVISION = text(
     "r.revision_label, r.created_at, sr.state AS source_state, sr.sha256, sr.page_manifest, "
     "sr.asset_id FROM document_revisions r "
     "JOIN source_revisions sr ON sr.id = r.source_revision_id "
+    "AND sr.tenant_id = r.tenant_id AND sr.project_id = r.project_id "
     "WHERE r.tenant_id = :tenant AND r.project_id = :project AND r.id = :id"
 )
 
