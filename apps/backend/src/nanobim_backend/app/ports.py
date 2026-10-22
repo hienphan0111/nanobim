@@ -373,7 +373,7 @@ class AuditRecord:
 
     id: uuid.UUID
     tenant_id: uuid.UUID
-    project_id: uuid.UUID
+    project_id: uuid.UUID | None
     actor_id: uuid.UUID
     action: str
     entity_id: uuid.UUID
