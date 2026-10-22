@@ -1,7 +1,9 @@
 """Job authorization at claim time: capability-aware, closed by default, decided under row locks."""
 
+import time
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
 
 import pytest
@@ -161,3 +163,42 @@ def test_project_archive_waits_for_the_claim(db_engine: Engine) -> None:
     assert claim(db_engine, check) is not None
     assert check.allowed is True
     assert job_error_code(db_engine, job)[0] == "RUNNING"
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE project_memberships SET active = false WHERE user_id = :u",
+        "DELETE FROM project_memberships WHERE user_id = :u",
+        "UPDATE project_memberships SET roles = ARRAY['VIEWER'] WHERE user_id = :u",
+        "UPDATE projects SET archived_at = now() WHERE id = :p",
+    ],
+    ids=["inactive", "removed", "capability-revoked", "archived"],
+)
+def test_claim_waiting_for_revocation_rechecks_committed_state(
+    db_engine: Engine, statement: str
+) -> None:
+    job, _, pid, uid = make_job(db_engine)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with db_engine.begin() as blocker:
+            blocker.execute(text(statement), {"u": uid, "p": pid})
+            pending = pool.submit(claim, db_engine)
+            # Observe the actual lock wait before committing, without scheduling sleeps.
+            deadline = time.monotonic() + 10
+            while not blocker.execute(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                    "WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+                )
+            ).scalar_one():
+                assert not pending.done(), "claim completed before revocation committed"
+                assert time.monotonic() < deadline, "claim never waited for revocation"
+        assert pending.result(timeout=10) is None
+    assert_revoked(db_engine, job)
+    with db_engine.connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT authorization_checked_at FROM jobs WHERE id = :i"), {"i": job}
+            ).scalar_one()
+            is None
+        )

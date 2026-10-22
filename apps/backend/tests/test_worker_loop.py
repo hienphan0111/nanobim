@@ -1,5 +1,6 @@
 import threading
 import uuid
+from collections.abc import Mapping
 from unittest.mock import Mock, patch
 
 import pytest
@@ -11,7 +12,7 @@ from nanobim_backend.infra.config import ConfigError, Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from nanobim_backend.worker.__main__ import main
 from nanobim_backend.worker.handlers import HandlerDeps, build_handler_registry
-from nanobim_backend.worker.runner import JobContext, JobRunner
+from nanobim_backend.worker.runner import Handler, JobContext, JobRunner
 
 SPEC = JobSpec("ifc.import", RetryClass.IDEMPOTENT_READ, 3)
 
@@ -93,12 +94,12 @@ def test_run_once_exception_does_not_end_loop(
     real = runner.run_once
     calls = 0
 
-    def flaky(registry: object) -> bool:
+    def flaky(registry: Mapping[str, Handler]) -> bool:
         nonlocal calls
         calls += 1
         if calls == 1:
             raise RuntimeError("PRIVATE-SENTINEL")
-        return real(registry)  # type: ignore[arg-type]
+        return real(registry)
 
     def handler(ctx: JobContext) -> None:
         stop.set()
@@ -126,7 +127,9 @@ def test_main_with_preset_stop_returns_zero(
         monkeypatch.setenv(key, value)
     stop = threading.Event()
     stop.set()
-    assert main([], stop=stop) == 0
+    # Startup wiring must not consult the AWS credential chain or instance metadata in tests.
+    with patch("nanobim_backend.worker.__main__.S3ObjectStore.from_settings"):
+        assert main([], stop=stop) == 0
 
 
 @pytest.mark.parametrize("value", ["0", "-1"])
