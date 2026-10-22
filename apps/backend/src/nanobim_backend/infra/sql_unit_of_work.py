@@ -21,6 +21,7 @@ from nanobim_backend.infra.open_work_issues import SqlOpenWorkCheck
 from nanobim_backend.infra.projects_repo import SqlProjectRepository
 from nanobim_backend.infra.results_repo import SqlResultRepository
 from nanobim_backend.infra.scopes_repo import SqlScopeRepository
+from nanobim_backend.infra.settings_scopes_repo import SqlSettingsScopeRepository
 from nanobim_backend.infra.sweeps import SqlDiagnosticsRepository, SqlSweepRepository
 
 
@@ -95,6 +96,10 @@ class SqlUnitOfWork:
     @property
     def issues(self) -> SqlIssueRepository:
         return SqlIssueRepository(self.session)
+
+    @property
+    def settings_scopes(self) -> SqlSettingsScopeRepository:
+        return SqlSettingsScopeRepository(self.session)
 
     @property
     def open_work(self) -> OpenWorkCheck:

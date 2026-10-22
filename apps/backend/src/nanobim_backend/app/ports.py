@@ -643,6 +643,39 @@ class NotificationRepository(Protocol):
 
 
 @dataclass(frozen=True)
+class SettingsScopeRow:
+    """One ``settings_scopes`` row; ``values`` holds only the keys set in this scope."""
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    kind: str
+    owner_id: uuid.UUID
+    revision: int
+    values: Mapping[str, object]
+    updated_at: datetime
+
+
+class SettingsScopeRepository(Protocol):
+    def ensure(self, tenant_id: uuid.UUID, kind: str, owner_id: uuid.UUID) -> SettingsScopeRow:
+        """Create the row if absent (race-safe) and return it."""
+        ...
+
+    def get(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None: ...
+
+    def lock(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None:
+        """``SELECT … FOR UPDATE`` of the row, or ``None`` outside the tenant."""
+        ...
+
+    def update_values(
+        self,
+        tenant_id: uuid.UUID,
+        scope_id: uuid.UUID,
+        values: Mapping[str, object],
+        revision: int,
+    ) -> SettingsScopeRow | None: ...
+
+
+@dataclass(frozen=True)
 class IssueFilters:
     """Already-validated issue list filters; ``overdue`` ``None`` means both."""
 
@@ -814,6 +847,9 @@ class UnitOfWork(Protocol):
 
     @property
     def issues(self) -> IssueRepository: ...
+
+    @property
+    def settings_scopes(self) -> SettingsScopeRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...

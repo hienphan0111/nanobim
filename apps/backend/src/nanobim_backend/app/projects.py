@@ -159,6 +159,7 @@ def create_project(
     uow.members.save(
         caller.tenant_id, project_id, caller.user_id, (MANAGER_ROLE,), True, exists=False
     )
+    uow.settings_scopes.ensure(caller.tenant_id, "PROJECT", project_id)
     record_audit(
         uow,
         scope_or_ids=(caller.tenant_id, project_id, caller.user_id),
