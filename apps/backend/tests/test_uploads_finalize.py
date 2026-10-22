@@ -6,7 +6,8 @@ import hashlib
 import logging
 import threading
 import uuid
-from typing import Any
+from time import monotonic
+from typing import Any, Self
 
 import httpx
 import pytest
@@ -23,6 +24,14 @@ from tests.test_authorization import ISSUER, NOW, Keys, member, project, token, 
 from tests.test_uploads_create import DIGEST, PDF, body, setup
 
 
+class BoundedUnitOfWork(SqlUnitOfWork):
+    def __enter__(self) -> Self:
+        super().__enter__()
+        # A regression in lock ordering must fail instead of hanging the test session.
+        self.session.execute(text("SET LOCAL lock_timeout = '5s'"))
+        return self
+
+
 @pytest.fixture
 def store() -> InMemoryObjectStore:
     return InMemoryObjectStore(clock=lambda: NOW)
@@ -34,7 +43,7 @@ def client(env: dict[str, str], db_engine: Engine, store: InMemoryObjectStore) -
     app = create_app(
         settings,
         signing_keys=Keys(),
-        uow_factory=lambda: SqlUnitOfWork(db_engine),
+        uow_factory=lambda: BoundedUnitOfWork(db_engine),
         object_store=store,
     )
     app.state.clock = lambda: NOW
@@ -47,7 +56,8 @@ def intent(client: TestClient, pid: uuid.UUID, sub: str, *, upload: bool = True)
     assert resp.status_code == 201, resp.text
     grant = resp.json()
     if upload:
-        store = client.app.state.object_store  # type: ignore[attr-defined]
+        assert isinstance(client.app, FastAPI)
+        store = client.app.state.object_store
         store.simulate_presigned_put(grant["uploadUrl"], PDF, grant["requiredHeaders"])
     return uuid.UUID(grant["uploadId"])
 
@@ -140,14 +150,15 @@ def test_concurrent_finalizes_yield_one_202_and_one_409(
     barrier = threading.Barrier(2)
 
     def run() -> None:
-        barrier.wait()
+        barrier.wait(timeout=10)
         results.append(finalize(client, pid, sub, upload_id))
 
     threads = [threading.Thread(target=run) for _ in range(2)]
     for th in threads:
         th.start()
     for th in threads:
-        th.join()
+        th.join(timeout=10)
+        assert not th.is_alive(), "finalize did not finish"
     assert sorted(r.status_code for r in results) == [202, 409]
     loser = next(r for r in results if r.status_code == 409)
     assert loser.json()["code"] == "UPLOAD_ALREADY_FINALIZED"
@@ -194,6 +205,79 @@ def test_stored_object_size_mismatch_fails_intent(
     assert counts(db_engine, pid) == (0, 0, 0, 0)
 
 
+@pytest.mark.parametrize("delete_fails", [False, True])
+def test_terminal_rejection_commits_before_delete_and_replays(
+    client: TestClient,
+    db_engine: Engine,
+    store: InMemoryObjectStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    delete_fails: bool,
+) -> None:
+    _, pid, _, sub = setup(db_engine)
+    upload_id = intent(client, pid, sub)
+    real_delete = store.delete
+    states_at_delete: list[str] = []
+
+    def delete(object_key: str) -> None:
+        # A separate connection sees FAILED only after the deciding transaction commits.
+        states_at_delete.append(intent_state(db_engine, upload_id))
+        if delete_fails:
+            raise RuntimeError(f"private object: {object_key}")
+        real_delete(object_key)
+
+    monkeypatch.setattr(store, "delete", delete)
+    bad = {"sha256": hashlib.sha256(b"x").hexdigest(), "sizeBytes": len(PDF)}
+    key = str(uuid.uuid4())
+    first = finalize(client, pid, sub, upload_id, bad, key)
+    replay = finalize(client, pid, sub, upload_id, bad, key)
+    assert first.status_code == replay.status_code == 409
+    assert first.json()["code"] == "UPLOAD_CHECKSUM_MISMATCH"
+    assert replay.json() == first.json()
+    assert states_at_delete == ["FAILED"]
+    assert len(list(store.list(""))) == int(delete_fails)
+    if delete_fails:
+        messages = [r.getMessage() for r in caplog.records if r.name.endswith("app.uploads")]
+        assert messages == ["upload object delete failed: RuntimeError"]
+    changed = finalize(client, pid, sub, upload_id, key=key)
+    assert changed.status_code == 409 and changed.json()["code"] == "IDEMPOTENCY_CONFLICT"
+    assert counts(db_engine, pid) == (0, 0, 0, 0)
+
+
+def test_terminal_rejection_rolls_back_without_deleting_when_response_storage_fails(
+    client: TestClient,
+    db_engine: Engine,
+    store: InMemoryObjectStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, pid, _, sub = setup(db_engine)
+    upload_id = intent(client, pid, sub)
+    key = str(uuid.uuid4())
+
+    def boom(*_: Any, **__: Any) -> None:
+        raise RuntimeError("response storage failed")
+
+    monkeypatch.setattr(
+        "nanobim_backend.infra.idempotency_repo.SqlIdempotencyRepository.store", boom
+    )
+    response = finalize(
+        TestClient(client.app, raise_server_exceptions=False),
+        pid,
+        sub,
+        upload_id,
+        {"sha256": hashlib.sha256(b"x").hexdigest(), "sizeBytes": len(PDF)},
+        key,
+    )
+    assert response.status_code == 500
+    assert intent_state(db_engine, upload_id) == "PENDING"
+    assert len(list(store.list(""))) == 1
+    assert (
+        scalar(db_engine, "SELECT count(*) FROM idempotency_records WHERE idem_key = :k", k=key)
+        == 0
+    )
+    assert counts(db_engine, pid) == (0, 0, 0, 0)
+
+
 def test_expired_intent_fails_and_missing_object_stays_pending(
     client: TestClient, db_engine: Engine
 ) -> None:
@@ -202,7 +286,8 @@ def test_expired_intent_fails_and_missing_object_stays_pending(
     resp = finalize(client, pid, sub, missing)
     assert resp.status_code == 409 and resp.json()["code"] == "UPLOAD_OBJECT_MISSING"
     assert intent_state(db_engine, missing) == "PENDING"
-    store = client.app.state.object_store  # type: ignore[attr-defined]
+    assert isinstance(client.app, FastAPI)
+    store = client.app.state.object_store
     key = scalar(db_engine, "SELECT object_key FROM upload_intents WHERE id = :i", i=missing)
     store.put(key, PDF, DIGEST)
     assert finalize(client, pid, sub, missing).status_code == 202
@@ -271,21 +356,25 @@ def test_audit_and_logs_carry_no_object_key_or_url(
 
 
 def _wait_for_lock_waiter(engine: Engine) -> None:
-    """Block until some backend waits on a row lock (no sleeps: a bounded event poll)."""
-    ready = threading.Event()
-    for _ in range(1000):
-        if scalar(
-            engine,
-            "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-            "AND datname = current_database()",
-        ):
-            return
-        ready.wait(0.01)
+    """Observe a lock waiter without caching PostgreSQL's transaction statistics snapshot."""
+    deadline = monotonic() + 10
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        while monotonic() < deadline:
+            if conn.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                    "AND datname = current_database()"
+                )
+            ).scalar_one():
+                return
     raise AssertionError("no finalize waited on a lock")
 
 
 def test_competing_valid_finalize_waits_for_terminal_mismatch(
-    client: TestClient, db_engine: Engine, store: InMemoryObjectStore
+    client: TestClient,
+    db_engine: Engine,
+    store: InMemoryObjectStore,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, pid, _, sub = setup(db_engine)
     upload_id = intent(client, pid, sub)
@@ -301,22 +390,26 @@ def test_competing_valid_finalize_waits_for_terminal_mismatch(
             assert release.wait(10)
         return real_head(key)
 
-    store.head = head  # type: ignore[method-assign]
+    monkeypatch.setattr(store, "head", head)
     bad = {"sha256": hashlib.sha256(b"x").hexdigest(), "sizeBytes": len(PDF)}
     results: dict[str, httpx.Response] = {}
     first = threading.Thread(
         target=lambda: results.__setitem__("bad", finalize(client, pid, sub, upload_id, bad))
     )
-    first.start()
-    assert at_head.wait(10)
     second = threading.Thread(
         target=lambda: results.__setitem__("good", finalize(client, pid, sub, upload_id))
     )
-    second.start()
-    _wait_for_lock_waiter(db_engine)
-    release.set()
-    first.join()
-    second.join()
+    first.start()
+    try:
+        assert at_head.wait(10)
+        second.start()
+        _wait_for_lock_waiter(db_engine)
+    finally:
+        release.set()
+        first.join(timeout=10)
+        if second.ident is not None:
+            second.join(timeout=10)
+    assert not first.is_alive() and not second.is_alive(), "finalize did not finish"
     assert results["bad"].status_code == 409
     assert results["bad"].json()["code"] == "UPLOAD_CHECKSUM_MISMATCH"
     assert results["good"].status_code == 409 and results["good"].json()["code"] == "UPLOAD_FAILED"
@@ -332,18 +425,24 @@ def test_membership_revoked_before_lock_leaves_intent_and_object(
     upload_id = intent(client, pid, sub)
     bad = {"sha256": hashlib.sha256(b"x").hexdigest(), "sizeBytes": len(PDF)}
     result: list[httpx.Response] = []
-    with db_engine.connect() as conn:
-        conn.execute(text("SELECT id FROM projects WHERE id = :p FOR UPDATE"), {"p": pid})
-        conn.execute(
-            text("UPDATE project_memberships SET active = false WHERE user_id = :u"), {"u": uid}
-        )
-        worker = threading.Thread(
-            target=lambda: result.append(finalize(client, pid, sub, upload_id, bad))
-        )
-        worker.start()
-        _wait_for_lock_waiter(db_engine)
-        conn.commit()
-    worker.join()
+    worker = threading.Thread(
+        target=lambda: result.append(finalize(client, pid, sub, upload_id, bad))
+    )
+    try:
+        with db_engine.connect() as conn:
+            conn.execute(text("SET LOCAL lock_timeout = '5s'"))
+            conn.execute(text("SELECT id FROM projects WHERE id = :p FOR UPDATE"), {"p": pid})
+            conn.execute(
+                text("UPDATE project_memberships SET active = false WHERE user_id = :u"),
+                {"u": uid},
+            )
+            worker.start()
+            _wait_for_lock_waiter(db_engine)
+            conn.commit()
+    finally:
+        if worker.ident is not None:
+            worker.join(timeout=10)
+    assert not worker.is_alive(), "finalize did not finish"
     assert result[0].status_code in (403, 404)
     assert intent_state(db_engine, upload_id) == "PENDING"
     assert len(list(store.list(""))) == 1

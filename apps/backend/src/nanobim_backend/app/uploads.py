@@ -176,13 +176,13 @@ def finalize_upload(
 ) -> dict[str, object]:
     """Verify the stored object, then create the asset, a ``QUARANTINED`` revision and a scan job.
 
-    Call inside the caller's ``with uow:``; any exception rolls everything back. ``body`` is
+    Call inside the caller's ``with uow:``; an uncaught exception rolls everything back. ``body`` is
     already schema-valid. Membership and ``member.write`` are re-decided under the project lock,
     then the intent row is locked while ``head`` runs so concurrent finalizes serialize.
     An expired intent or a size/checksum mismatch marks the intent ``FAILED`` and raises
     ``UploadRejected``: the caller commits that transaction, then calls ``delete_rejected``.
-    A missing object leaves it
-    ``PENDING``. Neither the object key nor any URL reaches the audit row or a log line.
+    A missing object leaves it ``PENDING``. Neither the object key nor any URL reaches the audit
+    row or a log line.
     """
     if MEMBER_WRITE not in _lock_caller(uow, scope):
         raise AppError(403, FORBIDDEN, "capability denied", False)
