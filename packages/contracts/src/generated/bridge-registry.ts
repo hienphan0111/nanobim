@@ -717,6 +717,7 @@ export interface Result12 {
     endDate?: string;
     archived: boolean;
     revision: number;
+    settingsScopeId?: string;
   }[];
   nextCursor: string | null;
   snapshotToken?: string;
@@ -748,6 +749,7 @@ export interface Result13 {
   endDate?: string;
   archived: boolean;
   revision: number;
+  settingsScopeId?: string;
 }
 export interface Payload14 {
   path: {
@@ -780,6 +782,7 @@ export interface Result14 {
   endDate?: string;
   archived: boolean;
   revision: number;
+  settingsScopeId?: string;
 }
 export interface Payload15 {
   path: {
@@ -805,6 +808,7 @@ export interface Result15 {
   endDate?: string;
   archived: boolean;
   revision: number;
+  settingsScopeId?: string;
 }
 export interface Payload16 {
   path: {
@@ -833,6 +837,7 @@ export interface Result16 {
   endDate?: string;
   archived: boolean;
   revision: number;
+  settingsScopeId?: string;
 }
 export interface Payload17 {
   path: {
@@ -891,6 +896,7 @@ export interface Result18 {
   endDate?: string;
   archived: boolean;
   revision: number;
+  settingsScopeId?: string;
 }
 export interface Payload19 {
   path: {
@@ -2391,6 +2397,13 @@ export interface Result62 {
    * @maxItems 256
    */
   enabledMethods: string[];
+  /**
+   * Present only when authState is SIGNED_IN; copied by main from the entitlement policy.
+   */
+  settingsScopeIds?: {
+    user: string;
+    tenant: string;
+  };
 }
 export type Payload63 = Record<string, never>;
 export interface Result63 {
@@ -2404,6 +2417,13 @@ export interface Result63 {
    * @maxItems 256
    */
   enabledMethods: string[];
+  /**
+   * Present only when authState is SIGNED_IN; copied by main from the entitlement policy.
+   */
+  settingsScopeIds?: {
+    user: string;
+    tenant: string;
+  };
 }
 export type Payload64 = Record<string, never>;
 export interface Result64 {
@@ -2417,6 +2437,13 @@ export interface Result64 {
    * @maxItems 256
    */
   enabledMethods: string[];
+  /**
+   * Present only when authState is SIGNED_IN; copied by main from the entitlement policy.
+   */
+  settingsScopeIds?: {
+    user: string;
+    tenant: string;
+  };
 }
 export interface Payload65 {
   projectId: string;
@@ -2488,6 +2515,13 @@ export interface Result70 {
     enabled: boolean;
     reasonCode?: string;
   }[];
+  /**
+   * Settings scope ids for the USER and TENANT scopes of the signed-in user; the DEVICE scope has no id until device enrollment (BE-GAP-01, locked 2026-10-21).
+   */
+  settingsScopeIds: {
+    user: string;
+    tenant: string;
+  };
   /**
    * Expiry of the signed license token; offline grace is judged against this value.
    */

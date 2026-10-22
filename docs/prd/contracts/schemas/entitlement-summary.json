@@ -61,6 +61,25 @@
         "additionalProperties": false
       }
     },
+    "settingsScopeIds": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "tenant": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "user",
+        "tenant"
+      ],
+      "additionalProperties": false,
+      "description": "Settings scope ids for the USER and TENANT scopes of the signed-in user; the DEVICE scope has no id until device enrollment (BE-GAP-01, locked 2026-10-21)."
+    },
     "exp": {
       "type": "string",
       "format": "date-time",
@@ -80,6 +99,7 @@
     "tenantId",
     "state",
     "modules",
+    "settingsScopeIds",
     "exp",
     "checkedAt",
     "interim"

@@ -3860,6 +3860,10 @@
                     "minimum": 1,
                     "type": "integer"
                   },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
                   "startDate": {
                     "format": "date",
                     "type": "string"
@@ -7619,6 +7623,10 @@
                     "minimum": 1,
                     "type": "integer"
                   },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
                   "startDate": {
                     "format": "date",
                     "type": "string"
@@ -10656,6 +10664,10 @@
                   "revision": {
                     "minimum": 1,
                     "type": "integer"
+                  },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
                   },
                   "startDate": {
                     "format": "date",
@@ -17278,6 +17290,24 @@
                     },
                     "type": "array"
                   },
+                  "settingsScopeIds": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "tenant": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "user": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "user",
+                      "tenant"
+                    ],
+                    "type": "object"
+                  },
                   "state": {
                     "enum": [
                       "ACTIVE",
@@ -17295,6 +17325,7 @@
                   "tenantId",
                   "state",
                   "modules",
+                  "settingsScopeIds",
                   "licenseToken",
                   "exp",
                   "checkedAt",
@@ -21453,6 +21484,10 @@
                   "revision": {
                     "minimum": 1,
                     "type": "integer"
+                  },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
                   },
                   "startDate": {
                     "format": "date",
@@ -28860,6 +28895,10 @@
                         "revision": {
                           "minimum": 1,
                           "type": "integer"
+                        },
+                        "settingsScopeId": {
+                          "format": "uuid",
+                          "type": "string"
                         },
                         "startDate": {
                           "format": "date",
@@ -40493,6 +40532,10 @@
                   "revision": {
                     "minimum": 1,
                     "type": "integer"
+                  },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
                   },
                   "startDate": {
                     "format": "date",
