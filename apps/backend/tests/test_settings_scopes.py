@@ -114,7 +114,11 @@ def test_migration_backfills_and_cycles(pg_server: str) -> None:
             command.upgrade(config, "0013")
             conn.commit()
         t1, t2 = tenant(engine), tenant(engine)
-        p1, p2, p3 = _project(engine, t1, "A"), _project(engine, t1, "B"), _project(engine, t2, "A")
+        p1, p2, p3 = (
+            _project(engine, t1, "A", with_scope=False),
+            _project(engine, t1, "B", with_scope=False),
+            _project(engine, t2, "A", with_scope=False),
+        )
         with engine.connect() as conn:
             config.attributes["connection"] = conn
             command.upgrade(config, "0014")

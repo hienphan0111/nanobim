@@ -3880,7 +3880,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }
@@ -7643,7 +7644,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }
@@ -10685,7 +10687,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }
@@ -21505,7 +21508,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }
@@ -28916,7 +28920,8 @@
                         "mode",
                         "timezone",
                         "archived",
-                        "revision"
+                        "revision",
+                        "settingsScopeId"
                       ],
                       "type": "object"
                     },
@@ -40553,7 +40558,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }

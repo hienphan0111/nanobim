@@ -95,6 +95,7 @@ def to_public_project(row: ProjectRow) -> dict[str, str | int | bool]:
         "timezone": row.timezone,
         "archived": row.archived_at is not None,
         "revision": row.revision,
+        "settingsScopeId": str(row.settings_scope_id),
     }
     if row.phase is not None:
         public["phase"] = row.phase
@@ -159,7 +160,6 @@ def create_project(
     uow.members.save(
         caller.tenant_id, project_id, caller.user_id, (MANAGER_ROLE,), True, exists=False
     )
-    uow.settings_scopes.ensure(caller.tenant_id, "PROJECT", project_id)
     record_audit(
         uow,
         scope_or_ids=(caller.tenant_id, project_id, caller.user_id),

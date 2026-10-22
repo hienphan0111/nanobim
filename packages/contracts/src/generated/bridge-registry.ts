@@ -717,7 +717,7 @@ export interface Result12 {
     endDate?: string;
     archived: boolean;
     revision: number;
-    settingsScopeId?: string;
+    settingsScopeId: string;
   }[];
   nextCursor: string | null;
   snapshotToken?: string;
@@ -749,7 +749,7 @@ export interface Result13 {
   endDate?: string;
   archived: boolean;
   revision: number;
-  settingsScopeId?: string;
+  settingsScopeId: string;
 }
 export interface Payload14 {
   path: {
@@ -782,7 +782,7 @@ export interface Result14 {
   endDate?: string;
   archived: boolean;
   revision: number;
-  settingsScopeId?: string;
+  settingsScopeId: string;
 }
 export interface Payload15 {
   path: {
@@ -808,7 +808,7 @@ export interface Result15 {
   endDate?: string;
   archived: boolean;
   revision: number;
-  settingsScopeId?: string;
+  settingsScopeId: string;
 }
 export interface Payload16 {
   path: {
@@ -837,7 +837,7 @@ export interface Result16 {
   endDate?: string;
   archived: boolean;
   revision: number;
-  settingsScopeId?: string;
+  settingsScopeId: string;
 }
 export interface Payload17 {
   path: {
@@ -896,7 +896,7 @@ export interface Result18 {
   endDate?: string;
   archived: boolean;
   revision: number;
-  settingsScopeId?: string;
+  settingsScopeId: string;
 }
 export interface Payload19 {
   path: {

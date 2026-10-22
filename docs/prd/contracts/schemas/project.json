@@ -61,7 +61,8 @@
     "mode",
     "timezone",
     "archived",
-    "revision"
+    "revision",
+    "settingsScopeId"
   ],
   "additionalProperties": false
 }

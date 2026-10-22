@@ -81,6 +81,11 @@ def test_admin_creates_project_as_manager(client: TestClient, db_engine: Engine)
     assert (list(m.roles), m.active) == (["PROJECT_MANAGER"], True)
     listed = client.get("/v2/projects", headers=headers)
     assert [p["id"] for p in listed.json()["items"]] == [project["id"]]
+    scope_sql = "SELECT id::text FROM settings_scopes WHERE kind = 'PROJECT' AND owner_id = :p"
+    with db_engine.connect() as conn:
+        scope_id: str = conn.execute(text(scope_sql), {"p": project["id"]}).scalar_one()
+    assert project["settingsScopeId"] == scope_id
+    assert listed.json()["items"][0]["settingsScopeId"] == scope_id
     assert (
         count(
             db_engine,

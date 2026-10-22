@@ -126,11 +126,11 @@ describe("settings scope ids on bootstrap and project", () => {
     expect(validate("desktop-bootstrap", { ...signedIn, settingsScopeIds: { ...ids, user: "x" } }).ok).toBe(false);
   });
 
-  it("accepts project settingsScopeId as an optional uuid", () => {
+  it("requires project settingsScopeId as a uuid", () => {
     const project = read("project.json");
     expect(validate("project", project)).toEqual({ ok: true });
     const { settingsScopeId: _id, ...without } = project;
-    expect(validate("project", without)).toEqual({ ok: true });
+    expect(validate("project", without).ok).toBe(false);
     expect(validate("project", { ...project, settingsScopeId: "nope" }).ok).toBe(false);
   });
 
@@ -141,7 +141,7 @@ describe("settings scope ids on bootstrap and project", () => {
     "shared.updateProject",
     "shared.archiveProject",
     "shared.cloneProject",
-  ])("%s bundle accepts project scope ids and rejects malformed ids", (method) => {
+  ])("%s bundle requires project scope ids and rejects malformed ids", (method) => {
     const bundle = readJson(join(CONTRACTS_DIR, "desktop-bridge.bundled.json")) as { entries: BridgeEntry[] };
     const entry = bundle.entries.find((candidate) => candidate.method === method);
     expect(entry).toBeDefined();
@@ -153,7 +153,7 @@ describe("settings scope ids on bootstrap and project", () => {
       method === "shared.listProjects" ? { items: [item], nextCursor: null } : item;
     expect(check(result(project))).toBe(true);
     const { settingsScopeId: _id, ...without } = project;
-    expect(check(result(without))).toBe(true);
+    expect(check(result(without))).toBe(false);
     expect(check(result({ ...project, settingsScopeId: "not-a-uuid" }))).toBe(false);
   });
 });

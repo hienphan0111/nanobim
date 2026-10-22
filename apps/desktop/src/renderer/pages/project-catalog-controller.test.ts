@@ -12,6 +12,7 @@ const row = (id: string, archived = false): ProjectItem => ({
   timezone: "Asia/Ho_Chi_Minh",
   archived,
   revision: 1,
+  settingsScopeId: "00000000-0000-4000-8000-000000000999",
 });
 type ListProjects = BridgeApi["shared"]["listProjects"];
 type ListFrame = Awaited<ReturnType<ListProjects>>;

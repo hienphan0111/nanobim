@@ -521,6 +521,7 @@ class ProjectRow:
     archived_at: datetime | None
     revision: int
     created_at: datetime
+    settings_scope_id: uuid.UUID
 
 
 class ProjectRepository(Protocol):

@@ -106,6 +106,7 @@ export function createFixtures(seed = 143): Fixtures {
         timezone: pick(ZONES),
         archived: i % 9 === 8,
         revision: 1 + (i % 4),
+        settingsScopeId: uuid(0x20000, i),
       },
       discipline: pick(DISCIPLINES),
       member: i % 2 === 0,

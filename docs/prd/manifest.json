@@ -66,8 +66,8 @@
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 265388,
-      "sha256": "5aef3e0d6d197c1dd2170daf1920d7d08ef9d2a6ee1c27b71e49e76e6407a77b"
+      "bytes": 265568,
+      "sha256": "b416ecd18bb70098e09a73f746319bce6be6e49acccad3c97b48dda70d9f9010"
     },
     {
       "path": "contracts/desktop-bridge.json",
@@ -916,8 +916,8 @@
     },
     {
       "path": "contracts/schemas/project.json",
-      "bytes": 1133,
-      "sha256": "4a1d261959267b9edca526cbabc01fe86a7fca8e15a585efd4c6edc955cc9d09"
+      "bytes": 1156,
+      "sha256": "5dfef2e4db60bf24140990a02bfade9f70f43c3d2a1637c3431969e7cbc9dcbb"
     },
     {
       "path": "contracts/schemas/qto-export-request.json",
