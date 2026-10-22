@@ -109,6 +109,9 @@ services:
       # ES256 license signing key written by deploy/dev-license-key.* (git-ignored); api only.
       NANOBIM_LICENSE_SIGNING_KEY_FILE: ${LICENSE_SIGNING_KEY_FILE}
       NANOBIM_LICENSE_MODULES: ${NANOBIM_LICENSE_MODULES}
+      # Presigned S3 URLs are used by the desktop on the host, so they are signed for the published
+      # port; the api itself keeps reaching rustfs at http://rustfs:9000 (same split as the issuer).
+      NANOBIM_S3_PUBLIC_ENDPOINT: ${NANOBIM_S3_PUBLIC_ENDPOINT}
     volumes:
       - ./certs/rootCA.pem:/certs/rootCA.pem:ro
       - ./certs/license-signing-key.pem:/run/license/license-signing-key.pem:ro

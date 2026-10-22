@@ -15,13 +15,16 @@ from nanobim_backend.api.routes.me import router as me_router
 from nanobim_backend.api.routes.members import router as members_router
 from nanobim_backend.api.routes.projects import router as projects_router
 from nanobim_backend.api.routes.settings import router as settings_router
+from nanobim_backend.api.routes.sources import router as sources_router
+from nanobim_backend.api.routes.uploads import router as uploads_router
 from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.entitlements import LicenseSigner
-from nanobim_backend.app.ports import SigningKeySource, UnitOfWork
+from nanobim_backend.app.ports import ObjectStore, SigningKeySource, UnitOfWork
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.db import make_engine
 from nanobim_backend.infra.jwks import HttpJwksKeySource
 from nanobim_backend.infra.license_signer import load_license_signer
+from nanobim_backend.infra.object_store_s3 import S3ObjectStore
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 
 
@@ -30,10 +33,12 @@ def create_app(
     signing_keys: SigningKeySource | None = None,
     uow_factory: Callable[[], UnitOfWork] | None = None,
     license_signer: LicenseSigner | None = None,
+    object_store: ObjectStore | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NanoBIM", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.license_signer = license_signer
+    app.state.object_store = object_store
     app.state.signing_keys = signing_keys or HttpJwksKeySource(
         settings.oidc_issuer, settings.oidc_discovery_url
     )
@@ -51,6 +56,8 @@ def create_app(
     app.include_router(projects_router)
     app.include_router(issues_router)
     app.include_router(settings_router)
+    app.include_router(uploads_router)
+    app.include_router(sources_router)
     # Added last so it is outermost and also covers the 500 rendered by CorrelationIdMiddleware.
     app.add_middleware(CachePolicyMiddleware)
     return app
@@ -60,5 +67,7 @@ def create_app_from_env() -> FastAPI:
     """Uvicorn factory entry point: ``uvicorn --factory ...:create_app_from_env``."""
     settings = Settings.from_env()
     return create_app(
-        settings, license_signer=load_license_signer(settings.license_signing_key_file)
+        settings,
+        license_signer=load_license_signer(settings.license_signing_key_file),
+        object_store=S3ObjectStore.from_settings(settings),
     )

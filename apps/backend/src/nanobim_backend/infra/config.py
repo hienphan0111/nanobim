@@ -6,6 +6,9 @@ import math
 import os
 from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field
+from urllib.parse import urlsplit
+
+from nanobim_backend.domain.uploads import DEFAULT_UPLOAD_MAX_BYTES, PURPOSES
 
 ENV_PREFIX = "NANOBIM_"
 MIN_CURSOR_SECRET_BYTES = 32
@@ -36,6 +39,7 @@ class Settings:
     object_store_access_key: str | None = field(default=None, repr=False)
     object_store_secret_key: str | None = field(default=None, repr=False)
     object_store_region: str = "us-east-1"
+    s3_public_endpoint: str | None = None
     idempotency_retention_days: int = 7
     idempotency_purge_interval_seconds: float = 300.0
     idempotency_purge_limit: int = 500
@@ -53,6 +57,12 @@ class Settings:
     sse_max_stream_seconds: float = 300.0
     license_signing_key_file: str | None = None
     license_modules: tuple[str, ...] = ()
+    upload_max_bytes: int = DEFAULT_UPLOAD_MAX_BYTES
+    upload_max_bytes_by_purpose: tuple[tuple[str, int], ...] = ()
+
+    def max_bytes_for(self, purpose: str) -> int:
+        """The size limit for ``purpose``: its override, else the default."""
+        return dict(self.upload_max_bytes_by_purpose).get(purpose, self.upload_max_bytes)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -80,6 +90,7 @@ class Settings:
             raise ConfigError(
                 (ENV_PREFIX + "OBJECT_STORE_ACCESS_KEY", ENV_PREFIX + "OBJECT_STORE_SECRET_KEY")
             )
+        public_endpoint = _public_endpoint(env)
         region = env.get(ENV_PREFIX + "OBJECT_STORE_REGION", "").strip()
         lease = _positive(env, "job_lease_seconds", float, cls.job_lease_seconds)
         beat = _positive(env, "job_heartbeat_seconds", float, cls.job_heartbeat_seconds)
@@ -99,8 +110,13 @@ class Settings:
         if retention_days < MIN_IDEMPOTENCY_RETENTION_DAYS:
             raise ConfigError((ENV_PREFIX + "IDEMPOTENCY_RETENTION_DAYS",))
         key_file = env.get(ENV_PREFIX + "LICENSE_SIGNING_KEY_FILE", "").strip()
+        upload_default, upload_overrides = _upload_limits(
+            env.get(ENV_PREFIX + "UPLOAD_MAX_BYTES", "")
+        )
         return cls(
             **values,
+            upload_max_bytes=upload_default,
+            upload_max_bytes_by_purpose=upload_overrides,
             license_signing_key_file=key_file or None,
             license_modules=_modules(env.get(ENV_PREFIX + "LICENSE_MODULES", "")),
             contracts_dir=contracts_dir or None,
@@ -108,6 +124,7 @@ class Settings:
             object_store_access_key=access_key or None,
             object_store_secret_key=secret_key or None,
             object_store_region=region or cls.object_store_region,
+            s3_public_endpoint=public_endpoint,
             idempotency_retention_days=retention_days,
             idempotency_purge_interval_seconds=_positive(
                 env,
@@ -141,6 +158,44 @@ class Settings:
                 env, "sse_max_stream_seconds", float, cls.sse_max_stream_seconds
             ),
         )
+
+
+def _public_endpoint(env: Mapping[str, str]) -> str | None:
+    """Optional absolute http(s) URL that presigned URLs are issued for."""
+    key = ENV_PREFIX + "S3_PUBLIC_ENDPOINT"
+    raw = env.get(key, "").strip()
+    if not raw:
+        return None
+    try:
+        parts = urlsplit(raw)
+        valid = parts.scheme in ("http", "https") and bool(parts.hostname)
+        parts.port  # noqa: B018 - raises ValueError for a malformed port
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ConfigError((key,))
+    return raw
+
+
+def _upload_limits(raw: str) -> tuple[int, tuple[tuple[str, int], ...]]:
+    """``DEFAULT=n,PURPOSE=n,…``: a default plus per-purpose overrides, all positive integers."""
+    key = ENV_PREFIX + "UPLOAD_MAX_BYTES"
+    default = DEFAULT_UPLOAD_MAX_BYTES
+    overrides: dict[str, int] = {}
+    for part in (p.strip() for p in raw.split(",")):
+        if not part:
+            continue
+        name, sep, number = part.partition("=")
+        name, number = name.strip(), number.strip()
+        if not sep or not number.isascii() or not number.isdigit() or int(number) <= 0:
+            raise ConfigError((key,))
+        if name == "DEFAULT":
+            default = int(number)
+        elif name in PURPOSES:
+            overrides[name] = int(number)
+        else:
+            raise ConfigError((key,))
+    return default, tuple(sorted(overrides.items()))
 
 
 def _modules(raw: str) -> tuple[str, ...]:

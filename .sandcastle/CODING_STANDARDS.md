@@ -97,6 +97,11 @@ for on every branch. Source of truth is the frozen spec in `docs/prd/` (v2.2, 15
   box [04, 06].
 - DATA-10 Uploads go intent -> quarantine -> scan/parse -> READY. Bytes are unreadable before READY. Downloads
   need a permission and revision check and a short-TTL signed URL [04].
+- DATA-11 **[REJECT]** Every reference between tenant- or project-owned rows is a composite FK that carries the
+  owner columns, e.g. `(tenant_id, project_id, document_id, id)`, backed by a matching unique key; a pointer that
+  must exist before its target (current revision, head row) is `DEFERRABLE INITIALLY DEFERRED`. A bare `id` FK
+  lets one tenant point at another's row. Reads also join on tenant and project, and tests cover a foreign tenant,
+  project and parent.
 
 ## Security (SEC)
 
@@ -186,6 +191,12 @@ Applies to anything that can change a model [06, 22]. Every violation here is **
 - PY-8 Tests are pytest. Anything about concurrency, idempotency, ETag, leases or outbox runs against a real
   PostgreSQL that the test session starts itself (`initdb`/`pg_ctl` in a temp dir); never SQLite as a stand-in
   (TEST-2). No network in tests except localhost.
+- PY-9 **[REJECT]** Lock, then decide. A mutation or job claim makes every authorization and state decision
+  inside its own transaction, from rows it has locked (`FOR UPDATE` on what it changes, `FOR SHARE` on what it
+  only relies on): current membership and capability, archive state, If-Match revision. A check done before the
+  transaction only shapes 404 scope hiding. A terminal outcome (FAILED, REJECTED) commits in the same transaction
+  that decided it; side effects such as object deletes run after commit. Policies are closed: an unknown job kind
+  or action is denied. Tests use two PostgreSQL connections, no sleeps, for concurrent revocation and archive.
 
 ## C# agent and Revit add-in (CS)
 

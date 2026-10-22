@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import TracebackType
-from typing import Protocol, Self
+from typing import BinaryIO, Protocol, Self
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -26,6 +26,16 @@ class ChecksumMismatch(Exception):
 
 class ObjectNotFound(Exception):
     """No object exists under the requested key."""
+
+
+class ObjectTooLarge(Exception):
+    """An object holds more bytes than the caller allowed."""
+
+
+@dataclass(frozen=True)
+class ObjectStat:
+    size_bytes: int
+    sha256_hex: str
 
 
 @dataclass(frozen=True)
@@ -51,6 +61,26 @@ class ObjectStore(Protocol):
         ...
 
     def list(self, prefix: str) -> Iterable[ObjectInfo]: ...
+
+    def presign_put(
+        self, key: str, *, content_type: str, sha256_hex: str, expires_in: timedelta
+    ) -> str:
+        """Presigned ``PUT`` URL whose signature covers ``Content-Type`` and the SHA-256."""
+        ...
+
+    def presign_get(self, key: str, *, expires_in: timedelta) -> str: ...
+
+    def head(self, key: str) -> ObjectStat:
+        """Size and lowercase hex SHA-256; raises ``ObjectNotFound`` for an unknown key."""
+        ...
+
+    def read_into(self, key: str, fileobj: BinaryIO, *, max_bytes: int) -> int:
+        """Stream the object into ``fileobj``; raises ``ObjectTooLarge`` beyond ``max_bytes``."""
+        ...
+
+    def read_prefix(self, key: str, length: int) -> bytes:
+        """The first ``length`` bytes (fewer for a shorter object)."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -678,6 +708,99 @@ class SettingsScopeRepository(Protocol):
 
 
 @dataclass(frozen=True)
+class UploadIntentRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    created_by: uuid.UUID
+    purpose: str
+    file_name: str
+    mime_type: str
+    size_bytes: int
+    sha256: str
+    object_key: str
+    state: str
+    expires_at: datetime
+    created_at: datetime
+    finalized_at: datetime | None
+
+
+@dataclass(frozen=True)
+class SourceAssetRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    kind: str
+    original_name: str
+    created_by: uuid.UUID
+    created_at: datetime
+    upload_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class SourceRevisionRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    asset_id: uuid.UUID
+    number: int
+    sha256: str
+    size_bytes: int
+    object_key: str
+    state: str
+    reject_reason: str | None
+    detected_type: str | None
+    page_manifest: Mapping[str, object] | None
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class SourcesRepository(Protocol):
+    def insert_intent(self, intent: UploadIntentRow) -> None: ...
+
+    def lock_intent(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, upload_id: uuid.UUID
+    ) -> UploadIntentRow | None:
+        """``SELECT … FOR UPDATE``; ``None`` when absent or in another tenant/project."""
+        ...
+
+    def mark_intent(self, upload_id: uuid.UUID, state: str, finalized_at: datetime | None) -> None:
+        """Set the intent state (and ``finalized_at``)."""
+        ...
+
+    def insert_asset_with_revision(
+        self, asset: SourceAssetRow, revision: SourceRevisionRow
+    ) -> None:
+        """Insert the asset and its first revision in the current transaction."""
+        ...
+
+    def get_source_revision(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> SourceRevisionRow | None: ...
+
+    def lock_source_revision(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> SourceRevisionRow | None: ...
+
+    def set_source_state(
+        self,
+        revision_id: uuid.UUID,
+        expected_revision: int,
+        state: str,
+        reject_reason: str | None,
+        detected_type: str | None,
+        page_manifest: Mapping[str, object] | None,
+    ) -> bool:
+        """Update and bump ``revision``; ``False`` (nothing changed) when it is stale."""
+        ...
+
+    def list_expired_pending_intents(self, now: datetime, limit: int) -> list[UploadIntentRow]:
+        """``PENDING`` intents with ``expires_at <= now``, oldest first, at most ``limit``."""
+        ...
+
+
+@dataclass(frozen=True)
 class IssueFilters:
     """Already-validated issue list filters; ``overdue`` ``None`` means both."""
 
@@ -852,6 +975,9 @@ class UnitOfWork(Protocol):
 
     @property
     def settings_scopes(self) -> SettingsScopeRepository: ...
+
+    @property
+    def sources(self) -> SourcesRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...
