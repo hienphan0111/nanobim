@@ -146,10 +146,10 @@ def create_upload_intent(
 
 
 class UploadRejected(AppError):
-    """A finalize refusal that must also end the intent: the caller runs ``fail_upload`` in a
-    new transaction (the finalize transaction rolls back with any error)."""
+    """A terminal finalize refusal: the intent is already ``FAILED`` in the caller's transaction,
+    which must commit it. ``object_key`` is set when the object is to be deleted after commit."""
 
-    def __init__(self, error: AppError, upload_id: uuid.UUID, *, delete_object: bool) -> None:
+    def __init__(self, error: AppError, object_key: str | None) -> None:
         super().__init__(
             error.status,
             error.code,
@@ -158,8 +158,7 @@ class UploadRejected(AppError):
             error.field_errors,
             error.details,
         )
-        self.upload_id = upload_id
-        self.delete_object = delete_object
+        self.object_key = object_key
 
 
 def _conflict(code: str, details: dict[str, Any] | None = None) -> AppError:
@@ -180,8 +179,9 @@ def finalize_upload(
     Call inside the caller's ``with uow:``; any exception rolls everything back. ``body`` is
     already schema-valid. Membership and ``member.write`` are re-decided under the project lock,
     then the intent row is locked while ``head`` runs so concurrent finalizes serialize.
-    An expired intent or a size/checksum mismatch raises ``UploadRejected``: the intent is
-    terminal and the caller must call ``fail_upload`` afterwards. A missing object leaves it
+    An expired intent or a size/checksum mismatch marks the intent ``FAILED`` and raises
+    ``UploadRejected``: the caller commits that transaction, then calls ``delete_rejected``.
+    A missing object leaves it
     ``PENDING``. Neither the object key nor any URL reaches the audit row or a log line.
     """
     if MEMBER_WRITE not in _lock_caller(uow, scope):
@@ -194,7 +194,8 @@ def finalize_upload(
     if intent.state == FAILED:
         raise _conflict(UPLOAD_FAILED)
     if now >= intent.expires_at:
-        raise UploadRejected(_conflict(UPLOAD_EXPIRED), upload_id, delete_object=False)
+        uow.sources.mark_intent(upload_id, FAILED, None)
+        raise UploadRejected(_conflict(UPLOAD_EXPIRED), None)
     try:
         stat = store.head(intent.object_key)
     except ObjectNotFound:
@@ -207,8 +208,9 @@ def finalize_upload(
     elif intent.sha256 != stat.sha256_hex or intent.sha256 != sha256:
         field = "sha256"
     if field is not None:
+        uow.sources.mark_intent(upload_id, FAILED, None)
         raise UploadRejected(
-            _conflict(UPLOAD_CHECKSUM_MISMATCH, {"field": field}), upload_id, delete_object=True
+            _conflict(UPLOAD_CHECKSUM_MISMATCH, {"field": field}), intent.object_key
         )
     asset_id = uuid.uuid4()
     revision_id = uuid.uuid4()
@@ -268,21 +270,12 @@ def finalize_upload(
     }
 
 
-def fail_upload(
-    uow: UnitOfWork, store: ObjectStore, scope: ProjectScope, rejected: UploadRejected
-) -> None:
-    """Mark a still-``PENDING`` intent ``FAILED`` in its own transaction, then (after the commit)
-    delete the object when the rejection asks for it. A failed delete is logged by class name
-    only; the expired-intent sweep removes what is left.
-    """
-    object_key: str | None = None
-    with uow:
-        intent = uow.sources.lock_intent(scope.tenant_id, scope.project_id, rejected.upload_id)
-        if intent is not None and intent.state == "PENDING":
-            uow.sources.mark_intent(rejected.upload_id, FAILED, None)
-            object_key = intent.object_key
-    if object_key is not None and rejected.delete_object:
-        try:
-            store.delete(object_key)
-        except Exception as exc:
-            log.warning("upload object delete failed: %s", type(exc).__name__)
+def delete_rejected(store: ObjectStore, rejected: UploadRejected) -> None:
+    """After the commit, delete the rejected object. A failed delete is logged by class name
+    only; the expired-intent sweep removes what is left."""
+    if rejected.object_key is None:
+        return
+    try:
+        store.delete(rejected.object_key)
+    except Exception as exc:
+        log.warning("upload object delete failed: %s", type(exc).__name__)

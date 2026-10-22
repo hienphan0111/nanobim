@@ -33,6 +33,8 @@ class StoredResponse:
     status_code: int
     body: Any
     headers: Mapping[str, str] = field(default_factory=dict)
+    # A non-2xx result that must still commit with its writes (a terminal state change).
+    commit: bool = False
 
 
 def canonical_json(value: Any) -> bytes:
@@ -86,7 +88,7 @@ def run_idempotent(
                 stored.status_code or 0, stored.response_body, stored.response_headers
             )
         result = execute()
-        if not 200 <= result.status_code < 300:
+        if not 200 <= result.status_code < 300 and not result.commit:
             uow.rollback()
             return result
         result = StoredResponse(result.status_code, result.body, _stored_headers(result.headers))

@@ -11,17 +11,17 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from nanobim_backend.api.authorization import require_project_capability
-from nanobim_backend.api.errors import request_correlation_id
+from nanobim_backend.api.errors import error_body, request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.api.routes.jobs import job_location
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
-from nanobim_backend.app.messages import DEPENDENCY_UNAVAILABLE, VALIDATION_FAILED
+from nanobim_backend.app.messages import DEPENDENCY_UNAVAILABLE, VALIDATION_FAILED, message_for
 from nanobim_backend.app.uploads import (
     UploadRejected,
     create_upload_intent,
-    fail_upload,
+    delete_rejected,
     finalize_upload,
 )
 from nanobim_backend.domain.capabilities import MEMBER_WRITE
@@ -126,26 +126,38 @@ async def finalize_upload_route(
     correlation_id = request_correlation_id(request)
     uow = state.uow_factory()
 
+    rejections: list[UploadRejected] = []
+
     def execute() -> StoredResponse:
-        asset = finalize_upload(uow, store, scope, upload_id, body, correlation_id, now)
+        try:
+            asset = finalize_upload(uow, store, scope, upload_id, body, correlation_id, now)
+        except UploadRejected as rejected:
+            rejections.append(rejected)
+            payload = error_body(
+                str(correlation_id),
+                rejected.code,
+                message_for(rejected.code),
+                rejected.retryable,
+                rejected.field_errors,
+                rejected.details,
+            )
+            return StoredResponse(rejected.status, payload, {}, commit=True)
         location = job_location(scope.project_id, str(asset["jobId"]))
         return StoredResponse(202, asset, {"Location": location})
 
-    try:
-        stored = await run_in_threadpool(
-            run_idempotent,
-            uow,
-            IdempotencyScope(
-                str(scope.tenant_id),
-                str(scope.user_id),
-                "finalizeUpload",
-                {"projectId": str(scope.project_id), "uploadId": str(upload_id)},
-            ),
-            key,
-            body,
-            execute,
-        )
-    except UploadRejected as rejected:
-        await run_in_threadpool(fail_upload, state.uow_factory(), store, scope, rejected)
-        raise
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            "finalizeUpload",
+            {"projectId": str(scope.project_id), "uploadId": str(upload_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    for rejected in rejections:
+        await run_in_threadpool(delete_rejected, store, rejected)
     return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))

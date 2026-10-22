@@ -268,3 +268,83 @@ def test_audit_and_logs_carry_no_object_key_or_url(
         dump = str(conn.execute(text("SELECT * FROM audit_records")).all())
     assert key not in dump and "http" not in dump
     assert key not in caplog.text
+
+
+def _wait_for_lock_waiter(engine: Engine) -> None:
+    """Block until some backend waits on a row lock (no sleeps: a bounded event poll)."""
+    ready = threading.Event()
+    for _ in range(1000):
+        if scalar(
+            engine,
+            "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+            "AND datname = current_database()",
+        ):
+            return
+        ready.wait(0.01)
+    raise AssertionError("no finalize waited on a lock")
+
+
+def test_competing_valid_finalize_waits_for_terminal_mismatch(
+    client: TestClient, db_engine: Engine, store: InMemoryObjectStore
+) -> None:
+    _, pid, _, sub = setup(db_engine)
+    upload_id = intent(client, pid, sub)
+    at_head = threading.Event()
+    release = threading.Event()
+    real_head = store.head
+    calls: list[int] = []
+
+    def head(key: str) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            at_head.set()
+            assert release.wait(10)
+        return real_head(key)
+
+    store.head = head  # type: ignore[method-assign]
+    bad = {"sha256": hashlib.sha256(b"x").hexdigest(), "sizeBytes": len(PDF)}
+    results: dict[str, httpx.Response] = {}
+    first = threading.Thread(
+        target=lambda: results.__setitem__("bad", finalize(client, pid, sub, upload_id, bad))
+    )
+    first.start()
+    assert at_head.wait(10)
+    second = threading.Thread(
+        target=lambda: results.__setitem__("good", finalize(client, pid, sub, upload_id))
+    )
+    second.start()
+    _wait_for_lock_waiter(db_engine)
+    release.set()
+    first.join()
+    second.join()
+    assert results["bad"].status_code == 409
+    assert results["bad"].json()["code"] == "UPLOAD_CHECKSUM_MISMATCH"
+    assert results["good"].status_code == 409 and results["good"].json()["code"] == "UPLOAD_FAILED"
+    assert intent_state(db_engine, upload_id) == "FAILED"
+    assert counts(db_engine, pid) == (0, 0, 0, 0)
+    assert list(store.list("")) == []
+
+
+def test_membership_revoked_before_lock_leaves_intent_and_object(
+    client: TestClient, db_engine: Engine, store: InMemoryObjectStore
+) -> None:
+    _, pid, uid, sub = setup(db_engine)
+    upload_id = intent(client, pid, sub)
+    bad = {"sha256": hashlib.sha256(b"x").hexdigest(), "sizeBytes": len(PDF)}
+    result: list[httpx.Response] = []
+    with db_engine.connect() as conn:
+        conn.execute(text("SELECT id FROM projects WHERE id = :p FOR UPDATE"), {"p": pid})
+        conn.execute(
+            text("UPDATE project_memberships SET active = false WHERE user_id = :u"), {"u": uid}
+        )
+        worker = threading.Thread(
+            target=lambda: result.append(finalize(client, pid, sub, upload_id, bad))
+        )
+        worker.start()
+        _wait_for_lock_waiter(db_engine)
+        conn.commit()
+    worker.join()
+    assert result[0].status_code in (403, 404)
+    assert intent_state(db_engine, upload_id) == "PENDING"
+    assert len(list(store.list(""))) == 1
+    assert counts(db_engine, pid) == (0, 0, 0, 0)
