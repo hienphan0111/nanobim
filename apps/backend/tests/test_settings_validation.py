@@ -138,6 +138,8 @@ def test_merge_overwrites_and_removes() -> None:
         "https://user:pass\x00word@host",
         "https://us%3Aer:p%40ss@host",
         "https://us%3Aer@host",
+        "https://user:password@[host",
+        "https://user:password@host]",
         "plain\x7ftext",
         "a\x1fb",
     ],

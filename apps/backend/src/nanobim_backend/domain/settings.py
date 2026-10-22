@@ -182,7 +182,9 @@ def _has_url_userinfo(value: str) -> bool:
     try:
         parts = urlsplit(value)
     except ValueError:
-        return False
+        # Fail closed: an unparseable authority such as ``https://u:p@[host`` may still carry
+        # credentials.
+        return True
     return parts.username is not None or parts.password is not None
 
 
