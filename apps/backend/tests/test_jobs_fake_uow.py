@@ -11,6 +11,7 @@ from nanobim_backend.app.jobs import JOB_ACCEPTED_TOPIC, accept_job
 from nanobim_backend.app.ports import (
     AuditRepository,
     DiagnosticsRepository,
+    DocumentsRepository,
     EventRepository,
     IdempotencyRepository,
     IssueRepository,
@@ -140,6 +141,10 @@ class FakeUnitOfWork:
 
     @property
     def sources(self) -> SourcesRepository:
+        raise NotImplementedError
+
+    @property
+    def documents(self) -> DocumentsRepository:
         raise NotImplementedError
 
     @property
