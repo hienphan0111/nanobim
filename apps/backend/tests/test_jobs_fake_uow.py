@@ -71,6 +71,9 @@ class FakeOutbox:
             raise RuntimeError("outbox down")
         self.rows.append({"topic": topic, "payload": payload})
 
+    def accepted_job_payload(self, job_id: uuid.UUID) -> Mapping[str, Any] | None:
+        return None
+
 
 class FakeUnitOfWork:
     def __init__(self, fail_outbox: bool = False) -> None:

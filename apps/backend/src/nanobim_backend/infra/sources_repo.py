@@ -47,6 +47,11 @@ _GET_REVISION = text(
     f"SELECT {_REVISION} FROM source_revisions "
     "WHERE tenant_id = :tenant AND project_id = :project AND id = :id"
 )
+_GET_INTENT_OF_REVISION = text(
+    "SELECT " + ", ".join(f"i.{c}" for c in _INTENT.split(", ")) + " FROM source_revisions r "
+    "JOIN source_assets a ON a.id = r.asset_id JOIN upload_intents i ON i.id = a.upload_id "
+    "WHERE r.tenant_id = :tenant AND r.project_id = :project AND r.id = :id"
+)
 _LOCK_REVISION = text(f"{_GET_REVISION.text} FOR UPDATE")
 _SET_STATE = text(
     "UPDATE source_revisions SET state = :state, reject_reason = :reject_reason, "
@@ -111,6 +116,15 @@ class SqlSourcesRepository:
             _GET_REVISION, {"tenant": tenant_id, "project": project_id, "id": revision_id}
         ).one_or_none()
         return None if r is None else _revision(r)
+
+    def get_intent_of_revision(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> UploadIntentRow | None:
+        r = self._session.execute(
+            _GET_INTENT_OF_REVISION,
+            {"tenant": tenant_id, "project": project_id, "id": revision_id},
+        ).one_or_none()
+        return None if r is None else _intent(r)
 
     def lock_source_revision(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID

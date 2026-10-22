@@ -177,6 +177,10 @@ class OutboxRepository(Protocol):
         payload: Mapping[str, object],
     ) -> None: ...
 
+    def accepted_job_payload(self, job_id: uuid.UUID) -> Mapping[str, object] | None:
+        """The ``payload`` of the job's ``job.accepted`` row (jobs have no payload column)."""
+        ...
+
 
 class AuthorizationCheck(Protocol):
     def still_allowed(
@@ -793,6 +797,12 @@ class SourcesRepository(Protocol):
     def get_source_revision(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
     ) -> SourceRevisionRow | None: ...
+
+    def get_intent_of_revision(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> UploadIntentRow | None:
+        """The upload intent the revision's asset was created from; no lock."""
+        ...
 
     def lock_source_revision(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID

@@ -115,9 +115,9 @@ def test_run_once_exception_does_not_end_loop(
     assert "PRIVATE-SENTINEL" not in caplog.text
 
 
-def test_registry_is_empty_for_now(settings: Settings) -> None:
+def test_registry_has_source_scan(settings: Settings) -> None:
     deps = HandlerDeps(settings, Mock(), lambda: Mock())
-    assert build_handler_registry(deps) == {}
+    assert set(build_handler_registry(deps)) == {"source.scan"}
 
 
 def test_main_with_preset_stop_returns_zero(
