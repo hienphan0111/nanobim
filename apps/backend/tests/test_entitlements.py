@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 import jwt
@@ -70,7 +71,10 @@ def test_entitlements_body_token_and_headers(client: TestClient, db_engine: Engi
         {"moduleId": "cad-to-bim", "enabled": True},
     ]
     assert body["checkedAt"].endswith("Z") and body["exp"].endswith("Z")
-    claims = jwt.decode(body["licenseToken"], KEY.public_key(), algorithms=["ES256"])
+    # Verify temporal claims against the same clock used to issue the token.
+    with patch("jwt.api_jwt.datetime", wraps=datetime) as clock:
+        clock.now.return_value = NOW
+        claims = jwt.decode(body["licenseToken"], KEY.public_key(), algorithms=["ES256"])
     assert set(claims) == {"tid", "state", "modules", "iat", "exp"}
     assert claims["tid"] == body["tenantId"] and claims["state"] == "ACTIVE"
     assert claims["modules"] == ["core", "cad-to-bim"]
@@ -148,8 +152,8 @@ def test_max_length_module_accepted(env: dict[str, str]) -> None:
     assert Settings.from_env({**env, "NANOBIM_LICENSE_MODULES": "x" * 100}).license_modules
 
 
-def key_file(tmp_path: Path, data: bytes) -> str:
-    path = tmp_path / "key.pem"
+def key_file(tmp_path: Path, data: bytes, name: str = "key.pem") -> str:
+    path = tmp_path / name
     path.write_bytes(data)
     return str(path)
 
@@ -182,10 +186,10 @@ def test_startup_rejects_bad_keys(
     cases: list[str | None] = [
         None,
         str(tmp_path / "missing.pem"),
-        key_file(tmp_path, rsa_key),
-        key_file(tmp_path, p384),
-        key_file(tmp_path, public_pem(KEY)),
-        key_file(tmp_path, b"not a pem"),
+        key_file(tmp_path, rsa_key, "rsa.pem"),
+        key_file(tmp_path, p384, "p384.pem"),
+        key_file(tmp_path, public_pem(KEY), "public.pem"),
+        key_file(tmp_path, b"not a pem", "invalid.pem"),
     ]
     for k, v in env.items():
         monkeypatch.setenv(k, v)
