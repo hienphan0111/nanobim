@@ -7,7 +7,7 @@ import hashlib
 import io
 import logging
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import boto3
@@ -272,7 +272,10 @@ def test_s3_presigned_put_signs_content_type_and_checksum(
     store = _s3(moto_endpoint, env)
     data = b"uploaded by the desktop"
     url = store.presign_put(
-        "up/a", content_type="application/pdf", sha256_hex=_sha(data), expires_in=timedelta(900)
+        "up/a",
+        content_type="application/pdf",
+        sha256_hex=_sha(data),
+        expires_in=timedelta(seconds=900),
     )
     signed = _query(url)["X-Amz-SignedHeaders"].split(";")
     assert "content-type" in signed
@@ -309,6 +312,7 @@ def test_s3_repr_and_presigned_urls_hide_credentials(
     store = _s3(moto_endpoint, env, public="http://localhost:9000")
     url = store.presign_get("k", expires_in=timedelta(minutes=1))
     assert SECRET not in url
+    assert SECRET not in repr(store)
     assert url not in repr(store)
 
 
@@ -334,8 +338,6 @@ def test_memory_simulated_put_enforces_signed_content_type_and_checksum() -> Non
 
 
 def test_memory_simulated_put_rejects_expired_url() -> None:
-    from datetime import UTC, datetime
-
     now = [datetime(2026, 1, 1, tzinfo=UTC)]
     memory = InMemoryObjectStore(clock=lambda: now[0])
     checksum = base64.b64encode(hashlib.sha256(b"x").digest()).decode("ascii")
