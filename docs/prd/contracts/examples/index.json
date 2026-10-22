@@ -125,6 +125,11 @@
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
   },
   {
+    "schema": "../schemas/desktop-bootstrap.json",
+    "example": "desktop-bootstrap-signed-in.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
     "schema": "../schemas/desktop-command.json",
     "example": "desktop-command.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"

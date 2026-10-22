@@ -95,6 +95,7 @@ def to_public_project(row: ProjectRow) -> dict[str, str | int | bool]:
         "timezone": row.timezone,
         "archived": row.archived_at is not None,
         "revision": row.revision,
+        "settingsScopeId": str(row.settings_scope_id),
     }
     if row.phase is not None:
         public["phase"] = row.phase

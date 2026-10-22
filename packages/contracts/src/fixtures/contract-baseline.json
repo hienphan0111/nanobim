@@ -3860,6 +3860,10 @@
                     "minimum": 1,
                     "type": "integer"
                   },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
                   "startDate": {
                     "format": "date",
                     "type": "string"
@@ -3876,7 +3880,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }
@@ -7619,6 +7624,10 @@
                     "minimum": 1,
                     "type": "integer"
                   },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
                   "startDate": {
                     "format": "date",
                     "type": "string"
@@ -7635,7 +7644,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }
@@ -10657,6 +10667,10 @@
                     "minimum": 1,
                     "type": "integer"
                   },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
                   "startDate": {
                     "format": "date",
                     "type": "string"
@@ -10673,7 +10687,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }
@@ -17278,6 +17293,24 @@
                     },
                     "type": "array"
                   },
+                  "settingsScopeIds": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "tenant": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "user": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "user",
+                      "tenant"
+                    ],
+                    "type": "object"
+                  },
                   "state": {
                     "enum": [
                       "ACTIVE",
@@ -17295,6 +17328,7 @@
                   "tenantId",
                   "state",
                   "modules",
+                  "settingsScopeIds",
                   "licenseToken",
                   "exp",
                   "checkedAt",
@@ -21454,6 +21488,10 @@
                     "minimum": 1,
                     "type": "integer"
                   },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
                   "startDate": {
                     "format": "date",
                     "type": "string"
@@ -21470,7 +21508,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }
@@ -28861,6 +28900,10 @@
                           "minimum": 1,
                           "type": "integer"
                         },
+                        "settingsScopeId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
                         "startDate": {
                           "format": "date",
                           "type": "string"
@@ -28877,7 +28920,8 @@
                         "mode",
                         "timezone",
                         "archived",
-                        "revision"
+                        "revision",
+                        "settingsScopeId"
                       ],
                       "type": "object"
                     },
@@ -40494,6 +40538,10 @@
                     "minimum": 1,
                     "type": "integer"
                   },
+                  "settingsScopeId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
                   "startDate": {
                     "format": "date",
                     "type": "string"
@@ -40510,7 +40558,8 @@
                   "mode",
                   "timezone",
                   "archived",
-                  "revision"
+                  "revision",
+                  "settingsScopeId"
                 ],
                 "type": "object"
               }

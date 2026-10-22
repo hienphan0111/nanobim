@@ -49,6 +49,7 @@ def _project(
     code: str = "P-1",
     archived: bool = False,
     normalized: str | None = None,
+    with_scope: bool = True,
 ) -> uuid.UUID:
     pid = uuid.uuid4()
     with engine.begin() as conn:
@@ -67,6 +68,14 @@ def _project(
                 "arch": archived,
             },
         )
+        if with_scope:
+            conn.execute(
+                text(
+                    "INSERT INTO settings_scopes (id, tenant_id, kind, owner_id) "
+                    "VALUES (gen_random_uuid(), :t, 'PROJECT', :i)"
+                ),
+                {"t": tenant, "i": pid},
+            )
     return pid
 
 

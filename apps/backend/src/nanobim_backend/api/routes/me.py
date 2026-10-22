@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -11,10 +11,12 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from nanobim_backend.api.auth import current_principal
+from nanobim_backend.api.cache import no_store_headers
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.api.paging import PageParams, decode_page_cursor, page_params
 from nanobim_backend.app.auth import Principal
+from nanobim_backend.app.entitlements import build_policy
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.identity import resolve_caller
@@ -27,6 +29,7 @@ from nanobim_backend.app.notifications import (
     notification_revision,
     to_public_notification,
 )
+from nanobim_backend.app.settings import ensure_caller_scopes
 from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
 from nanobim_backend.domain.etag import make_etag
 
@@ -128,3 +131,21 @@ async def ack_notification_route(
         execute,
     )
     return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.get("/me/entitlements", operation_id="getEntitlements")
+def get_entitlements(
+    request: Request,
+    principal: Annotated[Principal, Depends(current_principal)],
+) -> JSONResponse:
+    state = request.app.state
+    uow = state.uow_factory()
+    with uow:
+        user = resolve_caller(uow, principal)
+        scope_ids = ensure_caller_scopes(uow, user.tenant_id, user.user_id)
+    clock = getattr(state, "clock", None)
+    now = clock() if clock is not None else datetime.now(UTC)
+    body = build_policy(
+        state.license_signer, user.tenant_id, state.settings.license_modules, scope_ids, now
+    )
+    return JSONResponse(body, headers=no_store_headers())

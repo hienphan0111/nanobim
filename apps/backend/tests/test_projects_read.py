@@ -42,6 +42,13 @@ def make_project(
             ),
             {"i": pid, "t": tid, "c": code, "n": name, "o": uuid.uuid4(), **columns},
         )
+        conn.execute(
+            text(
+                "INSERT INTO settings_scopes (id, tenant_id, kind, owner_id) "
+                "VALUES (gen_random_uuid(), :t, 'PROJECT', :i)"
+            ),
+            {"t": tid, "i": pid},
+        )
     return pid
 
 
@@ -233,3 +240,42 @@ def test_getproject_hides_existence(app_client: TestClient, db_engine: Engine) -
         bodies.append(body)
     assert all(b == bodies[0] for b in bodies)
     assert app_client.get("/v2/projects/not-a-uuid", headers=token(sub)).status_code == 400
+
+
+def _scope_id(engine: Engine, pid: uuid.UUID) -> str:
+    with engine.connect() as conn:
+        found: uuid.UUID = conn.execute(
+            text("SELECT id FROM settings_scopes WHERE kind = 'PROJECT' AND owner_id = :p"),
+            {"p": pid},
+        ).scalar_one()
+    return str(found)
+
+
+def test_list_and_get_carry_the_project_scope_id(app_client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    uid, sub = user(db_engine, t)
+    pid = make_project(db_engine, t, "P1")
+    member(db_engine, t, pid, uid, "VIEWER")
+    listed = app_client.get("/v2/projects", headers=token(sub))
+    got = app_client.get(f"/v2/projects/{pid}", headers=token(sub))
+    check(app_client, listed, "listProjects")
+    check(app_client, got, "getProject")
+    expected = _scope_id(db_engine, pid)
+    assert listed.json()["items"][0]["settingsScopeId"] == expected
+    assert got.json()["settingsScopeId"] == expected
+
+
+def test_missing_project_scope_is_an_internal_error(
+    app_client: TestClient, db_engine: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    t = tenant(db_engine)
+    uid, sub = user(db_engine, t)
+    pid = make_project(db_engine, t, "P1")
+    member(db_engine, t, pid, uid, "VIEWER")
+    with db_engine.begin() as conn:
+        conn.execute(text("DELETE FROM settings_scopes WHERE owner_id = :p"), {"p": pid})
+    quiet = TestClient(app_client.app, raise_server_exceptions=False)
+    resp = quiet.get(f"/v2/projects/{pid}", headers=token(sub))
+    assert resp.status_code == 500
+    assert resp.json()["code"] == "INTERNAL_ERROR"
+    assert str(pid) in caplog.text

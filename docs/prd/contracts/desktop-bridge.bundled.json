@@ -1974,6 +1974,10 @@
                 "revision": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "settingsScopeId": {
+                  "type": "string",
+                  "format": "uuid"
                 }
               },
               "required": [
@@ -1984,7 +1988,8 @@
                 "mode",
                 "timezone",
                 "archived",
-                "revision"
+                "revision",
+                "settingsScopeId"
               ],
               "additionalProperties": false
             }
@@ -2133,6 +2138,10 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "settingsScopeId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -2143,7 +2152,8 @@
           "mode",
           "timezone",
           "archived",
-          "revision"
+          "revision",
+          "settingsScopeId"
         ],
         "additionalProperties": false
       },
@@ -2289,6 +2299,10 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "settingsScopeId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -2299,7 +2313,8 @@
           "mode",
           "timezone",
           "archived",
-          "revision"
+          "revision",
+          "settingsScopeId"
         ],
         "additionalProperties": false
       },
@@ -2416,6 +2431,10 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "settingsScopeId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -2426,7 +2445,8 @@
           "mode",
           "timezone",
           "archived",
-          "revision"
+          "revision",
+          "settingsScopeId"
         ],
         "additionalProperties": false
       },
@@ -2555,6 +2575,10 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "settingsScopeId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -2565,7 +2589,8 @@
           "mode",
           "timezone",
           "archived",
-          "revision"
+          "revision",
+          "settingsScopeId"
         ],
         "additionalProperties": false
       },
@@ -2802,6 +2827,10 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "settingsScopeId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -2812,7 +2841,8 @@
           "mode",
           "timezone",
           "archived",
-          "revision"
+          "revision",
+          "settingsScopeId"
         ],
         "additionalProperties": false
       },
@@ -9443,6 +9473,25 @@
               "minLength": 1,
               "maxLength": 200
             }
+          },
+          "settingsScopeIds": {
+            "type": "object",
+            "properties": {
+              "user": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tenant": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "user",
+              "tenant"
+            ],
+            "additionalProperties": false,
+            "description": "Present only when authState is SIGNED_IN; copied by main from the entitlement policy."
           }
         },
         "required": [
@@ -9517,6 +9566,25 @@
               "minLength": 1,
               "maxLength": 200
             }
+          },
+          "settingsScopeIds": {
+            "type": "object",
+            "properties": {
+              "user": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tenant": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "user",
+              "tenant"
+            ],
+            "additionalProperties": false,
+            "description": "Present only when authState is SIGNED_IN; copied by main from the entitlement policy."
           }
         },
         "required": [
@@ -9591,6 +9659,25 @@
               "minLength": 1,
               "maxLength": 200
             }
+          },
+          "settingsScopeIds": {
+            "type": "object",
+            "properties": {
+              "user": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tenant": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "user",
+              "tenant"
+            ],
+            "additionalProperties": false,
+            "description": "Present only when authState is SIGNED_IN; copied by main from the entitlement policy."
           }
         },
         "required": [
@@ -9998,6 +10085,25 @@
               "additionalProperties": false
             }
           },
+          "settingsScopeIds": {
+            "type": "object",
+            "properties": {
+              "user": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "tenant": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "user",
+              "tenant"
+            ],
+            "additionalProperties": false,
+            "description": "Settings scope ids for the USER and TENANT scopes of the signed-in user; the DEVICE scope has no id until device enrollment (BE-GAP-01, locked 2026-10-21)."
+          },
           "exp": {
             "type": "string",
             "format": "date-time",
@@ -10017,6 +10123,7 @@
           "tenantId",
           "state",
           "modules",
+          "settingsScopeIds",
           "exp",
           "checkedAt",
           "interim"

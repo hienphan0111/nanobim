@@ -580,6 +580,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         ...payload.body,
         archived: false,
         revision: 1,
+        settingsScopeId: `00000000-0000-4000-8000-${(0xe0000000 + createdProjectCount).toString(16).padStart(12, "0")}`,
       };
       projects.push({ project, discipline: "ARCH", member: true });
       issuesByProject.set(project.id, []);

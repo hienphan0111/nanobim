@@ -521,6 +521,7 @@ class ProjectRow:
     archived_at: datetime | None
     revision: int
     created_at: datetime
+    settings_scope_id: uuid.UUID
 
 
 class ProjectRepository(Protocol):
@@ -559,7 +560,8 @@ class ProjectRepository(Protocol):
         """Insert with revision 1; None when ``(tenant, code_normalized)`` is already taken.
 
         The unique constraint decides (``ON CONFLICT DO NOTHING``), so concurrent inserts of the
-        same code cannot both succeed, and the open transaction stays usable.
+        same code cannot both succeed, and the open transaction stays usable. The project's
+        PROJECT settings scope is created in the same statement; its id is ``settings_scope_id``.
         """
         ...
 
@@ -640,6 +642,39 @@ class NotificationRepository(Protocol):
     def mark_read(self, tenant_id: uuid.UUID, notification_id: uuid.UUID) -> NotificationRow:
         """Set ``read_at = now()`` on a locked, unread notification."""
         ...
+
+
+@dataclass(frozen=True)
+class SettingsScopeRow:
+    """One ``settings_scopes`` row; ``values`` holds only the keys set in this scope."""
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    kind: str
+    owner_id: uuid.UUID
+    revision: int
+    values: Mapping[str, object]
+    updated_at: datetime
+
+
+class SettingsScopeRepository(Protocol):
+    def ensure(self, tenant_id: uuid.UUID, kind: str, owner_id: uuid.UUID) -> SettingsScopeRow:
+        """Create the row if absent (race-safe) and return it."""
+        ...
+
+    def get(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None: ...
+
+    def lock(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None:
+        """``SELECT … FOR UPDATE`` of the row, or ``None`` outside the tenant."""
+        ...
+
+    def update_values(
+        self,
+        tenant_id: uuid.UUID,
+        scope_id: uuid.UUID,
+        values: Mapping[str, object],
+        revision: int,
+    ) -> SettingsScopeRow | None: ...
 
 
 @dataclass(frozen=True)
@@ -814,6 +849,9 @@ class UnitOfWork(Protocol):
 
     @property
     def issues(self) -> IssueRepository: ...
+
+    @property
+    def settings_scopes(self) -> SettingsScopeRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...

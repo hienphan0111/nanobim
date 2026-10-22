@@ -34,6 +34,13 @@ logged), `NANOBIM_OBJECT_STORE_REGION` (default `us-east-1`),
 `NANOBIM_OIDC_DISCOVERY_URL` (where OIDC discovery/JWKS are *fetched*; default
 `{issuer}/.well-known/openid-configuration`. `iss` is still compared to `NANOBIM_OIDC_ISSUER`).
 
+License signing (interim `getEntitlements`, DEC2-18): the **api** requires
+`NANOBIM_LICENSE_SIGNING_KEY_FILE`, a PEM EC private key on curve P-256 (startup fails with
+`ConfigError` otherwise; the key is never logged). Create a dev key with `deploy/dev-license-key.sh`
+(or `deploy/dev-license-key.ps1`); it writes the git-ignored `deploy/certs/license-signing-key.pem`
+and never overwrites an existing key. `NANOBIM_LICENSE_MODULES` is a comma-separated list of unique
+module ids (1-100 characters each; default empty, so `modules: []`). The worker needs neither.
+
 ## Run locally
 
 ```sh

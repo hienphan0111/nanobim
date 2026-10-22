@@ -47,6 +47,7 @@ Review v2.0 được giữ nguyên trong `review/yeu_cau_chinh_sua_mach_bim_spec
 - DEC2-16 CLOSED 19/10/2026 (hosting, object store, PostgreSQL); OIDC audience và job retention/lease defaults khóa ở task C P1 — xem mục Chốt 19/10/2026.
 - DEC2-17 DEFERRED, PO+FE+BE/W1: Next.js deployment/auth strategy và device relay contracts; không chặn desktop release.
 - DEC2-18 OPEN, PO+BE/P7: mô hình license (tenant seat, grace offline 14 ngày, hành vi hết hạn) theo default chương14; chốt thương mại trước P7.
+- DEC2-18 interim (2026-10-21), vẫn OPEN cho mô hình thương mại: default tạm đang áp dụng — mọi tenant `ACTIVE`, không đếm seat nên không bao giờ sinh `NO_SEAT`, `modules` lấy từ cấu hình backend, `licenseToken` là JWS ES256 do backend ký với `exp = checkedAt + 14 ngày`, và `interim: true`; khi chốt mô hình thương mại, contract giữ nguyên.
 - DEC2-19 CLOSED ở mức spec, PoC P5, BE+REV: approval token do backend ký, bind approvalId/operationId/changeSetId/planHash/scopeHash/policyHash/actor/device/epoch/exp, audience add-in; agent và add-in verify chữ ký; named pipe không là trust boundary. Chi tiết chương22/23.
 - DEC2-20 CLOSED ở mức spec, PoC P1, FE+BE: device enrollment và credential agent theo chương22; operations enrollDevice/rotateDeviceCredential/revokeDevice/listDevices là DESIGN_CATALOG_ONLY, khóa schema trong task C của R2-DESKTOP-02 trước implement.
 - Idempotency-Key một nguồn: renderer gửi `intentId`, main dẫn xuất và điền key (chương22); không có đường thứ hai.

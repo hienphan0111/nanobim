@@ -6,9 +6,9 @@
     "requirements": 110,
     "tasks": 404,
     "testDesigns": 247,
-    "priorityApis": 53,
-    "schemas": 95,
-    "desktopMethods": 68
+    "priorityApis": 56,
+    "schemas": 99,
+    "desktopMethods": 71
   },
   "checks": [
     {
@@ -102,12 +102,12 @@
       "detail": "[]"
     },
     {
-      "name": "all53 P1-P3 APIs complete",
+      "name": "all56 P1-P3 APIs complete",
       "passed": true,
       "detail": "[]"
     },
     {
-      "name": "catalog75 unique operations",
+      "name": "catalog78 unique operations",
       "passed": true,
       "detail": ""
     },
@@ -117,7 +117,7 @@
       "detail": ""
     },
     {
-      "name": "95 Draft2020-12 schemas and94 examples",
+      "name": "99 Draft2020-12 schemas and99 examples",
       "passed": true,
       "detail": "[]"
     },
@@ -157,7 +157,7 @@
       "detail": ""
     },
     {
-      "name": "68 unique bridge methods,60 API bindings,8 native",
+      "name": "71 unique bridge methods,63 API bindings,8 native",
       "passed": true,
       "detail": ""
     },
@@ -173,6 +173,11 @@
     },
     {
       "name": "IPC request/result session-bound",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "name": "shared success frames allow optional etag; native do not",
       "passed": true,
       "detail": ""
     },

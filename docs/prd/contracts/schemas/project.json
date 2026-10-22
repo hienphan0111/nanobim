@@ -47,6 +47,10 @@
     "revision": {
       "type": "integer",
       "minimum": 1
+    },
+    "settingsScopeId": {
+      "type": "string",
+      "format": "uuid"
     }
   },
   "required": [
@@ -57,7 +61,8 @@
     "mode",
     "timezone",
     "archived",
-    "revision"
+    "revision",
+    "settingsScopeId"
   ],
   "additionalProperties": false
 }

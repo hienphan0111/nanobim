@@ -81,6 +81,14 @@ def test_admin_creates_project_as_manager(client: TestClient, db_engine: Engine)
     assert (list(m.roles), m.active) == (["PROJECT_MANAGER"], True)
     listed = client.get("/v2/projects", headers=headers)
     assert [p["id"] for p in listed.json()["items"]] == [project["id"]]
+    scope_sql = "SELECT id::text FROM settings_scopes WHERE kind = 'PROJECT' AND owner_id = :p"
+    with db_engine.connect() as conn:
+        scope_id: str = conn.execute(text(scope_sql), {"p": project["id"]}).scalar_one()
+    assert project["settingsScopeId"] == scope_id
+    assert listed.json()["items"][0]["settingsScopeId"] == scope_id
+    settings = client.get(f"/v2/settings/{scope_id}", headers=headers)
+    assert settings.status_code == 200
+    check(client, settings, "getSettings")
     assert (
         count(
             db_engine,
@@ -197,3 +205,4 @@ def test_failure_after_insert_leaves_nothing(
         count(db_engine, "SELECT count(*) FROM project_memberships WHERE tenant_id = :t", t=t) == 0
     )
     assert count(db_engine, "SELECT count(*) FROM audit_records WHERE tenant_id = :t", t=t) == 0
+    assert count(db_engine, "SELECT count(*) FROM settings_scopes WHERE tenant_id = :t", t=t) == 0

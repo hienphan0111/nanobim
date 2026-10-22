@@ -10,6 +10,7 @@ from dataclasses import MISSING, dataclass, field
 ENV_PREFIX = "NANOBIM_"
 MIN_CURSOR_SECRET_BYTES = 32
 MIN_IDEMPOTENCY_RETENTION_DAYS = 7
+MAX_MODULE_ID_LENGTH = 100
 
 
 class ConfigError(Exception):
@@ -50,6 +51,8 @@ class Settings:
     sse_heartbeat_seconds: float = 15.0
     sse_poll_seconds: float = 1.0
     sse_max_stream_seconds: float = 300.0
+    license_signing_key_file: str | None = None
+    license_modules: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -95,8 +98,11 @@ class Settings:
         )
         if retention_days < MIN_IDEMPOTENCY_RETENTION_DAYS:
             raise ConfigError((ENV_PREFIX + "IDEMPOTENCY_RETENTION_DAYS",))
+        key_file = env.get(ENV_PREFIX + "LICENSE_SIGNING_KEY_FILE", "").strip()
         return cls(
             **values,
+            license_signing_key_file=key_file or None,
+            license_modules=_modules(env.get(ENV_PREFIX + "LICENSE_MODULES", "")),
             contracts_dir=contracts_dir or None,
             oidc_discovery_url=discovery_url or None,
             object_store_access_key=access_key or None,
@@ -135,6 +141,15 @@ class Settings:
                 env, "sse_max_stream_seconds", float, cls.sse_max_stream_seconds
             ),
         )
+
+
+def _modules(raw: str) -> tuple[str, ...]:
+    """Comma-separated module ids: trimmed, empty items dropped, unique, 1-100 characters each."""
+    key = ENV_PREFIX + "LICENSE_MODULES"
+    items = tuple(item for item in (part.strip() for part in raw.split(",")) if item)
+    if len(set(items)) != len(items) or any(len(i) > MAX_MODULE_ID_LENGTH for i in items):
+        raise ConfigError((key,))
+    return items
 
 
 def _positive(

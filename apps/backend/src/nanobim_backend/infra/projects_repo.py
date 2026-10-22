@@ -2,37 +2,54 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Mapping
 from datetime import date, datetime
 
-from sqlalchemy import text
+from sqlalchemy import RowMapping, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from nanobim_backend.app.ports import ProjectFilters, ProjectRow
 
+log = logging.getLogger(__name__)
+
 _COLUMNS = (
     "p.id, p.code, p.name, p.owner_id, p.mode, p.phase, p.timezone, p.start_date, "
     "p.end_date, p.archived_at, p.revision, p.created_at"
 )
+_SCOPE_ID = "s.id AS settings_scope_id"
+_SCOPE_JOIN = (
+    "LEFT JOIN settings_scopes s ON s.tenant_id = p.tenant_id AND s.kind = 'PROJECT' "
+    "AND s.owner_id = p.id"
+)
 _LIST = f"""
-    SELECT {_COLUMNS}
+    SELECT {_COLUMNS}, {_SCOPE_ID}
     FROM projects p
+    {_SCOPE_JOIN}
     JOIN project_memberships m
         ON m.project_id = p.id AND m.tenant_id = p.tenant_id
     WHERE p.tenant_id = :tenant AND m.user_id = :user AND m.active
 """
 _ORDER = " ORDER BY p.created_at DESC, p.id DESC LIMIT :limit"
-_GET = text(f"SELECT {_COLUMNS} FROM projects p WHERE p.tenant_id = :tenant AND p.id = :project")
+_GET = text(
+    f"SELECT {_COLUMNS}, {_SCOPE_ID} FROM projects p {_SCOPE_JOIN} "
+    "WHERE p.tenant_id = :tenant AND p.id = :project"
+)
 _INSERT = text(
-    "INSERT INTO projects (id, tenant_id, code, code_normalized, name, owner_id, mode, phase, "
-    "timezone, start_date, end_date) "
+    "WITH p AS (INSERT INTO projects (id, tenant_id, code, code_normalized, name, owner_id, "
+    "mode, phase, timezone, start_date, end_date) "
     "VALUES (:id, :tenant, :code, :normalized, :name, :owner, :mode, :phase, :tz, :start, :end) "
     "ON CONFLICT ON CONSTRAINT uq_projects_tenant_code DO NOTHING "
-    "RETURNING " + _COLUMNS.replace("p.", "")
+    "RETURNING *), "
+    "s AS (INSERT INTO settings_scopes (id, tenant_id, kind, owner_id) "
+    "SELECT :scope_id, p.tenant_id, 'PROJECT', p.id FROM p "
+    "ON CONFLICT (tenant_id, kind, owner_id) DO NOTHING RETURNING id) "
+    f"SELECT {_COLUMNS}, "
+    "(SELECT id FROM s) AS settings_scope_id FROM p"
 )
-_LOCK = text(f"{_GET.text} FOR UPDATE")
+_LOCK = text(f"{_GET.text} FOR UPDATE OF p")
 _UPDATABLE = frozenset(
     {
         "code",
@@ -46,11 +63,23 @@ _UPDATABLE = frozenset(
         "end_date",
     }
 )
-_RETURNING = " RETURNING " + _COLUMNS.replace("p.", "")
+_SETTINGS_SCOPE = (
+    "(SELECT s.id FROM settings_scopes s WHERE s.tenant_id = projects.tenant_id "
+    "AND s.kind = 'PROJECT' AND s.owner_id = projects.id) AS settings_scope_id"
+)
+_RETURNING = f" RETURNING {_COLUMNS.replace('p.', '')}, {_SETTINGS_SCOPE}"
 _ARCHIVE = text(
     "UPDATE projects SET archived_at = now(), revision = revision + 1, updated_at = now() "
     "WHERE tenant_id = :tenant AND id = :project" + _RETURNING
 )
+
+
+def _project_row(r: RowMapping) -> ProjectRow:
+    """Build a row; a project without its PROJECT scope violates an invariant (500)."""
+    if r["settings_scope_id"] is None:
+        log.error("project %s has no PROJECT settings scope", r["id"])
+        raise RuntimeError(f"project {r['id']} has no PROJECT settings scope")
+    return ProjectRow(**r)
 
 
 def _escape_like(value: str) -> str:
@@ -86,12 +115,12 @@ class SqlProjectRepository:
             sql += " AND (p.created_at, p.id) < (:after_at, :after_id)"
             params["after_at"], params["after_id"] = after
         rows = self._session.execute(text(sql + _ORDER), params).mappings()
-        return [ProjectRow(**r) for r in rows]
+        return [_project_row(r) for r in rows]
 
     def get(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
         rows = self._session.execute(_GET, {"tenant": tenant_id, "project": project_id}).mappings()
         found = rows.one_or_none()
-        return None if found is None else ProjectRow(**found)
+        return None if found is None else _project_row(found)
 
     def insert(
         self,
@@ -122,15 +151,16 @@ class SqlProjectRepository:
                 "tz": timezone,
                 "start": start_date,
                 "end": end_date,
+                "scope_id": uuid.uuid4(),
             },
         ).mappings()
         created = rows.one_or_none()
-        return None if created is None else ProjectRow(**created)
+        return None if created is None else _project_row(created)
 
     def lock(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
         rows = self._session.execute(_LOCK, {"tenant": tenant_id, "project": project_id})
         found = rows.mappings().one_or_none()
-        return None if found is None else ProjectRow(**found)
+        return None if found is None else _project_row(found)
 
     def update(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, changes: Mapping[str, object]
@@ -152,8 +182,8 @@ class SqlProjectRepository:
             if "uq_projects_tenant_code" not in str(exc.orig):
                 raise
             return None
-        return ProjectRow(**updated)
+        return _project_row(updated)
 
     def archive(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow:
         rows = self._session.execute(_ARCHIVE, {"tenant": tenant_id, "project": project_id})
-        return ProjectRow(**rows.mappings().one())
+        return _project_row(rows.mappings().one())

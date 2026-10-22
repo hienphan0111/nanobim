@@ -103,6 +103,13 @@ def project(engine: Engine, tid: uuid.UUID, archived: bool = False) -> uuid.UUID
             ),
             {"i": pid, "t": tid, "c": str(pid)[:8], "o": uuid.uuid4(), "a": archived},
         )
+        conn.execute(
+            text(
+                "INSERT INTO settings_scopes (id, tenant_id, kind, owner_id) "
+                "VALUES (gen_random_uuid(), :t, 'PROJECT', :i)"
+            ),
+            {"t": tid, "i": pid},
+        )
     return pid
 
 
