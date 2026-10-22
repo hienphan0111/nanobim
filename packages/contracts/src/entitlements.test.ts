@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 import { CONTRACTS_DIR, validate } from "./index.js";
 
@@ -74,6 +76,10 @@ describe("entitlement schemas", () => {
     expect(policy["interim"]).toBe(true);
     expect(validate("entitlement-policy", policy)).toEqual({ ok: true });
     expect(validate("entitlement-summary", summary)).toEqual({ ok: true });
+    expect(policy["exp"]).toBe("2026-10-28T14:00:00Z");
+    expect(policy["checkedAt"]).toBe("2026-10-14T14:00:00Z");
+    const { licenseToken: _token, ...expectedSummary } = policy;
+    expect(summary).toEqual(expectedSummary);
   });
 
   it("rejects an unknown state", () => {
@@ -126,5 +132,28 @@ describe("settings scope ids on bootstrap and project", () => {
     const { settingsScopeId: _id, ...without } = project;
     expect(validate("project", without)).toEqual({ ok: true });
     expect(validate("project", { ...project, settingsScopeId: "nope" }).ok).toBe(false);
+  });
+
+  it.each([
+    "shared.listProjects",
+    "shared.getProject",
+    "shared.createProject",
+    "shared.updateProject",
+    "shared.archiveProject",
+    "shared.cloneProject",
+  ])("%s bundle accepts project scope ids and rejects malformed ids", (method) => {
+    const bundle = readJson(join(CONTRACTS_DIR, "desktop-bridge.bundled.json")) as { entries: BridgeEntry[] };
+    const entry = bundle.entries.find((candidate) => candidate.method === method);
+    expect(entry).toBeDefined();
+    const ajv = new Ajv2020({ strict: true, allowUnionTypes: true });
+    addFormats(ajv);
+    const check = ajv.compile(entry!.resultSchema as object);
+    const project = read("project.json");
+    const result = (item: Record<string, unknown>) =>
+      method === "shared.listProjects" ? { items: [item], nextCursor: null } : item;
+    expect(check(result(project))).toBe(true);
+    const { settingsScopeId: _id, ...without } = project;
+    expect(check(result(without))).toBe(true);
+    expect(check(result({ ...project, settingsScopeId: "not-a-uuid" }))).toBe(false);
   });
 });

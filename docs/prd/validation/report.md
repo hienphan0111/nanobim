@@ -22,10 +22,10 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | wbs JSON CSV consistency | PASS |  |
 | test-cases JSON CSV consistency | PASS |  |
 | OpenAPI3.1 bundled validation | PASS | [] |
-| all53 P1-P3 APIs complete | PASS | [] |
-| catalog75 unique operations | PASS |  |
+| all56 P1-P3 APIs complete | PASS | [] |
+| catalog78 unique operations | PASS |  |
 | bundled refs internal only | PASS |  |
-| 95 Draft2020-12 schemas and94 examples | PASS | [] |
+| 99 Draft2020-12 schemas and99 examples | PASS | [] |
 | raw MCP refs resolve after unzip | PASS |  |
 | MCP bundle has no external schema refs | PASS | [] |
 | 14 malformed payloads rejected | PASS | [] |
@@ -33,10 +33,11 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | chapter19 requirement phases | PASS |  |
 | UI reference unchanged | PASS |  |
 | receipt/worksharing/version/geometry specified | PASS |  |
-| 68 unique bridge methods,60 API bindings,8 native | PASS |  |
+| 71 unique bridge methods,63 API bindings,8 native | PASS |  |
 | API to desktop bridge bijection | PASS |  |
 | bundled bridge refs resolved | PASS |  |
 | IPC request/result session-bound | PASS |  |
+| shared success frames allow optional etag; native do not | PASS |  |
 | native auth available for P1 foundation | PASS |  |
 | IPC malformed shapes rejected | PASS | [] |
 | scope field consistent for all rows | PASS |  |

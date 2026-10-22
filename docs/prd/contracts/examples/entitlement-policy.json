@@ -17,7 +17,7 @@
     "tenant": "00000000-0000-4000-8000-000000000103"
   },
   "licenseToken": "SYNTHETIC-LICENSE-TOKEN-NOT-A-REAL-CREDENTIAL",
-  "exp": "2026-11-14T14:00:00Z",
+  "exp": "2026-10-28T14:00:00Z",
   "checkedAt": "2026-10-14T14:00:00Z",
   "interim": true
 }
