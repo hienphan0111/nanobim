@@ -11,6 +11,7 @@ export interface BuildBootstrapInput {
   policy: CapabilityPolicy;
   userId: string | null;
   agentState: AgentState;
+  settingsScopeIds?: { user: string; tenant: string };
 }
 
 /**
@@ -30,6 +31,10 @@ export function buildBootstrap(input: BuildBootstrapInput): DesktopBootstrap {
     agentState: input.agentState,
     enabledMethods: computeEnabledMethods(input.policy),
   };
+  // Copied field by field and only while signed in, so no other key or state can carry ids out.
+  if (authState === "SIGNED_IN" && input.settingsScopeIds) {
+    bootstrap.settingsScopeIds = { user: input.settingsScopeIds.user, tenant: input.settingsScopeIds.tenant };
+  }
   const result = validate("desktop-bootstrap", bootstrap);
   if (!result.ok) {
     throw new Error(`Invalid desktop.bootstrap: ${result.errors.map((e) => `${e.path} ${e.message}`).join("; ")}`);

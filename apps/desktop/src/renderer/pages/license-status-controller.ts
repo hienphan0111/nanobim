@@ -22,7 +22,11 @@ export class LicenseStatusController {
   private epoch = 0;
   private disposed = false;
 
-  constructor(private readonly api: LicenseStatusApi) {}
+  constructor(
+    private readonly api: LicenseStatusApi,
+    /** Called after a successful load so the bootstrap (and its settingsScopeIds) is re-read. */
+    private readonly onLoaded?: () => void | Promise<void>,
+  ) {}
 
   getState = (): LicenseStatusState => this.state;
 
@@ -51,6 +55,7 @@ export class LicenseStatusController {
     }
     if (this.disposed || epoch !== this.epoch) return;
     this.set(next);
+    if (next.status === "ready") void this.onLoaded?.();
   }
 
   dispose(): void {

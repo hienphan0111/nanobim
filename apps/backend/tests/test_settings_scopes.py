@@ -140,3 +140,53 @@ def test_migration_backfills_and_cycles(pg_server: str) -> None:
         )
     finally:
         engine.dispose()
+
+
+def test_audit_nullable_project_migration_round_trip(pg_server: str) -> None:
+    admin_engine = make_engine(f"{pg_server}/postgres")
+    with admin_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.execute(text("CREATE DATABASE audit_nullable"))
+    admin_engine.dispose()
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    engine = make_engine(f"{pg_server}/audit_nullable")
+    nullable = "SELECT is_nullable = 'YES' FROM information_schema.columns "
+    nullable += "WHERE table_name = 'audit_records' AND column_name = 'project_id'"
+    try:
+        with engine.connect() as conn:
+            config.attributes["connection"] = conn
+            command.upgrade(config, "0014")
+            conn.commit()
+            t = tenant(engine)
+            uid, _ = user(engine, t)
+            pid = _project(engine, t, "AUD")
+            insert = (
+                "INSERT INTO audit_records (id, tenant_id, project_id, actor_id, action, "
+                "entity_id, entity_revision, outcome, correlation_id) VALUES "
+                "(:i, :t, :p, :a, 'x', :e, 1, 'SUCCEEDED', :c)"
+            )
+            ids = {"t": t, "a": uid, "e": uuid.uuid4(), "c": uuid.uuid4()}
+            with engine.begin() as c2:
+                c2.execute(text(insert), {**ids, "i": uuid.uuid4(), "p": pid})
+            assert count(engine, nullable) == 0
+            command.upgrade(config, "0015")
+            conn.commit()
+            assert count(engine, nullable) == 1
+            with engine.begin() as c2:
+                c2.execute(text(insert), {**ids, "i": uuid.uuid4(), "p": None})
+            with pytest.raises(IntegrityError), engine.begin() as c2:
+                c2.execute(text(insert), {**ids, "i": uuid.uuid4(), "p": uuid.uuid4()})
+            with engine.begin() as c2:
+                c2.execute(
+                    text("ALTER TABLE audit_records DISABLE TRIGGER audit_records_append_only")
+                )
+                c2.execute(text("DELETE FROM audit_records WHERE project_id IS NULL"))
+                c2.execute(
+                    text("ALTER TABLE audit_records ENABLE TRIGGER audit_records_append_only")
+                )
+            command.downgrade(config, "0014")
+            conn.commit()
+            assert count(engine, nullable) == 0
+            assert count(engine, "SELECT count(*) FROM audit_records") == 1
+    finally:
+        engine.dispose()

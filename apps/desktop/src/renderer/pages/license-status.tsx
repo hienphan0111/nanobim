@@ -16,18 +16,20 @@ const GETTER = "shared.getEntitlements";
 export function LicenseStatusSection({
   api,
   bootstrap,
+  onLoaded,
 }: {
   api: { shared: LicenseStatusApi };
   bootstrap: { enabledMethods: readonly string[] };
+  onLoaded?: () => void | Promise<void>;
 }) {
   if (!bootstrap.enabledMethods.includes(GETTER)) return null;
-  return <LicenseStatusLoader api={api} />;
+  return <LicenseStatusLoader api={api} onLoaded={onLoaded} />;
 }
 
-function LicenseStatusLoader({ api }: { api: { shared: LicenseStatusApi } }) {
+function LicenseStatusLoader({ api, onLoaded }: { api: { shared: LicenseStatusApi }; onLoaded?: () => void | Promise<void> }) {
   const [session, setSession] = useState<{ api: typeof api; controller: LicenseStatusController } | null>(null);
   useEffect(() => {
-    const controller = new LicenseStatusController(api.shared);
+    const controller = new LicenseStatusController(api.shared, onLoaded);
     setSession({ api, controller });
     void controller.load();
     return () => controller.dispose();

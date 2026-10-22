@@ -6,14 +6,20 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from nanobim_backend.api.auth import current_principal
+from nanobim_backend.api.conditional import require_if_match
+from nanobim_backend.api.errors import request_correlation_id
+from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
+from nanobim_backend.app.identity import resolve_caller
 from nanobim_backend.app.messages import VALIDATION_FAILED
-from nanobim_backend.app.settings import authorize_scope
+from nanobim_backend.app.settings import authorize_scope, save_settings, to_public_settings
 from nanobim_backend.domain.etag import make_etag
-from nanobim_backend.domain.settings import effective_hash, public_values
 
 router = APIRouter(prefix="/v2")
 
@@ -44,12 +50,65 @@ def get_settings(
 ) -> dict[str, object]:
     scope_id = _scope_id(scopeId)
     row = authorize_scope(request.app.state.uow_factory(), principal, scope_id, write=False)
-    values = public_values(row.kind, row.values)
     response.headers["ETag"] = make_etag("settings", str(row.id), row.revision)
-    return {
-        "scopeId": str(row.id),
-        "revision": row.revision,
-        "values": values,
-        "credentialRefs": [],
-        "effectiveHash": effective_hash(values),
-    }
+    return to_public_settings(row)
+
+
+@router.patch("/settings/{scopeId}", operation_id="saveSettings")
+async def save_settings_route(
+    request: Request,
+    scopeId: str,
+    principal: Annotated[Principal, Depends(current_principal)],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    scope_id = _scope_id(scopeId)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    uow = request.app.state.uow_factory()
+    row = await run_in_threadpool(authorize_scope, uow, principal, scope_id, True)
+
+    def resolve() -> uuid.UUID:
+        with uow:
+            return resolve_caller(uow, principal).user_id
+
+    user_id = await run_in_threadpool(resolve)
+    registry = request.app.state.contracts
+    schema = registry.operation("saveSettings").request_schema
+    if schema is None:
+        raise AssertionError("saveSettings has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    correlation_id = request_correlation_id(request)
+
+    def execute() -> StoredResponse:
+        saved = save_settings(
+            uow,
+            principal,
+            scope_id,
+            if_match,
+            body["scope"],
+            body["values"],
+            body["credentialRefs"],
+            correlation_id,
+        )
+        return StoredResponse(
+            200,
+            to_public_settings(saved),
+            {"ETag": make_etag("settings", str(saved.id), saved.revision)},
+        )
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(row.tenant_id), str(user_id), "saveSettings", {"scopeId": str(scope_id)}
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))

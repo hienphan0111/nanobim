@@ -21,9 +21,10 @@ function setup(initial = boot("SIGNED_OUT")) {
   const signIn = vi.fn();
   const signOut = vi.fn();
   const bootstrap = vi.fn();
-  const api = { auth: { signIn, signOut }, desktop: { bootstrap } };
+  const getEntitlements = vi.fn().mockResolvedValue({ result: {} });
+  const api = { auth: { signIn, signOut }, desktop: { bootstrap }, shared: { getEntitlements } } as unknown as ConstructorParameters<typeof AuthController>[0];
   const controller = new AuthController(api, initial);
-  return { controller, signIn, signOut, bootstrap };
+  return { controller, signIn, signOut, bootstrap, getEntitlements };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -148,7 +149,8 @@ describe("polling boundaries", () => {
     controller.resumeSignIn();
     controller.resumeSignIn();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(bootstrap).toHaveBeenCalledTimes(1);
+    // One poll plus the post-sign-in refresh that picks up settingsScopeIds.
+    expect(bootstrap).toHaveBeenCalledTimes(2);
     expect(signIn).not.toHaveBeenCalled();
     expect(controller.getState()).toMatchObject({
       signingIn: false,
@@ -237,5 +239,57 @@ describe("polling boundaries", () => {
     await vi.advanceTimersByTimeAsync(131_000);
     expect(controller.getState()).toBe(state);
     expect(bootstrap).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AuthController settingsScopeIds", () => {
+  const ids = { user: "11111111-1111-4111-8111-111111111111", tenant: "22222222-2222-4222-8222-222222222222" };
+
+  it("exposes the ids from the latest bootstrap frame and undefined when absent", async () => {
+    const { controller, signOut } = setup(boot("SIGNED_IN", { settingsScopeIds: ids }));
+    expect(controller.settingsScopeIds).toEqual(ids);
+    signOut.mockResolvedValue(ok(boot("SIGNED_OUT")));
+    await controller.signOut();
+    expect(controller.settingsScopeIds).toBeUndefined();
+  });
+
+  describe("settingsScopeIds refresh", () => {
+    const IDS = { user: "00000000-0000-4000-8000-0000000000b1", tenant: "00000000-0000-4000-8000-0000000000b2" };
+
+    it("after sign-in loads entitlements once, re-reads bootstrap and exposes the ids", async () => {
+      const { controller, signIn, bootstrap, getEntitlements } = setup();
+      signIn.mockResolvedValue(ok(boot("SIGNED_IN")));
+      bootstrap.mockResolvedValue(ok(boot("SIGNED_IN", { settingsScopeIds: IDS })));
+      await controller.signIn();
+      expect(controller.settingsScopeIds).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getEntitlements).toHaveBeenCalledTimes(1);
+      expect(controller.settingsScopeIds).toEqual(IDS);
+    });
+
+    it("drops a refresh that resolves after sign-out", async () => {
+      const { controller, signIn, signOut, bootstrap } = setup();
+      signIn.mockResolvedValue(ok(boot("SIGNED_IN")));
+      let release!: (v: unknown) => void;
+      bootstrap.mockReturnValue(new Promise((r) => (release = r)));
+      await controller.signIn();
+      await vi.advanceTimersByTimeAsync(0);
+      signOut.mockResolvedValue(ok(boot("SIGNED_OUT")));
+      await controller.signOut();
+      release(ok(boot("SIGNED_IN", { settingsScopeIds: IDS })));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(controller.settingsScopeIds).toBeUndefined();
+      expect(controller.getState().bootstrap.authState).toBe("SIGNED_OUT");
+    });
+
+    it("loads entitlements on mount when already signed in", async () => {
+      const { controller, bootstrap, getEntitlements } = setup(boot("SIGNED_IN"));
+      bootstrap.mockResolvedValue(ok(boot("SIGNED_IN", { settingsScopeIds: IDS })));
+      controller.resumeSignIn();
+      controller.resumeSignIn();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getEntitlements).toHaveBeenCalledTimes(1);
+      expect(controller.settingsScopeIds).toEqual(IDS);
+    });
   });
 });

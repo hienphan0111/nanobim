@@ -15,7 +15,7 @@ MAX_REASON_LENGTH = 2000
 def record_audit(
     uow: UnitOfWork,
     *,
-    scope_or_ids: ProjectScope | tuple[uuid.UUID, uuid.UUID, uuid.UUID],
+    scope_or_ids: ProjectScope | tuple[uuid.UUID, uuid.UUID | None, uuid.UUID],
     action: str,
     entity_id: uuid.UUID,
     entity_revision: int,
@@ -24,9 +24,11 @@ def record_audit(
 ) -> uuid.UUID:
     """Append one ``SUCCEEDED`` audit row. Call inside the caller's ``with uow:``; never commits.
 
-    ``scope_or_ids`` is the caller's ``ProjectScope`` or ``(tenant_id, project_id, actor_id)``.
+    ``scope_or_ids`` is the caller's ``ProjectScope`` or ``(tenant_id, project_id, actor_id)``;
+    ``project_id`` is ``None`` for USER and TENANT settings writes.
     Only the user-entered ``reason`` (cut to 2000 characters) is stored, never request bodies.
     """
+    project_id: uuid.UUID | None
     if isinstance(scope_or_ids, ProjectScope):
         tenant_id, project_id, actor_id = (
             scope_or_ids.tenant_id,
