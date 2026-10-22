@@ -12,7 +12,7 @@ from nanobim_backend.infra.config import ConfigError, Settings
 from nanobim_backend.infra.db import make_engine
 from nanobim_backend.infra.object_store_s3 import S3ObjectStore
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
-from nanobim_backend.worker.authorization import MembershipAuthorization
+from nanobim_backend.worker.authorization import CapabilityAuthorization
 from nanobim_backend.worker.handlers import HandlerDeps, build_handler_registry
 from nanobim_backend.worker.runner import JobRunner
 
@@ -33,7 +33,7 @@ def main(argv: Sequence[str] | None = None, *, stop: threading.Event | None = No
     engine = make_engine(settings.database_url)  # connects lazily
     uow_factory = partial(SqlUnitOfWork, engine)
     deps = HandlerDeps(settings, S3ObjectStore.from_settings(settings), uow_factory)
-    runner = JobRunner(uow_factory, settings, MembershipAuthorization(uow_factory))
+    runner = JobRunner(uow_factory, settings, CapabilityAuthorization())
     registry = build_handler_registry(deps)
     if stop is None:
         for signum in (signal.SIGTERM, signal.SIGINT):

@@ -31,6 +31,15 @@ _MEMBERSHIP = text(
     """
 )
 
+_LOCK_PROJECT = text(
+    "SELECT archived_at IS NOT NULL AS archived FROM projects "
+    "WHERE id = :project AND tenant_id = :tenant FOR SHARE"
+)
+_LOCK_MEMBERSHIP = text(
+    "SELECT roles, active FROM project_memberships "
+    "WHERE tenant_id = :tenant AND project_id = :project AND user_id = :user FOR SHARE"
+)
+
 
 class SqlScopeRepository:
     def __init__(self, session: Session) -> None:
@@ -90,4 +99,20 @@ class SqlScopeRepository:
             return MembershipRecord(project_archived=row.archived, roles=frozenset(), active=False)
         return MembershipRecord(
             project_archived=row.archived, roles=frozenset(row.roles), active=row.active
+        )
+
+    def lock_project_membership(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> MembershipRecord | None:
+        params = {"tenant": tenant_id, "project": project_id, "user": user_id}
+        project = self._session.execute(_LOCK_PROJECT, params).one_or_none()
+        if project is None:
+            return None
+        member = self._session.execute(_LOCK_MEMBERSHIP, params).one_or_none()
+        if member is None:
+            return MembershipRecord(
+                project_archived=project.archived, roles=frozenset(), active=False
+            )
+        return MembershipRecord(
+            project_archived=project.archived, roles=frozenset(member.roles), active=member.active
         )

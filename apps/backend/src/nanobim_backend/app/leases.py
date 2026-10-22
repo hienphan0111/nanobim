@@ -41,7 +41,7 @@ def claim_next(
         if claimed is None:
             return None
         if authorization.still_allowed(
-            claimed.tenant_id, claimed.project_id, claimed.requested_by, claimed.kind
+            uow, claimed.tenant_id, claimed.project_id, claimed.requested_by, claimed.kind
         ):
             lease = uow.leases.mark_authorized(claimed, lease_seconds)
             # mark_authorized touches no client-visible column, so the claim's revision stands.
