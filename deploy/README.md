@@ -45,6 +45,14 @@ The `worker` entry point is a placeholder until the job runner lands, so it exit
 The tags were chosen without network access to the registries; confirm they pull (and bump to the
 current stable release if not) when first running the stack. `compose.yaml` is the source of truth.
 
+## Presigned object URLs
+
+The `api` presigns S3 `PUT`/`GET` URLs for the desktop app, which runs on the host. SigV4 signs the
+`Host` header, so the URLs must be signed for an address the host can reach: set
+`NANOBIM_S3_PUBLIC_ENDPOINT` (`http://localhost:9000` in `.env.example`). The api still talks to
+RustFS at `http://rustfs:9000` internally, the same split as the Keycloak issuer. Left empty, the
+internal endpoint is used; a value that is not an absolute `http(s)` URL stops the api at startup.
+
 ## Keycloak
 
 Realm `nanobim-dev` is imported from `deploy/keycloak/realm-dev.json`: public client

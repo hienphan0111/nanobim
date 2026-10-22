@@ -6,6 +6,7 @@ import math
 import os
 from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field
+from urllib.parse import urlsplit
 
 ENV_PREFIX = "NANOBIM_"
 MIN_CURSOR_SECRET_BYTES = 32
@@ -36,6 +37,7 @@ class Settings:
     object_store_access_key: str | None = field(default=None, repr=False)
     object_store_secret_key: str | None = field(default=None, repr=False)
     object_store_region: str = "us-east-1"
+    s3_public_endpoint: str | None = None
     idempotency_retention_days: int = 7
     idempotency_purge_interval_seconds: float = 300.0
     idempotency_purge_limit: int = 500
@@ -80,6 +82,7 @@ class Settings:
             raise ConfigError(
                 (ENV_PREFIX + "OBJECT_STORE_ACCESS_KEY", ENV_PREFIX + "OBJECT_STORE_SECRET_KEY")
             )
+        public_endpoint = _public_endpoint(env)
         region = env.get(ENV_PREFIX + "OBJECT_STORE_REGION", "").strip()
         lease = _positive(env, "job_lease_seconds", float, cls.job_lease_seconds)
         beat = _positive(env, "job_heartbeat_seconds", float, cls.job_heartbeat_seconds)
@@ -108,6 +111,7 @@ class Settings:
             object_store_access_key=access_key or None,
             object_store_secret_key=secret_key or None,
             object_store_region=region or cls.object_store_region,
+            s3_public_endpoint=public_endpoint,
             idempotency_retention_days=retention_days,
             idempotency_purge_interval_seconds=_positive(
                 env,
@@ -141,6 +145,23 @@ class Settings:
                 env, "sse_max_stream_seconds", float, cls.sse_max_stream_seconds
             ),
         )
+
+
+def _public_endpoint(env: Mapping[str, str]) -> str | None:
+    """Optional absolute http(s) URL that presigned URLs are issued for."""
+    key = ENV_PREFIX + "S3_PUBLIC_ENDPOINT"
+    raw = env.get(key, "").strip()
+    if not raw:
+        return None
+    try:
+        parts = urlsplit(raw)
+        valid = parts.scheme in ("http", "https") and bool(parts.hostname)
+        parts.port  # noqa: B018 - raises ValueError for a malformed port
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ConfigError((key,))
+    return raw
 
 
 def _modules(raw: str) -> tuple[str, ...]:

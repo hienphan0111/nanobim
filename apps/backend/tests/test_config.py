@@ -105,3 +105,27 @@ def test_cursor_secret_too_short(env: dict[str, str]) -> None:
 
 def test_cursor_secret_not_in_repr(env: dict[str, str]) -> None:
     assert env["NANOBIM_CURSOR_SECRET"] not in repr(Settings.from_env(env))
+
+
+def test_s3_public_endpoint_defaults_to_unset(settings: Settings) -> None:
+    assert settings.s3_public_endpoint is None
+
+
+def test_s3_public_endpoint_read_from_env(env: dict[str, str]) -> None:
+    env["NANOBIM_S3_PUBLIC_ENDPOINT"] = "http://localhost:9000"
+    assert Settings.from_env(env).s3_public_endpoint == "http://localhost:9000"
+
+
+def test_s3_public_endpoint_empty_means_unset(env: dict[str, str]) -> None:
+    env["NANOBIM_S3_PUBLIC_ENDPOINT"] = "  "
+    assert Settings.from_env(env).s3_public_endpoint is None
+
+
+@pytest.mark.parametrize(
+    "value", ["localhost:9000", "ftp://host/", "http://", "/path", "http://h:port", "not a url"]
+)
+def test_s3_public_endpoint_must_be_absolute_http_url(env: dict[str, str], value: str) -> None:
+    env["NANOBIM_S3_PUBLIC_ENDPOINT"] = value
+    with pytest.raises(ConfigError) as info:
+        Settings.from_env(env)
+    assert info.value.variables == ("NANOBIM_S3_PUBLIC_ENDPOINT",)

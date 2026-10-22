@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import TracebackType
-from typing import Protocol, Self
+from typing import BinaryIO, Protocol, Self
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -26,6 +26,16 @@ class ChecksumMismatch(Exception):
 
 class ObjectNotFound(Exception):
     """No object exists under the requested key."""
+
+
+class ObjectTooLarge(Exception):
+    """An object holds more bytes than the caller allowed."""
+
+
+@dataclass(frozen=True)
+class ObjectStat:
+    size_bytes: int
+    sha256_hex: str
 
 
 @dataclass(frozen=True)
@@ -51,6 +61,26 @@ class ObjectStore(Protocol):
         ...
 
     def list(self, prefix: str) -> Iterable[ObjectInfo]: ...
+
+    def presign_put(
+        self, key: str, *, content_type: str, sha256_hex: str, expires_in: timedelta
+    ) -> str:
+        """Presigned ``PUT`` URL whose signature covers ``Content-Type`` and the SHA-256."""
+        ...
+
+    def presign_get(self, key: str, *, expires_in: timedelta) -> str: ...
+
+    def head(self, key: str) -> ObjectStat:
+        """Size and lowercase hex SHA-256; raises ``ObjectNotFound`` for an unknown key."""
+        ...
+
+    def read_into(self, key: str, fileobj: BinaryIO, *, max_bytes: int) -> int:
+        """Stream the object into ``fileobj``; raises ``ObjectTooLarge`` beyond ``max_bytes``."""
+        ...
+
+    def read_prefix(self, key: str, length: int) -> bytes:
+        """The first ``length`` bytes (fewer for a shorter object)."""
+        ...
 
 
 @dataclass(frozen=True)

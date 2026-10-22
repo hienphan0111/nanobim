@@ -237,3 +237,11 @@ def test_license_key_scripts_generate_p256_without_overwriting(name: str) -> Non
     assert "openssl ecparam -name prime256v1 -genkey | openssl pkcs8 -topk8 -nocrypt" in text
     assert "license-signing-key.pem" in text
     assert "not overwriting" in text
+
+
+def test_api_signs_presigned_urls_for_the_public_endpoint(compose: dict[str, Any]) -> None:
+    env = compose["services"]["api"]["environment"]
+    assert env["NANOBIM_S3_PUBLIC_ENDPOINT"] == "${NANOBIM_S3_PUBLIC_ENDPOINT}"
+    assert env["NANOBIM_OBJECT_STORE_ENDPOINT"] == "http://rustfs:9000"
+    lines = (DEPLOY / ".env.example").read_text(encoding="utf-8").splitlines()
+    assert "NANOBIM_S3_PUBLIC_ENDPOINT=http://localhost:9000" in lines
