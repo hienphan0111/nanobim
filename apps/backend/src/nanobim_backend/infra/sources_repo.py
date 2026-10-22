@@ -51,7 +51,8 @@ _LOCK_REVISION = text(f"{_GET_REVISION.text} FOR UPDATE")
 _SET_STATE = text(
     "UPDATE source_revisions SET state = :state, reject_reason = :reject_reason, "
     "detected_type = :detected_type, page_manifest = CAST(:page_manifest AS jsonb), "
-    "revision = revision + 1, updated_at = now() WHERE id = :id AND revision = :expected"
+    "revision = revision + 1, updated_at = now() WHERE id = :id AND revision = :expected "
+    "RETURNING id"
 )
 _EXPIRED = text(
     f"SELECT {_INTENT} FROM upload_intents WHERE state = 'PENDING' AND expires_at <= :now "
@@ -139,7 +140,7 @@ class SqlSourcesRepository:
                 "page_manifest": _dump(page_manifest),
             },
         )
-        return bool(getattr(result, "rowcount", 0) == 1)
+        return result.first() is not None
 
     def list_expired_pending_intents(self, now: datetime, limit: int) -> list[UploadIntentRow]:
         rows = self._session.execute(_EXPIRED, {"now": now, "limit": limit}).all()

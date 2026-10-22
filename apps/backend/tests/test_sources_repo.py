@@ -89,8 +89,8 @@ class World:
         self.user = _user(engine, self.tenant)
         self.project = _project(engine, self.tenant)
 
-    def intent(self, **kw: object) -> UploadIntentRow:
-        return _intent(self.tenant, self.project, self.user, **kw)  # type: ignore[arg-type]
+    def intent(self, expires_at: datetime = T0, sha256: str = SHA) -> UploadIntentRow:
+        return _intent(self.tenant, self.project, self.user, expires_at, sha256)
 
 
 def test_cross_tenant_intent_rejected_by_constraint(db_engine: Engine) -> None:
