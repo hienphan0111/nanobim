@@ -16,9 +16,12 @@ from nanobim_backend.app.settings import ensure_caller_scopes
 from nanobim_backend.infra.db import make_engine
 from nanobim_backend.infra.migrate import MIGRATIONS_DIR
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
+from tests import test_projects_create
 from tests.test_authorization import tenant, user
-from tests.test_projects_create import admin, body, client, count, post  # noqa: F401
+from tests.test_projects_create import admin, body, count, post
 from tests.test_scopes_repo import _project
+
+client = test_projects_create.client
 
 
 def test_ensure_is_idempotent_and_tenant_scoped(db_engine: Engine) -> None:
@@ -31,6 +34,7 @@ def test_ensure_is_idempotent_and_tenant_scoped(db_engine: Engine) -> None:
         assert uow.settings_scopes.get(t, a.id) == a
         assert uow.settings_scopes.get(other, a.id) is None
         assert uow.settings_scopes.lock(other, a.id) is None
+        assert uow.settings_scopes.update_values(other, a.id, {"k": 99}, 99) is None
         assert uow.settings_scopes.lock(t, a.id) == a
         updated = uow.settings_scopes.update_values(t, a.id, {"k": 1}, 2)
         assert updated is not None and dict(updated.values) == {"k": 1} and updated.revision == 2
@@ -71,7 +75,7 @@ def test_constraints(db_engine: Engine) -> None:
 
 
 def test_create_project_creates_scope_and_replay_does_not_duplicate(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     db_engine: Engine,
 ) -> None:
     t = tenant(db_engine)
@@ -86,7 +90,7 @@ def test_create_project_creates_scope_and_replay_does_not_duplicate(
 
 
 def test_create_project_conflict_leaves_no_scope(
-    client: TestClient,  # noqa: F811
+    client: TestClient,
     db_engine: Engine,
 ) -> None:
     t = tenant(db_engine)

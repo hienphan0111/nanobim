@@ -197,3 +197,4 @@ def test_failure_after_insert_leaves_nothing(
         count(db_engine, "SELECT count(*) FROM project_memberships WHERE tenant_id = :t", t=t) == 0
     )
     assert count(db_engine, "SELECT count(*) FROM audit_records WHERE tenant_id = :t", t=t) == 0
+    assert count(db_engine, "SELECT count(*) FROM settings_scopes WHERE tenant_id = :t", t=t) == 0
