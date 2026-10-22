@@ -180,9 +180,18 @@ class OutboxRepository(Protocol):
 
 class AuthorizationCheck(Protocol):
     def still_allowed(
-        self, tenant_id: uuid.UUID, project_id: uuid.UUID, actor_id: uuid.UUID, job_kind: str
+        self,
+        uow: UnitOfWork,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        job_kind: str,
     ) -> bool:
-        """Whether ``actor_id`` may still run ``job_kind`` in the project right now."""
+        """Whether ``actor_id`` may still run ``job_kind`` in the project right now.
+
+        Runs inside the claim transaction of ``uow`` and must read through it, so the locks it
+        takes are held until the job is marked authorized or revoked.
+        """
         ...
 
 
@@ -351,6 +360,12 @@ class ScopeRepository(Protocol):
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
     ) -> MembershipRecord | None:
         """None if the project is not in ``tenant_id``; archived/inactive are flags."""
+        ...
+
+    def lock_project_membership(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> MembershipRecord | None:
+        """``project_membership`` that locks the project row, then the membership row, FOR SHARE."""
         ...
 
 

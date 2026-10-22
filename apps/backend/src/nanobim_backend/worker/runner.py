@@ -7,6 +7,7 @@ a stable error code. Never exception text or tracebacks, which may carry private
 from __future__ import annotations
 
 import logging
+import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
@@ -214,6 +215,29 @@ class JobRunner:
             if context.commit_outcome is not None:
                 self._finish(context, lease, context.commit_outcome)
         return True
+
+    def run_forever(
+        self,
+        handler_registry: Mapping[str, Handler],
+        *,
+        stop: threading.Event,
+        idle_sleep: Callable[[float], None],
+    ) -> None:
+        """Loop on ``run_once`` until ``stop`` is set.
+
+        Sleeps ``worker_idle_poll_seconds`` when nothing was claimed or ``run_once`` raised. The
+        stop flag is checked only between jobs: the job in hand always finishes. Only the
+        exception class name is logged (SEC-10).
+        """
+        idle = self._settings.worker_idle_poll_seconds
+        while not stop.is_set():
+            try:
+                claimed = self.run_once(handler_registry)
+            except Exception as exc:
+                log.error("worker iteration failed: %s (%s)", type(exc).__name__, INTERNAL_ERROR)
+                claimed = False
+            if not claimed and not stop.is_set():
+                idle_sleep(idle)
 
     def _finish(self, context: JobContext, lease: Lease, state: JobState) -> None:
         log.info("job %s ends %s, token %d", lease.job_id, state.value, lease.fencing_token)
