@@ -13,6 +13,14 @@ Install [mkcert](https://github.com/FiloSottile/mkcert), then run `deploy/dev-ce
 Electron `net.fetch`, which reads the Windows certificate store where mkcert installs its root, so
 no `NODE_EXTRA_CA_CERTS` is needed.
 
+## License signing key (once)
+
+Run `deploy/dev-license-key.sh` (or `deploy/dev-license-key.ps1`; both need `openssl`). It writes
+the git-ignored `deploy/certs/license-signing-key.pem` (P-256, PKCS#8) and never overwrites an
+existing key. Compose mounts it read-only into `api`, which signs the `getEntitlements` license
+token with it and refuses to start without it. `NANOBIM_LICENSE_MODULES` in `deploy/.env` lists the
+enabled module ids (`core` in `.env.example`).
+
 ## Start / stop / reset
 
 ```sh

@@ -217,3 +217,23 @@ def test_realm_defines_org_admin_role_and_assigns_it_to_dev_admin() -> None:
     assert [u["username"] for u in admins] == ["dev-admin@nanobim.test"]
     (client,) = [c for c in realm["clients"] if c["clientId"] == "nanobim-desktop"]
     assert "roles" in client["defaultClientScopes"]
+
+
+def test_api_mounts_license_key_read_only_and_configures_modules(compose: dict[str, Any]) -> None:
+    api = compose["services"]["api"]
+    env = api["environment"]
+    assert env["NANOBIM_LICENSE_SIGNING_KEY_FILE"] == "${LICENSE_SIGNING_KEY_FILE}"
+    assert env["NANOBIM_LICENSE_MODULES"] == "${NANOBIM_LICENSE_MODULES}"
+    mount = "./certs/license-signing-key.pem:/run/license/license-signing-key.pem:ro"
+    assert mount in api["volumes"]
+    assert "NANOBIM_LICENSE_SIGNING_KEY_FILE" not in compose["services"]["worker"]["environment"]
+    lines = (DEPLOY / ".env.example").read_text(encoding="utf-8").splitlines()
+    assert "NANOBIM_LICENSE_MODULES=core" in lines
+
+
+@pytest.mark.parametrize("name", ["dev-license-key.sh", "dev-license-key.ps1"])
+def test_license_key_scripts_generate_p256_without_overwriting(name: str) -> None:
+    text = (DEPLOY / name).read_text(encoding="utf-8")
+    assert "openssl ecparam -name prime256v1 -genkey | openssl pkcs8 -topk8 -nocrypt" in text
+    assert "license-signing-key.pem" in text
+    assert "not overwriting" in text
