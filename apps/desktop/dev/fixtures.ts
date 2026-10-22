@@ -12,6 +12,10 @@ export type MockDevice = BridgeResult<"shared.listDevices">["items"][number];
 
 /** Fixed so "Việc của tôi" works on every run. */
 export const MOCK_USER_ID = "00000000-0000-4000-8000-00000000a001";
+export const MOCK_SETTINGS_SCOPE_IDS = {
+  user: "00000000-0000-4000-8000-00000000b001",
+  tenant: "00000000-0000-4000-8000-00000000b002",
+} as const;
 export const MOCK_SESSION_ID = "00000000-0000-4000-8000-00000000b001";
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;

@@ -239,3 +239,15 @@ describe("polling boundaries", () => {
     expect(bootstrap).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("AuthController settingsScopeIds", () => {
+  const ids = { user: "11111111-1111-4111-8111-111111111111", tenant: "22222222-2222-4222-8222-222222222222" };
+
+  it("exposes the ids from the latest bootstrap frame and undefined when absent", async () => {
+    const { controller, signOut } = setup(boot("SIGNED_IN", { settingsScopeIds: ids }));
+    expect(controller.settingsScopeIds).toEqual(ids);
+    signOut.mockResolvedValue(ok(boot("SIGNED_OUT")));
+    await controller.signOut();
+    expect(controller.settingsScopeIds).toBeUndefined();
+  });
+});

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validate } from "@mach-bim/contracts";
 import { buildBootstrap } from "./bootstrap.js";
+import type { BuildBootstrapInput } from "./bootstrap.js";
 import { SIGNED_OUT_METHODS } from "./capabilities.js";
 import type { CapabilityPolicy } from "./capabilities.js";
 
@@ -58,5 +59,31 @@ describe("buildBootstrap", () => {
     expect(() =>
       buildBootstrap({ rendererSessionId: "not-a-uuid", policy: policy(), userId: null, agentState: "READY" }),
     ).toThrow();
+  });
+
+  describe("settingsScopeIds", () => {
+    const ids = { user: "11111111-1111-4111-8111-111111111111", tenant: "22222222-2222-4222-8222-222222222222" };
+    const withIds = (p: CapabilityPolicy, settingsScopeIds: BuildBootstrapInput["settingsScopeIds"] = ids) =>
+      buildBootstrap({ rendererSessionId: SESSION, policy: p, userId: USER, agentState: "READY", settingsScopeIds });
+
+    it("copies the ids while SIGNED_IN", () => {
+      const b = withIds(policy());
+      expect(b.settingsScopeIds).toEqual(ids);
+      expect(validate("desktop-bootstrap", b)).toEqual({ ok: true });
+    });
+
+    it.each(["SIGNED_OUT", "AUTHENTICATING", "EXPIRED"] as const)("omits the key when %s", (authState) => {
+      expect("settingsScopeIds" in withIds(policy({ authState }))).toBe(false);
+    });
+
+    it("omits the key when no ids are given", () => {
+      expect("settingsScopeIds" in build(policy())).toBe(false);
+    });
+
+    it("does not copy extra keys from the ids object", () => {
+      const b = withIds(policy(), { ...ids, licenseToken: "secret" } as typeof ids);
+      expect(b.settingsScopeIds).toEqual(ids);
+      expect(JSON.stringify(b)).not.toContain("secret");
+    });
   });
 });

@@ -37,6 +37,11 @@ export class AuthController {
     this.state = { bootstrap, signingIn: bootstrap.authState === "AUTHENTICATING", error: null };
   }
 
+  /** Scope ids from the latest bootstrap frame; undefined when main has not supplied them. */
+  get settingsScopeIds(): Bootstrap["settingsScopeIds"] {
+    return this.state.bootstrap.settingsScopeIds;
+  }
+
   getState = (): AuthViewState => this.state;
 
   subscribe = (listener: () => void): (() => void) => {

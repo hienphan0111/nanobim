@@ -2,7 +2,7 @@ import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generat
 import { validate } from "@mach-bim/contracts/browser";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
-import { createFixtures, MOCK_SESSION_ID, MOCK_USER_ID } from "./fixtures.js";
+import { createFixtures, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
 import type { Fixtures, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
@@ -213,6 +213,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     authState,
     userId: authState === "SIGNED_IN" ? MOCK_USER_ID : null,
     agentState: "OFFLINE",
+    ...(authState === "SIGNED_IN" ? { settingsScopeIds: MOCK_SETTINGS_SCOPE_IDS } : {}),
     enabledMethods: [
       "desktop.bootstrap",
       "auth.signIn",

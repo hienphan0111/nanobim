@@ -812,6 +812,66 @@ describe("forwarded mutations", () => {
     });
   });
 
+  describe("settingsScopeIds in bootstrap", () => {
+    const SENTINEL = "SENTINEL-LICENSE-TOKEN-do-not-leak";
+    const policy = () => ({ ...(example("entitlement-policy") as Record<string, unknown>), licenseToken: SENTINEL });
+    const ids = () => (example("entitlement-policy") as { settingsScopeIds: { user: string; tenant: string } }).settingsScopeIds;
+    const bootstrap = async (t: Awaited<ReturnType<typeof ready>>, n = 50) => {
+      const res = await t.send("desktop.bootstrap", {}, n);
+      if (!res?.ok) throw new Error("Expected bootstrap success");
+      expect(validate("desktop-bootstrap", res.result).ok).toBe(true);
+      expect(JSON.stringify(res)).not.toContain(SENTINEL);
+      return res.result as Record<string, unknown>;
+    };
+    const entitle = (t: Awaited<ReturnType<typeof ready>>, n = 10) => {
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(policy()), { status: 200 }));
+      return t.send("shared.getEntitlements", {}, n);
+    };
+
+    it("has no ids before getEntitlements, then carries them while signed in", async () => {
+      const t = await ready();
+      expect("settingsScopeIds" in (await bootstrap(t))).toBe(false);
+      const res = await entitle(t);
+      expect(JSON.stringify(res)).not.toContain(SENTINEL);
+      expect((await bootstrap(t)).settingsScopeIds).toEqual(ids());
+    });
+
+    it("drops the ids on sign-out and when the session expires", async () => {
+      const t = await ready();
+      await entitle(t);
+      t.advanceTime(3_600_000);
+      expect("settingsScopeIds" in (await bootstrap(t))).toBe(false);
+      const out = await t.send("auth.signOut", {}, 51);
+      if (!out?.ok) throw new Error("Expected success");
+      expect("settingsScopeIds" in (out.result as object)).toBe(false);
+      expect("settingsScopeIds" in (await bootstrap(t, 52))).toBe(false);
+    });
+
+    it("does not store ids from a response that resolves after sign-out", async () => {
+      const t = await ready();
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      t.backendFetch.mockImplementationOnce(async () => {
+        await gate;
+        return new Response(JSON.stringify(policy()), { status: 200 });
+      });
+      const pending = t.send("shared.getEntitlements", {}, 10);
+      await tick();
+      await t.send("auth.signOut", {}, 11);
+      release();
+      await pending;
+      expect("settingsScopeIds" in (await bootstrap(t, 12))).toBe(false);
+    });
+
+    it("stores nothing for an invalid policy body", async () => {
+      const t = await ready();
+      const bad = { ...policy(), settingsScopeIds: { ...ids(), user: "not-a-uuid" } };
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(bad), { status: 200 }));
+      expect(await t.send("shared.getEntitlements", {}, 10)).toMatchObject({ ok: false, statusCode: 500 });
+      expect("settingsScopeIds" in (await bootstrap(t))).toBe(false);
+    });
+  });
+
   async function ready() {
     const t = setup();
     await t.send("auth.signIn", {}, 1);
