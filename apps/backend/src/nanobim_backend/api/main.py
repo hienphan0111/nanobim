@@ -14,6 +14,7 @@ from nanobim_backend.api.routes.jobs import router as jobs_router
 from nanobim_backend.api.routes.me import router as me_router
 from nanobim_backend.api.routes.members import router as members_router
 from nanobim_backend.api.routes.projects import router as projects_router
+from nanobim_backend.api.routes.settings import router as settings_router
 from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.ports import SigningKeySource, UnitOfWork
 from nanobim_backend.infra.config import Settings
@@ -45,6 +46,7 @@ def create_app(
     app.include_router(me_router)
     app.include_router(projects_router)
     app.include_router(issues_router)
+    app.include_router(settings_router)
     # Added last so it is outermost and also covers the 500 rendered by CorrelationIdMiddleware.
     app.add_middleware(CachePolicyMiddleware)
     return app
