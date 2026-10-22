@@ -104,9 +104,14 @@ services:
   api:
     build:
       context: ../apps/backend
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      # ES256 license signing key written by deploy/dev-license-key.* (git-ignored); api only.
+      NANOBIM_LICENSE_SIGNING_KEY_FILE: ${LICENSE_SIGNING_KEY_FILE}
+      NANOBIM_LICENSE_MODULES: ${NANOBIM_LICENSE_MODULES}
     volumes:
       - ./certs/rootCA.pem:/certs/rootCA.pem:ro
+      - ./certs/license-signing-key.pem:/run/license/license-signing-key.pem:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
