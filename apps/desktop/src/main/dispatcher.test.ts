@@ -863,6 +863,49 @@ describe("forwarded mutations", () => {
       expect("settingsScopeIds" in (await bootstrap(t, 12))).toBe(false);
     });
 
+    it("drops an old reply that resolves after sign-out and a new sign-in; the new generation's reply wins", async () => {
+      const t = await ready();
+      const stale = { user: "00000000-0000-4000-8000-0000000000c1", tenant: "00000000-0000-4000-8000-0000000000c2" };
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      t.backendFetch.mockImplementationOnce(async () => {
+        await gate;
+        return new Response(JSON.stringify({ ...policy(), settingsScopeIds: stale }), { status: 200 });
+      });
+      const pending = t.send("shared.getEntitlements", {}, 10);
+      await tick();
+      await t.send("auth.signOut", {}, 11);
+      await t.send("auth.signIn", {}, 12);
+      t.returnFromBrowser();
+      await tick();
+      release();
+      await pending;
+      expect("settingsScopeIds" in (await bootstrap(t, 13))).toBe(false);
+      await entitle(t, 14);
+      expect((await bootstrap(t, 15)).settingsScopeIds).toEqual(ids());
+    });
+
+    it("does not let an old reply overwrite ids stored by the new sign-in", async () => {
+      const t = await ready();
+      const stale = { user: "00000000-0000-4000-8000-0000000000c1", tenant: "00000000-0000-4000-8000-0000000000c2" };
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      t.backendFetch.mockImplementationOnce(async () => {
+        await gate;
+        return new Response(JSON.stringify({ ...policy(), settingsScopeIds: stale }), { status: 200 });
+      });
+      const pending = t.send("shared.getEntitlements", {}, 10);
+      await tick();
+      await t.send("auth.signOut", {}, 11);
+      await t.send("auth.signIn", {}, 12);
+      t.returnFromBrowser();
+      await tick();
+      await entitle(t, 13);
+      release();
+      await pending;
+      expect((await bootstrap(t, 14)).settingsScopeIds).toEqual(ids());
+    });
+
     it("stores nothing for an invalid policy body", async () => {
       const t = await ready();
       const bad = { ...policy(), settingsScopeIds: { ...ids(), user: "not-a-uuid" } };
