@@ -273,3 +273,55 @@ def test_base_url_with_userinfo_not_echoed(app_client: TestClient, db_engine: En
     assert resp.status_code == 422
     assert resp.json()["fieldErrors"][0]["path"] == "/values/0/value"
     assert "u:p" not in resp.text
+
+
+def test_revocation_committed_while_save_waits_on_project_lock(db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    pid = make_project(db_engine, t, "RACE")
+    sid = scope(db_engine, t, "PROJECT", pid)
+    uid, sub = user(db_engine, t)
+    member(db_engine, t, pid, uid, "PROJECT_MANAGER")
+    caller = Principal(ISSUER, sub, None, NOW)
+    outcome: list[int] = []
+
+    def run() -> None:
+        try:
+            with SqlUnitOfWork(db_engine) as uow:
+                save_settings(
+                    uow, caller, sid, make_etag("settings", str(sid), 1), "PROJECT", [], [], "c"
+                )
+            outcome.append(200)
+        except AppError as err:
+            outcome.append(err.status)
+
+    with db_engine.connect() as revoker:
+        # The revoker holds the project lock and an uncommitted revocation.
+        revoker.execute(text("SELECT 1 FROM projects WHERE id = :p FOR UPDATE"), {"p": pid})
+        revoker.execute(
+            text("UPDATE project_memberships SET active = false WHERE project_id = :p"),
+            {"p": pid},
+        )
+        saver = threading.Thread(target=run)
+        saver.start()
+        # Wait until the save is blocked on the project lock, then commit the revocation.
+        with db_engine.connect() as probe:
+            while not probe.execute(
+                text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
+            ).scalar_one():
+                saver.join(0.01)
+        revoker.commit()
+        saver.join()
+    assert outcome in ([403], [404])
+    assert count(db_engine, "SELECT revision FROM settings_scopes WHERE id = :s", s=sid) == 1
+    assert audits(db_engine, sid) == 0
+
+
+def test_huge_integer_is_422_not_500(app_client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    uid, sub = user(db_engine, t)
+    sid = scope(db_engine, t, "USER", uid)
+    resp = save(app_client, sub, sid, "USER", [{"key": "ui.panelRatio", "value": 10**400}])
+    assert resp.status_code == 422, resp.text
+    assert [(e["path"], e["code"]) for e in resp.json()["fieldErrors"]] == [
+        ("/values/0/value", "maximum")
+    ]

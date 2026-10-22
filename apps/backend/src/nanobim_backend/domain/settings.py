@@ -43,7 +43,7 @@ _PROVIDER_KINDS = frozenset({"anthropic", "openai", "openai_compatible"})
 _TOAST_KEY = re.compile(r"^notify\.toast\.[a-z][a-z0-9_.]{0,63}$")
 _ZONE = re.compile(r"^[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+)*$")
 _JWS = re.compile(r"^eyJ[A-Za-z0-9_-]*(\.[A-Za-z0-9_-]*){1,2}$")
-_URL_USERINFO = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://[^/?#\s]*@")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def _is_number(value: object) -> TypeGuard[int | float]:
@@ -81,10 +81,32 @@ def _timezone(value: object) -> str | None:
     return None
 
 
+MAX_SAFE_INTEGER = 2**53
+
+
+def _out_of_range(value: object) -> str | None:
+    """``maximum``/``minimum`` for an integer beyond 2**53, before any conversion."""
+    if isinstance(value, int) and not isinstance(value, bool) and abs(value) > MAX_SAFE_INTEGER:
+        return "maximum" if value > 0 else "minimum"
+    return None
+
+
+def _decimal(value: int | float) -> Decimal | None:
+    """Exact Decimal of a bounded number; None for a non-finite float."""
+    if isinstance(value, float):
+        return Decimal(repr(value)) if math.isfinite(value) else None
+    return Decimal(value)
+
+
 def _panel_ratio(value: object) -> str | None:
-    if not _is_number(value) or not math.isfinite(float(value)):
+    if not _is_number(value):
         return "type"
-    number = float(value)
+    huge = _out_of_range(value)
+    if huge is not None:
+        return huge
+    number = _decimal(value)
+    if number is None:
+        return "type"
     if number <= 0:
         return "minimum"
     return "maximum" if number >= 1 else None
@@ -106,13 +128,21 @@ def _base_url(value: object) -> str | None:
 def _monthly_tokens(value: object) -> str | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return "type"
+    huge = _out_of_range(value)
+    if huge is not None:
+        return huge
     return None if value >= 0 else "minimum"
 
 
 def _monthly_cost(value: object) -> str | None:
-    if not _is_number(value) or not math.isfinite(float(value)):
+    if not _is_number(value):
         return "type"
-    amount = Decimal(repr(value))
+    huge = _out_of_range(value)
+    if huge is not None:
+        return huge
+    amount = _decimal(value)
+    if amount is None:
+        return "type"
     if amount < 0:
         return "minimum"
     exponent = amount.as_tuple().exponent
@@ -146,15 +176,26 @@ def _validator(kind: str, key: str) -> Callable[[object], str | None] | None:
     return None
 
 
+def _has_url_userinfo(value: str) -> bool:
+    if "://" not in value:
+        return False
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return False
+    return parts.username is not None or parts.password is not None
+
+
 def looks_like_secret(value: str) -> bool:
-    """True for a JWS, PEM block, bearer token, API key or URL with userinfo."""
+    """True for a control character, JWS, PEM block, bearer token, API key or URL with userinfo."""
+    if _CONTROL.search(value):
+        return True
     text = value.strip()
-    lowered = text.lower()
     return bool(
         _JWS.fullmatch(text)
         or "-----BEGIN" in value
-        or lowered.startswith(("bearer ", "sk-"))
-        or _URL_USERINFO.match(text)
+        or text.lower().startswith(("bearer ", "sk-"))
+        or _has_url_userinfo(text)
     )
 
 
@@ -184,10 +225,11 @@ def validate_save(
         if check is None:
             problems.append((key_path, "additionalProperties"))
         if isinstance(value, str):
+            if looks_like_secret(value):
+                problems.append((value_path, "invalid"))
+                continue
             if len(value) > MAX_STRING_LENGTH:
                 problems.append((value_path, "maxLength"))
-            elif looks_like_secret(value):
-                problems.append((value_path, "invalid"))
                 continue
         if check is not None and value is not None:
             code = check(value)

@@ -128,3 +128,40 @@ def test_merge_overwrites_and_removes() -> None:
         [{"key": "a", "value": 5}, {"key": "b", "value": None}, {"key": "c", "value": None}],
     )
     assert merged == {"a": 5}
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "https://user\t:password@host",
+        "https://user\n:password@host",
+        "https://user:pass\x00word@host",
+        "https://us%3Aer:p%40ss@host",
+        "https://us%3Aer@host",
+        "plain\x7ftext",
+        "a\x1fb",
+    ],
+)
+def test_secret_screen_control_characters_and_userinfo_variants(secret: str) -> None:
+    assert looks_like_secret(secret)
+    assert one("USER", "ui.theme", secret) == [("/values/0/value", "invalid")]
+    assert one("TENANT", "provider.baseUrl", secret) == [("/values/0/value", "invalid")]
+
+
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [("USER", "ui.panelRatio"), ("TENANT", "provider.budget.monthlyCostUsd")],
+)
+def test_huge_integers_are_rejected_without_overflow(kind: str, key: str) -> None:
+    assert one(kind, key, 10**400) == [("/values/0/value", "maximum")]
+    assert one(kind, key, -(10**400)) == [("/values/0/value", "minimum")]
+    assert one("TENANT", "provider.budget.monthlyTokens", 10**400) == [
+        ("/values/0/value", "maximum")
+    ]
+
+
+def test_non_finite_floats_are_type_errors() -> None:
+    assert one("USER", "ui.panelRatio", float("nan")) == [("/values/0/value", "type")]
+    assert one("TENANT", "provider.budget.monthlyCostUsd", float("inf")) == [
+        ("/values/0/value", "type")
+    ]

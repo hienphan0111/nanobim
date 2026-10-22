@@ -123,14 +123,20 @@ def save_settings(
     row = uow.settings_scopes.lock(user.tenant_id, scope_id)
     if row is None:
         raise _not_found()
-    _check_access(uow, user.tenant_id, user.user_id, caller, row, write=True)
     project_id = row.owner_id if row.kind == PROJECT else None
+    project = None
     if project_id is not None:
         project = uow.members.lock_project(user.tenant_id, project_id)
         if project is None:
             raise _not_found()
-        if project.archived:
-            raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
+    # Everything below is decided from the locked state: membership, roles and the caller's
+    # active flag are re-read now, not taken from before the locks were acquired.
+    fresh = uow.scopes.resolve_user(caller.issuer, caller.subject)
+    if fresh is None or not fresh.active:
+        raise _not_found()
+    _check_access(uow, user.tenant_id, user.user_id, caller, row, write=True)
+    if project is not None and project.archived:
+        raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
     if not matches(if_match, make_etag("settings", str(row.id), row.revision)):
         raise AppError(
             409,
