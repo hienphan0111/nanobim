@@ -99,11 +99,13 @@ function NetworkPageOutlet({
   route,
   bootstrap,
   project,
+  refreshBootstrap,
 }: {
   store: NetworkStatusStore | null;
   route: string;
   bootstrap: Bootstrap;
   project: CurrentProjectStore;
+  refreshBootstrap: () => Promise<void>;
 }) {
   // One element type before and after the store arrives, so the page is not remounted when it does.
   const offlineDecision = useOfflineDecision(store, bootstrap.authState);
@@ -115,6 +117,7 @@ function NetworkPageOutlet({
       bootstrap={bootstrap}
       project={project}
       offlineDecision={offlineDecision}
+      refreshBootstrap={refreshBootstrap}
     />
   );
 }
@@ -153,7 +156,7 @@ export function Ready({ initial, route, networkSource }: { initial: Bootstrap; r
       {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} />}
       {view.bootstrap.authState === "SIGNED_IN" && (
         <section>
-          <NetworkPageOutlet store={network} route={route} bootstrap={view.bootstrap} project={project} />
+          <NetworkPageOutlet store={network} route={route} bootstrap={view.bootstrap} project={project} refreshBootstrap={controller.refreshBootstrap} />
         </section>
       )}
       <p>{desktopMessages.enabledMethods} ({view.bootstrap.enabledMethods.length}):</p>

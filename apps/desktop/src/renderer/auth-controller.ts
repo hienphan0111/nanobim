@@ -14,7 +14,7 @@ export interface AuthViewState {
 export const POLL_INTERVAL_MS = 1000;
 export const POLL_LIMIT_MS = 130_000;
 
-type AuthApi = Pick<BridgeApi, "auth" | "desktop">;
+type AuthApi = Pick<BridgeApi, "auth" | "desktop" | "shared">;
 
 /**
  * Drives sign-in/sign-out against the bridge. The UI state only changes from a
@@ -29,12 +29,21 @@ export class AuthController {
   private epoch = 0;
   private signInBusy = false;
   private signOutBusy = false;
+  /** Bumped on every sign-in observed and on sign-out; scope-id refreshes from an older one are dropped (UI-6). */
+  private generation = 0;
+  private entitlementsGeneration = -1;
 
   constructor(
     private readonly api: AuthApi,
     bootstrap: Bootstrap,
   ) {
     this.state = { bootstrap, signingIn: bootstrap.authState === "AUTHENTICATING", error: null };
+    if (bootstrap.authState === "SIGNED_IN") this.generation = 1;
+  }
+
+  /** Scope ids from the latest bootstrap frame; undefined when main has not supplied them. */
+  get settingsScopeIds(): Bootstrap["settingsScopeIds"] {
+    return this.state.bootstrap.settingsScopeIds;
   }
 
   getState = (): AuthViewState => this.state;
@@ -44,7 +53,38 @@ export class AuthController {
     return () => this.listeners.delete(listener);
   };
 
+  /**
+   * Re-reads `desktop.bootstrap` so `settingsScopeIds` recorded by main after a successful
+   * `getEntitlements` is published. A result from an older sign-in generation is dropped.
+   */
+  refreshBootstrap = async (): Promise<void> => {
+    const generation = this.generation;
+    if (this.state.bootstrap.authState !== "SIGNED_IN") return;
+    try {
+      const frame = await this.api.desktop.bootstrap({});
+      if (generation !== this.generation || !frame || "error" in frame || !this.accept(frame.result)) return;
+      this.set({ bootstrap: frame.result });
+    } catch {
+      // Keep the current bootstrap; the ids simply stay as they were.
+    }
+  };
+
+  /** Loads entitlements once per sign-in generation, then publishes the ids main recorded. */
+  private async loadScopeIds(): Promise<void> {
+    const generation = this.generation;
+    if (this.entitlementsGeneration === generation) return;
+    this.entitlementsGeneration = generation;
+    try {
+      const frame = await this.api.shared.getEntitlements({});
+      if (generation !== this.generation || !frame || "error" in frame) return;
+    } catch {
+      return;
+    }
+    await this.refreshBootstrap();
+  }
+
   resumeSignIn(): void {
+    if (this.state.bootstrap.authState === "SIGNED_IN") void this.loadScopeIds();
     if (this.signInBusy || this.signOutBusy || this.state.bootstrap.authState !== "AUTHENTICATING") return;
     this.signInBusy = true;
     this.set({ signingIn: true, error: null });
@@ -86,6 +126,7 @@ export class AuthController {
     this.signOutBusy = true;
     this.signInBusy = false;
     this.epoch += 1;
+    this.generation += 1;
     const epoch = this.epoch;
     this.stopTimer();
     this.set({ signingIn: false, error: null });
@@ -146,11 +187,13 @@ export class AuthController {
   private settle(result: Bootstrap): void {
     this.stopTimer();
     this.signInBusy = false;
+    this.generation += 1;
     this.set({
       bootstrap: result,
       signingIn: false,
       error: result.authState === "SIGNED_IN" ? null : desktopMessages.signInFailed,
     });
+    if (result.authState === "SIGNED_IN") void this.loadScopeIds();
   }
 
   private fail(error: string): void {

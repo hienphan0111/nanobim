@@ -153,3 +153,15 @@ describe("LicenseStatusController", () => {
     expect(d.getState()).toBe(before);
   });
 });
+
+describe("LicenseStatusController bootstrap refresh", () => {
+  it("calls onLoaded after a successful load only", async () => {
+    const onLoaded = vi.fn();
+    const get = vi.fn().mockResolvedValueOnce({ result: summary }).mockResolvedValueOnce({ error: { code: "X", message: "m" } });
+    const c = new LicenseStatusController({ getEntitlements: get } as LicenseStatusApi, onLoaded);
+    await c.load();
+    expect(onLoaded).toHaveBeenCalledTimes(1);
+    await c.load();
+    expect(onLoaded).toHaveBeenCalledTimes(1);
+  });
+});

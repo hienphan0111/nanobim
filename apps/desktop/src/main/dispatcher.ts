@@ -21,6 +21,7 @@ import { createGetEventsHandler } from "./event-stream.js";
 import type { EventStreamSource } from "./event-stream.js";
 import { createAssetsExportHandler } from "./export-handler.js";
 import type { AssetsExportOptions } from "./export-handler.js";
+import { SettingsScopeHolder } from "./settings-scopes.js";
 import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
 
@@ -176,14 +177,20 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     if (exportHandler && authState === "SIGNED_IN") methods.push("assets.export");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
   };
+  const scopes = new SettingsScopeHolder(() => {
+    const principal = auth?.session.principalSummary();
+    return { authState: principal?.authState ?? "SIGNED_OUT", userId: principal?.userId };
+  });
   const bootstrapOf = (rendererSessionId: string) => {
     // The contract types userId as a UUID; an IdP subject of another shape is not exposed.
     const subject = auth?.session.principalSummary().userId;
+    const settingsScopeIds = scopes.read();
     return buildBootstrap({
       rendererSessionId,
       policy: policy(),
       userId: subject !== undefined && UUID.test(subject) ? subject : null,
       agentState: "OFFLINE",
+      ...(settingsScopeIds ? { settingsScopeIds } : {}),
     });
   };
   const bootstrap: BridgeHandler = async (command) => ({
@@ -193,7 +200,9 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
   });
   const signIn: BridgeHandler = async (command) => {
     if (!auth) throw new BridgeHandlerError(403, { code: "CAPABILITY_NOT_ENABLED", message: "Method is not enabled" });
+    scopes.reset();
     const outcome = await auth.controller.signIn();
+    scopes.reset();
     if (!outcome.ok) {
       throw new BridgeHandlerError(AUTH_STATUS[outcome.code] ?? 500, {
         code: outcome.code,
@@ -204,7 +213,9 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
   };
   const signOut: BridgeHandler = async (command) => {
+    scopes.reset();
     await auth?.controller.signOut();
+    scopes.reset();
     return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
   };
   const forwarderOptions = forwarding
@@ -216,8 +227,20 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       }
     : undefined;
   const forwarder = forwarderOptions ? createBackendForwarder(forwarderOptions) : undefined;
-  const entitlements = forwarderOptions
+  const entitlementsForwarder = forwarderOptions
     ? createBackendForwarder({ ...forwarderOptions, transformSuccess: toEntitlementSummary })
+    : undefined;
+  const entitlements: BridgeHandler | undefined = entitlementsForwarder
+    ? async (command) => {
+        const key = scopes.begin();
+        const outcome = await entitlementsForwarder(command);
+        // The result is the validated summary with the license token already dropped.
+        if (outcome.ok) {
+          const ids = (outcome.result as { settingsScopeIds?: { user: string; tenant: string } }).settingsScopeIds;
+          if (ids) scopes.record(key, ids);
+        }
+        return outcome;
+      }
     : undefined;
   return createDispatcher({
     policy,

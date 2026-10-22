@@ -20,12 +20,14 @@ export interface PageProps {
   project: CurrentProjectStore;
   /** Network/token action matrix for the current auth state; pages that ignore it keep working. */
   offlineDecision?: OfflineDecision;
+  /** Re-reads `desktop.bootstrap` through the auth controller (e.g. after entitlements load). */
+  refreshBootstrap?: () => void | Promise<void>;
 }
 
-function AppSettingsPage({ api, bootstrap }: PageProps) {
+function AppSettingsPage({ api, bootstrap, refreshBootstrap }: PageProps) {
   return (
     <>
-      <LicenseStatusSection api={api} bootstrap={bootstrap} />
+      <LicenseStatusSection api={api} bootstrap={bootstrap} onLoaded={refreshBootstrap} />
       <DeviceListPage api={api} />
     </>
   );
