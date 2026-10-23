@@ -516,3 +516,23 @@ describe("mock bridge issue workflow and project pages", () => {
     });
   });
 });
+
+describe("mock upload flow", () => {
+  const flow = async (bridge: ReturnType<typeof make>) => {
+    const picked = await bridge.assets.pick({ projectId: "p", purpose: "DOCUMENT" });
+    if (!picked.ok || !picked.result.file) throw new Error("pick");
+    const up = await bridge.assets.upload({ projectId: "p", handleId: picked.result.file.handleId, purpose: "DESIGN_DOCUMENT" });
+    if (!up.ok) throw new Error("upload");
+    return bridge.shared.finalizeUpload(
+      { path: { projectId: "p", uploadId: up.result.uploadId }, body: { sha256: up.result.sha256, sizeBytes: up.result.sizeBytes } },
+      { intentId: "i1" },
+    );
+  };
+
+  it("finalizes as READY and injects REJECTED on demand", async () => {
+    const ready = await flow(make());
+    expect(ready.ok && ready.result.state).toBe("READY");
+    const rejected = await flow(make({ rejectUploads: () => true }));
+    expect(rejected.ok && rejected.result.state).toBe("REJECTED");
+  });
+});

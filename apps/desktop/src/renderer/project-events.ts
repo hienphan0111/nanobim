@@ -24,6 +24,8 @@ export class ProjectEventsController {
     private readonly events: Pick<EventApi, "subscribe">,
     private readonly projectId: string,
     types: readonly string[],
+    /** Called for each accepted event (type and project match) before `pending` is raised. */
+    private readonly onMatch?: (event: Parameters<EventHandler>[0]) => void,
   ) {
     this.types = new Set(types);
     this.start();
@@ -96,6 +98,7 @@ export class ProjectEventsController {
   private onEvent(event: Parameters<EventHandler>[0]): void {
     if (typeof event.type !== "string" || !this.types.has(event.type)) return;
     if (event.projectId !== this.projectId) return;
+    this.onMatch?.(event);
     this.set({ pending: true, lastEventId: event.eventId });
   }
 
