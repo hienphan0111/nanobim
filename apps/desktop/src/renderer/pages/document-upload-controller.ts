@@ -169,14 +169,14 @@ export class DocumentUploadController {
       );
       if ("error" in frame) {
         const e = frame.error;
-        const details = (typeof e.details === "object" && e.details !== null ? e.details : {}) as { state?: unknown; errors?: unknown };
+        const details = (typeof e.details === "object" && e.details !== null ? e.details : {}) as { state?: unknown };
         if (frame.statusCode === 409 && e.code === "SOURCE_NOT_READY" && details.state === "REJECTED") {
           error = { code: "SOURCE_REJECTED" };
           this.pending = null;
         } else if (frame.statusCode === 409 && e.code === "DOCUMENT_CODE_CONFLICT") {
           fieldErrors = { "/code": "DOCUMENT_CODE_CONFLICT" };
         } else if (frame.statusCode === 422) {
-          fieldErrors = fieldErrorsOf(details.errors);
+          fieldErrors = fieldErrorsOf(e.fieldErrors);
           if (Object.keys(fieldErrors).length === 0) error = { code: e.code };
         } else {
           error = { code: e.code };
@@ -221,13 +221,16 @@ export class DocumentUploadController {
   }
 }
 
+const FORM_FIELDS: ReadonlySet<string> = new Set(["/code", "/name", "/kind"]);
+
+/** Maps the error frame's `fieldErrors` onto the form; a path with no input (e.g. /ownerId) is dropped. */
 function fieldErrorsOf(errors: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!Array.isArray(errors)) return out;
   for (const item of errors) {
     if (typeof item !== "object" || item === null) continue;
     const { path, code } = item as { path?: unknown; code?: unknown };
-    if (typeof path === "string") out[path] ??= typeof code === "string" ? code : "INVALID";
+    if (typeof path === "string" && FORM_FIELDS.has(path)) out[path] ??= typeof code === "string" ? code : "INVALID";
   }
   return out;
 }

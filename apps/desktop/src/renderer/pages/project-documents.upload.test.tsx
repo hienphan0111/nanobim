@@ -218,8 +218,12 @@ describe("upload document form", () => {
     expect(container.querySelector("[role=alert]")).toBeNull();
   });
 
+  const unprocessable = (fieldErrors: { path: string; code: string; message: string }[]) => ({
+    ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED", message: "raw VALIDATION_FAILED", retryable: false, fieldErrors },
+  });
+
   it("shows 422 field errors on the field", async () => {
-    const f = fakeApi({ createDocument: vi.fn().mockResolvedValue(err(422, "VALIDATION_FAILED", { errors: [{ path: "/name", code: "maxLength" }] })) });
+    const f = fakeApi({ createDocument: vi.fn().mockResolvedValue(unprocessable([{ path: "/name", code: "maxLength", message: "" }])) });
     await mount(f);
     await fill();
     await submit();
@@ -227,6 +231,16 @@ describe("upload document form", () => {
     const alerts = [...container.querySelectorAll("[role=alert]")];
     expect(alerts.map((a) => a.textContent)).toEqual([m.invalidField]);
     expect(alerts[0]!.previousElementSibling!.textContent).toContain(m.fieldName);
+  });
+
+  it("shows a form-level error for a 422 on a path without an input", async () => {
+    const f = fakeApi({ createDocument: vi.fn().mockResolvedValue(unprocessable([{ path: "/ownerId", code: "OWNER_NOT_ELIGIBLE", message: "" }])) });
+    await mount(f);
+    await fill();
+    await submit();
+    await settle();
+    const alerts = [...container.querySelectorAll("[role=alert]")];
+    expect(alerts.map((a) => a.textContent)).toEqual([m.genericError]);
   });
 
   it("re-polls on source.ready for its revision only and stops after unmount", async () => {
