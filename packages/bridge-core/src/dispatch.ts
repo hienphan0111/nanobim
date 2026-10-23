@@ -20,6 +20,8 @@ export interface HandlerError {
   fieldErrors?: FieldError[];
   /** Server-issued correlation id, passed through unchanged; generated when absent. */
   correlationId?: string;
+  /** Structured, renderer-safe context (e.g. `backendCode`). */
+  details?: Record<string, unknown>;
 }
 
 export type HandlerOutcome =
@@ -102,6 +104,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
       retryable = false,
       fieldErrors?: FieldError[],
       correlationId?: string,
+      details?: Record<string, unknown>,
     ): ErrorFrame =>
       buildError({
         requestId: command.requestId,
@@ -113,6 +116,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
         retryable,
         ...(fieldErrors ? { fieldErrors } : {}),
         ...(correlationId !== undefined ? { correlationId } : {}),
+        ...(details !== undefined ? { details } : {}),
       });
 
     const enabled = isMethodEnabled(command.method, typeof policyOption === "function" ? policyOption() : policyOption);
@@ -175,6 +179,7 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
           error.retryable ?? false,
           error.fieldErrors,
           error.correlationId,
+          error.details,
         );
       }
       return buildSuccess({

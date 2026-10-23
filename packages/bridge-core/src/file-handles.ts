@@ -45,6 +45,9 @@ export interface FileHandleGrant {
 
 interface Entry {
   absolutePath: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
   rendererSessionId: string;
   expiresAt: number;
   grant?: FileHandleGrant;
@@ -71,6 +74,9 @@ export class FileHandleRegistry {
     const handleId = this.newId();
     this.entries.set(handleId, {
       absolutePath: input.absolutePath,
+      filename: baseName(input.filename),
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
       rendererSessionId: input.rendererSessionId,
       expiresAt,
     });
@@ -86,6 +92,24 @@ export class FileHandleRegistry {
   /** The absolute path, only for the owning session and before expiry. */
   resolve(handleId: string, rendererSessionId: string): string {
     return this.lookup(handleId, rendererSessionId).absolutePath;
+  }
+
+  /** Handle metadata plus the absolute path, only for the owning session and before expiry. */
+  describe(handleId: string, rendererSessionId: string): FileHandleInfo & { absolutePath: string } {
+    const entry = this.lookup(handleId, rendererSessionId);
+    return {
+      handleId,
+      filename: entry.filename,
+      mimeType: entry.mimeType,
+      sizeBytes: entry.sizeBytes,
+      expiresAt: entry.expiresAt,
+      absolutePath: entry.absolutePath,
+    };
+  }
+
+  /** Drops one handle; unknown ids are ignored. */
+  revoke(handleId: string): void {
+    this.entries.delete(handleId);
   }
 
   /** Binds the upload scope once; a second bind is rejected. */

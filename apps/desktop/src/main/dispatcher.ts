@@ -21,6 +21,8 @@ import { createGetEventsHandler } from "./event-stream.js";
 import type { EventStreamSource } from "./event-stream.js";
 import { createAssetsExportHandler } from "./export-handler.js";
 import type { AssetsExportOptions } from "./export-handler.js";
+import { createAssetsUploadHandler } from "./upload-handler.js";
+import type { AssetsUploadOptions } from "./upload-handler.js";
 import { SettingsScopeHolder } from "./settings-scopes.js";
 import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
@@ -122,6 +124,8 @@ export interface AppDispatcherDeps {
   assets?: AssetsPickOptions<BrowserWindow>;
   /** With `auth` and `backend`, registers `assets.export` (signed-in only). */
   exporter?: Pick<AssetsExportOptions<BrowserWindow>, "showSaveDialog" | "fetch" | "fs" | "getWindow" | "now" | "log" | "clock" | "notify" | "subscribeAbort" | "registerDrain">;
+  /** With `auth` and `backend`, registers `assets.upload` (signed-in only). */
+  uploader?: Pick<AssetsUploadOptions, "registry" | "fs" | "fetch" | "clock" | "newKey" | "subscribeAbort" | "log">;
   /** With `auth` and `backend`, registers `shared.getEvents` (signed-in only). */
   events?: EventStreamSource;
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
@@ -169,12 +173,25 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
         })
       : undefined;
+  const uploadHandler =
+    forwarding && deps.uploader
+      ? createAssetsUploadHandler({
+          ...deps.uploader,
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+        })
+      : undefined;
   const policy = (): CapabilityPolicy => {
     const authState = auth?.controller.authState() ?? "SIGNED_OUT";
     const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
     if (forwarding && authState === "SIGNED_IN") methods.push(...ALL_FORWARDED);
     if (forwarding && deps.events && authState === "SIGNED_IN") methods.push("shared.getEvents");
     if (exportHandler && authState === "SIGNED_IN") methods.push("assets.export");
+    if (uploadHandler && authState === "SIGNED_IN") methods.push("assets.upload");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
   };
   const scopes = new SettingsScopeHolder(() => {
@@ -262,6 +279,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       }),
       ...(forwarding && deps.events ? { "shared.getEvents": createGetEventsHandler(deps.events) } : {}),
       ...(exportHandler ? { "assets.export": exportHandler } : {}),
+      ...(uploadHandler ? { "assets.upload": uploadHandler } : {}),
       ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),
     },
   });
