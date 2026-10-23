@@ -24,7 +24,7 @@ from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, token, user
-from tests.test_documents_create import PDF, error_path, setup
+from tests.test_documents_create import PDF, error_path, setup, source
 from tests.test_documents_create import body as create_body
 from tests.test_documents_create import post as create_post
 from tests.test_sources_repo import SHA, World, _asset, _intent, _revision
@@ -104,6 +104,7 @@ class Doc:
             json=payload,
             headers=headers,
         )
+        conforms(self.client, resp)
         return resp
 
     def counts(self) -> tuple[int, int]:
@@ -118,8 +119,6 @@ class Doc:
 
 
 def _source_ready(w: World) -> uuid.UUID:
-    from tests.test_documents_create import source
-
     src = source(w, pages=0)
     with w.engine.begin() as conn:
         conn.execute(
@@ -163,18 +162,16 @@ def test_missing_if_match_and_key(client: TestClient, db_engine: Engine) -> None
     no_match = client.post(
         url, json=d.body(aid), headers={**token(d.sub), "Idempotency-Key": str(uuid.uuid4())}
     )
+    conforms(client, no_match)
     assert no_match.status_code == 428
     assert no_match.json()["code"] == "PRECONDITION_REQUIRED"
     no_key = client.post(url, json=d.body(aid), headers={**token(d.sub), "If-Match": d.etag})
-    reference = create_post(client, d.w.project, d.sub, {}, key="not-a-uuid")
-    assert no_key.status_code in (400, 428)
-    assert (
-        no_key.status_code
-        == client.post(
-            f"/v2/projects/{d.w.project}/documents", json={}, headers=token(d.sub)
-        ).status_code
+    conforms(client, no_key)
+    create_no_key = client.post(
+        f"/v2/projects/{d.w.project}/documents", json={}, headers=token(d.sub)
     )
-    assert reference.status_code == 400
+    assert no_key.status_code == create_no_key.status_code
+    assert no_key.json()["code"] == create_no_key.json()["code"]
     assert d.counts() == (1, 0)
 
 
@@ -236,7 +233,8 @@ def test_source_checks(client: TestClient, db_engine: Engine) -> None:
     assert wrong_upload.status_code == 422 and error_path(wrong_upload) == "/uploadId"
     no_upload, _ = asset(d.w)
     assert error_path(d.post(d.body(no_upload, uploadId=str(upload)))) == "/uploadId"
-    matching = d.post(d.body(good, sha256=SHA, uploadId=str(upload)))
+    # uuid format accepts upper case, so the upload id is compared as a UUID, not a string.
+    matching = d.post(d.body(good, sha256=SHA, uploadId=str(upload).upper()))
     assert matching.status_code == 201, matching.text
     assert d.counts() == (2, 1)
 
@@ -329,7 +327,7 @@ def run_behind_document_lock(
 ) -> list[httpx.Response]:
     """Start every attempt while a transaction holds the document row lock; release once all
     of them are blocked (pg_blocking_pids, with a deadline), optionally running ``hold`` first."""
-    with db_conn(d.engine) as holder:
+    with d.engine.connect() as holder:
         holder.execute(text("SELECT 1 FROM design_documents WHERE id = :i FOR UPDATE"), {"i": d.id})
         with ThreadPoolExecutor(len(attempts)) as pool:
             futures = [pool.submit(a) for a in attempts]
@@ -340,10 +338,6 @@ def run_behind_document_lock(
                 holder.execute(text(hold), {"u": d.w.user})
             holder.commit()
             return [f.result(timeout=30) for f in futures]
-
-
-def db_conn(engine: Engine) -> Any:
-    return engine.connect()
 
 
 def test_same_if_match_yields_one_winner(client: TestClient, db_engine: Engine) -> None:
@@ -401,19 +395,16 @@ def test_revoked_membership_is_rechecked_under_the_lock(
     assert d.counts() == (1, 0)
 
 
-def test_use_case_rechecks_revoked_membership(db_engine: Engine) -> None:
-    w, _ = setup(db_engine)
-    scope = ProjectScope(w.tenant, w.project, w.user, frozenset({"member.write"}))
+def test_use_case_rechecks_revoked_membership(client: TestClient, db_engine: Engine) -> None:
+    d = Doc(client, db_engine)
+    aid, _ = asset(d.w)
+    scope = ProjectScope(d.w.tenant, d.w.project, d.w.user, frozenset({"member.write"}))
     with db_engine.begin() as conn:
         conn.execute(
-            text("UPDATE project_memberships SET active = false WHERE user_id = :u"), {"u": w.user}
+            text("UPDATE project_memberships SET active = false WHERE user_id = :u"),
+            {"u": d.w.user},
         )
-    payload = {
-        "documentId": str(uuid.uuid4()),
-        "assetId": str(uuid.uuid4()),
-        "revisionLabel": "B",
-        "ownerId": str(w.user),
-    }
     with pytest.raises(AppError) as err, SqlUnitOfWork(db_engine) as uow:
-        create_document_revision(uow, scope, payload, '"x"', uuid.uuid4())
+        create_document_revision(uow, scope, d.body(aid), d.etag, uuid.uuid4())
     assert err.value.status == 404
+    assert d.counts() == (1, 0)

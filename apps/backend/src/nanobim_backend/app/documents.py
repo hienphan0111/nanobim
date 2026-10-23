@@ -317,7 +317,7 @@ def create_document_revision(
     if sha256 is not None and sha256 != source.sha256:
         raise _unprocessable("/sha256", VALIDATION_FAILED, "sha256 does not match the asset")
     upload_id = body.get("uploadId")
-    if upload_id is not None and (asset.upload_id is None or str(asset.upload_id) != upload_id):
+    if upload_id is not None and asset.upload_id != uuid.UUID(str(upload_id)):
         raise _unprocessable("/uploadId", VALIDATION_FAILED, "uploadId does not match the asset")
     if doc.kind == "PDF" and source.detected_type != "application/pdf":
         raise _unprocessable("/assetId", KIND_SOURCE_MISMATCH, "source revision is not a PDF")
