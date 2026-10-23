@@ -21,7 +21,7 @@ const base: DocumentItem = {
 
 describe("project documents markup", () => {
   it("prompts to select a project and makes no call", () => {
-    const api = { shared: { listDocuments: vi.fn(), getDocument: vi.fn(), listModels: vi.fn(), listReferences: vi.fn() }, assets: { export: vi.fn() } };
+    const api = { shared: { listDocuments: vi.fn(), getDocument: vi.fn(), listModels: vi.fn(), listReferences: vi.fn(), finalizeUpload: vi.fn(), getJob: vi.fn(), createDocument: vi.fn() }, assets: { export: vi.fn(), pick: vi.fn(), upload: vi.fn() } };
     const html = renderToStaticMarkup(<ProjectDocumentsPage api={api} events={fakeEvents()} project={new CurrentProjectStore()} />);
     expect(html).toContain("Chọn dự án");
     expect(api.shared.listDocuments).not.toHaveBeenCalled();

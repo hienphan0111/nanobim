@@ -28,6 +28,8 @@ export interface MockBridgeOptions {
   errorMethod?: MockErrorMethod;
   /** Overrides static error options on each list call (used by the mock page's URL flags). */
   readErrorOptions?: () => Pick<MockBridgeOptions, "errorStatus" | "errorMethod">;
+  /** When it returns true, finalizeUpload reports the new source as REJECTED instead of READY. */
+  rejectUploads?: () => boolean;
   /** Start in SIGNED_OUT instead of SIGNED_IN. */
   signedOut?: boolean;
   rendererSessionId?: string;
@@ -236,7 +238,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.listReferences",
             "shared.getDocument",
             "shared.createProject",
+            "shared.finalizeUpload",
+            "shared.getJob",
+            "shared.createDocument",
             "assets.export",
+            "assets.pick",
+            "assets.upload",
           ] as const)
         : []),
     ],
@@ -601,6 +608,93 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return ok(method, { cancelled: false, saved: true });
   };
 
+  const shouldReject = (): boolean => options.rejectUploads?.() === true;
+  const uploadSeq = { n: 0 };
+  /** sourceRevisionId -> terminal state chosen at finalize; the mock scan is instant. */
+  const sources = new Map<string, "READY" | "REJECTED">();
+  const mockUuid = (base: number, n: number): string => `00000000-0000-4000-8000-${(base + n).toString(16).padStart(12, "0")}`;
+
+  const pickAsset = async (_payload: Parameters<BridgeApi["assets"]["pick"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.pick">> => {
+    const method = "assets.pick";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    uploadSeq.n += 1;
+    return ok(method, {
+      cancelled: false,
+      file: { handleId: `mock-handle-${uploadSeq.n}`, name: "mock.pdf", mimeType: "application/pdf", sizeBytes: 1024 },
+    });
+  };
+
+  const uploadAsset = async (_payload: Parameters<BridgeApi["assets"]["upload"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.upload">> => {
+    const method = "assets.upload";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return ok(method, { uploadId: mockUuid(0xf1000000, uploadSeq.n), sha256: "0".repeat(64), sizeBytes: 1024 });
+  };
+
+  const finalizeUpload = async (payload: Payload<"finalizeUpload">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.finalizeUpload">> => {
+    const method = "shared.finalizeUpload";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      const state = shouldReject() ? "REJECTED" : "READY";
+      const sourceRevisionId = mockUuid(0xf2000000, sources.size + 1);
+      sources.set(sourceRevisionId, state);
+      return ok(method, {
+        assetId: mockUuid(0xf3000000, sources.size),
+        sourceRevisionId,
+        sha256: payload.body.sha256,
+        state,
+        jobId: mockUuid(0xf4000000, sources.size),
+      }, { statusCode: 202 });
+    });
+  };
+
+  const getJob = async (payload: Payload<"getJob">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getJob">> => {
+    const method = "shared.getJob";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return ok(method, { jobId: payload.path.jobId, state: "SUCCEEDED", progress: 1, correlationId: randomUUID() });
+  };
+
+  const createDocument = async (payload: Payload<"createDocument">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createDocument">> => {
+    const method = "shared.createDocument";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      const { projectId } = payload.path;
+      const docs = documentsByProject.get(projectId);
+      if (!docs) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      const { body } = payload;
+      const state = sources.get(body.sourceRevisionId);
+      if (state === undefined) return fail(method, 404, "NOT_FOUND", "Unknown source (mock).");
+      if (state === "REJECTED") return fail(method, 409, "SOURCE_NOT_READY", "The source was rejected (mock).", false, { state });
+      if (docs.some((d) => d.code === body.code)) {
+        return fail(method, 409, "DOCUMENT_CODE_CONFLICT", "A document with this code already exists (mock).");
+      }
+      const document: MockDocument = {
+        id: mockUuid(0xf5000000, docs.length + 1),
+        projectId,
+        code: body.code,
+        name: body.name,
+        kind: body.kind,
+        sourceRevisionId: body.sourceRevisionId,
+        currentRevisionId: body.sourceRevisionId,
+        calcRunId: body.calcRunId,
+        ownerId: body.ownerId,
+        revision: 1,
+        state: "READY",
+      };
+      documentsByProject.set(projectId, [document, ...docs]);
+      return ok(method, { ...document }, { statusCode: 201 });
+    });
+  };
+
   const listDevices = async (payload: Payload<"listDevices">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listDevices">> => {
     const method = "shared.listDevices";
     await delay();
@@ -644,8 +738,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       listModels,
       listReferences,
       createProject,
+      finalizeUpload,
+      getJob,
+      createDocument,
     },
-    assets: { ...fallback.assets, export: exportAsset },
+    assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset },
     events,
   } satisfies Window["machBim"];
 }
