@@ -16,20 +16,30 @@ from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.issues import _assignee_eligible, _lock_caller
 from nanobim_backend.app.messages import (
     FORBIDDEN,
+    NOT_FOUND,
     OWNER_NOT_ELIGIBLE,
+    PRECONDITION_FAILED_STALE,
+    PROJECT_ARCHIVED,
     REFERENCE_CODE_CONFLICT,
+    REFERENCE_REVISION_MISMATCH,
+    REFERENCE_STATE_INVALID,
     SOURCE_NOT_FOUND,
     SOURCE_NOT_READY,
     VALIDATION_FAILED,
 )
 from nanobim_backend.app.ports import (
+    ApprovalRecordRow,
     ReferenceCodeTaken,
     ReferenceFilters,
     ReferenceRow,
     UnitOfWork,
 )
-from nanobim_backend.domain.capabilities import MEMBER_WRITE
-from nanobim_backend.domain.etag import make_etag
+from nanobim_backend.domain.capabilities import (
+    MEMBER_WRITE,
+    TECHNICAL_APPROVE,
+    effective_capabilities,
+)
+from nanobim_backend.domain.etag import make_etag, matches
 
 REFERENCE_STATES = ("DRAFT", "IN_REVIEW", "APPROVED_ACTIVE", "SUPERSEDED", "ARCHIVED")
 MAX_QUERY_LENGTH = 200
@@ -190,3 +200,141 @@ def create_reference(
         correlation_id=correlation_id,
     )
     return row
+
+
+def to_public_approval(row: ApprovalRecordRow) -> dict[str, object]:
+    """Project a row to exactly the ``approval-record.json`` properties."""
+    return {
+        "id": str(row.id),
+        "resourceId": str(row.resource_id),
+        "revisionId": str(row.revision_id),
+        "decision": row.decision,
+        "actorId": str(row.actor_id),
+        "createdAt": row.created_at.astimezone(UTC)
+        .isoformat(timespec="microseconds")
+        .replace("+00:00", "Z"),
+    }
+
+
+def approve_reference(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    reference_id: uuid.UUID,
+    body: Mapping[str, Any],
+    if_match: str,
+    correlation_id: uuid.UUID | str,
+) -> tuple[ApprovalRecordRow, ReferenceRow]:
+    """Approve or reject an ``IN_REVIEW`` reference; call inside the caller's ``with uow:``.
+
+    Lock order (PY-9), each step deciding against the locked rows: project, reference, caller
+    membership and user, then (APPROVE only) the source revision and the active reference with
+    the same code, which is superseded in the same transaction. ``body`` is already schema-valid.
+    Any exception rolls everything back.
+    """
+    project = uow.projects.lock(scope.tenant_id, scope.project_id)
+    if project is None:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if project.archived_at is not None:
+        raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
+    row = uow.references.lock(scope.tenant_id, scope.project_id, reference_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "reference not found", False)
+    membership = uow.scopes.lock_membership(scope.tenant_id, scope.project_id, scope.user_id)
+    if (
+        membership is None
+        or not membership.active
+        or not uow.scopes.lock_active_user(scope.tenant_id, scope.user_id)
+    ):
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if TECHNICAL_APPROVE not in effective_capabilities(membership.roles, membership.granted):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    if scope.user_id in (row.owner_id, row.created_by):
+        raise AppError(
+            403,
+            FORBIDDEN,
+            "the owner or creator cannot decide this reference",
+            False,
+            details={"reason": "DUAL_CONTROL"},
+        )
+    if not matches(if_match, make_etag("reference", str(row.id), row.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": row.revision},
+        )
+    if row.state != "IN_REVIEW":
+        raise AppError(
+            409,
+            REFERENCE_STATE_INVALID,
+            "reference is not in review",
+            False,
+            details={"state": row.state},
+        )
+    revision_id = uuid.UUID(str(body["revisionId"]))
+    if revision_id != row.source_revision_id:
+        raise AppError(
+            409, REFERENCE_REVISION_MISMATCH, "revisionId is not the reference source", False
+        )
+    decision = str(body["decision"])
+    note = str(body["note"])
+    if decision == "APPROVE":
+        source = uow.sources.lock_source_revision(
+            scope.tenant_id, scope.project_id, row.source_revision_id
+        )
+        if source is None or source.state != "READY":
+            raise AppError(
+                409,
+                SOURCE_NOT_READY,
+                "source revision is not ready",
+                False,
+                details={"state": None if source is None else source.state},
+            )
+        previous = uow.references.lock_active_by_code(
+            scope.tenant_id, scope.project_id, row.code_normalized, row.id
+        )
+        if previous is not None:
+            superseded = uow.references.set_state(
+                scope.tenant_id, scope.project_id, previous.id, previous.revision, "SUPERSEDED"
+            )
+            if superseded is None:
+                raise AssertionError("locked reference changed revision")
+            record_audit(
+                uow,
+                scope_or_ids=scope,
+                action="reference.superseded",
+                entity_id=superseded.id,
+                entity_revision=superseded.revision,
+                correlation_id=correlation_id,
+            )
+        new_state, action, reason = "APPROVED_ACTIVE", "reference.approved", None
+    else:
+        new_state, action, reason = "DRAFT", "reference.rejected", note
+    updated = uow.references.set_state(
+        scope.tenant_id, scope.project_id, row.id, row.revision, new_state
+    )
+    if updated is None:
+        raise AssertionError("locked reference changed revision")
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action=action,
+        entity_id=updated.id,
+        entity_revision=updated.revision,
+        correlation_id=correlation_id,
+        reason=reason,
+    )
+    record = ApprovalRecordRow(
+        id=uuid.uuid4(),
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+        resource_id=updated.id,
+        revision_id=revision_id,
+        decision=decision,
+        note=note,
+        actor_id=scope.user_id,
+        created_at=datetime.now(UTC),
+    )
+    uow.references.append_approval(record)
+    return record, updated
