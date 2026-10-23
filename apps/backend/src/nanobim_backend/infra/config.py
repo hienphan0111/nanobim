@@ -61,6 +61,7 @@ class Settings:
     sse_max_stream_seconds: float = 300.0
     license_signing_key_file: str | None = None
     license_modules: tuple[str, ...] = ()
+    pdf_max_pages: int = 5000
     upload_max_bytes: int = DEFAULT_UPLOAD_MAX_BYTES
     upload_max_bytes_by_purpose: tuple[tuple[str, int], ...] = ()
 
@@ -119,6 +120,7 @@ class Settings:
         )
         return cls(
             **values,
+            pdf_max_pages=int(_positive(env, "pdf_max_pages", int, cls.pdf_max_pages)),
             upload_max_bytes=upload_default,
             upload_max_bytes_by_purpose=upload_overrides,
             license_signing_key_file=key_file or None,

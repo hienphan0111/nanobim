@@ -129,3 +129,10 @@ def test_s3_public_endpoint_must_be_absolute_http_url(env: dict[str, str], value
     with pytest.raises(ConfigError) as info:
         Settings.from_env(env)
     assert info.value.variables == ("NANOBIM_S3_PUBLIC_ENDPOINT",)
+
+
+def test_pdf_max_pages_defaults_to_5000_and_reads_env(env: dict[str, str]) -> None:
+    assert Settings.from_env(env).pdf_max_pages == 5000
+    assert Settings.from_env({**env, "NANOBIM_PDF_MAX_PAGES": "2"}).pdf_max_pages == 2
+    with pytest.raises(ConfigError):
+        Settings.from_env({**env, "NANOBIM_PDF_MAX_PAGES": "0"})

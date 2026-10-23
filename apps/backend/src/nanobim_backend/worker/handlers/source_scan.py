@@ -1,26 +1,36 @@
 """``source.scan``: decide ``READY`` or ``REJECTED`` for a ``QUARANTINED`` source revision.
 
-Only ``read_prefix`` and ``head`` touch the object; the whole object is never read, and no file
+Only ``read_prefix`` and ``head`` touch the object, except that a READY PDF is streamed (bounded)
+into a spooled temporary file for the page manifest. No file
 name, object key or byte reaches a log line, an audit row or an event payload (SEC-10).
 """
 
 from __future__ import annotations
 
 import logging
+import tempfile
 import uuid
+from typing import BinaryIO, cast
 
 from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.events import append_event
-from nanobim_backend.app.ports import ObjectStore, SourceRevisionRow, UploadIntentRow
+from nanobim_backend.app.ports import (
+    ObjectStore,
+    ObjectTooLarge,
+    SourceRevisionRow,
+    UploadIntentRow,
+)
 from nanobim_backend.app.source_scan import (
     PREFIX_BYTES,
-    NoPdfInspector,
+    SIZE_LIMIT_EXCEEDED,
+    PdfFailure,
     PdfInspector,
     ScanVerdict,
     classify,
 )
 from nanobim_backend.domain.leases import LeaseLost
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.pdf_inspector import PypdfInspector
 from nanobim_backend.worker.runner import Handler, JobContext, UnitOfWorkFactory
 
 PROCESSING = "PROCESSING"
@@ -30,6 +40,7 @@ AUDIT_READY = "source.ready"
 AUDIT_REJECTED = "source.rejected"
 EVENT_READY = "source.ready"
 PDF = "application/pdf"
+SPOOL_BYTES = 16 * 1024 * 1024
 
 
 class StaleSourceRevision(Exception):
@@ -45,7 +56,7 @@ def make_source_scan_handler(
     uow_factory: UnitOfWorkFactory,
     inspector: PdfInspector | None = None,
 ) -> Handler:
-    pdf_inspector = inspector or NoPdfInspector()
+    pdf_inspector = inspector or PypdfInspector()
 
     def handle(ctx: JobContext) -> None:
         lease = ctx.lease
@@ -104,8 +115,21 @@ def _decide(
     )
     if verdict.state != READY:
         return verdict, None
-    manifest = inspector.page_manifest(row.object_key) if verdict.detected_type == PDF else None
-    return verdict, None if manifest is None else dict(manifest)
+    if verdict.detected_type != PDF:
+        return verdict, None
+    limit = settings.max_bytes_for(intent.purpose)
+    with tempfile.SpooledTemporaryFile(max_size=SPOOL_BYTES) as spooled:
+        # typeshed does not model SpooledTemporaryFile[bytes] as a BinaryIO; at runtime it is one.
+        spool = cast(BinaryIO, spooled)
+        try:
+            store.read_into(row.object_key, spool, max_bytes=limit)
+        except ObjectTooLarge:
+            return ScanVerdict(REJECTED, SIZE_LIMIT_EXCEEDED, verdict.detected_type), None
+        spool.seek(0)
+        result = inspector.inspect(spool, settings.pdf_max_pages)
+    if isinstance(result, PdfFailure):
+        return ScanVerdict(REJECTED, result.reason_code, verdict.detected_type), None
+    return verdict, result.to_json()
 
 
 def _commit(
