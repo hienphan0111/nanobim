@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from nanobim_backend.api.main import create_app
+from nanobim_backend.domain.etag import make_etag
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
@@ -272,3 +273,53 @@ def test_archive_waits_for_the_clone_to_commit(client: TestClient, db_engine: En
             assert cloning.result(timeout=30).status_code == 201
             assert archiving.result(timeout=30).status_code in (200, 409)
     assert s.projects() == 2
+
+
+def test_caller_deactivated_while_clone_waits_is_refused(
+    client: TestClient, db_engine: Engine
+) -> None:
+    s = Src(client, db_engine)
+    etag = s.etag()
+    with db_engine.connect() as revoker:
+        revoker.execute(text("UPDATE users SET active = false WHERE id = :u"), {"u": s.uid})
+        with ThreadPoolExecutor(1) as pool:
+            cloning = pool.submit(s.clone, etag)
+            deadline = time.monotonic() + 15
+            while not _blocked(db_engine, 1):
+                assert time.monotonic() < deadline, "clone never blocked on the caller"
+            assert not cloning.done()
+            revoker.commit()
+            resp = cloning.result(timeout=30)
+    assert resp.status_code in (401, 404)
+    assert s.projects() == 1 and s.audits() == 0
+
+
+def test_clone_and_save_settings_do_not_deadlock(client: TestClient, db_engine: Engine) -> None:
+    """The clone holds the source project FOR SHARE and waits on the scope held by this test;
+    saveSettings queues on the project row first (same order), so neither can deadlock."""
+    s = Src(client, db_engine)
+    etag = s.etag()
+    sid = s.q("SELECT id FROM settings_scopes WHERE kind = 'PROJECT' AND owner_id = :p", p=s.pid)[
+        0
+    ][0]
+    save_headers = {
+        **s.headers,
+        "Idempotency-Key": str(uuid.uuid4()),
+        "If-Match": make_etag("settings", str(sid), 1),
+    }
+    body: dict[str, Any] = {"scope": "PROJECT", "values": [], "credentialRefs": []}
+    with db_engine.connect() as holder:
+        holder.execute(text("SELECT 1 FROM settings_scopes WHERE id = :s FOR UPDATE"), {"s": sid})
+        with ThreadPoolExecutor(2) as pool:
+            cloning = pool.submit(s.clone, etag, None, copyConfig=True)
+            deadline = time.monotonic() + 15
+            while not _blocked(db_engine, 1):
+                assert time.monotonic() < deadline, "clone never blocked"
+            saving = pool.submit(
+                client.patch, f"/v2/settings/{sid}", json=body, headers=save_headers
+            )
+            while not _blocked(db_engine, 2):
+                assert time.monotonic() < deadline, "save never blocked on the clone"
+            holder.commit()
+            assert cloning.result(timeout=30).status_code == 201
+            assert saving.result(timeout=30).status_code == 200

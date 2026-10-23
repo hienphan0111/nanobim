@@ -325,15 +325,27 @@ def clone_project(
 ) -> ProjectRow:
     """Clone the project synchronously, audited. Call inside the caller's ``with uow:``.
 
-    Lock order: source project FOR SHARE, caller membership, owner user, source settings scope
-    FOR SHARE. Everything is decided from the locked state. The source may be archived.
+    Lock order: source project FOR SHARE, source settings scope FOR SHARE, caller membership,
+    caller user, owner user. Everything is decided from the locked state. The source may be
+    archived.
     ``copyTemplates`` copies nothing yet (no templates exist) and is only recorded.
     """
     source = uow.projects.lock_shared(caller.tenant_id, source_project_id)
     if source is None:
         raise AppError(404, NOT_FOUND, "project not found", False)
+    # Canonical lock order: project, settings scope, caller membership, caller user, owner user.
+    # Everything below is decided from the locked state.
+    copy_config = bool(body["copyConfig"])
+    source_values = None
+    if copy_config:
+        source_scope = uow.settings_scopes.lock_shared(caller.tenant_id, source.settings_scope_id)
+        if source_scope is None:
+            raise RuntimeError(f"project {source_project_id} has no PROJECT settings scope")
+        source_values = source_scope.values
     membership = uow.scopes.lock_membership(caller.tenant_id, source_project_id, caller.user_id)
     if membership is None or not membership.active:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if not uow.scopes.lock_active_user(caller.tenant_id, caller.user_id):
         raise AppError(404, NOT_FOUND, "project not found", False)
     if PROJECT_MANAGE not in capabilities_for_roles(membership.roles):
         raise AppError(403, FORBIDDEN, "capability denied", False)
@@ -356,14 +368,7 @@ def clone_project(
         if uow.scopes.lock_active_user(caller.tenant_id, source.owner_id)
         else caller.user_id
     )
-    copy_config = bool(body["copyConfig"])
     copy_templates = bool(body["copyTemplates"])
-    source_values = None
-    if copy_config:
-        source_scope = uow.settings_scopes.lock_shared(caller.tenant_id, source.settings_scope_id)
-        if source_scope is None:
-            raise RuntimeError(f"project {source_project_id} has no PROJECT settings scope")
-        source_values = source_scope.values
     row = _insert_with_manager(
         uow,
         caller,
