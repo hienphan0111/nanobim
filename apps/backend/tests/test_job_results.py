@@ -17,7 +17,7 @@ from nanobim_backend.app.job_results import (
 )
 from nanobim_backend.app.jobs import accept_job, to_public_job
 from nanobim_backend.app.leases import claim_next
-from nanobim_backend.app.ports import ChecksumMismatch
+from nanobim_backend.app.ports import ChecksumMismatch, UnitOfWork
 from nanobim_backend.domain.jobs import JobSpec, JobState, RetryClass
 from nanobim_backend.domain.leases import Lease, LeaseLost
 from nanobim_backend.infra.config import Settings
@@ -32,7 +32,12 @@ class FakeCheck:
         self.allowed = allowed
 
     def still_allowed(
-        self, tenant_id: uuid.UUID, project_id: uuid.UUID, actor_id: uuid.UUID, job_kind: str
+        self,
+        uow: UnitOfWork,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        job_kind: str,
     ) -> bool:
         return self.allowed
 

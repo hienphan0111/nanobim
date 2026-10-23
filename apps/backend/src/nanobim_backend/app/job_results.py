@@ -88,7 +88,7 @@ def publish_result(
         if not owner.holds_lease:
             raise LeaseLost(lease.job_id)
         if not authorization.still_allowed(
-            owner.tenant_id, owner.project_id, owner.requested_by, lease.kind
+            uow, owner.tenant_id, owner.project_id, owner.requested_by, lease.kind
         ):
             error = {
                 "code": JOB_AUTHORIZATION_REVOKED,

@@ -11,6 +11,7 @@ from sqlalchemy import Engine, text
 from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.jobs import accept_job
 from nanobim_backend.app.leases import claim_next, fenced_update, heartbeat
+from nanobim_backend.app.ports import UnitOfWork
 from nanobim_backend.domain.jobs import JobSpec, RetryClass
 from nanobim_backend.domain.leases import Lease, LeaseLost
 from nanobim_backend.infra.config import ConfigError, Settings
@@ -27,7 +28,12 @@ class FakeCheck:
         self.calls: list[tuple[uuid.UUID, uuid.UUID, uuid.UUID, str]] = []
 
     def still_allowed(
-        self, tenant_id: uuid.UUID, project_id: uuid.UUID, actor_id: uuid.UUID, job_kind: str
+        self,
+        uow: UnitOfWork,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        job_kind: str,
     ) -> bool:
         self.calls.append((tenant_id, project_id, actor_id, job_kind))
         return self.allowed
@@ -323,10 +329,15 @@ class SlowDenyFirst(FakeCheck):
         self.delay = delay
 
     def still_allowed(
-        self, tenant_id: uuid.UUID, project_id: uuid.UUID, actor_id: uuid.UUID, job_kind: str
+        self,
+        uow: UnitOfWork,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        job_kind: str,
     ) -> bool:
         first = not self.calls
-        super().still_allowed(tenant_id, project_id, actor_id, job_kind)
+        super().still_allowed(uow, tenant_id, project_id, actor_id, job_kind)
         if first:
             time.sleep(self.delay)
         return not first

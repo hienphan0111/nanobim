@@ -47,6 +47,14 @@ _GET_REVISION = text(
     f"SELECT {_REVISION} FROM source_revisions "
     "WHERE tenant_id = :tenant AND project_id = :project AND id = :id"
 )
+_GET_INTENT_OF_REVISION = text(
+    "SELECT " + ", ".join(f"i.{c}" for c in _INTENT.split(", ")) + " FROM source_revisions r "
+    "JOIN source_assets a ON a.tenant_id = r.tenant_id AND a.project_id = r.project_id "
+    "AND a.id = r.asset_id "
+    "JOIN upload_intents i ON i.tenant_id = a.tenant_id AND i.project_id = a.project_id "
+    "AND i.id = a.upload_id "
+    "WHERE r.tenant_id = :tenant AND r.project_id = :project AND r.id = :id"
+)
 _LOCK_REVISION = text(f"{_GET_REVISION.text} FOR UPDATE")
 _SET_STATE = text(
     "UPDATE source_revisions SET state = :state, reject_reason = :reject_reason, "
@@ -56,7 +64,7 @@ _SET_STATE = text(
 )
 _EXPIRED = text(
     f"SELECT {_INTENT} FROM upload_intents WHERE state = 'PENDING' AND expires_at <= :now "
-    "ORDER BY expires_at, id LIMIT :limit"
+    "ORDER BY expires_at, id LIMIT :limit FOR UPDATE SKIP LOCKED"
 )
 
 
@@ -111,6 +119,15 @@ class SqlSourcesRepository:
             _GET_REVISION, {"tenant": tenant_id, "project": project_id, "id": revision_id}
         ).one_or_none()
         return None if r is None else _revision(r)
+
+    def get_intent_of_revision(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> UploadIntentRow | None:
+        r = self._session.execute(
+            _GET_INTENT_OF_REVISION,
+            {"tenant": tenant_id, "project": project_id, "id": revision_id},
+        ).one_or_none()
+        return None if r is None else _intent(r)
 
     def lock_source_revision(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID

@@ -177,12 +177,27 @@ class OutboxRepository(Protocol):
         payload: Mapping[str, object],
     ) -> None: ...
 
+    def accepted_job_payload(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, object] | None:
+        """The ``payload`` of the job's ``job.accepted`` row (jobs have no payload column)."""
+        ...
+
 
 class AuthorizationCheck(Protocol):
     def still_allowed(
-        self, tenant_id: uuid.UUID, project_id: uuid.UUID, actor_id: uuid.UUID, job_kind: str
+        self,
+        uow: UnitOfWork,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        job_kind: str,
     ) -> bool:
-        """Whether ``actor_id`` may still run ``job_kind`` in the project right now."""
+        """Whether ``actor_id`` may still run ``job_kind`` in the project right now.
+
+        Runs inside the claim transaction of ``uow`` and must read through it, so the locks it
+        takes are held until the job is marked authorized or revoked.
+        """
         ...
 
 
@@ -351,6 +366,12 @@ class ScopeRepository(Protocol):
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
     ) -> MembershipRecord | None:
         """None if the project is not in ``tenant_id``; archived/inactive are flags."""
+        ...
+
+    def lock_project_membership(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> MembershipRecord | None:
+        """``project_membership`` that locks the project row, then the membership row, FOR SHARE."""
         ...
 
 
@@ -779,6 +800,12 @@ class SourcesRepository(Protocol):
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
     ) -> SourceRevisionRow | None: ...
 
+    def get_intent_of_revision(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> UploadIntentRow | None:
+        """The upload intent the revision's asset was created from; no lock."""
+        ...
+
     def lock_source_revision(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
     ) -> SourceRevisionRow | None: ...
@@ -796,8 +823,105 @@ class SourcesRepository(Protocol):
         ...
 
     def list_expired_pending_intents(self, now: datetime, limit: int) -> list[UploadIntentRow]:
-        """``PENDING`` intents with ``expires_at <= now``, oldest first, at most ``limit``."""
+        """``PENDING`` intents with ``expires_at <= now``, oldest first, at most ``limit``.
+
+        The rows are locked ``FOR UPDATE SKIP LOCKED`` until the transaction ends: rows another
+        transaction holds are skipped, so concurrent callers never get the same intent.
+        """
         ...
+
+
+@dataclass(frozen=True)
+class DesignDocumentRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    code: str
+    name: str
+    kind: str
+    owner_id: uuid.UUID
+    calc_run_id: uuid.UUID | None
+    current_revision_id: uuid.UUID
+    revision: int
+    created_by: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class DocumentRevisionRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    document_id: uuid.UUID
+    source_revision_id: uuid.UUID
+    revision_label: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class DocumentView:
+    """A document joined with its current revision's source revision."""
+
+    document: DesignDocumentRow
+    source_revision_id: uuid.UUID
+    source_state: str
+    page_count: int | None
+
+
+@dataclass(frozen=True)
+class DocumentRevisionView:
+    """A document revision joined with its source revision."""
+
+    revision: DocumentRevisionRow
+    source_state: str
+    sha256: str
+    page_manifest: Mapping[str, object] | None
+    asset_id: uuid.UUID
+    source_revision_number: int
+
+
+@dataclass(frozen=True)
+class DocumentFilters:
+    """Already-validated document list filters; ``None`` means no filter."""
+
+    kind: str | None = None
+    source_states: Sequence[str] | None = None
+    q: str | None = None
+
+
+class DocumentCodeTaken(Exception):
+    """Another document in the project already uses the code."""
+
+
+class DocumentsRepository(Protocol):
+    def insert_document_with_first_revision(
+        self, document: DesignDocumentRow, revision: DocumentRevisionRow
+    ) -> None:
+        """Insert both rows; the deferred FK is checked at commit.
+
+        Raises ``DocumentCodeTaken`` on a duplicate ``(project_id, code)``.
+        """
+        ...
+
+    def get_document(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, document_id: uuid.UUID
+    ) -> DocumentView | None: ...
+
+    def list_documents(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: DocumentFilters,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[DocumentView]:
+        """Ascending ``(created_at, id)`` strictly after ``after``, at most ``limit``."""
+        ...
+
+    def get_document_revision(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> DocumentRevisionView | None: ...
 
 
 @dataclass(frozen=True)
@@ -978,6 +1102,9 @@ class UnitOfWork(Protocol):
 
     @property
     def sources(self) -> SourcesRepository: ...
+
+    @property
+    def documents(self) -> DocumentsRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...

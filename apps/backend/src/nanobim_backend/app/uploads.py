@@ -1,8 +1,9 @@
-"""Upload use cases: ``createUploadIntent``."""
+"""Upload use cases: ``createUploadIntent`` and ``finalizeUpload``."""
 
 from __future__ import annotations
 
 import base64
+import logging
 import uuid
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -12,14 +13,29 @@ from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.issues import _lock_caller
+from nanobim_backend.app.jobs import accept_job_in_uow
 from nanobim_backend.app.messages import (
     FORBIDDEN,
+    NOT_FOUND,
+    UPLOAD_ALREADY_FINALIZED,
+    UPLOAD_CHECKSUM_MISMATCH,
+    UPLOAD_EXPIRED,
+    UPLOAD_FAILED,
+    UPLOAD_OBJECT_MISSING,
     UPLOAD_PURPOSE_UNSUPPORTED,
     UPLOAD_TOO_LARGE,
     UPLOAD_TYPE_NOT_ALLOWED,
 )
-from nanobim_backend.app.ports import ObjectStore, UnitOfWork, UploadIntentRow
+from nanobim_backend.app.ports import (
+    ObjectNotFound,
+    ObjectStore,
+    SourceAssetRow,
+    SourceRevisionRow,
+    UnitOfWork,
+    UploadIntentRow,
+)
 from nanobim_backend.domain.capabilities import MEMBER_WRITE
+from nanobim_backend.domain.jobs import JobSpec, RetryClass
 from nanobim_backend.domain.uploads import (
     ALLOWED_TYPES,
     UPLOAD_GRANT_TTL_SECONDS,
@@ -28,7 +44,15 @@ from nanobim_backend.domain.uploads import (
 )
 
 PENDING = "PENDING"
+FINALIZED = "FINALIZED"
+FAILED = "FAILED"
+QUARANTINED = "QUARANTINED"
+ASSET_KIND = "DOCUMENT"
 AUDIT_INTENT_CREATED = "upload.intent.created"
+AUDIT_UPLOAD_FINALIZED = "upload.finalized"
+SCAN_JOB_SPEC = JobSpec("source.scan", RetryClass.IDEMPOTENT_READ, max_attempts=3)
+
+log = logging.getLogger(__name__)
 
 
 def _iso(value: datetime) -> str:
@@ -119,3 +143,139 @@ def create_upload_intent(
         },
         "maxSizeBytes": limit,
     }
+
+
+class UploadRejected(AppError):
+    """A terminal finalize refusal: the intent is already ``FAILED`` in the caller's transaction,
+    which must commit it. ``object_key`` is set when the object is to be deleted after commit."""
+
+    def __init__(self, error: AppError, object_key: str | None) -> None:
+        super().__init__(
+            error.status,
+            error.code,
+            error.message,
+            error.retryable,
+            error.field_errors,
+            error.details,
+        )
+        self.object_key = object_key
+
+
+def _conflict(code: str, details: dict[str, Any] | None = None) -> AppError:
+    return AppError(409, code, code, False, details=details)
+
+
+def finalize_upload(
+    uow: UnitOfWork,
+    store: ObjectStore,
+    scope: ProjectScope,
+    upload_id: uuid.UUID,
+    body: Mapping[str, Any],
+    correlation_id: uuid.UUID | str,
+    now: datetime,
+) -> dict[str, object]:
+    """Verify the stored object, then create the asset, a ``QUARANTINED`` revision and a scan job.
+
+    Call inside the caller's ``with uow:``; an uncaught exception rolls everything back. ``body`` is
+    already schema-valid. Membership and ``member.write`` are re-decided under the project lock,
+    then the intent row is locked while ``head`` runs so concurrent finalizes serialize.
+    An expired intent or a size/checksum mismatch marks the intent ``FAILED`` and raises
+    ``UploadRejected``: the caller commits that transaction, then calls ``delete_rejected``.
+    A missing object leaves it ``PENDING``. Neither the object key nor any URL reaches the audit
+    row or a log line.
+    """
+    if MEMBER_WRITE not in _lock_caller(uow, scope):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    intent = uow.sources.lock_intent(scope.tenant_id, scope.project_id, upload_id)
+    if intent is None or intent.created_by != scope.user_id:
+        raise AppError(404, NOT_FOUND, "upload not found", False)
+    if intent.state == FINALIZED:
+        raise _conflict(UPLOAD_ALREADY_FINALIZED)
+    if intent.state == FAILED:
+        raise _conflict(UPLOAD_FAILED)
+    if now >= intent.expires_at:
+        uow.sources.mark_intent(upload_id, FAILED, None)
+        raise UploadRejected(_conflict(UPLOAD_EXPIRED), None)
+    try:
+        stat = store.head(intent.object_key)
+    except ObjectNotFound:
+        raise _conflict(UPLOAD_OBJECT_MISSING) from None
+    sha256 = str(body["sha256"])
+    size_bytes = int(body["sizeBytes"])
+    field: str | None = None
+    if intent.size_bytes != stat.size_bytes or intent.size_bytes != size_bytes:
+        field = "sizeBytes"
+    elif intent.sha256 != stat.sha256_hex or intent.sha256 != sha256:
+        field = "sha256"
+    if field is not None:
+        uow.sources.mark_intent(upload_id, FAILED, None)
+        raise UploadRejected(
+            _conflict(UPLOAD_CHECKSUM_MISMATCH, {"field": field}), intent.object_key
+        )
+    asset_id = uuid.uuid4()
+    revision_id = uuid.uuid4()
+    uow.sources.insert_asset_with_revision(
+        SourceAssetRow(
+            id=asset_id,
+            tenant_id=scope.tenant_id,
+            project_id=scope.project_id,
+            kind=ASSET_KIND,
+            original_name=intent.file_name,
+            created_by=scope.user_id,
+            created_at=now,
+            upload_id=upload_id,
+        ),
+        SourceRevisionRow(
+            id=revision_id,
+            tenant_id=scope.tenant_id,
+            project_id=scope.project_id,
+            asset_id=asset_id,
+            number=1,
+            sha256=intent.sha256,
+            size_bytes=intent.size_bytes,
+            object_key=intent.object_key,
+            state=QUARANTINED,
+            reject_reason=None,
+            detected_type=None,
+            page_manifest=None,
+            revision=1,
+            created_at=now,
+            updated_at=now,
+        ),
+    )
+    uow.sources.mark_intent(upload_id, FINALIZED, now)
+    job_id = accept_job_in_uow(
+        uow,
+        scope.tenant_id,
+        scope.project_id,
+        scope.user_id,
+        SCAN_JOB_SPEC,
+        uuid.UUID(str(correlation_id)),
+        {"sourceRevisionId": str(revision_id)},
+    )
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action=AUDIT_UPLOAD_FINALIZED,
+        entity_id=revision_id,
+        entity_revision=1,
+        correlation_id=correlation_id,
+    )
+    return {
+        "assetId": str(asset_id),
+        "sourceRevisionId": str(revision_id),
+        "sha256": intent.sha256,
+        "state": QUARANTINED,
+        "jobId": str(job_id),
+    }
+
+
+def delete_rejected(store: ObjectStore, rejected: UploadRejected) -> None:
+    """After the commit, delete the rejected object. A failed delete is logged by class name
+    only; the expired-intent sweep removes what is left."""
+    if rejected.object_key is None:
+        return
+    try:
+        store.delete(rejected.object_key)
+    except Exception as exc:
+        log.warning("upload object delete failed: %s", type(exc).__name__)

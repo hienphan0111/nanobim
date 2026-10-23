@@ -43,11 +43,15 @@ class Settings:
     idempotency_retention_days: int = 7
     idempotency_purge_interval_seconds: float = 300.0
     idempotency_purge_limit: int = 500
+    upload_sweep_interval_seconds: float = 300.0
+    upload_sweep_grace_seconds: float = 900.0
+    upload_sweep_limit: int = 100
     lock_timeout_seconds: float = 10.0
     job_lease_seconds: float = 60.0
     job_heartbeat_seconds: float = 20.0
     job_sweep_interval_seconds: float = 15.0
     job_sweep_limit: int = 100
+    worker_idle_poll_seconds: float = 1.0
     job_retry_base_seconds: float = 5.0
     job_retry_cap_seconds: float = 300.0
     job_staging_retention_hours: float = 24.0
@@ -135,6 +139,15 @@ class Settings:
             idempotency_purge_limit=int(
                 _positive(env, "idempotency_purge_limit", int, cls.idempotency_purge_limit)
             ),
+            upload_sweep_interval_seconds=_positive(
+                env, "upload_sweep_interval_seconds", float, cls.upload_sweep_interval_seconds
+            ),
+            upload_sweep_grace_seconds=_positive(
+                env, "upload_sweep_grace_seconds", float, cls.upload_sweep_grace_seconds
+            ),
+            upload_sweep_limit=int(
+                _positive(env, "upload_sweep_limit", int, cls.upload_sweep_limit)
+            ),
             lock_timeout_seconds=_positive(
                 env, "lock_timeout_seconds", float, cls.lock_timeout_seconds
             ),
@@ -144,6 +157,9 @@ class Settings:
                 env, "job_sweep_interval_seconds", float, cls.job_sweep_interval_seconds
             ),
             job_sweep_limit=int(_positive(env, "job_sweep_limit", int, cls.job_sweep_limit)),
+            worker_idle_poll_seconds=_positive(
+                env, "worker_idle_poll_seconds", float, cls.worker_idle_poll_seconds
+            ),
             job_retry_base_seconds=retry_base,
             job_retry_cap_seconds=retry_cap,
             job_staging_retention_hours=_positive(

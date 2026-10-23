@@ -11,6 +11,7 @@ from nanobim_backend.app.jobs import JOB_ACCEPTED_TOPIC, accept_job
 from nanobim_backend.app.ports import (
     AuditRepository,
     DiagnosticsRepository,
+    DocumentsRepository,
     EventRepository,
     IdempotencyRepository,
     IssueRepository,
@@ -69,6 +70,11 @@ class FakeOutbox:
         if self.fail:
             raise RuntimeError("outbox down")
         self.rows.append({"topic": topic, "payload": payload})
+
+    def accepted_job_payload(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, job_id: uuid.UUID
+    ) -> Mapping[str, Any] | None:
+        return None
 
 
 class FakeUnitOfWork:
@@ -140,6 +146,10 @@ class FakeUnitOfWork:
 
     @property
     def sources(self) -> SourcesRepository:
+        raise NotImplementedError
+
+    @property
+    def documents(self) -> DocumentsRepository:
         raise NotImplementedError
 
     @property

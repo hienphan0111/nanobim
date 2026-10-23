@@ -1,4 +1,4 @@
-"""Idempotency-Key store: replay the first 2xx result of a mutation for the same key and body."""
+"""Idempotency-Key store: replay a committed mutation result for the same key and body."""
 
 from __future__ import annotations
 
@@ -33,6 +33,8 @@ class StoredResponse:
     status_code: int
     body: Any
     headers: Mapping[str, str] = field(default_factory=dict)
+    # A non-2xx result that must still commit with its writes (a terminal state change).
+    commit: bool = False
 
 
 def canonical_json(value: Any) -> bytes:
@@ -62,8 +64,9 @@ def run_idempotent(
 ) -> StoredResponse:
     """Run ``execute`` at most once per (tenant, actor, operation, key) and commit with it.
 
-    ``execute`` must perform its writes in ``uow``. A non-2xx result or an exception
-    rolls back the placeholder together with those writes, so the key stays reusable.
+    ``execute`` must perform its writes in ``uow``. An exception or a non-2xx result without
+    ``commit=True`` rolls back the placeholder together with those writes, so the key stays
+    reusable. Explicitly committed terminal errors are stored and replayed like 2xx results.
     """
     current = now or datetime.now(UTC)
     digest = request_hash(request_body, scope.path_params)
@@ -86,7 +89,7 @@ def run_idempotent(
                 stored.status_code or 0, stored.response_body, stored.response_headers
             )
         result = execute()
-        if not 200 <= result.status_code < 300:
+        if not 200 <= result.status_code < 300 and not result.commit:
             uow.rollback()
             return result
         result = StoredResponse(result.status_code, result.body, _stored_headers(result.headers))

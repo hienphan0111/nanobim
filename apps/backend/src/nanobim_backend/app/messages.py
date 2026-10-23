@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import MappingProxyType
 
 VALIDATION_FAILED = "VALIDATION_FAILED"
+FILTER_UNSUPPORTED = "FILTER_UNSUPPORTED"
 INTERNAL_ERROR = "INTERNAL_ERROR"
 NOT_FOUND = "NOT_FOUND"
 METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
@@ -34,6 +35,11 @@ UPLOAD_TOO_LARGE = "UPLOAD_TOO_LARGE"
 UPLOAD_TYPE_NOT_ALLOWED = "UPLOAD_TYPE_NOT_ALLOWED"
 ISSUE_TRANSITION_INVALID = "ISSUE_TRANSITION_INVALID"
 SOURCE_NOT_READY = "SOURCE_NOT_READY"
+UPLOAD_EXPIRED = "UPLOAD_EXPIRED"
+UPLOAD_ALREADY_FINALIZED = "UPLOAD_ALREADY_FINALIZED"
+UPLOAD_FAILED = "UPLOAD_FAILED"
+UPLOAD_OBJECT_MISSING = "UPLOAD_OBJECT_MISSING"
+UPLOAD_CHECKSUM_MISMATCH = "UPLOAD_CHECKSUM_MISMATCH"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -53,6 +59,7 @@ FIELD_CODES = (
 MESSAGES = MappingProxyType(
     {
         VALIDATION_FAILED: "Dữ liệu yêu cầu không hợp lệ.",
+        FILTER_UNSUPPORTED: "Bộ lọc này chưa được hỗ trợ.",
         INTERNAL_ERROR: "Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.",
         NOT_FOUND: "Không tìm thấy tài nguyên được yêu cầu.",
         METHOD_NOT_ALLOWED: "Phương thức không được hỗ trợ cho tài nguyên này.",
@@ -86,6 +93,13 @@ MESSAGES = MappingProxyType(
             "Không thể thực hiện thao tác này ở trạng thái hiện tại của issue."
         ),
         SOURCE_NOT_READY: "Tài liệu chưa sẵn sàng để tải xuống.",
+        UPLOAD_EXPIRED: "Phiên tải lên đã hết hạn. Hãy tạo yêu cầu tải lên mới.",
+        UPLOAD_ALREADY_FINALIZED: "Phiên tải lên này đã được hoàn tất.",
+        UPLOAD_FAILED: "Phiên tải lên đã thất bại. Hãy tạo yêu cầu tải lên mới.",
+        UPLOAD_OBJECT_MISSING: "Chưa nhận được tệp. Hãy tải tệp lên rồi thử lại.",
+        UPLOAD_CHECKSUM_MISMATCH: (
+            "Dung lượng hoặc mã SHA-256 của tệp không khớp. Hãy tạo yêu cầu tải lên mới."
+        ),
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
