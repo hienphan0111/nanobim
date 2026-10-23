@@ -26,10 +26,13 @@ ACTIONS = {"grant": "capability.granted", "revoke": "capability.revoked"}
 
 _TENANT = text("SELECT id FROM tenants WHERE oidc_issuer = :issuer")
 _PROJECT = text(
-    "SELECT id, revision FROM projects WHERE tenant_id = :tenant AND code_normalized = :code"
+    "SELECT id, revision FROM projects WHERE tenant_id = :tenant AND code_normalized = :code "
+    "FOR SHARE"
 )
 _USER = text("SELECT id FROM users WHERE tenant_id = :tenant AND oidc_subject = :subject")
-# FOR SHARE keeps a concurrent deactivation (which deletes the grants) from committing past us.
+# PY-9 lock order: project (FOR SHARE) -> membership -> grant rows -> audit last, as in
+# manageMembers. FOR SHARE on the membership keeps a concurrent deactivation (which deletes the
+# grants) from committing past us.
 _MEMBERSHIP = text(
     "SELECT revision FROM project_memberships WHERE tenant_id = :tenant AND project_id = :project "
     "AND user_id = :user AND active FOR SHARE"

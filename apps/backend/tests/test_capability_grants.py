@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
 from collections.abc import Callable, Sequence
 
@@ -198,3 +200,55 @@ def test_cli_failures_have_exit_codes_and_no_writes(
     assert cli(["grant", *_args(db_engine, t, pid, inactive_sub)]) == 3
     assert _rows(db_engine) == 0
     assert _rows(db_engine, "audit_records") == 0
+
+
+def test_concurrent_change_grant_and_manage_members_do_not_deadlock(
+    db_engine: Engine, db_url: str
+) -> None:
+    t, pid, uid, _ = _world(db_engine, "PROJECT_MANAGER")
+    other, other_sub = user(db_engine, t)
+    member(db_engine, t, pid, other, "VIEWER")
+    _grant(db_engine, t, pid, other)
+    with db_engine.connect() as conn:
+        issuer: str = conn.execute(
+            text("SELECT oidc_issuer FROM tenants WHERE id = :t"), {"t": t}
+        ).scalar_one()
+        code: str = conn.execute(
+            text("SELECT code FROM projects WHERE id = :p"), {"p": pid}
+        ).scalar_one()
+    scope = ProjectScope(t, pid, uid, frozenset({PROJECT_MANAGE}))
+    change = [{"action": "REMOVE", "userId": str(other), "reason": "r"}]
+    outcome: list[BaseException | None] = []
+
+    def run_cli() -> None:
+        try:
+            grants.change_grant(db_url, "grant", issuer, code, other_sub, "technical.approve")
+            outcome.append(None)
+        except BaseException as exc:
+            outcome.append(exc)
+
+    uow = SqlUnitOfWork(db_engine)
+    with uow:
+        # manageMembers holds the project FOR UPDATE; the CLI must queue behind it right there,
+        # before touching the membership, otherwise the two lock in opposite orders.
+        assert uow.members.lock_project(t, pid) is not None
+        worker = threading.Thread(target=run_cli)
+        worker.start()
+        deadline = time.monotonic() + 10
+        blocked = 0
+        while not blocked and time.monotonic() < deadline:
+            with db_engine.connect() as conn:
+                blocked = conn.execute(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE cardinality(pg_blocking_pids(pid)) > 0"
+                    )
+                ).scalar_one()
+            time.sleep(0.01)
+        assert blocked, "CLI never queued behind the project lock"
+        manage_members(uow, scope, make_etag("project-members", str(pid), 1), change, uuid.uuid4())
+    worker.join(timeout=10)
+    assert not worker.is_alive()
+    assert len(outcome) == 1
+    assert isinstance(outcome[0], grants.NotFoundError)
+    assert _rows(db_engine) == 0
