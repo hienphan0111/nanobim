@@ -1,4 +1,4 @@
-"""References: ``listReferences`` and ``createReference``."""
+"""References: list, create, approve and archive."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, ru
 from nanobim_backend.app.messages import CURSOR_INVALID, NOT_FOUND, VALIDATION_FAILED
 from nanobim_backend.app.references import (
     approve_reference,
+    archive_reference,
     build_reference_filters,
     create_reference,
     filter_hash,
@@ -28,7 +29,12 @@ from nanobim_backend.app.references import (
     to_public_approval,
     to_public_reference,
 )
-from nanobim_backend.domain.capabilities import MEMBER_WRITE, PROJECT_READ, TECHNICAL_APPROVE
+from nanobim_backend.domain.capabilities import (
+    MEMBER_WRITE,
+    PROJECT_MANAGE,
+    PROJECT_READ,
+    TECHNICAL_APPROVE,
+)
 from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
 from nanobim_backend.domain.etag import make_etag
 
@@ -169,6 +175,56 @@ async def approve_reference_route(
             str(scope.tenant_id),
             str(scope.user_id),
             "approveReference",
+            {"projectId": str(scope.project_id), "referenceId": str(reference_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.post(
+    "/projects/{projectId}/references/{referenceId}/archive", operation_id="archiveReference"
+)
+async def archive_reference_route(
+    referenceId: str,
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(PROJECT_MANAGE))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    try:
+        reference_id = uuid.UUID(referenceId)
+    except ValueError:
+        raise AppError(404, NOT_FOUND, "reference not found", False) from None
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation("archiveReference").request_schema
+    if schema is None:
+        raise AssertionError("archiveReference has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    correlation_id = request_correlation_id(request)
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        public = to_public_reference(
+            archive_reference(uow, scope, reference_id, body, if_match, correlation_id)
+        )
+        return StoredResponse(200, public, {"ETag": str(public["etag"])})
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            "archiveReference",
             {"projectId": str(scope.project_id), "referenceId": str(reference_id)},
         ),
         key,

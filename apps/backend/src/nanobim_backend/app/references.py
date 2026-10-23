@@ -36,6 +36,7 @@ from nanobim_backend.app.ports import (
 )
 from nanobim_backend.domain.capabilities import (
     MEMBER_WRITE,
+    PROJECT_MANAGE,
     TECHNICAL_APPROVE,
     effective_capabilities,
 )
@@ -338,3 +339,71 @@ def approve_reference(
     )
     uow.references.append_approval(record)
     return record, updated
+
+
+ARCHIVABLE_STATES = ("DRAFT", "IN_REVIEW", "APPROVED_ACTIVE")
+
+
+def archive_reference(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    reference_id: uuid.UUID,
+    body: Mapping[str, Any],
+    if_match: str,
+    correlation_id: uuid.UUID | str,
+) -> ReferenceRow:
+    """Archive a DRAFT, IN_REVIEW or APPROVED_ACTIVE reference; call inside ``with uow:``.
+
+    Lock order (PY-9), each step deciding against the locked rows: project, reference, caller
+    membership and user. Archiving never promotes another reference. ``body`` is already
+    schema-valid; any exception rolls everything back.
+    """
+    project = uow.projects.lock(scope.tenant_id, scope.project_id)
+    if project is None:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if project.archived_at is not None:
+        raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
+    row = uow.references.lock(scope.tenant_id, scope.project_id, reference_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "reference not found", False)
+    membership = uow.scopes.lock_membership(scope.tenant_id, scope.project_id, scope.user_id)
+    if (
+        membership is None
+        or not membership.active
+        or not uow.scopes.lock_active_user(scope.tenant_id, scope.user_id)
+    ):
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if PROJECT_MANAGE not in effective_capabilities(membership.roles, membership.granted):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    if not matches(if_match, make_etag("reference", str(row.id), row.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": row.revision},
+        )
+    if row.state not in ARCHIVABLE_STATES:
+        raise AppError(
+            409,
+            REFERENCE_STATE_INVALID,
+            "reference cannot be archived from its state",
+            False,
+            details={"state": row.state},
+        )
+    reason = _required_text(body, "reason")
+    updated = uow.references.set_state(
+        scope.tenant_id, scope.project_id, row.id, row.revision, "ARCHIVED", reason
+    )
+    if updated is None:
+        raise AssertionError("locked reference changed revision")
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="reference.archived",
+        entity_id=updated.id,
+        entity_revision=updated.revision,
+        correlation_id=correlation_id,
+        reason=reason,
+    )
+    return updated
