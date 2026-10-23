@@ -32,6 +32,7 @@ from nanobim_backend.app.projects import (
     Caller,
     archive_project,
     build_filters,
+    clone_project,
     create_project,
     filter_hash,
     get_project,
@@ -231,3 +232,48 @@ async def archive_project_route(
         body,
         lambda uow: archive_project(uow, scope, if_match, str(body["reason"]), correlation_id),
     )
+
+
+@router.post("/projects/{projectId}/clone", operation_id="cloneProject", status_code=201)
+async def clone_project_route(
+    request: Request,
+    org: Annotated[OrgScope, Depends(require_org_capability(ORG_ADMIN))],
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_MANAGE, allow_archived=True))
+    ],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    body = await _validated_body(request, "cloneProject")
+    correlation_id = request_correlation_id(request)
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        row = clone_project(
+            uow,
+            Caller(org.tenant_id, org.user_id),
+            scope.project_id,
+            body,
+            if_match,
+            correlation_id,
+        )
+        return StoredResponse(
+            201,
+            to_public_project(row),
+            {"ETag": make_etag("project", str(row.id), row.revision)},
+        )
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(org.tenant_id),
+            str(org.user_id),
+            "cloneProject",
+            {"projectId": str(scope.project_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
