@@ -15,6 +15,9 @@ import { DocumentDetailPanel } from "./document-detail.js";
 import type { DocumentDetailApi } from "./document-detail-controller.js";
 import type { DocumentDownloadApi } from "./document-download-controller.js";
 import { ProjectEventsController } from "../project-events.js";
+import { UploadDocumentAction } from "./project-documents-upload.js";
+import type { DocumentUploadApi } from "./document-upload-controller.js";
+import type { DocumentRevisionApi } from "./document-revision-controller.js";
 import { projectDocumentsMessages as m } from "./project-documents-messages.js";
 
 const LIVE_EVENT_TYPES = ["source.ready", "source.revoked"] as const;
@@ -30,10 +33,10 @@ export function formatPageCount(pageCount: number | undefined | null): string {
 }
 
 export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineDecision }: {
-  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi;
+  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi;
   events: PageProps["events"];
   project: PageProps["project"];
-  bootstrap?: Pick<PageProps["bootstrap"], "enabledMethods">;
+  bootstrap?: Pick<PageProps["bootstrap"], "enabledMethods"> & { userId?: string | null };
   offlineDecision?: OfflineDecision;
 }) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
@@ -46,10 +49,10 @@ export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineD
       </section>
     );
   }
-  return <ProjectDocumentsView key={current.projectId} api={api} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} offlineDecision={offlineDecision} />;
+  return <ProjectDocumentsView key={current.projectId} api={api} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} canUpload={bootstrap?.enabledMethods.includes("assets.upload") ?? false} userId={bootstrap?.userId ?? null} offlineDecision={offlineDecision} />;
 }
 
-export function ProjectDocumentsView({ api, events, projectId, canExport = false, offlineDecision }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi; events: PageProps["events"]; projectId: string; canExport?: boolean; offlineDecision?: OfflineDecision }) {
+export function ProjectDocumentsView({ api, events, projectId, canExport = false, canUpload = false, userId = null, offlineDecision }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi; events: PageProps["events"]; projectId: string; canExport?: boolean; canUpload?: boolean; userId?: string | null; offlineDecision?: OfflineDecision }) {
   const [session, setSession] = useState<{
     api: ProjectDocumentsApi;
     projectId: string;
@@ -73,18 +76,21 @@ export function ProjectDocumentsView({ api, events, projectId, canExport = false
   return (
     <>
       <ProjectModelsView api={api} projectId={projectId} />
-      <ProjectDocumentsContent controller={session.controller} live={live} api={api} projectId={projectId} canExport={canExport} offlineDecision={offlineDecision} />
+      <ProjectDocumentsContent controller={session.controller} live={live} api={api} events={events} projectId={projectId} canExport={canExport} canUpload={canUpload} userId={userId} offlineDecision={offlineDecision} />
       <ProjectReferencesView api={api} projectId={projectId} />
     </>
   );
 }
 
-function ProjectDocumentsContent({ controller, live, api, projectId, canExport, offlineDecision }: {
+function ProjectDocumentsContent({ controller, live, api, events, projectId, canExport, canUpload, userId, offlineDecision }: {
   controller: ProjectDocumentsController;
   live: ProjectEventsController | null;
-  api: DocumentDetailApi & DocumentDownloadApi;
+  api: DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi;
+  events: PageProps["events"];
   projectId: string;
   canExport: boolean;
+  canUpload: boolean;
+  userId: string | null;
   offlineDecision?: OfflineDecision;
 }) {
   const { list, searchTooLong } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
@@ -101,6 +107,16 @@ function ProjectDocumentsContent({ controller, live, api, projectId, canExport, 
             setDetailReloads((n) => n + 1);
             await controller.reload();
           }}
+        />
+      )}
+      {canUpload && (
+        <UploadDocumentAction
+          api={api}
+          events={events}
+          projectId={projectId}
+          userId={userId}
+          onCreated={() => void controller.reload()}
+          offlineDecision={offlineDecision}
         />
       )}
       <form
@@ -142,6 +158,8 @@ function ProjectDocumentsContent({ controller, live, api, projectId, canExport, 
           projectId={projectId}
           documentId={selectedId}
           canExport={canExport}
+          canRevise={canUpload}
+          onRevised={() => void controller.reload()}
           offlineDecision={offlineDecision}
           reloadToken={detailReloads}
           onClose={() => setSelectedId(null)}

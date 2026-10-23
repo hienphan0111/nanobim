@@ -2,6 +2,7 @@
   "bridge": {
     "assets.export": null,
     "assets.pick": null,
+    "assets.upload": null,
     "auth.signIn": null,
     "auth.signOut": null,
     "desktop.bootstrap": null,
@@ -9032,6 +9033,10 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "documentId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
                   "effectiveDate": {
                     "format": "date",
                     "type": "string"
@@ -9058,6 +9063,7 @@
                   }
                 },
                 "required": [
+                  "documentId",
                   "assetId",
                   "revisionLabel",
                   "ownerId"
@@ -9075,6 +9081,15 @@
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          "If-Match:header": {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           },

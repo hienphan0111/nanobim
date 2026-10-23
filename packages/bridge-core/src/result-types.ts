@@ -20,6 +20,7 @@ export interface BridgeError {
   correlationId: string;
   retryable: boolean;
   fieldErrors?: FieldError[];
+  details?: Record<string, unknown>;
 }
 
 export interface SuccessFrame extends FrameBase {

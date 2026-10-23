@@ -8,7 +8,7 @@
     "testDesigns": 247,
     "priorityApis": 56,
     "schemas": 99,
-    "desktopMethods": 71
+    "desktopMethods": 72
   },
   "checks": [
     {
@@ -117,7 +117,7 @@
       "detail": ""
     },
     {
-      "name": "99 Draft2020-12 schemas and99 examples",
+      "name": "99 Draft2020-12 schemas and101 examples",
       "passed": true,
       "detail": "[]"
     },
@@ -157,7 +157,7 @@
       "detail": ""
     },
     {
-      "name": "71 unique bridge methods,63 API bindings,8 native",
+      "name": "72 unique bridge methods,63 API bindings,9 native",
       "passed": true,
       "detail": ""
     },

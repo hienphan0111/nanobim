@@ -7,8 +7,9 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.authorization import ProjectScope
@@ -17,11 +18,13 @@ from nanobim_backend.app.issues import _assignee_eligible, _lock_caller
 from nanobim_backend.app.messages import (
     CALC_RUN_NOT_FOUND,
     DOCUMENT_CODE_CONFLICT,
+    DOCUMENT_REVISION_LABEL_CONFLICT,
     FILTER_UNSUPPORTED,
     FORBIDDEN,
     KIND_SOURCE_MISMATCH,
     NOT_FOUND,
     OWNER_NOT_ELIGIBLE,
+    PRECONDITION_FAILED_STALE,
     SOURCE_NOT_FOUND,
     SOURCE_NOT_READY,
     VALIDATION_FAILED,
@@ -30,11 +33,14 @@ from nanobim_backend.app.ports import (
     DesignDocumentRow,
     DocumentCodeTaken,
     DocumentFilters,
+    DocumentRevisionLabelTaken,
     DocumentRevisionRow,
     DocumentView,
+    SourceRevisionRow,
     UnitOfWork,
 )
 from nanobim_backend.domain.capabilities import MEMBER_WRITE
+from nanobim_backend.domain.etag import make_etag, matches
 
 DOCUMENT_STATES = ("PROCESSING", "READY", "REJECTED")
 MAX_QUERY_LENGTH = 200
@@ -240,3 +246,118 @@ def create_document(
     if view is None:
         raise AssertionError("document was just inserted")
     return view
+
+
+def to_public_document_revision(
+    revision: DocumentRevisionRow, source: SourceRevisionRow
+) -> dict[str, object]:
+    """Project a revision and its source revision to exactly ``document-revision.json``."""
+    return {
+        "id": str(revision.id),
+        "assetId": str(source.asset_id),
+        "revisionLabel": revision.revision_label,
+        "sha256": source.sha256,
+        "state": source.state,
+        "createdAt": revision.created_at.isoformat().replace("+00:00", "Z"),
+    }
+
+
+def _https_url(value: str) -> bool:
+    try:
+        parts = urlsplit(value)
+        return parts.scheme == "https" and bool(parts.hostname)
+    except ValueError:
+        return False
+
+
+def create_document_revision(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    body: Mapping[str, Any],
+    if_match: str,
+    correlation_id: uuid.UUID | str,
+) -> tuple[dict[str, object], str]:
+    """Append a revision to a document; returns the public revision and the document's new ETag.
+
+    Call inside the caller's ``with uow:``; any exception rolls everything back. ``body`` is
+    already schema-valid. Lock order: project, document, caller membership, asset head; every
+    decision is taken against the locked rows. ``externalUrl`` is stored, never fetched.
+    """
+    document_id = uuid.UUID(str(body["documentId"]))
+    if uow.projects.lock(scope.tenant_id, scope.project_id) is None:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    doc = uow.documents.lock_document(scope.tenant_id, scope.project_id, document_id)
+    if MEMBER_WRITE not in _lock_caller(uow, scope):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    if doc is None:
+        raise AppError(404, NOT_FOUND, "document not found", False)
+    if not matches(if_match, make_etag("document", str(doc.id), doc.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": doc.revision},
+        )
+    head = uow.sources.lock_asset_head(
+        scope.tenant_id, scope.project_id, uuid.UUID(str(body["assetId"]))
+    )
+    if head is None:
+        raise _unprocessable("/assetId", SOURCE_NOT_FOUND, "asset not found")
+    asset, source = head
+    if source.state != "READY":
+        raise AppError(
+            409,
+            SOURCE_NOT_READY,
+            "source revision is not ready",
+            False,
+            details={"state": source.state},
+        )
+    sha256 = body.get("sha256")
+    if sha256 is not None and sha256 != source.sha256:
+        raise _unprocessable("/sha256", VALIDATION_FAILED, "sha256 does not match the asset")
+    upload_id = body.get("uploadId")
+    if upload_id is not None and asset.upload_id != uuid.UUID(str(upload_id)):
+        raise _unprocessable("/uploadId", VALIDATION_FAILED, "uploadId does not match the asset")
+    if doc.kind == "PDF" and source.detected_type != "application/pdf":
+        raise _unprocessable("/assetId", KIND_SOURCE_MISMATCH, "source revision is not a PDF")
+    owner_id = uuid.UUID(str(body["ownerId"]))
+    if not _assignee_eligible(uow, scope, owner_id):
+        raise _unprocessable(
+            "/ownerId", OWNER_NOT_ELIGIBLE, "owner must be an active member who can write"
+        )
+    external_url = body.get("externalUrl")
+    if external_url is not None and not _https_url(str(external_url)):
+        raise _unprocessable("/externalUrl", VALIDATION_FAILED, "externalUrl must be https")
+    effective = body.get("effectiveDate")
+    now = datetime.now(UTC)
+    revision = DocumentRevisionRow(
+        id=uuid.uuid4(),
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+        document_id=doc.id,
+        source_revision_id=source.id,
+        revision_label=str(body["revisionLabel"]),
+        created_at=now,
+        owner_id=owner_id,
+        effective_date=None if effective is None else date.fromisoformat(str(effective)),
+        external_url=None if external_url is None else str(external_url),
+        created_by=scope.user_id,
+    )
+    try:
+        new_revision = uow.documents.append_revision(revision, doc.revision, now)
+    except DocumentRevisionLabelTaken:
+        raise AppError(
+            409, DOCUMENT_REVISION_LABEL_CONFLICT, "revision label already exists", False
+        ) from None
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="document.revision_created",
+        entity_id=doc.id,
+        entity_revision=new_revision,
+        correlation_id=correlation_id,
+    )
+    return to_public_document_revision(revision, source), make_etag(
+        "document", str(doc.id), new_revision
+    )

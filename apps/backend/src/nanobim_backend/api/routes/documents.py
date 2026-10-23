@@ -11,6 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from nanobim_backend.api.authorization import require_project_capability
+from nanobim_backend.api.conditional import require_if_match
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.api.paging import PageParams, decode_page_cursor, page_params
@@ -18,6 +19,7 @@ from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.documents import (
     build_document_filters,
     create_document,
+    create_document_revision,
     filter_hash,
     get_document,
     get_document_pages,
@@ -163,6 +165,51 @@ async def create_document_route(
             str(scope.tenant_id),
             str(scope.user_id),
             "createDocument",
+            {"projectId": str(scope.project_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.post(
+    "/projects/{projectId}/document-revisions",
+    operation_id="createDocumentRevision",
+    status_code=201,
+)
+async def create_document_revision_route(
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(MEMBER_WRITE))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation("createDocumentRevision").request_schema
+    if schema is None:
+        raise AssertionError("createDocumentRevision has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    correlation_id = request_correlation_id(request)
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        revision, etag = create_document_revision(uow, scope, body, if_match, correlation_id)
+        return StoredResponse(201, revision, {"ETag": etag})
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            "createDocumentRevision",
             {"projectId": str(scope.project_id)},
         ),
         key,

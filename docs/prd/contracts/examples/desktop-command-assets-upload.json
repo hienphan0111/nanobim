@@ -1,0 +1,13 @@
+{
+  "bridgeVersion": 1,
+  "requestId": "00000000-0000-4000-8000-000000000102",
+  "rendererSessionId": "00000000-0000-4000-8000-000000000101",
+  "intentId": "00000000-0000-4000-8000-000000000103",
+  "method": "assets.upload",
+  "timeoutMs": 60000,
+  "payload": {
+    "projectId": "00000000-0000-4000-8000-000000000002",
+    "handleId": "00000000-0000-4000-8000-000000000016",
+    "purpose": "DESIGN_DOCUMENT"
+  }
+}

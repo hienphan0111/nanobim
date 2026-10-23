@@ -23,6 +23,7 @@ export interface ErrorInput {
   retryable: boolean;
   fieldErrors?: FieldError[];
   correlationId?: string;
+  details?: Record<string, unknown>;
 }
 
 export function buildSuccess(input: SuccessInput): SuccessFrame {
@@ -47,6 +48,7 @@ export function buildError(input: ErrorInput): ErrorFrame {
     retryable: input.retryable,
   };
   if (input.fieldErrors !== undefined) error.fieldErrors = input.fieldErrors;
+  if (input.details !== undefined) error.details = input.details;
   return {
     bridgeVersion: BRIDGE_VERSION,
     requestId: input.requestId,

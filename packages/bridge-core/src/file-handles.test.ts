@@ -130,3 +130,17 @@ describe("FileHandleRegistry", () => {
     expect(registry.resolve(long.handleId, "s1")).toBe("/secret/dir/plan.pdf");
   });
 });
+
+describe("FileHandleRegistry describe/revoke", () => {
+  it("describes a handle for its owning session only and revoke removes it", () => {
+    const { registry, register, advance } = setup();
+    const info = register();
+    expect(registry.describe(info.handleId, "s1")).toEqual({ ...info, absolutePath: "/secret/dir/plan.pdf" });
+    expect(() => registry.describe(info.handleId, "s2")).toThrow(FileHandleError);
+    advance(10 * 60_000);
+    expect(() => registry.describe(info.handleId, "s1")).toThrow(FileHandleError);
+    const second = register();
+    registry.revoke(second.handleId);
+    expect(() => registry.describe(second.handleId, "s1")).toThrow(FileHandleError);
+  });
+});

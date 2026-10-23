@@ -96,15 +96,22 @@ if (!app.requestSingleInstanceLock()) {
     const abortExports = (): void => {
       for (const abort of [...exportAborts]) abort();
     };
+    // Running uploads abort on sign-out, quit and when their renderer session ends.
+    const uploadAborts = new Set<(rendererSessionId?: string) => void>();
+    const abortUploads = (rendererSessionId?: string): void => {
+      for (const abort of [...uploadAborts]) abort(rendererSessionId);
+    };
+    issuer.registry.onSessionClosed((sessionId) => abortUploads(sessionId));
     // The first before-quit with running exports is deferred until their temp files are cleaned up.
     let exportDrain: ExportDrain = { running: () => 0, abortAll: async () => undefined };
     const drainOnQuit = createQuitDrain({ drain: () => exportDrain, quit: () => app.quit(), clock: systemClock });
     app.on("before-quit", (event) => {
       abortExports();
+      abortUploads();
       drainOnQuit(event);
     });
     const controller = createAuthController({
-      disposers: [...(eventSource ? [() => eventSource.closeAll()] : []), abortExports],
+      disposers: [...(eventSource ? [() => eventSource.closeAll()] : []), abortExports, () => abortUploads()],
       config,
       session: authSession,
       openBrowser: (url) => shell.openExternal(url),
@@ -174,6 +181,25 @@ if (!app.requestSingleInstanceLock()) {
         subscribeAbort: (abort) => {
           exportAborts.add(abort);
           return () => exportAborts.delete(abort);
+        },
+      },
+      uploader: {
+        registry: fileHandles,
+        fetch: (url, init) => net.fetch(url, init),
+        fs: {
+          open: async (file) => {
+            const handle = await open(file, "r");
+            return {
+              fstat: () => handle.stat(),
+              read: () => handle.createReadStream({ start: 0, autoClose: false }),
+              close: () => handle.close(),
+            };
+          },
+        },
+        log: (line) => console.warn(line),
+        subscribeAbort: (abort) => {
+          uploadAborts.add(abort);
+          return () => uploadAborts.delete(abort);
         },
       },
       assets: {

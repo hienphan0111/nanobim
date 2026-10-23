@@ -2,6 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
+    "documentId": {
+      "type": "string",
+      "format": "uuid"
+    },
     "assetId": {
       "type": "string",
       "format": "uuid"
@@ -32,6 +36,7 @@
     }
   },
   "required": [
+    "documentId",
     "assetId",
     "revisionLabel",
     "ownerId"

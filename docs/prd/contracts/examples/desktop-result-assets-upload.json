@@ -1,0 +1,13 @@
+{
+  "bridgeVersion": 1,
+  "requestId": "00000000-0000-4000-8000-000000000102",
+  "rendererSessionId": "00000000-0000-4000-8000-000000000101",
+  "method": "assets.upload",
+  "ok": true,
+  "statusCode": 200,
+  "result": {
+    "uploadId": "00000000-0000-4000-8000-000000000015",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "sizeBytes": 1048576
+  }
+}

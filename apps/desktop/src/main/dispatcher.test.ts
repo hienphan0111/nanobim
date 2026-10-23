@@ -45,7 +45,7 @@ const frame = (method: string, payload: Record<string, unknown> = {}, n = 1) =>
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function setup(
-  opts: { config?: DesktopConfig | undefined; enabledPhases?: ReadonlySet<ReleasePhase>; exporter?: AppDispatcherDeps["exporter"] } = {},
+  opts: { config?: DesktopConfig | undefined; enabledPhases?: ReadonlySet<ReleasePhase>; exporter?: AppDispatcherDeps["exporter"]; uploader?: AppDispatcherDeps["uploader"] } = {},
 ) {
   const vault = new InMemoryCredentialVault();
   let now = NOW;
@@ -88,6 +88,7 @@ function setup(
     auth: { controller, session },
     backend: { baseUrl: config.apiBaseUrl, fetch: backendFetch },
     ...(opts.exporter ? { exporter: opts.exporter } : {}),
+    ...(opts.uploader ? { uploader: opts.uploader } : {}),
   });
   const send = (method: string, payload?: Record<string, unknown>, n?: number) => dispatcher.dispatch(frame(method, payload, n), ctx);
   return {
@@ -215,6 +216,33 @@ describe("app dispatcher auth flow", () => {
     expect(url).toBe(`https://api.example/v2/projects/${ID}/source-revisions/${SUB}/download`);
     expect(init.headers["Authorization"]).toBe("Bearer AT-secret");
     expect(exporter.fetch).not.toHaveBeenCalled();
+  });
+
+  it("assets.upload is enabled only when signed in; shared.createUploadIntent is never renderer-callable", async () => {
+    const uploader = { registry: new bridgeCore.FileHandleRegistry(), fs: { open: vi.fn() }, fetch: vi.fn() };
+    const t = setup({ uploader });
+    const payload = { projectId: ID, handleId: SUB, purpose: "DESIGN_DOCUMENT" };
+    const boot = await t.send("desktop.bootstrap", {}, 1);
+    expect(boot).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining(["assets.upload"]) } });
+    expect(await t.send("assets.upload", payload, 2)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+
+    await t.send("auth.signIn", {}, 3);
+    t.returnFromBrowser();
+    await tick();
+    const signedIn = await t.send("desktop.bootstrap", {}, 4);
+    expect(signedIn).toMatchObject({ result: { enabledMethods: expect.arrayContaining(["assets.upload"]) } });
+    expect((signedIn as { result: { enabledMethods: string[] } }).result.enabledMethods).not.toContain("shared.createUploadIntent");
+    expect(await t.send("assets.upload", payload, 5)).toMatchObject({ ok: false, error: { code: "UPLOAD_HANDLE_INVALID" } });
+    expect(t.backendFetch).not.toHaveBeenCalled();
+    expect(await t.send("shared.createUploadIntent", { path: { projectId: ID }, body: {} }, 6)).toMatchObject({
+      ok: false,
+      error: { code: "CAPABILITY_NOT_ENABLED" },
+    });
+  });
+
+  it("shared.createUploadIntent is not in any forwarded list", () => {
+    expect(FORWARDED_METHODS).not.toContain("shared.createUploadIntent");
+    expect(FORWARDED_MUTATIONS).not.toContain("shared.createUploadIntent");
   });
 
   it("assets.export stays CAPABILITY_NOT_ENABLED without the exporter wiring", async () => {
@@ -572,7 +600,7 @@ describe("forwarded mutations", () => {
     },
     "shared.createDocumentRevision": {
       httpMethod: "POST", route: `/projects/${P}/document-revisions`, status: 201, result: "document-revision",
-      payload: { path: { projectId: P }, body: example("document-revision-create") },
+      payload: { path: { projectId: P }, header: ifMatch, body: example("document-revision-create") },
     },
     "shared.bindModel": {
       httpMethod: "POST", route: `/projects/${P}/models`, status: 201, result: "model-binding",

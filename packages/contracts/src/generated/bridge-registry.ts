@@ -68,6 +68,7 @@ export type BridgeMethod =
   | "auth.signIn"
   | "auth.signOut"
   | "assets.pick"
+  | "assets.upload"
   | "assets.export"
   | "links.openExternal"
   | "drafts.save"
@@ -151,6 +152,7 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "auth.signIn": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
   "auth.signOut": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
   "assets.pick": { target: "desktop", operationId: null, route: null, phase: "P2", successStatus: 200, mutation: false },
+  "assets.upload": { target: "desktop", operationId: null, route: null, phase: "P2", successStatus: 200, mutation: false },
   "assets.export": { target: "desktop", operationId: null, route: null, phase: "P2", successStatus: 200, mutation: false },
   "links.openExternal": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
   "drafts.save": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
@@ -231,11 +233,12 @@ interface BridgePayloads {
   "auth.signIn": Payload63;
   "auth.signOut": Payload64;
   "assets.pick": Payload65;
-  "assets.export": Payload66;
-  "links.openExternal": Payload67;
-  "drafts.save": Payload68;
-  "drafts.get": Payload69;
-  "shared.getEntitlements": Payload70;
+  "assets.upload": Payload66;
+  "assets.export": Payload67;
+  "links.openExternal": Payload68;
+  "drafts.save": Payload69;
+  "drafts.get": Payload70;
+  "shared.getEntitlements": Payload71;
 }
 
 interface BridgeResults {
@@ -305,11 +308,12 @@ interface BridgeResults {
   "auth.signIn": Result63;
   "auth.signOut": Result64;
   "assets.pick": Result65;
-  "assets.export": Result66;
-  "links.openExternal": Result67;
-  "drafts.save": Result68;
-  "drafts.get": Result69;
-  "shared.getEntitlements": Result70;
+  "assets.upload": Result66;
+  "assets.export": Result67;
+  "links.openExternal": Result68;
+  "drafts.save": Result69;
+  "drafts.get": Result70;
+  "shared.getEntitlements": Result71;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -452,8 +456,10 @@ export interface Payload4 {
   };
   header: {
     "Idempotency-Key": string;
+    "If-Match": string;
   };
   body: {
+    documentId: string;
     assetId: string;
     uploadId?: string;
     externalUrl?: string;
@@ -2460,39 +2466,49 @@ export interface Result65 {
 }
 export interface Payload66 {
   projectId: string;
-  assetRevisionId: string;
+  handleId: string;
+  purpose: "PROJECT_REFERENCE" | "DESIGN_DOCUMENT" | "ISSUE_EVIDENCE" | "KNOWLEDGE" | "FAMILY" | "CAD";
 }
 export interface Result66 {
+  uploadId: string;
+  sha256: string;
+  sizeBytes: number;
+}
+export interface Payload67 {
+  projectId: string;
+  assetRevisionId: string;
+}
+export interface Result67 {
   cancelled: boolean;
   saved: boolean;
 }
-export interface Payload67 {
+export interface Payload68 {
   url: string;
 }
-export interface Result67 {
-  opened: boolean;
-}
-export interface Payload68 {
-  localDraftId: string;
-  projectId: string;
-  kind: "ISSUE" | "WORKSHEET";
-  baseRevision: number | null;
-  draftSchemaId: "issue-draft-v1" | "worksheet-draft-v1";
-  content: {
-    [k: string]: unknown;
-  };
-  payloadHash: string;
-}
 export interface Result68 {
-  localDraftId: string;
-  payloadHash: string;
-  savedAt: string;
+  opened: boolean;
 }
 export interface Payload69 {
   localDraftId: string;
   projectId: string;
+  kind: "ISSUE" | "WORKSHEET";
+  baseRevision: number | null;
+  draftSchemaId: "issue-draft-v1" | "worksheet-draft-v1";
+  content: {
+    [k: string]: unknown;
+  };
+  payloadHash: string;
 }
 export interface Result69 {
+  localDraftId: string;
+  payloadHash: string;
+  savedAt: string;
+}
+export interface Payload70 {
+  localDraftId: string;
+  projectId: string;
+}
+export interface Result70 {
   localDraftId: string;
   projectId: string;
   kind: "ISSUE" | "WORKSHEET";
@@ -2503,11 +2519,11 @@ export interface Result69 {
   };
   payloadHash: string;
 }
-export type Payload70 = Record<string, never>;
+export type Payload71 = Record<string, never>;
 /**
  * Renderer-facing bridge result of getEntitlements (EntitlementSummary): the EntitlementPolicy without licenseToken. INTERIM (pending DEC2-18; PRD 14:44, 19:765-771): product-owner defaults, replaced when DEC2-18 closes. Online entitlement check at sign-in and at least every 24 hours. Offline grace is 14 days from the last successful check, bounded by the signed token exp; the client never judges entitlement from its own clock alone. On EXPIRED or NO_SEAT, block new jobs and mutations but allow reading evidence, exporting permitted data and reconciling open operations. Module rights are claims (14:44).
  */
-export interface Result70 {
+export interface Result71 {
   tenantId: string;
   state: "ACTIVE" | "GRACE" | "EXPIRED" | "NO_SEAT";
   modules: {

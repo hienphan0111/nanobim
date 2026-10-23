@@ -455,6 +455,12 @@ paths:
         in: header
         required: true
         schema: *id001
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
       responses:
         '201':
           description: Success; exact resource/version retained.

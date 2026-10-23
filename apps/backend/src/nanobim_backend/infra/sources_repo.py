@@ -62,6 +62,17 @@ _SET_STATE = text(
     "revision = revision + 1, updated_at = now() WHERE id = :id AND revision = :expected "
     "RETURNING id"
 )
+_ASSET = "id, tenant_id, project_id, kind, original_name, created_by, created_at, upload_id"
+_LOCK_ASSET_HEAD = text(
+    "SELECT "
+    + ", ".join(f"a.{c} AS a_{c}" for c in _ASSET.split(", "))
+    + ", "
+    + ", ".join(f"r.{c}" for c in _REVISION.split(", "))
+    + " FROM source_assets a JOIN source_revisions r ON r.tenant_id = a.tenant_id "
+    "AND r.project_id = a.project_id AND r.asset_id = a.id "
+    "WHERE a.tenant_id = :tenant AND a.project_id = :project AND a.id = :id "
+    "ORDER BY r.number DESC LIMIT 1 FOR SHARE OF r"
+)
 _EXPIRED = text(
     f"SELECT {_INTENT} FROM upload_intents WHERE state = 'PENDING' AND expires_at <= :now "
     "ORDER BY expires_at, id LIMIT :limit FOR UPDATE SKIP LOCKED"
@@ -162,3 +173,14 @@ class SqlSourcesRepository:
     def list_expired_pending_intents(self, now: datetime, limit: int) -> list[UploadIntentRow]:
         rows = self._session.execute(_EXPIRED, {"now": now, "limit": limit}).all()
         return [_intent(r) for r in rows]
+
+    def lock_asset_head(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, asset_id: uuid.UUID
+    ) -> tuple[SourceAssetRow, SourceRevisionRow] | None:
+        r = self._session.execute(
+            _LOCK_ASSET_HEAD, {"tenant": tenant_id, "project": project_id, "id": asset_id}
+        ).one_or_none()
+        if r is None:
+            return None
+        asset = SourceAssetRow(**{k: getattr(r, f"a_{k}") for k in _ASSET.split(", ")})
+        return asset, _revision(r)
