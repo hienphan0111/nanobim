@@ -23,6 +23,7 @@ _BY_OWNER = text(
 )
 _GET = text(f"SELECT {_COLUMNS} FROM settings_scopes WHERE tenant_id = :tenant AND id = :id")
 _LOCK = text(f"{_GET.text} FOR UPDATE")
+_LOCK_SHARED = text(f"{_GET.text} FOR SHARE")
 _UPDATE = text(
     "UPDATE settings_scopes SET values = CAST(:values AS jsonb), revision = :revision, "
     "updated_at = now() WHERE tenant_id = :tenant AND id = :id RETURNING " + _COLUMNS
@@ -56,6 +57,10 @@ class SqlSettingsScopeRepository:
 
     def lock(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None:
         r = self._session.execute(_LOCK, {"tenant": tenant_id, "id": scope_id}).one_or_none()
+        return None if r is None else _row(r)
+
+    def lock_shared(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None:
+        r = self._session.execute(_LOCK_SHARED, {"tenant": tenant_id, "id": scope_id}).one_or_none()
         return None if r is None else _row(r)
 
     def update_values(

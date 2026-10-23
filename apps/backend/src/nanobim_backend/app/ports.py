@@ -336,6 +336,7 @@ class MembershipRecord:
     project_archived: bool
     roles: frozenset[str]
     active: bool
+    granted: frozenset[str] = frozenset()
 
 
 class ScopeRepository(Protocol):
@@ -538,6 +539,12 @@ class MemberRepository(Protocol):
         """Insert (revision 1) or update a membership, bumping its revision; returns it."""
         ...
 
+    def delete_grants(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> None:
+        """Delete every capability grant of the membership."""
+        ...
+
     def bump_members_revision(self, project_id: uuid.UUID) -> int:
         """Increment ``projects.members_revision`` by one; returns the new value."""
         ...
@@ -628,6 +635,10 @@ class ProjectRepository(Protocol):
 
     def lock(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
         """Read the project ``FOR UPDATE``; None if it is not in ``tenant_id``."""
+        ...
+
+    def lock_shared(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
+        """Read the project ``FOR SHARE``; None if it is not in ``tenant_id``."""
         ...
 
     def update(
@@ -727,6 +738,10 @@ class SettingsScopeRepository(Protocol):
 
     def lock(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None:
         """``SELECT … FOR UPDATE`` of the row, or ``None`` outside the tenant."""
+        ...
+
+    def lock_shared(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None:
+        """``SELECT … FOR SHARE`` of the row, or ``None`` outside the tenant."""
         ...
 
     def update_values(

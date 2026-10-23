@@ -172,6 +172,8 @@ def manage_members(
             active,
             exists=user_id in existing,
         )
+        if not active:
+            members.delete_grants(scope.tenant_id, scope.project_id, user_id)
         record_audit(
             uow,
             scope_or_ids=scope,
