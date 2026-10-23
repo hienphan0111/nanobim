@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import BinaryIO, Protocol
 
 from nanobim_backend.domain.uploads import (
     ALLOWED_TYPES,
@@ -15,11 +14,16 @@ from nanobim_backend.domain.uploads import (
 
 __all__ = [
     "CONTENT_TYPE_MISMATCH",
+    "PDF_ENCRYPTED",
+    "PDF_PARSE_TIMEOUT",
+    "PDF_TOO_MANY_PAGES",
+    "PDF_UNREADABLE",
     "PREFIX_BYTES",
     "SIZE_LIMIT_EXCEEDED",
     "TYPE_NOT_ALLOWED",
-    "NoPdfInspector",
+    "PdfFailure",
     "PdfInspector",
+    "PdfManifest",
     "ScanVerdict",
     "classify",
 ]
@@ -30,6 +34,10 @@ TYPE_NOT_ALLOWED = "TYPE_NOT_ALLOWED"
 CONTENT_TYPE_MISMATCH = "CONTENT_TYPE_MISMATCH"
 SIZE_LIMIT_EXCEEDED = "SIZE_LIMIT_EXCEEDED"
 PREFIX_BYTES = 8 * 1024
+PDF_UNREADABLE = "PDF_UNREADABLE"
+PDF_ENCRYPTED = "PDF_ENCRYPTED"
+PDF_TOO_MANY_PAGES = "PDF_TOO_MANY_PAGES"
+PDF_PARSE_TIMEOUT = "PDF_PARSE_TIMEOUT"
 
 
 @dataclass(frozen=True)
@@ -39,15 +47,23 @@ class ScanVerdict:
     detected_type: str | None
 
 
+@dataclass(frozen=True)
+class PdfManifest:
+    """Per page: ``pageIndex`` (1-based), ``width``, ``height``, ``rotation`` and ``state``."""
+
+    pages: tuple[dict[str, object], ...]
+
+    def to_json(self) -> dict[str, object]:
+        return {"pages": [dict(page) for page in self.pages]}
+
+
+@dataclass(frozen=True)
+class PdfFailure:
+    reason_code: str
+
+
 class PdfInspector(Protocol):
-    """Seam for the PDF page manifest; the pypdf implementation comes later."""
-
-    def page_manifest(self, object_key: str) -> Mapping[str, object] | None: ...
-
-
-class NoPdfInspector:
-    def page_manifest(self, object_key: str) -> Mapping[str, object] | None:
-        return None
+    def inspect(self, fileobj: BinaryIO, max_pages: int) -> PdfManifest | PdfFailure: ...
 
 
 def _detect(prefix: bytes) -> str | None:

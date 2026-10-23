@@ -16,6 +16,7 @@ dependencies = [
     "rfc3339-validator>=0.1.4",
     "boto3>=1.35,<2",
     "pyjwt[crypto]>=2.9,<3",
+    "pypdf>=5,<7",
 ]
 
 [dependency-groups]
@@ -42,6 +43,8 @@ packages = ["src/nanobim_backend"]
 strict = true
 files = ["src", "tests"]
 mypy_path = "src"
+# The backend only runs in Linux containers; keeps Unix-only stdlib (resource) typed on Windows hosts.
+platform = "linux"
 
 [[tool.mypy.overrides]]
 module = ["rfc3339_validator"]

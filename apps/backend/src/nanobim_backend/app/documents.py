@@ -5,18 +5,36 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Any
 
+from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.issues import _assignee_eligible, _lock_caller
 from nanobim_backend.app.messages import (
+    CALC_RUN_NOT_FOUND,
+    DOCUMENT_CODE_CONFLICT,
     FILTER_UNSUPPORTED,
+    FORBIDDEN,
+    KIND_SOURCE_MISMATCH,
     NOT_FOUND,
+    OWNER_NOT_ELIGIBLE,
+    SOURCE_NOT_FOUND,
     SOURCE_NOT_READY,
     VALIDATION_FAILED,
 )
-from nanobim_backend.app.ports import DocumentFilters, DocumentView, UnitOfWork
+from nanobim_backend.app.ports import (
+    DesignDocumentRow,
+    DocumentCodeTaken,
+    DocumentFilters,
+    DocumentRevisionRow,
+    DocumentView,
+    UnitOfWork,
+)
+from nanobim_backend.domain.capabilities import MEMBER_WRITE
 
 DOCUMENT_STATES = ("PROCESSING", "READY", "REJECTED")
 MAX_QUERY_LENGTH = 200
@@ -137,3 +155,88 @@ def get_document_pages(
     pages.sort(key=lambda p: p["pageIndex"])
     body: dict[str, object] = {"documentRevisionId": str(view.revision.id), "pages": pages}
     return body, view.source_revision_number
+
+
+def _unprocessable(path: str, code: str, message: str) -> AppError:
+    return AppError(422, code, message, False, (FieldError(path, "invalid", message),))
+
+
+def create_document(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    body: Mapping[str, Any],
+    correlation_id: uuid.UUID | str,
+) -> DocumentView:
+    """Register a READY source revision as revision 1 of a new document, with its audit row.
+
+    Call inside the caller's ``with uow:``; any exception rolls everything back. ``body`` is
+    already schema-valid. A duplicate code surfaces from the unique constraint, so concurrent
+    creates are safe.
+    """
+    if MEMBER_WRITE not in _lock_caller(uow, scope):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    source = uow.sources.lock_source_revision(
+        scope.tenant_id, scope.project_id, uuid.UUID(str(body["sourceRevisionId"]))
+    )
+    if source is None:
+        raise _unprocessable("/sourceRevisionId", SOURCE_NOT_FOUND, "source revision not found")
+    if source.state != "READY":
+        raise AppError(
+            409,
+            SOURCE_NOT_READY,
+            "source revision is not ready",
+            False,
+            details={"state": source.state},
+        )
+    owner_id = uuid.UUID(str(body["ownerId"]))
+    if not _assignee_eligible(uow, scope, owner_id):
+        raise _unprocessable(
+            "/ownerId", OWNER_NOT_ELIGIBLE, "owner must be an active member who can write"
+        )
+    if body["calcRunId"] is not None:
+        raise _unprocessable("/calcRunId", CALC_RUN_NOT_FOUND, "calculation run not found")
+    kind = str(body["kind"])
+    if kind == "PDF" and source.detected_type != "application/pdf":
+        raise _unprocessable("/kind", KIND_SOURCE_MISMATCH, "source revision is not a PDF")
+    now = datetime.now(UTC)
+    document_id, revision_id = uuid.uuid4(), uuid.uuid4()
+    document = DesignDocumentRow(
+        id=document_id,
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+        code=str(body["code"]),
+        name=str(body["name"]),
+        kind=kind,
+        owner_id=owner_id,
+        calc_run_id=None,
+        current_revision_id=revision_id,
+        revision=1,
+        created_by=scope.user_id,
+        created_at=now,
+        updated_at=now,
+    )
+    revision = DocumentRevisionRow(
+        id=revision_id,
+        tenant_id=scope.tenant_id,
+        project_id=scope.project_id,
+        document_id=document_id,
+        source_revision_id=source.id,
+        revision_label="1",
+        created_at=now,
+    )
+    try:
+        uow.documents.insert_document_with_first_revision(document, revision)
+    except DocumentCodeTaken:
+        raise AppError(409, DOCUMENT_CODE_CONFLICT, "document code already exists", False) from None
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="document.created",
+        entity_id=document_id,
+        entity_revision=1,
+        correlation_id=correlation_id,
+    )
+    view = uow.documents.get_document(scope.tenant_id, scope.project_id, document_id)
+    if view is None:
+        raise AssertionError("document was just inserted")
+    return view

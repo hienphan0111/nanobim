@@ -38,8 +38,17 @@ SOURCE_NOT_READY = "SOURCE_NOT_READY"
 UPLOAD_EXPIRED = "UPLOAD_EXPIRED"
 UPLOAD_ALREADY_FINALIZED = "UPLOAD_ALREADY_FINALIZED"
 UPLOAD_FAILED = "UPLOAD_FAILED"
+PDF_UNREADABLE = "PDF_UNREADABLE"
+PDF_ENCRYPTED = "PDF_ENCRYPTED"
+PDF_TOO_MANY_PAGES = "PDF_TOO_MANY_PAGES"
+PDF_PARSE_TIMEOUT = "PDF_PARSE_TIMEOUT"
 UPLOAD_OBJECT_MISSING = "UPLOAD_OBJECT_MISSING"
 UPLOAD_CHECKSUM_MISMATCH = "UPLOAD_CHECKSUM_MISMATCH"
+SOURCE_NOT_FOUND = "SOURCE_NOT_FOUND"
+OWNER_NOT_ELIGIBLE = "OWNER_NOT_ELIGIBLE"
+CALC_RUN_NOT_FOUND = "CALC_RUN_NOT_FOUND"
+KIND_SOURCE_MISMATCH = "KIND_SOURCE_MISMATCH"
+DOCUMENT_CODE_CONFLICT = "DOCUMENT_CODE_CONFLICT"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -95,11 +104,20 @@ MESSAGES = MappingProxyType(
         SOURCE_NOT_READY: "Tài liệu chưa sẵn sàng để tải xuống.",
         UPLOAD_EXPIRED: "Phiên tải lên đã hết hạn. Hãy tạo yêu cầu tải lên mới.",
         UPLOAD_ALREADY_FINALIZED: "Phiên tải lên này đã được hoàn tất.",
+        PDF_UNREADABLE: "Không thể đọc tệp PDF. Tệp có thể bị hỏng.",
+        PDF_ENCRYPTED: "Tệp PDF được mã hóa bằng mật khẩu nên không thể xử lý.",
+        PDF_TOO_MANY_PAGES: "Tệp PDF có quá nhiều trang so với giới hạn cho phép.",
+        PDF_PARSE_TIMEOUT: "Xử lý tệp PDF quá thời gian cho phép.",
         UPLOAD_FAILED: "Phiên tải lên đã thất bại. Hãy tạo yêu cầu tải lên mới.",
         UPLOAD_OBJECT_MISSING: "Chưa nhận được tệp. Hãy tải tệp lên rồi thử lại.",
         UPLOAD_CHECKSUM_MISMATCH: (
             "Dung lượng hoặc mã SHA-256 của tệp không khớp. Hãy tạo yêu cầu tải lên mới."
         ),
+        SOURCE_NOT_FOUND: "Không tìm thấy bản nguồn trong dự án này.",
+        OWNER_NOT_ELIGIBLE: "Người phụ trách phải là thành viên đang hoạt động có quyền ghi.",
+        CALC_RUN_NOT_FOUND: "Không tìm thấy lượt tính toán.",
+        KIND_SOURCE_MISMATCH: "Loại tài liệu không khớp với định dạng của bản nguồn.",
+        DOCUMENT_CODE_CONFLICT: "Mã tài liệu đã tồn tại trong dự án.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
