@@ -572,7 +572,7 @@ describe("forwarded mutations", () => {
     },
     "shared.createDocumentRevision": {
       httpMethod: "POST", route: `/projects/${P}/document-revisions`, status: 201, result: "document-revision",
-      payload: { path: { projectId: P }, body: example("document-revision-create") },
+      payload: { path: { projectId: P }, header: ifMatch, body: example("document-revision-create") },
     },
     "shared.bindModel": {
       httpMethod: "POST", route: `/projects/${P}/models`, status: 201, result: "model-binding",

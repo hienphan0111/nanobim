@@ -728,10 +728,15 @@
               "Idempotency-Key": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [
-              "Idempotency-Key"
+              "Idempotency-Key",
+              "If-Match"
             ],
             "additionalProperties": false
           },
@@ -9774,6 +9779,68 @@
       "successStatus": 200
     },
     {
+      "method": "assets.upload",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "handleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "PROJECT_REFERENCE",
+              "DESIGN_DOCUMENT",
+              "ISSUE_EVIDENCE",
+              "KNOWLEDGE",
+              "FAMILY",
+              "CAD"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "handleId",
+          "purpose"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "uploadId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "uploadId",
+          "sha256",
+          "sizeBytes"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
       "method": "assets.export",
       "target": "desktop",
       "operationId": null,
@@ -10141,6 +10208,8 @@
     "worker-lease is internal schema; never expose lease credentials through getJob.",
     "Release manifest requires cryptographic signature/publisher/feed verification, role uniqueness and DB min<=max checks.",
     "Idempotency intent bound to actor/method/payload and preserved across retry; UI requestId is not mutation identity.",
-    "Main forwards only the `ETag` response header, as `etag` on shared success frames; every other response header is stripped."
+    "Main forwards only the `ETag` response header, as `etag` on shared success frames; every other response header is stripped.",
+    "assets.upload typed errors (main, bridge error map): UPLOAD_HANDLE_INVALID 410 (handle unknown, expired or foreign); UPLOAD_FILE_CHANGED 409 (size or sha256 changed while reading); UPLOAD_REJECTED = backend 4xx status with backend code copied to details.backendCode; UPLOAD_TRANSPORT_FAILED 502 retryable:true (network or 5xx; a retry starts a new upload intent).",
+    "`assets.upload` result never contains a URL; the PUT target must be `https`, or `http` only on `localhost`/`127.0.0.1`."
   ]
 }

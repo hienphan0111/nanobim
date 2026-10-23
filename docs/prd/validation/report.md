@@ -33,7 +33,7 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | chapter19 requirement phases | PASS |  |
 | UI reference unchanged | PASS |  |
 | receipt/worksharing/version/geometry specified | PASS |  |
-| 71 unique bridge methods,63 API bindings,8 native | PASS |  |
+| 72 unique bridge methods,63 API bindings,9 native | PASS |  |
 | API to desktop bridge bijection | PASS |  |
 | bundled bridge refs resolved | PASS |  |
 | IPC request/result session-bound | PASS |  |

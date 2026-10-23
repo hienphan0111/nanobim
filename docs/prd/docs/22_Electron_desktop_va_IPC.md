@@ -64,7 +64,7 @@ PDF.js renderer + text layer + app annotation layer. Lưu pin theo documentRevis
 
 QTO dùng server pagination/sort/filter cùng virtualized rows/columns. Worksheet phải PoC paste TSV từ Excel, multi-cell validation, keyboard navigation, IME tiếng Việt, undo/redo và immutable run. Không tính công thức có side effect trong renderer, không import file chứa macro vào runtime. Skill Studio dùng React component cho DAG nhưng finite graph validation/pinned tool execution thuộc backend.
 
-File picker ở main trả handle ngắn hạn cùng filename/MIME/size; không trả quyền filesystem tổng quát. Upload stream từ main với grant đúng project/revision. Export dùng save dialog, sanitize filename, user chọn đích; chỉ xuất dữ liệu có quyền. Mẫu worksheet/report và preview phải tránh HTML/CSV injection.
+File picker ở main trả handle ngắn hạn cùng filename/MIME/size; không trả quyền filesystem tổng quát. Upload stream từ main với grant đúng project/revision. `assets.upload` (BE-GAP-05) nhận `{projectId, handleId, purpose}` và trả `{uploadId, sha256, sizeBytes}`, không bao giờ trả URL ký sẵn; URL PUT phải là `https` (hoặc `http` chỉ trên `localhost`/`127.0.0.1`) và không được log. Lỗi typed: `UPLOAD_HANDLE_INVALID` (410, handle không có/hết hạn/của phiên khác), `UPLOAD_FILE_CHANGED` (409, size hoặc sha256 đổi khi đọc), `UPLOAD_REJECTED` (status 4xx của backend, code gốc ở `details.backendCode`), `UPLOAD_TRANSPORT_FAILED` (502, `retryable: true`, retry tạo upload intent mới). Export dùng save dialog, sanitize filename, user chọn đích; chỉ xuất dữ liệu có quyền. Mẫu worksheet/report và preview phải tránh HTML/CSV injection.
 
 ## Lifecycle và packaging
 

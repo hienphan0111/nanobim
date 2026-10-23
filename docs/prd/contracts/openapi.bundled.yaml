@@ -477,6 +477,12 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
       responses:
         '201':
           description: Success; exact resource/version retained.
@@ -7152,8 +7158,12 @@ components:
                   Idempotency-Key:
                     type: string
                     format: uuid
+                  If-Match:
+                    type: string
+                    minLength: 1
                 required:
                 - Idempotency-Key
+                - If-Match
                 additionalProperties: false
               body:
                 $ref: '#/components/schemas/document-revision-create'
@@ -10394,6 +10404,58 @@ components:
             type: string
             format: uuid
           method:
+            const: assets.upload
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              projectId:
+                type: string
+                format: uuid
+              handleId:
+                type: string
+                format: uuid
+              purpose:
+                type: string
+                enum:
+                - PROJECT_REFERENCE
+                - DESIGN_DOCUMENT
+                - ISSUE_EVIDENCE
+                - KNOWLEDGE
+                - FAMILY
+                - CAD
+            required:
+            - projectId
+            - handleId
+            - purpose
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
             const: assets.export
           timeoutMs:
             type: integer
@@ -12476,6 +12538,48 @@ components:
             type: string
             format: uuid
           method:
+            const: assets.upload
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            type: object
+            properties:
+              uploadId:
+                type: string
+                format: uuid
+              sha256:
+                type: string
+                pattern: ^[a-f0-9]{64}$
+              sizeBytes:
+                type: integer
+                minimum: 1
+            required:
+            - uploadId
+            - sha256
+            - sizeBytes
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
             const: assets.export
           ok:
             const: true
@@ -12713,6 +12817,7 @@ components:
             - auth.signIn
             - auth.signOut
             - assets.pick
+            - assets.upload
             - assets.export
             - links.openExternal
             - drafts.save
@@ -12793,6 +12898,9 @@ components:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
       properties:
+        documentId:
+          type: string
+          format: uuid
         assetId:
           type: string
           format: uuid
@@ -12815,6 +12923,7 @@ components:
           type: string
           format: date
       required:
+      - documentId
       - assetId
       - revisionLabel
       - ownerId

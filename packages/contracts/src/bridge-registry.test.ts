@@ -7,12 +7,12 @@ import type { BridgeCommandPayload, BridgeResult } from "./generated/bridge-regi
 describe("bridge registry", () => {
   const entries = Object.values(BRIDGE_REGISTRY);
 
-  it("has 71 entries split shared=55, local=8, desktop=8", () => {
-    expect(entries).toHaveLength(71);
+  it("has 72 entries split shared=55, local=8, desktop=9", () => {
+    expect(entries).toHaveLength(72);
     const count = (t: string) => entries.filter((e) => e.target === t).length;
     expect(count("shared")).toBe(55);
     expect(count("local")).toBe(8);
-    expect(count("desktop")).toBe(8);
+    expect(count("desktop")).toBe(9);
   });
 
   it("derives mutation from Idempotency-Key header or non-GET verb", () => {
