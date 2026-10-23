@@ -96,7 +96,10 @@ def _page(index: int, size: tuple[float, float], rotation: int, state: str) -> d
 
 def _pages_root(reader: PdfReader) -> DictionaryObject:
     root = cast(DictionaryObject, reader.trailer["/Root"].get_object())
-    return cast(DictionaryObject, root["/Pages"].get_object())
+    pages = _resolve(root["/Pages"])
+    if not isinstance(pages, DictionaryObject) or _resolve(pages.get("/Type")) != "/Pages":
+        raise ValueError("bad page tree root")
+    return pages
 
 
 def _declared_count(pages: DictionaryObject) -> int:
@@ -119,17 +122,22 @@ def _walk(root: DictionaryObject, max_pages: int) -> list[dict[str, object]] | P
             if ident in visited:
                 raise ValueError("page tree cycle")
             visited.add(ident)
-        node = cast(DictionaryObject, _resolve(ref))
+        node = _resolve(ref)
+        if not isinstance(node, DictionaryObject):
+            raise ValueError("bad page tree node")
+        node_type = _resolve(node.get("/Type"))
         attrs = dict(inherited)
         for key in (PA.MEDIABOX, PA.CROPBOX, PA.ROTATE):
             if key in node:
                 attrs[key] = node[key]
-        if "/Kids" in node:
+        if node_type == "/Pages":
             kids = _resolve(node["/Kids"])
             if not isinstance(kids, list):
                 raise ValueError("bad kids")
             stack.extend((kid, attrs) for kid in reversed(kids))
             continue
+        if node_type != "/Page" or "/Kids" in node:
+            raise ValueError("bad page leaf")
         leaves.append(attrs)
         if len(leaves) > max_pages:
             return PdfFailure(PDF_TOO_MANY_PAGES)

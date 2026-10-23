@@ -173,6 +173,33 @@ def test_kids_cycle_is_unreadable() -> None:
     assert inspect(_tree_pdf(mutate)) == PdfFailure("PDF_UNREADABLE")
 
 
+@pytest.mark.parametrize("node_type", [None, "/Catalog", "/Pages"])
+def test_non_page_leaf_is_unreadable(node_type: str | None) -> None:
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 200)
+    if node_type is None:
+        del page["/Type"]
+    else:
+        page[NameObject("/Type")] = NameObject(node_type)
+    assert inspect(pdf_bytes(writer)) == PdfFailure("PDF_UNREADABLE")
+
+
+def test_page_with_kids_is_unreadable() -> None:
+    writer = PdfWriter()
+    page = writer.add_blank_page(100, 200)
+    child = DictionaryObject(
+        {NameObject("/Type"): NameObject("/Page"), NameObject("/MediaBox"): page.mediabox}
+    )
+    page[NameObject("/Kids")] = ArrayObject([writer._add_object(child)])
+    assert inspect(pdf_bytes(writer)) == PdfFailure("PDF_UNREADABLE")
+
+
+def test_page_tree_root_must_be_a_pages_node() -> None:
+    writer = three_pages()
+    _pages_dict(writer)[NameObject("/Type")] = NameObject("/Catalog")
+    assert inspect(pdf_bytes(writer)) == PdfFailure("PDF_UNREADABLE")
+
+
 def test_rotate_is_inherited_from_pages_node() -> None:
     writer = PdfWriter()
     writer.add_blank_page(100, 200)
