@@ -45,6 +45,10 @@ _UPDATE = text(
     "UPDATE project_memberships SET roles = :r, active = :a, revision = revision + 1 "
     "WHERE tenant_id = :t AND project_id = :p AND user_id = :u RETURNING revision"
 )
+_DELETE_GRANTS = text(
+    "DELETE FROM project_capability_grants "
+    "WHERE tenant_id = :t AND project_id = :p AND user_id = :u"
+)
 _BUMP = text(
     "UPDATE projects SET members_revision = members_revision + 1 WHERE id = :p "
     "RETURNING members_revision"
@@ -120,6 +124,11 @@ class SqlMemberRepository:
         statement = _UPDATE if exists else _INSERT
         value: int = self._session.execute(statement, params).scalar_one()
         return value
+
+    def delete_grants(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> None:
+        self._session.execute(_DELETE_GRANTS, {"t": tenant_id, "p": project_id, "u": user_id})
 
     def bump_members_revision(self, project_id: uuid.UUID) -> int:
         value: int = self._session.execute(_BUMP, {"p": project_id}).scalar_one()

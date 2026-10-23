@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
 from nanobim_backend.app.ports import MembershipRecord, UserRecord
@@ -41,6 +42,13 @@ _LOCK_MEMBERSHIP = text(
     "WHERE tenant_id = :tenant AND project_id = :project AND user_id = :user FOR SHARE"
 )
 
+
+_GRANTS = (
+    "SELECT capability FROM project_capability_grants "
+    "WHERE tenant_id = :tenant AND project_id = :project AND user_id = :user"
+)
+_READ_GRANTS = text(_GRANTS)
+_LOCK_GRANTS = text(f"{_GRANTS} FOR SHARE")
 
 _PROJECT_ARCHIVED = text(
     "SELECT archived_at IS NOT NULL AS archived FROM projects "
@@ -104,8 +112,12 @@ class SqlScopeRepository:
         if row.roles is None:
             # Project is in the tenant but the user has no membership: no roles, inactive.
             return MembershipRecord(project_archived=row.archived, roles=frozenset(), active=False)
+        params = {"tenant": tenant_id, "project": project_id, "user": user_id}
         return MembershipRecord(
-            project_archived=row.archived, roles=frozenset(row.roles), active=row.active
+            project_archived=row.archived,
+            roles=frozenset(row.roles),
+            active=row.active,
+            granted=self._granted(_READ_GRANTS, params),
         )
 
     def lock_project_membership(
@@ -121,7 +133,10 @@ class SqlScopeRepository:
                 project_archived=project.archived, roles=frozenset(), active=False
             )
         return MembershipRecord(
-            project_archived=project.archived, roles=frozenset(member.roles), active=member.active
+            project_archived=project.archived,
+            roles=frozenset(member.roles),
+            active=member.active,
+            granted=self._granted(_LOCK_GRANTS, params),
         )
 
     def lock_membership(
@@ -137,8 +152,14 @@ class SqlScopeRepository:
                 project_archived=project.archived, roles=frozenset(), active=False
             )
         return MembershipRecord(
-            project_archived=project.archived, roles=frozenset(member.roles), active=member.active
+            project_archived=project.archived,
+            roles=frozenset(member.roles),
+            active=member.active,
+            granted=self._granted(_LOCK_GRANTS, params),
         )
+
+    def _granted(self, statement: TextClause, params: Mapping[str, object]) -> frozenset[str]:
+        return frozenset(self._session.execute(statement, params).scalars())
 
     def lock_active_user(self, tenant_id: uuid.UUID, user_id: uuid.UUID) -> bool:
         active = self._session.execute(
