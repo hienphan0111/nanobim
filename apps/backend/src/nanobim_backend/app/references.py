@@ -54,9 +54,9 @@ def build_reference_filters(
     """
     if status is not None and status not in REFERENCE_STATES:
         raise _bad("/query/status", "enum", "status must be one of " + ", ".join(REFERENCE_STATES))
-    term = None if q is None else q.strip() or None
-    if term is not None and len(term) > MAX_QUERY_LENGTH:
+    if q is not None and len(q) > MAX_QUERY_LENGTH:
         raise _bad("/query/q", "maxLength", "q must be at most 200 characters")
+    term = None if q is None else q.strip() or None
     return ReferenceFilters(q=term, state=status, discipline=discipline)
 
 

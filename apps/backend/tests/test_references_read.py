@@ -173,6 +173,8 @@ def test_filters(client: TestClient, db_engine: Engine) -> None:
         ({"status": ""}, "/query/status", "enum"),
         ({"status": "archived"}, "/query/status", "enum"),
         ({"q": "x" * 201}, "/query/q", "maxLength"),
+        ({"q": "x" * 200 + " "}, "/query/q", "maxLength"),
+        ({"q": " " * 201}, "/query/q", "maxLength"),
     ],
 )
 def test_invalid_filters(
