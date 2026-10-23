@@ -197,6 +197,11 @@ Applies to anything that can change a model [06, 22]. Every violation here is **
   transaction only shapes 404 scope hiding. A terminal outcome (FAILED, REJECTED) commits in the same transaction
   that decided it; side effects such as object deletes run after commit. Policies are closed: an unknown job kind
   or action is denied. Tests use two PostgreSQL connections, no sleeps, for concurrent revocation and archive.
+  One lock order everywhere, so no two use cases deadlock: project -> the resource row (document, reference,
+  settings scope, upload intent, grant) -> caller membership -> caller user -> other users' membership -> user;
+  audit inserts last. A project-scoped operation always takes the project row first (`FOR UPDATE` if it changes
+  the project, else `FOR SHARE`). Concurrency tests prove the blocking pair with `pg_blocking_pids`, poll from an
+  autocommit connection with a deadline, and set `lock_timeout` on the side expected to block.
 
 ## C# agent and Revit add-in (CS)
 

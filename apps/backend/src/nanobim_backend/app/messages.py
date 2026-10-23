@@ -50,6 +50,9 @@ CALC_RUN_NOT_FOUND = "CALC_RUN_NOT_FOUND"
 KIND_SOURCE_MISMATCH = "KIND_SOURCE_MISMATCH"
 DOCUMENT_CODE_CONFLICT = "DOCUMENT_CODE_CONFLICT"
 DOCUMENT_REVISION_LABEL_CONFLICT = "DOCUMENT_REVISION_LABEL_CONFLICT"
+REFERENCE_CODE_CONFLICT = "REFERENCE_CODE_CONFLICT"
+REFERENCE_STATE_INVALID = "REFERENCE_STATE_INVALID"
+REFERENCE_REVISION_MISMATCH = "REFERENCE_REVISION_MISMATCH"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -120,6 +123,9 @@ MESSAGES = MappingProxyType(
         KIND_SOURCE_MISMATCH: "Loại tài liệu không khớp với định dạng của bản nguồn.",
         DOCUMENT_CODE_CONFLICT: "Mã tài liệu đã tồn tại trong dự án.",
         DOCUMENT_REVISION_LABEL_CONFLICT: "Nhãn phiên bản đã tồn tại trong tài liệu.",
+        REFERENCE_CODE_CONFLICT: "Mã tài liệu tham chiếu đã tồn tại trong dự án.",
+        REFERENCE_STATE_INVALID: "Trạng thái tài liệu tham chiếu không cho phép thao tác này.",
+        REFERENCE_REVISION_MISMATCH: "Tài liệu tham chiếu đã thay đổi; hãy tải lại và thử lại.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",

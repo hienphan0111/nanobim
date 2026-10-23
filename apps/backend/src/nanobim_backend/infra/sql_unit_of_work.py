@@ -20,6 +20,7 @@ from nanobim_backend.infra.members_repo import SqlMemberRepository
 from nanobim_backend.infra.notifications_repo import SqlNotificationRepository
 from nanobim_backend.infra.open_work_issues import SqlOpenWorkCheck
 from nanobim_backend.infra.projects_repo import SqlProjectRepository
+from nanobim_backend.infra.references_repo import SqlReferencesRepository
 from nanobim_backend.infra.results_repo import SqlResultRepository
 from nanobim_backend.infra.scopes_repo import SqlScopeRepository
 from nanobim_backend.infra.settings_scopes_repo import SqlSettingsScopeRepository
@@ -110,6 +111,10 @@ class SqlUnitOfWork:
     @property
     def documents(self) -> SqlDocumentsRepository:
         return SqlDocumentsRepository(self.session)
+
+    @property
+    def references(self) -> SqlReferencesRepository:
+        return SqlReferencesRepository(self.session)
 
     @property
     def open_work(self) -> OpenWorkCheck:
