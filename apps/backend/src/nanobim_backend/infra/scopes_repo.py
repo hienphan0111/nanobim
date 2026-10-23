@@ -35,6 +35,7 @@ _LOCK_PROJECT = text(
     "SELECT archived_at IS NOT NULL AS archived FROM projects "
     "WHERE id = :project AND tenant_id = :tenant FOR SHARE"
 )
+_LOCK_USER = text("SELECT active FROM users WHERE tenant_id = :tenant AND id = :user FOR SHARE")
 _LOCK_MEMBERSHIP = text(
     "SELECT roles, active FROM project_memberships "
     "WHERE tenant_id = :tenant AND project_id = :project AND user_id = :user FOR SHARE"
@@ -138,3 +139,9 @@ class SqlScopeRepository:
         return MembershipRecord(
             project_archived=project.archived, roles=frozenset(member.roles), active=member.active
         )
+
+    def lock_active_user(self, tenant_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        active = self._session.execute(
+            _LOCK_USER, {"tenant": tenant_id, "user": user_id}
+        ).scalar_one_or_none()
+        return bool(active)

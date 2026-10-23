@@ -380,6 +380,10 @@ class ScopeRepository(Protocol):
         """``project_membership`` that locks the membership row FOR SHARE until commit."""
         ...
 
+    def lock_active_user(self, tenant_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+        """Whether the tenant user is active, locking the user row FOR SHARE until commit."""
+        ...
+
 
 @dataclass(frozen=True)
 class EventRecord:
