@@ -969,6 +969,108 @@ class DocumentsRepository(Protocol):
 
 
 @dataclass(frozen=True)
+class ReferenceRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    source_revision_id: uuid.UUID
+    code: str
+    code_normalized: str
+    title: str
+    category: str
+    discipline: str | None
+    owner_id: uuid.UUID
+    effective_date: date | None
+    state: str
+    revision: int
+    archive_reason: str | None
+    created_by: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class ApprovalRecordRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    resource_id: uuid.UUID
+    revision_id: uuid.UUID
+    decision: str
+    note: str | None
+    actor_id: uuid.UUID
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class ReferenceFilters:
+    """Already-validated reference list filters; ``None`` means no filter."""
+
+    q: str | None = None
+    state: str | None = None
+    discipline: str | None = None
+
+
+class ReferenceCodeTaken(Exception):
+    """An open or active reference in the project already uses the normalized code."""
+
+
+class ReferencesRepository(Protocol):
+    def insert(self, row: ReferenceRow) -> None:
+        """Insert the reference.
+
+        Raises ``ReferenceCodeTaken`` when the open-code or active-code partial unique index is
+        violated; any other integrity error propagates.
+        """
+        ...
+
+    def get(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, reference_id: uuid.UUID
+    ) -> ReferenceRow | None: ...
+
+    def lock(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, reference_id: uuid.UUID
+    ) -> ReferenceRow | None:
+        """``SELECT … FOR UPDATE``; ``None`` when absent or in another tenant/project."""
+        ...
+
+    def lock_active_by_code(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        code_normalized: str,
+        exclude_id: uuid.UUID,
+    ) -> ReferenceRow | None:
+        """``FOR UPDATE`` the ``APPROVED_ACTIVE`` reference with the code, except ``exclude_id``."""
+        ...
+
+    def list(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: ReferenceFilters,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[ReferenceRow]:
+        """Ascending ``(created_at, id)`` strictly after ``after``, at most ``limit``."""
+        ...
+
+    def set_state(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        reference_id: uuid.UUID,
+        expected_revision: int,
+        state: str,
+        archive_reason: str | None = None,
+    ) -> ReferenceRow | None:
+        """Set the state, bump ``revision`` and ``updated_at``; ``None`` on a stale revision."""
+        ...
+
+    def append_approval(self, row: ApprovalRecordRow) -> None: ...
+
+
+@dataclass(frozen=True)
 class IssueFilters:
     """Already-validated issue list filters; ``overdue`` ``None`` means both."""
 
@@ -1149,6 +1251,9 @@ class UnitOfWork(Protocol):
 
     @property
     def documents(self) -> DocumentsRepository: ...
+
+    @property
+    def references(self) -> ReferencesRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...
