@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import sys
 from typing import cast
 
 import pytest
@@ -17,6 +18,8 @@ from tests.pdf_fixtures import pdf_bytes, raw_rotate, set_crop, three_pages
 
 
 def inspect(data: bytes, max_pages: int = 5000) -> PdfManifest | PdfFailure:
+    if sys.platform == "win32":
+        pytest.skip("the PDF child process sets POSIX resource limits; the backend runs on Linux")
     return PypdfInspector().inspect(io.BytesIO(data), max_pages)
 
 
