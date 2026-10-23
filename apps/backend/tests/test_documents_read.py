@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -19,7 +20,7 @@ from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
 from tests.test_documents_repo import _doc, _source, _store
-from tests.test_sources_repo import World
+from tests.test_sources_repo import World, _asset, _intent, _revision
 
 T0 = datetime(2026, 10, 22, 12, 0, tzinfo=UTC)
 
@@ -301,23 +302,40 @@ def test_get_document_pages_orders_pages_and_sets_etag(
     w, sub = setup(db_engine)
     doc = add(w, manifest={"pages": [page(3), page(1), page(2)]})
     rev = revision_of(db_engine, doc)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE source_revisions SET revision = 7 "
+                "WHERE id = (SELECT source_revision_id FROM document_revisions WHERE id = :i)"
+            ),
+            {"i": rev},
+        )
     resp = client.get(pages_url(w.project, rev), headers=token(sub))
     assert resp.status_code == 200, resp.text
     conforms(client, "getDocumentPages", resp)
     body = resp.json()
     assert body["documentRevisionId"] == str(rev)
     assert [p["pageIndex"] for p in body["pages"]] == [1, 2, 3]
-    assert resp.headers["ETag"] == make_etag("document-revision", str(rev), 1)
+    assert resp.headers["ETag"] == make_etag("document-revision", str(rev), 7)
 
 
-def test_get_document_pages_without_manifest_is_empty(
+def test_get_document_pages_for_png_without_manifest_is_empty(
     client: TestClient, db_engine: Engine
 ) -> None:
     w, sub = setup(db_engine)
-    rev = revision_of(db_engine, add(w))
-    resp = client.get(pages_url(w.project, rev), headers=token(sub))
+    intent = replace(
+        _intent(w.tenant, w.project, w.user), file_name="plan.png", mime_type="image/png"
+    )
+    asset = _asset(intent, None)
+    src = replace(_revision(intent, asset.id), state="READY", detected_type="image/png")
+    with SqlUnitOfWork(db_engine) as uow:
+        uow.sources.insert_asset_with_revision(asset, src)
+    doc, rev = _doc(w, src.id, kind="DRAWING")
+    _store(w, doc, rev)
+    resp = client.get(pages_url(w.project, rev.id), headers=token(sub))
+    assert resp.status_code == 200, resp.text
     conforms(client, "getDocumentPages", resp)
-    assert resp.json() == {"documentRevisionId": str(rev), "pages": []}
+    assert resp.json() == {"documentRevisionId": str(rev.id), "pages": []}
 
 
 def test_older_revision_keeps_its_own_manifest(client: TestClient, db_engine: Engine) -> None:
@@ -348,10 +366,23 @@ def test_older_revision_keeps_its_own_manifest(client: TestClient, db_engine: En
                 "c": T0 + timedelta(seconds=1),
             },
         )
+        conn.execute(
+            text(
+                "UPDATE design_documents SET current_revision_id = :r, revision = revision + 1 "
+                "WHERE id = :d"
+            ),
+            {"r": new_id, "d": doc},
+        )
+    current_resp = client.get(url(w.project, doc), headers=token(sub))
+    assert current_resp.status_code == 200, current_resp.text
+    assert current_resp.json()["currentRevisionId"] == str(new_id)
     old_resp = client.get(pages_url(w.project, old), headers=token(sub))
     new_resp = client.get(pages_url(w.project, new_id), headers=token(sub))
-    assert len(old_resp.json()["pages"]) == 1
-    assert len(new_resp.json()["pages"]) == 2
+    for resp in (old_resp, new_resp):
+        assert resp.status_code == 200, resp.text
+        conforms(client, "getDocumentPages", resp)
+    assert old_resp.json() == {"documentRevisionId": str(old), "pages": [page(1)]}
+    assert new_resp.json() == {"documentRevisionId": str(new_id), "pages": [page(1), page(2)]}
 
 
 def test_get_document_pages_hides_other_scopes_and_bad_ids(
