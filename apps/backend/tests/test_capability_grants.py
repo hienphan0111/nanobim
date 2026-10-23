@@ -52,11 +52,6 @@ def _world(engine: Engine, role: str = "VIEWER") -> tuple[uuid.UUID, uuid.UUID, 
     return t, pid, uid, sub
 
 
-def _membership(engine: Engine, t: uuid.UUID, p: uuid.UUID, u: uuid.UUID):  # type: ignore[no-untyped-def]
-    with SqlUnitOfWork(engine) as uow:
-        return uow.scopes.project_membership(t, p, u)
-
-
 def test_effective_capabilities_adds_only_grantable() -> None:
     assert TECHNICAL_APPROVE in effective_capabilities(["VIEWER"], ["technical.approve"])
     got = effective_capabilities(["VIEWER"], ["model.approve", "bogus", "project.manage"])
