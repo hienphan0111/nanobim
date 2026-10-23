@@ -15,6 +15,7 @@ from nanobim_backend.api.routes.jobs import router as jobs_router
 from nanobim_backend.api.routes.me import router as me_router
 from nanobim_backend.api.routes.members import router as members_router
 from nanobim_backend.api.routes.projects import router as projects_router
+from nanobim_backend.api.routes.references import router as references_router
 from nanobim_backend.api.routes.settings import router as settings_router
 from nanobim_backend.api.routes.sources import router as sources_router
 from nanobim_backend.api.routes.uploads import router as uploads_router
@@ -60,6 +61,7 @@ def create_app(
     app.include_router(uploads_router)
     app.include_router(sources_router)
     app.include_router(documents_router)
+    app.include_router(references_router)
     # Added last so it is outermost and also covers the 500 rendered by CorrelationIdMiddleware.
     app.add_middleware(CachePolicyMiddleware)
     return app
