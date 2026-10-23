@@ -257,9 +257,9 @@ def test_current_revision_of_foreign_scope_or_document_rejected(db_engine: Engin
 
 
 def _next_revision(
-    w: World, doc: DesignDocumentRow, source_id: uuid.UUID, label: str, **extra: object
+    w: World, doc: DesignDocumentRow, source_id: uuid.UUID, label: str, **extra: Any
 ) -> DocumentRevisionRow:
-    return DocumentRevisionRow(
+    row = DocumentRevisionRow(
         id=uuid.uuid4(),
         tenant_id=w.tenant,
         project_id=w.project,
@@ -267,8 +267,8 @@ def _next_revision(
         source_revision_id=source_id,
         revision_label=label,
         created_at=T0 + timedelta(hours=1),
-        **extra,  # type: ignore[arg-type]
     )
+    return replace(row, **extra)
 
 
 def _document_state(engine: Engine, doc_id: uuid.UUID) -> tuple[uuid.UUID, int, datetime]:
@@ -317,18 +317,16 @@ def test_duplicate_label_leaves_document_unchanged_and_transaction_usable(
     w = World(db_engine)
     doc, first = _doc(w, _source(w).id)
     _store(w, doc, first)
-    before = _document_state(db_engine, doc.id)
     with SqlUnitOfWork(db_engine) as uow:
         uow.documents.lock_document(w.tenant, w.project, doc.id)
         with pytest.raises(DocumentRevisionLabelTaken):
             uow.documents.append_revision(
                 _next_revision(w, doc, _source(w).id, "A"), 1, T0 + timedelta(days=1)
             )
-        assert uow.session.execute(text("SELECT 1")).scalar_one() == 1
+        assert uow.documents.lock_document(w.tenant, w.project, doc.id) == doc
         ok = _next_revision(w, doc, _source(w).id, "B")
         assert uow.documents.append_revision(ok, 1, T0 + timedelta(days=1)) == 2
-    assert _document_state(db_engine, doc.id)[1] == 2
-    assert before[1] == 1
+    assert _document_state(db_engine, doc.id)[:2] == (ok.id, 2)
 
 
 def test_append_foreign_key_violations_are_not_label_errors(db_engine: Engine) -> None:
@@ -444,7 +442,7 @@ def test_lock_asset_head_returns_highest_number_in_scope(db_engine: Engine) -> N
         assert uow.sources.lock_asset_head(w.tenant, w.project, uuid.uuid4()) is None
 
 
-def test_migration_0018_roundtrip_keeps_rows(pg_server: str) -> None:
+def test_migration_0018_adds_and_drops_columns(pg_server: str) -> None:
     _execute_autocommit(pg_server, "CREATE DATABASE documents_0018_roundtrip")
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS_DIR))
