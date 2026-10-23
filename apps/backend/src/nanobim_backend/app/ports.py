@@ -832,6 +832,15 @@ class SourcesRepository(Protocol):
         """Update and bump ``revision``; ``False`` (nothing changed) when it is stale."""
         ...
 
+    def lock_asset_head(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, asset_id: uuid.UUID
+    ) -> tuple[SourceAssetRow, SourceRevisionRow] | None:
+        """The asset and its highest-``number`` revision, locked ``FOR SHARE``.
+
+        ``None`` when the asset is absent or in another tenant/project.
+        """
+        ...
+
     def list_expired_pending_intents(self, now: datetime, limit: int) -> list[UploadIntentRow]:
         """``PENDING`` intents with ``expires_at <= now``, oldest first, at most ``limit``.
 
@@ -867,6 +876,10 @@ class DocumentRevisionRow:
     source_revision_id: uuid.UUID
     revision_label: str
     created_at: datetime
+    owner_id: uuid.UUID | None = None
+    effective_date: date | None = None
+    external_url: str | None = None
+    created_by: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -904,6 +917,10 @@ class DocumentCodeTaken(Exception):
     """Another document in the project already uses the code."""
 
 
+class DocumentRevisionLabelTaken(Exception):
+    """The document already has a revision with the label."""
+
+
 class DocumentsRepository(Protocol):
     def insert_document_with_first_revision(
         self, document: DesignDocumentRow, revision: DocumentRevisionRow
@@ -932,6 +949,23 @@ class DocumentsRepository(Protocol):
     def get_document_revision(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
     ) -> DocumentRevisionView | None: ...
+
+    def lock_document(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, document_id: uuid.UUID
+    ) -> DesignDocumentRow | None:
+        """``SELECT … FOR UPDATE``; ``None`` when absent or in another tenant/project."""
+        ...
+
+    def append_revision(
+        self, revision: DocumentRevisionRow, expected_revision: int, now: datetime
+    ) -> int:
+        """Insert the revision, make it current and bump ``revision``; return the new number.
+
+        The caller holds the document lock. Raises ``DocumentRevisionLabelTaken`` on a duplicate
+        ``(document_id, revision_label)`` and leaves the document untouched; other integrity
+        errors propagate.
+        """
+        ...
 
 
 @dataclass(frozen=True)
