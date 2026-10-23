@@ -49,6 +49,7 @@ OWNER_NOT_ELIGIBLE = "OWNER_NOT_ELIGIBLE"
 CALC_RUN_NOT_FOUND = "CALC_RUN_NOT_FOUND"
 KIND_SOURCE_MISMATCH = "KIND_SOURCE_MISMATCH"
 DOCUMENT_CODE_CONFLICT = "DOCUMENT_CODE_CONFLICT"
+DOCUMENT_REVISION_LABEL_CONFLICT = "DOCUMENT_REVISION_LABEL_CONFLICT"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -118,6 +119,7 @@ MESSAGES = MappingProxyType(
         CALC_RUN_NOT_FOUND: "Không tìm thấy lượt tính toán.",
         KIND_SOURCE_MISMATCH: "Loại tài liệu không khớp với định dạng của bản nguồn.",
         DOCUMENT_CODE_CONFLICT: "Mã tài liệu đã tồn tại trong dự án.",
+        DOCUMENT_REVISION_LABEL_CONFLICT: "Nhãn phiên bản đã tồn tại trong tài liệu.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
