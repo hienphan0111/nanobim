@@ -630,6 +630,10 @@ class ProjectRepository(Protocol):
         """Read the project ``FOR UPDATE``; None if it is not in ``tenant_id``."""
         ...
 
+    def lock_shared(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
+        """Read the project ``FOR SHARE``; None if it is not in ``tenant_id``."""
+        ...
+
     def update(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, changes: Mapping[str, object]
     ) -> ProjectRow | None:
@@ -727,6 +731,10 @@ class SettingsScopeRepository(Protocol):
 
     def lock(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None:
         """``SELECT … FOR UPDATE`` of the row, or ``None`` outside the tenant."""
+        ...
+
+    def lock_shared(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> SettingsScopeRow | None:
+        """``SELECT … FOR SHARE`` of the row, or ``None`` outside the tenant."""
         ...
 
     def update_values(

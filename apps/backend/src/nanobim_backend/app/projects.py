@@ -119,6 +119,57 @@ def _body_invalid(field: str, code: str, message: str) -> AppError:
     return _invalid(f"/body/{field}", code, message)
 
 
+def _insert_with_manager(
+    uow: UnitOfWork,
+    caller: Caller,
+    correlation_id: uuid.UUID | str,
+    *,
+    code: str,
+    name: str,
+    owner_id: uuid.UUID,
+    mode: str,
+    phase: str | None,
+    timezone: str,
+    start_date: date | None,
+    end_date: date | None,
+    action: str = "createProject",
+    reason: str | None = None,
+) -> ProjectRow:
+    """Insert the project and its scope, make the caller its only ``PROJECT_MANAGER`` and audit.
+
+    ``code`` is already trimmed and non-blank. 409 ``PROJECT_CODE_CONFLICT`` on a duplicate.
+    """
+    project_id = uuid.uuid4()
+    row = uow.projects.insert(
+        project_id,
+        caller.tenant_id,
+        code=code,
+        code_normalized=code.casefold(),
+        name=name,
+        owner_id=owner_id,
+        mode=mode,
+        phase=phase,
+        timezone=timezone,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    if row is None:
+        raise AppError(409, PROJECT_CODE_CONFLICT, "project code already exists", False)
+    uow.members.save(
+        caller.tenant_id, project_id, caller.user_id, (MANAGER_ROLE,), True, exists=False
+    )
+    record_audit(
+        uow,
+        scope_or_ids=(caller.tenant_id, project_id, caller.user_id),
+        action=action,
+        entity_id=project_id,
+        entity_revision=row.revision,
+        correlation_id=correlation_id,
+        reason=reason,
+    )
+    return row
+
+
 def create_project(
     uow: UnitOfWork, caller: Caller, body: Mapping[str, Any], correlation_id: uuid.UUID | str
 ) -> ProjectRow:
@@ -141,12 +192,11 @@ def create_project(
         raise _body_invalid("code", "minLength", "code must not be blank")
     if owner_id not in uow.members.active_tenant_users(caller.tenant_id, [owner_id]):
         raise _body_invalid("ownerId", "invalid", "owner must be an active user of the tenant")
-    project_id = uuid.uuid4()
-    row = uow.projects.insert(
-        project_id,
-        caller.tenant_id,
+    return _insert_with_manager(
+        uow,
+        caller,
+        correlation_id,
         code=code,
-        code_normalized=code.casefold(),
         name=str(body["name"]),
         owner_id=owner_id,
         mode=str(body["mode"]),
@@ -155,20 +205,6 @@ def create_project(
         start_date=start,
         end_date=end,
     )
-    if row is None:
-        raise AppError(409, PROJECT_CODE_CONFLICT, "project code already exists", False)
-    uow.members.save(
-        caller.tenant_id, project_id, caller.user_id, (MANAGER_ROLE,), True, exists=False
-    )
-    record_audit(
-        uow,
-        scope_or_ids=(caller.tenant_id, project_id, caller.user_id),
-        action="createProject",
-        entity_id=project_id,
-        entity_revision=row.revision,
-        correlation_id=correlation_id,
-    )
-    return row
 
 
 def _lock_for_manage(uow: UnitOfWork, scope: ProjectScope, if_match: str) -> ProjectRow:
@@ -276,4 +312,81 @@ def archive_project(
         correlation_id=correlation_id,
         reason=reason,
     )
+    return row
+
+
+def clone_project(
+    uow: UnitOfWork,
+    caller: Caller,
+    source_project_id: uuid.UUID,
+    body: Mapping[str, Any],
+    if_match: str,
+    correlation_id: uuid.UUID | str,
+) -> ProjectRow:
+    """Clone the project synchronously, audited. Call inside the caller's ``with uow:``.
+
+    Lock order: source project FOR SHARE, caller membership, owner user, source settings scope
+    FOR SHARE. Everything is decided from the locked state. The source may be archived.
+    ``copyTemplates`` copies nothing yet (no templates exist) and is only recorded.
+    """
+    source = uow.projects.lock_shared(caller.tenant_id, source_project_id)
+    if source is None:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    membership = uow.scopes.lock_membership(caller.tenant_id, source_project_id, caller.user_id)
+    if membership is None or not membership.active:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if PROJECT_MANAGE not in capabilities_for_roles(membership.roles):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    if not matches(if_match, make_etag("project", str(source_project_id), source.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": source.revision},
+        )
+    code = str(body["newCode"]).strip()
+    if not code:
+        raise _body_invalid("newCode", "minLength", "newCode must not be blank")
+    name = str(body["newName"])
+    if not name.strip():
+        raise _body_invalid("newName", "minLength", "newName must not be blank")
+    owner_id = (
+        source.owner_id
+        if uow.scopes.lock_active_user(caller.tenant_id, source.owner_id)
+        else caller.user_id
+    )
+    copy_config = bool(body["copyConfig"])
+    copy_templates = bool(body["copyTemplates"])
+    source_values = None
+    if copy_config:
+        source_scope = uow.settings_scopes.lock_shared(caller.tenant_id, source.settings_scope_id)
+        if source_scope is None:
+            raise RuntimeError(f"project {source_project_id} has no PROJECT settings scope")
+        source_values = source_scope.values
+    row = _insert_with_manager(
+        uow,
+        caller,
+        correlation_id,
+        code=code,
+        name=name,
+        owner_id=owner_id,
+        mode=source.mode,
+        phase=source.phase,
+        timezone=source.timezone,
+        start_date=source.start_date,
+        end_date=source.end_date,
+        action="cloneProject",
+        reason=(
+            f"source={source_project_id}; copyConfig={str(copy_config).lower()}; "
+            f"copyTemplates={str(copy_templates).lower()}; templatesCopied=0"
+        ),
+    )
+    if source_values is not None:
+        target = uow.settings_scopes.get(caller.tenant_id, row.settings_scope_id)
+        if target is None:
+            raise RuntimeError(f"project {row.id} has no PROJECT settings scope")
+        uow.settings_scopes.update_values(
+            caller.tenant_id, row.settings_scope_id, source_values, target.revision + 1
+        )
     return row

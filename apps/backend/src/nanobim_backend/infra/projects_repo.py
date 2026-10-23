@@ -50,6 +50,7 @@ _INSERT = text(
     "(SELECT id FROM s) AS settings_scope_id FROM p"
 )
 _LOCK = text(f"{_GET.text} FOR UPDATE OF p")
+_LOCK_SHARED = text(f"{_GET.text} FOR SHARE OF p")
 _UPDATABLE = frozenset(
     {
         "code",
@@ -159,6 +160,11 @@ class SqlProjectRepository:
 
     def lock(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
         rows = self._session.execute(_LOCK, {"tenant": tenant_id, "project": project_id})
+        found = rows.mappings().one_or_none()
+        return None if found is None else _project_row(found)
+
+    def lock_shared(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectRow | None:
+        rows = self._session.execute(_LOCK_SHARED, {"tenant": tenant_id, "project": project_id})
         found = rows.mappings().one_or_none()
         return None if found is None else _project_row(found)
 
