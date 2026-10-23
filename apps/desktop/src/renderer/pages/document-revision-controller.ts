@@ -83,25 +83,32 @@ export class DocumentRevisionController {
   }
 
   submit(): void {
-    if (this.disposed || this.busy() || !this.canSubmit()) return;
+    if (!this.prepareSubmit()) return;
+    if (this.pending !== null) void this.create(this.pending);
+    else this.upload.start();
+  }
+
+  private prepareSubmit(): boolean {
+    if (this.disposed || this.busy() || !this.canSubmit()) return false;
     const { etag, document } = this.detail.getState();
-    if (etag === null || document === null) return;
+    if (etag === null || document === null) return false;
     const fieldErrors: Record<string, string> = {};
     if (this.values.revisionLabel.trim() === "") fieldErrors["/revisionLabel"] = "REQUIRED";
     this.fieldErrors = fieldErrors;
     this.error = null;
     this.stale = false;
     this.created = false;
-    if (Object.keys(fieldErrors).length > 0) return this.publish();
+    if (Object.keys(fieldErrors).length > 0) {
+      this.publish();
+      return false;
+    }
     this.captured = { etag, document };
     this.publish();
-    if (this.pending !== null) void this.create(this.pending);
-    else this.upload.start();
+    return true;
   }
 
   retryUpload(): void {
-    if (this.disposed || this.busy() || !this.canSubmit()) return;
-    this.error = null;
+    if (this.upload.getState().error?.code !== "UPLOAD_TRANSPORT_FAILED" || !this.prepareSubmit()) return;
     this.upload.retryUpload();
   }
 
@@ -141,7 +148,7 @@ export class DocumentRevisionController {
 
   private async create(asset: UploadedAsset): Promise<void> {
     const captured = this.captured;
-    if (captured === null || this.creating) return;
+    if (this.disposed || captured === null || this.creating || !this.canSubmit()) return;
     const effectiveDate = this.values.effectiveDate;
     const body = {
       documentId: captured.document.id,
@@ -193,7 +200,8 @@ export class DocumentRevisionController {
       error = { code: "REQUEST_FAILED" };
     }
     if (this.disposed) return;
-    this.creating = false;
+    // Keep submission locked until the follow-up read replaces the old ETag.
+    this.creating = done || stale;
     this.error = error;
     this.fieldErrors = fieldErrors;
     this.stale = stale;
@@ -206,10 +214,9 @@ export class DocumentRevisionController {
     if (done || stale) {
       await this.detail.reload();
       if (this.disposed) return;
-      if (stale) {
-        this.stale = false;
-        this.publish();
-      }
+      this.creating = false;
+      this.stale = false;
+      this.publish();
     }
     if (done) this.onRevised();
   }

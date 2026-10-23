@@ -113,4 +113,23 @@ describe("document detail new revision form", () => {
     expect(getDocument).toHaveBeenCalledTimes(1);
     expect(container.querySelector("[role=alert]")!.textContent).toBe(m.fieldErrors["DOCUMENT_REVISION_LABEL_CONFLICT"]);
   });
+
+  it("keeps the form disabled and announces stale state until the reload finishes", async () => {
+    let finishReload!: (frame: ReturnType<typeof ok>) => void;
+    const getDocument = vi.fn().mockResolvedValueOnce(ok(doc, 200, 'W/"e1"'))
+      .mockImplementation(() => new Promise((resolve) => { finishReload = resolve; }));
+    const create = vi.fn().mockResolvedValue(fail(409, "PRECONDITION_FAILED_STALE"));
+    await mount({ getDocument, create });
+    await act(async () => button(m.open).click());
+    await type(input(m.fieldLabel), "B");
+    await submit();
+    expect(button(m.submit).disabled).toBe(true);
+    expect(input(m.fieldLabel).disabled).toBe(true);
+    expect([...container.querySelectorAll("[role=status]")].some((node) => node.textContent === m.stale)).toBe(true);
+    await submit();
+    expect(create).toHaveBeenCalledTimes(1);
+    await act(async () => finishReload(ok({ ...doc, revision: 2 }, 200, 'W/"e2"')));
+    expect(button(m.submit).disabled).toBe(false);
+    expect(input(m.fieldLabel).value).toBe("B");
+  });
 });

@@ -88,7 +88,7 @@ export function RevisionForm({ controller, hasEtag, blocked, onClose }: {
       {error !== null && <p role="alert">{errorText(error.code, error.backendCode)}</p>}
       <button type="submit" disabled={busy || blocked || !hasEtag}>{m.submit}</button>
       {error?.code === "UPLOAD_TRANSPORT_FAILED" && (
-        <button type="button" disabled={busy || blocked} onClick={() => controller.retryUpload()}>{m.retry}</button>
+        <button type="button" disabled={busy || blocked || !hasEtag} onClick={() => controller.retryUpload()}>{m.retry}</button>
       )}
       {active && <button type="button" onClick={() => controller.cancel()}>{m.cancel}</button>}
       <button type="button" disabled={busy} onClick={onClose}>{m.close}</button>

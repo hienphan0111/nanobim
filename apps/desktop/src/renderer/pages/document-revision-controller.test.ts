@@ -19,7 +19,7 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-function setup(over: { create?: unknown; etag?: string | null } = {}) {
+function setup(over: { create?: unknown; etag?: string | null; canSubmit?: () => boolean } = {}) {
   const api = {
     assets: {
       pick: vi.fn().mockResolvedValue(ok({ cancelled: false, file })),
@@ -38,7 +38,7 @@ function setup(over: { create?: unknown; etag?: string | null } = {}) {
   };
   const onRevised = vi.fn();
   let n = 0;
-  const c = new DocumentRevisionController(api as unknown as DocumentRevisionApi, detail, P, onRevised, { newIntentId: () => `intent-${++n}` });
+  const c = new DocumentRevisionController(api as unknown as DocumentRevisionApi, detail, P, onRevised, { newIntentId: () => `intent-${++n}`, ...(over.canSubmit ? { canSubmit: over.canSubmit } : {}) });
   return { api, detail, detailState, onRevised, c };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -98,6 +98,66 @@ describe("DocumentRevisionController", () => {
     await send(c);
     expect(c.getState().fieldErrors).toEqual({ "/revisionLabel": "DOCUMENT_REVISION_LABEL_CONFLICT" });
     expect(detail.reload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["success", ok({ id: "rev2" }, 201)],
+    ["stale", fail(409, "PRECONDITION_FAILED_STALE")],
+    ["missing precondition", fail(428, "PRECONDITION_REQUIRED")],
+  ])("blocks another submission throughout the %s reload", async (_name, frame) => {
+    const { api, detail, c } = setup({ create: frame });
+    let finishReload!: () => void;
+    detail.reload.mockImplementation(() => new Promise<void>((resolve) => { finishReload = resolve; }));
+    await send(c);
+    expect(c.getState().creating).toBe(true);
+    c.setField("revisionLabel", "another");
+    c.submit();
+    expect(api.shared.createDocumentRevision).toHaveBeenCalledTimes(1);
+    expect(api.assets.pick).toHaveBeenCalledTimes(1);
+    finishReload();
+    await flush();
+    expect(c.getState().creating).toBe(false);
+  });
+
+  it("revalidates the label and captures the latest document when retrying an upload", async () => {
+    const { api, detailState, c } = setup();
+    api.assets.upload.mockResolvedValueOnce(fail(502, "UPLOAD_TRANSPORT_FAILED"));
+    await send(c);
+    c.setField("revisionLabel", "   ");
+    c.retryUpload();
+    expect(api.assets.upload).toHaveBeenCalledTimes(1);
+    expect(c.getState().fieldErrors).toEqual({ "/revisionLabel": "REQUIRED" });
+    c.setField("revisionLabel", "v2");
+    detailState.etag = null;
+    c.retryUpload();
+    expect(api.assets.upload).toHaveBeenCalledTimes(1);
+    detailState.etag = 'W/"fresh"';
+    detailState.document = { ...doc, ownerId: "owner-2" };
+    c.retryUpload();
+    await flush();
+    expect(api.assets.pick).toHaveBeenCalledTimes(1);
+    expect(api.shared.createDocumentRevision).toHaveBeenCalledWith(
+      expect.objectContaining({ header: { "If-Match": 'W/"fresh"' }, body: expect.objectContaining({ ownerId: "owner-2", revisionLabel: "v2" }) }),
+      expect.anything(),
+    );
+  });
+
+  it("keeps the uploaded asset if the network becomes unavailable during upload", async () => {
+    let online = true;
+    const { api, c } = setup({ canSubmit: () => online });
+    const d = deferred();
+    api.shared.finalizeUpload.mockReturnValue(d.promise);
+    await send(c);
+    online = false;
+    d.resolve(ok(asset, 202));
+    await flush();
+    expect(api.shared.createDocumentRevision).not.toHaveBeenCalled();
+    expect(c.getState().uploaded).toBe(true);
+    online = true;
+    c.submit();
+    await flush();
+    expect(api.shared.createDocumentRevision).toHaveBeenCalledTimes(1);
+    expect(api.assets.upload).toHaveBeenCalledTimes(1);
   });
 
   it("maps 422 field errors from error.fieldErrors", async () => {

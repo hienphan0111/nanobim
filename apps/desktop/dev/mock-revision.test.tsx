@@ -73,6 +73,11 @@ describe("document detail new revision", () => {
     expect(t.create).toHaveBeenCalledTimes(1);
     expect(t.getDocument).toHaveBeenCalledTimes(2);
     expect(revisionText()).toContain(String(t.doc.revision + 1));
+    const created = await t.create.mock.results[0]!.value;
+    const reloaded = await t.getDocument.mock.results[1]!.value;
+    expect(reloaded).toMatchObject({ result: { currentRevisionId: created.result.id, state: "READY" } });
+    expect(reloaded.result).not.toHaveProperty("pageCount");
+    expect(reloaded.result.sourceRevisionId).not.toBe(t.doc.sourceRevisionId);
     const header = t.create.mock.calls[0]![0].header;
     expect(header["If-Match"]).toBe(`W/"doc-${t.doc.id}-${t.doc.revision}"`);
     expect(container.textContent).toContain(m.created);
@@ -116,5 +121,40 @@ describe("document detail new revision", () => {
   it("disables the action while offline", async () => {
     await mount({ decision: () => ({ allowed: false }) });
     expect(button(m.open).disabled).toBe(true);
+  });
+
+  it("enforces mock preconditions and gives revisions distinct IDs across documents", async () => {
+    const fixtures = createFixtures();
+    const [projectId, docs] = [...fixtures.documentsByProject].find(([, d]) => d.length > 1)!;
+    const bridge = createMockBridge({ latencyMs: 0, fixtures });
+    const source = await bridge.shared.finalizeUpload({
+      path: { projectId, uploadId: "00000000-0000-4000-8000-000000000001" },
+      body: { sha256: "0".repeat(64), sizeBytes: 1024 },
+    });
+    if (!source.ok) throw new Error(source.error.code);
+    const create = async (documentId: string, revisionLabel: string, etag?: string) => {
+      const frame = await bridge.shared.getDocument({ path: { projectId, documentId } });
+      if (!frame.ok || frame.etag === undefined) throw new Error("Expected a document ETag");
+      return bridge.shared.createDocumentRevision({
+        path: { projectId },
+        header: { "If-Match": etag ?? frame.etag },
+        body: { documentId, assetId: source.result.assetId, revisionLabel, ownerId: frame.result.ownerId },
+      });
+    };
+    expect(await create(docs[0]!.id, "B", "")).toMatchObject({ statusCode: 428, error: { code: "PRECONDITION_REQUIRED" } });
+    expect(await create(docs[0]!.id, "B", 'W/"old"')).toMatchObject({ statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    const first = await create(docs[0]!.id, "B");
+    const second = await create(docs[0]!.id, "C");
+    const third = await create(docs[1]!.id, "B");
+    if (!first.ok || !second.ok || !third.ok) throw new Error("Expected revisions to be created");
+    expect(new Set([first.result.id, second.result.id, third.result.id]).size).toBe(3);
+    expect(await create(docs[0]!.id, "B")).toMatchObject({ statusCode: 409, error: { code: "DOCUMENT_REVISION_LABEL_CONFLICT" } });
+
+    const newDoc = await bridge.shared.createDocument({
+      path: { projectId },
+      body: { code: "REVIEW-270", name: "Review fixture", kind: "PDF", sourceRevisionId: source.result.sourceRevisionId, calcRunId: null, ownerId: docs[0]!.ownerId },
+    });
+    if (!newDoc.ok) throw new Error(newDoc.error.code);
+    expect(await create(newDoc.result.id, "1")).toMatchObject({ statusCode: 409, error: { code: "DOCUMENT_REVISION_LABEL_CONFLICT" } });
   });
 });

@@ -241,6 +241,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.finalizeUpload",
             "shared.getJob",
             "shared.createDocument",
+            "shared.createDocumentRevision",
             "assets.export",
             "assets.pick",
             "assets.upload",
@@ -617,8 +618,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const uploadSeq = { n: 0 };
   /** sourceRevisionId -> terminal state chosen at finalize; the mock scan is instant. */
   const sources = new Map<string, "READY" | "REJECTED">();
-  /** assetId -> state chosen at finalize. */
-  const assetStates = new Map<string, "READY" | "REJECTED">();
+  /** assetId -> source chosen at finalize, used by the current document revision. */
+  const assetSources = new Map<string, { sourceRevisionId: string; state: "READY" | "REJECTED" }>();
+  let createdRevisionCount = 0;
   const mockUuid = (base: number, n: number): string => `00000000-0000-4000-8000-${(base + n).toString(16).padStart(12, "0")}`;
 
   const pickAsset = async (_payload: Parameters<BridgeApi["assets"]["pick"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.pick">> => {
@@ -650,7 +652,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const state = shouldReject() ? "REJECTED" : "READY";
       const sourceRevisionId = mockUuid(0xf2000000, sources.size + 1);
       sources.set(sourceRevisionId, state);
-      assetStates.set(mockUuid(0xf3000000, sources.size), state);
+      assetSources.set(mockUuid(0xf3000000, sources.size), { sourceRevisionId, state });
       return ok(method, {
         assetId: mockUuid(0xf3000000, sources.size),
         sourceRevisionId,
@@ -699,6 +701,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         state: "READY",
       };
       documentsByProject.set(projectId, [document, ...docs]);
+      revisionLabels.set(document.id, new Set(["1"]));
       return ok(method, { ...document }, { statusCode: 201 });
     });
   };
@@ -723,15 +726,17 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       }
       const label = body.revisionLabel.trim();
       if (label === "") return fail(method, 422, "VALIDATION_FAILED", "revisionLabel is required (mock).");
-      const state = assetStates.get(body.assetId);
-      if (state === undefined) return fail(method, 404, "NOT_FOUND", "Unknown asset (mock).");
+      const source = assetSources.get(body.assetId);
+      if (source === undefined) return fail(method, 404, "NOT_FOUND", "Unknown asset (mock).");
+      const { state, sourceRevisionId } = source;
       if (state === "REJECTED") return fail(method, 409, "SOURCE_NOT_READY", "The source was rejected (mock).", false, { state });
       const labels = revisionLabels.get(current.id) ?? new Set<string>();
       if (labels.has(label)) return fail(method, 409, "DOCUMENT_REVISION_LABEL_CONFLICT", "A revision with this label already exists (mock).");
       labels.add(label);
       revisionLabels.set(current.id, labels);
-      const revisionId = mockUuid(0xf6000000, labels.size + docs.length * 100 + index);
-      const next: MockDocument = { ...current, currentRevisionId: revisionId, revision: current.revision + 1 };
+      const revisionId = mockUuid(0xf6000000, ++createdRevisionCount);
+      const next: MockDocument = { ...current, currentRevisionId: revisionId, sourceRevisionId, state, revision: current.revision + 1 };
+      delete next.pageCount;
       documentsByProject.set(projectId, docs.map((d, i) => (i === index ? next : d)));
       return ok(method, { id: revisionId, assetId: body.assetId, revisionLabel: label, sha256: body.sha256 ?? null, state: "READY", createdAt: new Date().toISOString() }, { statusCode: 201 });
     });
