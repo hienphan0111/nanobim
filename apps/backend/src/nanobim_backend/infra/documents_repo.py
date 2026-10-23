@@ -56,6 +56,10 @@ _GET_REVISION = text(
 )
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _view(r: Any) -> DocumentView:
     return DocumentView(
         document=DesignDocumentRow(**{k: getattr(r, k) for k in _DOCUMENT.split(", ")}),
@@ -105,6 +109,9 @@ class SqlDocumentsRepository:
         if filters.source_states is not None:
             sql += " AND sr.state = ANY(:states)"
             params["states"] = list(filters.source_states)
+        if filters.q is not None:
+            sql += " AND (d.code ILIKE :q ESCAPE '\\' OR d.name ILIKE :q ESCAPE '\\')"
+            params["q"] = "%" + _escape_like(filters.q) + "%"
         if after is not None:
             sql += " AND (d.created_at, d.id) > (:after_at, :after_id)"
             params["after_at"], params["after_id"] = after
