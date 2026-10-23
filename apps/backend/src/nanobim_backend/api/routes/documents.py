@@ -7,12 +7,17 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
 
 from nanobim_backend.api.authorization import require_project_capability
+from nanobim_backend.api.errors import request_correlation_id
+from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.api.paging import PageParams, decode_page_cursor, page_params
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.documents import (
     build_document_filters,
+    create_document,
     filter_hash,
     get_document,
     get_document_pages,
@@ -20,8 +25,9 @@ from nanobim_backend.app.documents import (
     to_public_document,
 )
 from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
-from nanobim_backend.domain.capabilities import PROJECT_READ
+from nanobim_backend.domain.capabilities import MEMBER_WRITE, PROJECT_READ
 from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
 from nanobim_backend.domain.etag import make_etag
 
@@ -123,3 +129,44 @@ def get_document_pages_route(
     body, source_revision = get_document_pages(request.app.state.uow_factory(), scope, parsed)
     response.headers["ETag"] = make_etag("document-revision", str(parsed), source_revision)
     return body
+
+
+@router.post("/projects/{projectId}/documents", operation_id="createDocument", status_code=201)
+async def create_document_route(
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(MEMBER_WRITE))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+) -> JSONResponse:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation("createDocument").request_schema
+    if schema is None:
+        raise AssertionError("createDocument has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    correlation_id = request_correlation_id(request)
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        view = create_document(uow, scope, body, correlation_id)
+        etag = make_etag("document", str(view.document.id), view.document.revision)
+        return StoredResponse(201, to_public_document(view), {"ETag": etag})
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            "createDocument",
+            {"projectId": str(scope.project_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
