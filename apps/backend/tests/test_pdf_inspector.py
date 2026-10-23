@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import io
+import logging
 
+import pytest
 from pypdf import PdfWriter
+from pypdf.generic import NameObject, NumberObject
 
 from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.source_scan import PdfFailure, PdfManifest
-from nanobim_backend.infra.pdf_inspector import PypdfInspector
+from nanobim_backend.infra.pdf_inspector import PypdfInspector, parse_pdf
 from tests.pdf_fixtures import pdf_bytes, raw_rotate, set_crop, three_pages
 
 
@@ -89,3 +92,45 @@ def test_failures() -> None:
     assert inspect(pdf_bytes(three_pages(), password="pw")) == PdfFailure("PDF_ENCRYPTED")
     assert inspect(pdf_bytes(three_pages()), max_pages=2) == PdfFailure("PDF_TOO_MANY_PAGES")
     assert isinstance(inspect(pdf_bytes(three_pages()), max_pages=3), PdfManifest)
+
+
+def test_indirect_rotate_is_resolved() -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(100, 200)
+    set_crop(writer, 0, (0, 0, 50, 60))
+    writer.pages[0][NameObject("/Rotate")] = writer._add_object(NumberObject(90))
+    [page] = pages(pdf_bytes(writer))
+    assert (page["width"], page["height"], page["rotation"], page["state"]) == (
+        50.0,
+        60.0,
+        90,
+        "READY",
+    )
+
+
+def test_page_limit_is_checked_from_declared_count_before_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(*_: object) -> None:
+        raise AssertionError("page visited")
+
+    monkeypatch.setattr("nanobim_backend.infra.pdf_inspector._entry", boom)
+    assert parse_pdf(io.BytesIO(pdf_bytes(three_pages())), 2) == PdfFailure("PDF_TOO_MANY_PAGES")
+
+
+def test_timeout_kills_the_child() -> None:
+    result = PypdfInspector(timeout_s=0.001).inspect(io.BytesIO(pdf_bytes(three_pages())), 10)
+    assert result == PdfFailure("PDF_PARSE_TIMEOUT")
+
+
+def test_document_content_never_reaches_logs(caplog: pytest.LogCaptureFixture) -> None:
+    marker = b"PRIVATE_DOCUMENT_DATA_"
+    data = pdf_bytes(three_pages()).replace(
+        b"/Type /Page\n", b"/Type /Page\n/" + marker + b" <<\n", 1
+    )
+    data += b"\ntrailer << /" + marker + b" (x) /Root 99 0 R >>\n%%EOF"
+    with caplog.at_level(logging.DEBUG):
+        PypdfInspector().inspect(io.BytesIO(data), 10)
+        PypdfInspector().inspect(io.BytesIO(b"%PDF-1.7\n/" + marker + b" <<<<"), 10)
+    assert marker.decode() not in caplog.text
+    assert all(marker.decode() not in str(r.args) for r in caplog.records)

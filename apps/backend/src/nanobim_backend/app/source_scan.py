@@ -15,6 +15,7 @@ from nanobim_backend.domain.uploads import (
 __all__ = [
     "CONTENT_TYPE_MISMATCH",
     "PDF_ENCRYPTED",
+    "PDF_PARSE_TIMEOUT",
     "PDF_TOO_MANY_PAGES",
     "PDF_UNREADABLE",
     "PREFIX_BYTES",
@@ -36,6 +37,7 @@ PREFIX_BYTES = 8 * 1024
 PDF_UNREADABLE = "PDF_UNREADABLE"
 PDF_ENCRYPTED = "PDF_ENCRYPTED"
 PDF_TOO_MANY_PAGES = "PDF_TOO_MANY_PAGES"
+PDF_PARSE_TIMEOUT = "PDF_PARSE_TIMEOUT"
 
 
 @dataclass(frozen=True)

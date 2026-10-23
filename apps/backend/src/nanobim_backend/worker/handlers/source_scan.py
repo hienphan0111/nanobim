@@ -56,7 +56,7 @@ def make_source_scan_handler(
     uow_factory: UnitOfWorkFactory,
     inspector: PdfInspector | None = None,
 ) -> Handler:
-    pdf_inspector = inspector or PypdfInspector()
+    pdf_inspector = inspector or PypdfInspector(settings.pdf_parse_timeout_s)
 
     def handle(ctx: JobContext) -> None:
         lease = ctx.lease

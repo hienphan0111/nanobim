@@ -136,3 +136,5 @@ def test_pdf_max_pages_defaults_to_5000_and_reads_env(env: dict[str, str]) -> No
     assert Settings.from_env({**env, "NANOBIM_PDF_MAX_PAGES": "2"}).pdf_max_pages == 2
     with pytest.raises(ConfigError):
         Settings.from_env({**env, "NANOBIM_PDF_MAX_PAGES": "0"})
+    assert Settings.from_env(env).pdf_parse_timeout_s == 30.0
+    assert Settings.from_env({**env, "NANOBIM_PDF_PARSE_TIMEOUT_S": "5"}).pdf_parse_timeout_s == 5
