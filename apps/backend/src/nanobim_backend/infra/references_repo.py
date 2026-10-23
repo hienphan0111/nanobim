@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from psycopg.errors import UniqueViolation
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -64,7 +65,10 @@ class SqlReferencesRepository:
             with self._session.begin_nested():
                 self._session.execute(_INSERT, vars(row))
         except IntegrityError as exc:
-            if any(name in str(exc.orig) for name in _CODE_INDEXES):
+            if (
+                isinstance(exc.orig, UniqueViolation)
+                and exc.orig.diag.constraint_name in _CODE_INDEXES
+            ):
                 raise ReferenceCodeTaken(row.code) from exc
             raise
 

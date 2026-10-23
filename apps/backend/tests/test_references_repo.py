@@ -64,6 +64,7 @@ def _ref(
         created_at=created_at,
         updated_at=created_at,
     )
+    # Tests override heterogeneous dataclass fields, which cannot share one keyword value type.
     return replace(row, **overrides)  # type: ignore[arg-type]
 
 
@@ -146,6 +147,17 @@ def test_other_integrity_errors_propagate(db_engine: Engine) -> None:
         _store(w, _ref(w, _source(w).id, category="memo"))
     with pytest.raises(IntegrityError, match="ck_project_references_archive_reason"):
         _store(w, _ref(w, _source(w).id, state="ARCHIVED", archive_reason=None))
+
+
+@pytest.mark.parametrize(
+    "title", ["uq_project_references_open_code", "uq_project_references_active_code"]
+)
+def test_index_name_in_row_does_not_mask_other_integrity_errors(
+    db_engine: Engine, title: str
+) -> None:
+    w = World(db_engine)
+    with pytest.raises(IntegrityError, match="ck_project_references_category"):
+        _store(w, _ref(w, _source(w).id, title=title, category="memo"))
 
 
 def test_concurrent_inserts_of_one_open_code(db_engine: Engine) -> None:
