@@ -49,7 +49,7 @@ _GET = text(f"{_SELECT_VIEW} AND d.id = :id")
 _GET_REVISION = text(
     "SELECT r.id, r.tenant_id, r.project_id, r.document_id, r.source_revision_id, "
     "r.revision_label, r.created_at, sr.state AS source_state, sr.sha256, sr.page_manifest, "
-    "sr.asset_id FROM document_revisions r "
+    "sr.asset_id, sr.revision AS source_revision_number FROM document_revisions r "
     "JOIN source_revisions sr ON sr.id = r.source_revision_id "
     "AND sr.tenant_id = r.tenant_id AND sr.project_id = r.project_id "
     "WHERE r.tenant_id = :tenant AND r.project_id = :project AND r.id = :id"
@@ -133,4 +133,5 @@ class SqlDocumentsRepository:
             sha256=r.sha256,
             page_manifest=manifest,
             asset_id=r.asset_id,
+            source_revision_number=r.source_revision_number,
         )

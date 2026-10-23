@@ -878,6 +878,7 @@ class DocumentRevisionView:
     sha256: str
     page_manifest: Mapping[str, object] | None
     asset_id: uuid.UUID
+    source_revision_number: int
 
 
 @dataclass(frozen=True)

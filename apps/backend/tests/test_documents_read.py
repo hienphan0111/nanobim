@@ -276,3 +276,123 @@ def test_document_reads_hide_foreign_tenants_and_revoked_membership(
         resp = client.get(path, headers=token(sub))
         assert resp.status_code == 404
         assert resp.json()["code"] == "NOT_FOUND"
+
+
+def pages_url(pid: uuid.UUID, rev: object) -> str:
+    return f"/v2/projects/{pid}/document-revisions/{rev}/pages"
+
+
+def revision_of(engine: Engine, doc_id: uuid.UUID) -> uuid.UUID:
+    with engine.connect() as conn:
+        found: Any = conn.execute(
+            text("SELECT current_revision_id FROM design_documents WHERE id = :i"), {"i": doc_id}
+        ).scalar_one()
+    assert isinstance(found, uuid.UUID)
+    return found
+
+
+def page(n: int) -> dict[str, object]:
+    return {"pageIndex": n, "width": 595.0, "height": 842.0, "rotation": 0, "state": "READY"}
+
+
+def test_get_document_pages_orders_pages_and_sets_etag(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w, sub = setup(db_engine)
+    doc = add(w, manifest={"pages": [page(3), page(1), page(2)]})
+    rev = revision_of(db_engine, doc)
+    resp = client.get(pages_url(w.project, rev), headers=token(sub))
+    assert resp.status_code == 200, resp.text
+    conforms(client, "getDocumentPages", resp)
+    body = resp.json()
+    assert body["documentRevisionId"] == str(rev)
+    assert [p["pageIndex"] for p in body["pages"]] == [1, 2, 3]
+    assert resp.headers["ETag"] == make_etag("document-revision", str(rev), 1)
+
+
+def test_get_document_pages_without_manifest_is_empty(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w, sub = setup(db_engine)
+    rev = revision_of(db_engine, add(w))
+    resp = client.get(pages_url(w.project, rev), headers=token(sub))
+    conforms(client, "getDocumentPages", resp)
+    assert resp.json() == {"documentRevisionId": str(rev), "pages": []}
+
+
+def test_older_revision_keeps_its_own_manifest(client: TestClient, db_engine: Engine) -> None:
+    w, sub = setup(db_engine)
+    doc = add(w, manifest={"pages": [page(1)]})
+    old = revision_of(db_engine, doc)
+    newer_src = _source(w, manifest={"pages": [page(1), page(2)]})
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE source_revisions SET state = 'READY' WHERE id = :i"), {"i": newer_src.id}
+        )
+        old_row = conn.execute(
+            text("SELECT * FROM document_revisions WHERE id = :i"), {"i": old}
+        ).one()
+        new_id = uuid.uuid4()
+        conn.execute(
+            text(
+                "INSERT INTO document_revisions (id, tenant_id, project_id, document_id, "
+                "source_revision_id, revision_label, created_at) VALUES (:id, :t, :p, :d, :s, "
+                "'B', :c)"
+            ),
+            {
+                "id": new_id,
+                "t": old_row.tenant_id,
+                "p": old_row.project_id,
+                "d": old_row.document_id,
+                "s": newer_src.id,
+                "c": T0 + timedelta(seconds=1),
+            },
+        )
+    old_resp = client.get(pages_url(w.project, old), headers=token(sub))
+    new_resp = client.get(pages_url(w.project, new_id), headers=token(sub))
+    assert len(old_resp.json()["pages"]) == 1
+    assert len(new_resp.json()["pages"]) == 2
+
+
+def test_get_document_pages_hides_other_scopes_and_bad_ids(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w, sub = setup(db_engine)
+    rev = revision_of(db_engine, add(w))
+    other = project(db_engine, w.tenant)
+    member(db_engine, w.tenant, other, w.user, "VIEWER")
+    foreign = World(db_engine)
+    foreign_rev = revision_of(db_engine, add(foreign))
+    assert client.get(pages_url(other, rev), headers=token(sub)).status_code == 404
+    assert client.get(pages_url(w.project, foreign_rev), headers=token(sub)).status_code == 404
+    assert client.get(pages_url(w.project, uuid.uuid4()), headers=token(sub)).status_code == 404
+    _, outsider = user(db_engine, w.tenant)
+    assert client.get(pages_url(w.project, rev), headers=token(outsider)).status_code == 404
+    bad = client.get(pages_url(w.project, "nope"), headers=token(sub))
+    assert bad.status_code == 400
+    assert bad.json()["code"] == "VALIDATION_FAILED"
+    assert bad.json()["fieldErrors"][0]["path"] == "/path/revisionId"
+
+
+def test_source_revision_id_is_not_a_document_revision(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w, sub = setup(db_engine)
+    doc = add(w)
+    with db_engine.connect() as conn:
+        src: Any = conn.execute(
+            text("SELECT r.source_revision_id FROM document_revisions r WHERE r.document_id = :d"),
+            {"d": doc},
+        ).scalar_one()
+    assert client.get(pages_url(w.project, src), headers=token(sub)).status_code == 404
+
+
+def test_get_document_pages_of_rejected_source_is_409(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w, sub = setup(db_engine)
+    rev = revision_of(db_engine, add(w, state="REJECTED"))
+    resp = client.get(pages_url(w.project, rev), headers=token(sub))
+    assert resp.status_code == 409
+    assert resp.json()["code"] == "SOURCE_NOT_READY"
+    assert resp.json()["details"] == {"state": "REJECTED"}

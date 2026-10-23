@@ -15,6 +15,7 @@ from nanobim_backend.app.documents import (
     build_document_filters,
     filter_hash,
     get_document,
+    get_document_pages,
     list_documents,
     to_public_document,
 )
@@ -34,6 +35,23 @@ def _after(position: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
         return datetime.fromisoformat(position[0]), uuid.UUID(position[1])
     except ValueError:
         raise AppError(422, CURSOR_INVALID, "cursor is invalid", False) from None
+
+
+def _parse_uuid(name: str, value: str) -> uuid.UUID:
+    try:
+        parsed = uuid.UUID(value)
+        if str(parsed) != value.lower():
+            raise ValueError(value)
+    except ValueError:
+        message = "invalid uuid"
+        raise AppError(
+            400,
+            VALIDATION_FAILED,
+            message,
+            False,
+            (FieldError(f"/path/{name}", "format", message),),
+        ) from None
+    return parsed
 
 
 @router.get("/projects/{projectId}/documents", operation_id="listDocuments")
@@ -83,19 +101,25 @@ def get_document_route(
         ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
     ],
 ) -> dict[str, object]:
-    try:
-        parsed = uuid.UUID(documentId)
-        if str(parsed) != documentId.lower():
-            raise ValueError(documentId)
-    except ValueError:
-        message = "invalid uuid"
-        raise AppError(
-            400,
-            VALIDATION_FAILED,
-            message,
-            False,
-            (FieldError("/path/documentId", "format", message),),
-        ) from None
+    parsed = _parse_uuid("documentId", documentId)
     view = get_document(request.app.state.uow_factory(), scope.tenant_id, scope.project_id, parsed)
     response.headers["ETag"] = make_etag("document", str(view.document.id), view.document.revision)
     return to_public_document(view)
+
+
+@router.get(
+    "/projects/{projectId}/document-revisions/{revisionId}/pages",
+    operation_id="getDocumentPages",
+)
+def get_document_pages_route(
+    revisionId: str,
+    request: Request,
+    response: Response,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+) -> dict[str, object]:
+    parsed = _parse_uuid("revisionId", revisionId)
+    body, source_revision = get_document_pages(request.app.state.uow_factory(), scope, parsed)
+    response.headers["ETag"] = make_etag("document-revision", str(parsed), source_revision)
+    return body

@@ -8,8 +8,14 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
+from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
-from nanobim_backend.app.messages import FILTER_UNSUPPORTED, NOT_FOUND, VALIDATION_FAILED
+from nanobim_backend.app.messages import (
+    FILTER_UNSUPPORTED,
+    NOT_FOUND,
+    SOURCE_NOT_READY,
+    VALIDATION_FAILED,
+)
 from nanobim_backend.app.ports import DocumentFilters, DocumentView, UnitOfWork
 
 DOCUMENT_STATES = ("PROCESSING", "READY", "REJECTED")
@@ -105,3 +111,29 @@ def get_document(
     if row is None:
         raise AppError(404, NOT_FOUND, "document not found", False)
     return row
+
+
+def get_document_pages(
+    uow: UnitOfWork, scope: ProjectScope, revision_id: uuid.UUID
+) -> tuple[dict[str, object], int]:
+    """The stored page manifest of a document revision and its source revision number (ETag).
+
+    ``pages`` is empty when the source has no manifest (non-PDF).
+    """
+    with uow:
+        view = uow.documents.get_document_revision(scope.tenant_id, scope.project_id, revision_id)
+    if view is None:
+        raise AppError(404, NOT_FOUND, "document revision not found", False)
+    if view.source_state != "READY":
+        raise AppError(
+            409,
+            SOURCE_NOT_READY,
+            "source revision is not ready",
+            False,
+            details={"state": view.source_state},
+        )
+    raw = None if view.page_manifest is None else view.page_manifest.get("pages")
+    pages = [p for p in raw if isinstance(p, dict)] if isinstance(raw, list) else []
+    pages.sort(key=lambda p: p["pageIndex"])
+    body: dict[str, object] = {"documentRevisionId": str(view.revision.id), "pages": pages}
+    return body, view.source_revision_number
