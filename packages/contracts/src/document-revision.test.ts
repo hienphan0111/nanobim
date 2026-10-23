@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 import { CONTRACTS_DIR, validate } from "./index.js";
 import { BRIDGE_REGISTRY } from "./generated/bridge-registry.js";
@@ -23,6 +25,24 @@ describe("document-revision-create", () => {
 
   it("rejects a non-uuid documentId", () => {
     expect(validate("document-revision-create", { ...revision, documentId: "doc-1" }).ok).toBe(false);
+  });
+
+  it("requires documentId in the bundled bridge revision body too", () => {
+    const bridge = JSON.parse(
+      readFileSync(join(CONTRACTS_DIR, "desktop-bridge.bundled.json"), "utf8"),
+    ) as { entries: { method: string; payloadSchema: { properties: { body?: object } } }[] };
+    const body = bridge.entries.find(
+      (entry) => entry.method === "shared.createDocumentRevision",
+    )?.payloadSchema.properties.body;
+    expect(body).toBeDefined();
+    if (body === undefined) throw new Error("Missing bundled revision body");
+    const ajv = new Ajv2020({ strict: true });
+    addFormats(ajv);
+    const validateBody = ajv.compile(body);
+    expect(validateBody(revision)).toBe(true);
+    const { documentId: _documentId, ...withoutDocumentId } = revision;
+    expect(validateBody(withoutDocumentId)).toBe(false);
+    expect(validateBody({ ...revision, documentId: "doc-1" })).toBe(false);
   });
 });
 

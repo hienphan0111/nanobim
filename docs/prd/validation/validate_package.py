@@ -77,7 +77,7 @@ for ex in examples:
  p=(C/'examples'/ex['schema']).resolve();s=j(p)
  try:Draft202012Validator(s,resolver=RefResolver(p.as_uri(),s),format_checker=FormatChecker()).validate(j(C/'examples'/ex['example']))
  except Exception as e:errors.append(ex['example']+': '+str(e)[:500])
-ck('99 Draft2020-12 schemas and99 examples',len(list((C/'schemas').glob('*.json')))==99 and len(examples)==101 and not errors,str(errors))
+ck('99 Draft2020-12 schemas and101 examples',len(list((C/'schemas').glob('*.json')))==99 and len(examples)==101 and not errors,str(errors))
 ck('raw MCP refs resolve after unzip',all((C/ref.split('#')[0]).resolve().exists() for ref in refs(j(C/'mcp-tools.json'))))
 mcp=j(C/'mcp-tools.bundled.json');merrs=[]
 for t in mcp['tools']:
