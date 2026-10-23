@@ -159,7 +159,7 @@ def _lock_caller(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
     row = uow.projects.lock(scope.tenant_id, scope.project_id)
     if row is None:
         raise AppError(404, NOT_FOUND, "project not found", False)
-    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, scope.user_id)
+    membership = uow.scopes.lock_membership(scope.tenant_id, scope.project_id, scope.user_id)
     if membership is None or not membership.active:
         raise AppError(404, NOT_FOUND, "project not found", False)
     if row.archived_at is not None:
@@ -174,7 +174,7 @@ def _lock_for_issue_manage(uow: UnitOfWork, scope: ProjectScope) -> None:
 
 def _assignee_eligible(uow: UnitOfWork, scope: ProjectScope, user_id: uuid.UUID) -> bool:
     """An active tenant user with an active membership whose roles grant ``member.write``."""
-    membership = uow.scopes.project_membership(scope.tenant_id, scope.project_id, user_id)
+    membership = uow.scopes.lock_membership(scope.tenant_id, scope.project_id, user_id)
     return (
         membership is not None
         and membership.active

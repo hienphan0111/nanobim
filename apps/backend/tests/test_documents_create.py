@@ -245,3 +245,80 @@ def test_revoked_membership_is_rechecked_under_the_lock(db_engine: Engine) -> No
         create_document(uow, scope, body(w, src), uuid.uuid4())
     assert err.value.status == 404
     assert rows(db_engine) == (0, 0)
+
+
+_REVOCATIONS = {
+    "caller": "UPDATE project_memberships SET active = false WHERE user_id = :caller",
+    "owner": "UPDATE project_memberships SET active = false WHERE user_id = :owner",
+    "archive": "UPDATE projects SET archived_at = now() WHERE id = :project",
+}
+
+
+@pytest.mark.parametrize("target", ["caller", "owner", "archive"])
+def test_concurrent_revocation_waits_for_the_create_transaction(
+    db_engine: Engine, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    """B's direct UPDATE blocks on the locks A took, until A commits."""
+    import threading
+    import time
+
+    from nanobim_backend.app import audit as audit_module
+    from nanobim_backend.app import documents as documents_app
+    from nanobim_backend.app.authorization import ProjectScope
+
+    w, _ = setup(db_engine)
+    owner, _ = user(db_engine, w.tenant)
+    member(db_engine, w.tenant, w.project, owner, "ENGINEER")
+    src = source(w)
+    scope = ProjectScope(w.tenant, w.project, w.user, frozenset({"member.write"}))
+    params = {"caller": w.user, "owner": owner, "project": w.project}
+
+    reached, release = threading.Event(), threading.Event()
+    real_audit = audit_module.record_audit
+
+    def paused_audit(*args: Any, **kwargs: Any) -> Any:
+        reached.set()
+        assert release.wait(30)
+        return real_audit(*args, **kwargs)
+
+    monkeypatch.setattr(documents_app, "record_audit", paused_audit)
+    created: list[Any] = []
+
+    def create() -> None:
+        with SqlUnitOfWork(db_engine) as uow:
+            created.append(
+                documents_app.create_document(
+                    uow, scope, body(w, src, ownerId=str(owner)), uuid.uuid4()
+                )
+            )
+
+    def revoke() -> None:
+        with db_engine.begin() as conn:
+            conn.execute(text("SET LOCAL lock_timeout = '20s'"))
+            conn.execute(text(_REVOCATIONS[target]), params)
+
+    a, b = threading.Thread(target=create), threading.Thread(target=revoke)
+    a.start()
+    try:
+        assert reached.wait(30)
+        b.start()
+        deadline = time.monotonic() + 20
+        with db_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as poll:
+            while True:
+                waiting: Any = poll.execute(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE wait_event_type = 'Lock' AND query LIKE 'UPDATE%'"
+                    )
+                ).scalar_one()
+                if waiting:
+                    break
+                assert time.monotonic() < deadline, "revocation never blocked"
+                time.sleep(0.02)
+            assert created == []  # A has not committed; B is still blocked on A
+    finally:
+        release.set()
+        a.join(30)
+        b.join(30)
+    assert len(created) == 1
+    assert rows(db_engine) == (1, 1)
