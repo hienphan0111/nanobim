@@ -43,6 +43,8 @@ packages = ["src/nanobim_backend"]
 strict = true
 files = ["src", "tests"]
 mypy_path = "src"
+# The backend only runs in Linux containers; keeps Unix-only stdlib (resource) typed on Windows hosts.
+platform = "linux"
 
 [[tool.mypy.overrides]]
 module = ["rfc3339_validator"]
