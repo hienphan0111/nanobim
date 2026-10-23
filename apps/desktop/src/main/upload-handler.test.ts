@@ -224,7 +224,7 @@ describe("assets.upload", () => {
     });
 
     it("fails when bytes read differ from the stat size", async () => {
-      const t = setup({ file: { chunks: () => [BYTES], statSize: BYTES.length } , handleSize: BYTES.length });
+      const t = setup({ file: { chunks: () => [BYTES], statSize: BYTES.length }, handleSize: BYTES.length });
       const grown = setup({ file: { chunks: () => [BYTES, BYTES], statSize: BYTES.length }, handleSize: BYTES.length });
       expect(await t.handler(cmd(t.info.handleId))).toMatchObject({ ok: true });
       expect(await grown.handler(cmd(grown.info.handleId))).toMatchObject({ ok: false, error: { code: "UPLOAD_FILE_CHANGED" } });
@@ -372,6 +372,49 @@ describe("assets.upload", () => {
       expect(t.putFetch.mock.calls[0]![1].signal.aborted).toBe(true);
       expect(t.streams.closed).toBe(1);
       noLeak(out, t.logs);
+    });
+
+    it("stops the hash pass on sign-out without calling the backend", async () => {
+      const t = setup();
+      let read = 0;
+      let closed = false;
+      const backendFetch = vi.fn(async () => json(grantBody()));
+      let abort!: (id?: string) => void;
+      const handler = createAssetsUploadHandler({
+        registry: t.registry,
+        fs: {
+          open: async () => ({
+            fstat: async () => ({ size: BYTES.length * 4 }),
+            read: () => ({
+              destroy() {},
+              async *[Symbol.asyncIterator]() {
+                for (let i = 0; i < 4; i++) {
+                  read++;
+                  if (i === 1) abort();
+                  yield BYTES;
+                }
+              },
+            }),
+            close: async () => {
+              closed = true;
+            },
+          }),
+        },
+        backend: { baseUrl: "https://api.example", getAccessToken: () => TOKEN, fetch: backendFetch as never },
+        fetch: t.putFetch,
+        subscribeAbort: (a) => ((abort = a), () => undefined),
+      });
+      const big = t.registry.register({
+        absolutePath: PATH,
+        filename: "plan.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: BYTES.length * 4,
+        rendererSessionId: "s1",
+      });
+      expect(await handler(cmd(big.handleId))).toMatchObject({ ok: false, error: { code: "UPLOAD_TRANSPORT_FAILED" } });
+      expect(read).toBe(2);
+      expect(closed).toBe(true);
+      expect(backendFetch).not.toHaveBeenCalled();
     });
 
     it("ignores abort of another session", async () => {

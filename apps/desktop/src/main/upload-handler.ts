@@ -106,11 +106,13 @@ interface Hashed {
   bytes: number;
 }
 
-async function hashStream(stream: AsyncIterable<Uint8Array> & { destroy(): void }): Promise<Hashed> {
+async function hashStream(stream: AsyncIterable<Uint8Array> & { destroy(): void }, signal: AbortSignal): Promise<Hashed> {
   const hash = createHash("sha256");
   let bytes = 0;
   try {
     for await (const chunk of stream) {
+      // Session end, sign-out or the deadline stops a long hash pass instead of reading to the end.
+      signal.throwIfAborted();
       bytes += chunk.byteLength;
       hash.update(chunk);
     }
@@ -261,7 +263,7 @@ export function createAssetsUploadHandler(options: AssetsUploadOptions): BridgeH
       source = await options.fs.open(info.absolutePath);
       const stat = await source.fstat();
       if (stat.size !== info.sizeBytes) return fileChanged();
-      const first = await hashStream(source.read());
+      const first = await hashStream(source.read(), signal);
       if (first.bytes !== stat.size) return fileChanged();
       if (first.bytes === 0) return rejected(422, "VALIDATION_FAILED");
       if (signal.aborted) return transport();
