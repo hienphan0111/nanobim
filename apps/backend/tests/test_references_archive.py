@@ -167,7 +167,7 @@ def test_blank_reason(client: TestClient, db_engine: Engine, reason: str) -> Non
     before = total_audit(db_engine)
     resp = archive(client, s, sub, reason=reason)
     assert resp.status_code == 422
-    errors = resp.json().get("errors") or resp.json().get("fieldErrors")
+    errors = resp.json()["fieldErrors"]
     assert (errors[0]["path"], errors[0]["code"]) == ("/reason", "minLength")
     assert total_audit(db_engine) == before
     assert state(db_engine, s.ref["id"]) == ("IN_REVIEW", 1)
@@ -189,11 +189,11 @@ def test_non_member_is_not_found(client: TestClient, db_engine: Engine) -> None:
     resp = archive(client, s, sub)
     assert resp.status_code == 404
     assert audit_count(db_engine) == 0
+    assert state(db_engine, s.ref["id"]) == ("IN_REVIEW", 1)
 
 
 def test_reference_in_another_project_is_not_found(client: TestClient, db_engine: Engine) -> None:
     s = setup(client, db_engine)
-    sub = manager(db_engine, s)
     other = project(db_engine, s.w.tenant)
     u, osub = user(db_engine, s.w.tenant)
     member(db_engine, s.w.tenant, other, u, "PROJECT_MANAGER")
@@ -203,7 +203,7 @@ def test_reference_in_another_project_is_not_found(client: TestClient, db_engine
         headers={**token(osub), "Idempotency-Key": str(uuid.uuid4()), "If-Match": s.ref["etag"]},
     )
     assert resp.status_code == 404
-    assert sub
+    assert audit_count(db_engine) == 0
     assert state(db_engine, s.ref["id"]) == ("IN_REVIEW", 1)
 
 
@@ -216,6 +216,7 @@ def test_archived_project(client: TestClient, db_engine: Engine) -> None:
     assert resp.status_code == 409
     assert resp.json()["code"] == "PROJECT_ARCHIVED"
     assert audit_count(db_engine) == 0
+    assert state(db_engine, s.ref["id"]) == ("IN_REVIEW", 1)
 
 
 def test_idempotent_replay_and_conflict(client: TestClient, db_engine: Engine) -> None:
