@@ -65,7 +65,7 @@ function fakeApi(over: Record<string, unknown> = {}) {
       return {
         shared: {
           listDocuments, getDocument: vi.fn(), listModels: vi.fn().mockResolvedValue(list), listReferences: vi.fn().mockResolvedValue(list),
-          finalizeUpload: this.finalizeUpload, getJob: this.getJob, createDocument: this.createDocument,
+          finalizeUpload: this.finalizeUpload, getJob: this.getJob, createDocument: this.createDocument, createDocumentRevision: vi.fn(),
         },
         assets: { export: vi.fn(), pick: this.pick, upload: this.upload },
       } as never;

@@ -33,7 +33,21 @@ describe("DocumentDetailController", () => {
     getDocument.mockResolvedValue({ result: dto() });
     await c.load();
     expect(getDocument).toHaveBeenCalledWith({ path: { projectId: P, documentId: D } });
-    expect(c.getState()).toEqual({ status: "ready", document: dto(), error: null });
+    expect(c.getState()).toEqual({ status: "ready", document: dto(), etag: null, error: null });
+  });
+
+  it("keeps the etag byte for byte and keep-reload leaves the document shown", async () => {
+    const { c, getDocument } = make();
+    getDocument.mockResolvedValue({ result: dto(), etag: 'W/"a b"' });
+    await c.load();
+    expect(c.getState().etag).toBe('W/"a b"');
+    const d = deferred();
+    getDocument.mockReturnValue(d.promise);
+    const p = c.load(true);
+    expect(c.getState()).toMatchObject({ status: "ready", etag: 'W/"a b"' });
+    d.resolve({ result: dto({ revision: 2 }), etag: '"n"' });
+    await p;
+    expect(c.getState()).toMatchObject({ document: dto({ revision: 2 }), etag: '"n"' });
   });
 
   it("surfaces an error frame code and REQUEST_FAILED on rejection", async () => {
@@ -81,7 +95,7 @@ describe("DocumentDetailController", () => {
       const { c, getDocument } = make();
       getDocument.mockResolvedValue({ result: dto(over) });
       await c.load();
-      expect(c.getState()).toEqual({ status: "error", document: null, error: "INVALID_RESPONSE" });
+      expect(c.getState()).toEqual({ status: "error", document: null, etag: null, error: "INVALID_RESPONSE" });
     }
   });
 });

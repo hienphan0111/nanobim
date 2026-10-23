@@ -4,6 +4,8 @@ import { desktopMessages } from "../messages.js";
 import { DocumentDetailController, type DocumentDetailApi, type DocumentDto } from "./document-detail-controller.js";
 import { DocumentDownloadController, type DocumentDownloadApi } from "./document-download-controller.js";
 import { documentDownloadMessages as dm } from "./document-download-messages.js";
+import { DocumentRevisionAction } from "./document-revision.js";
+import type { DocumentRevisionApi } from "./document-revision-controller.js";
 import { documentDetailMessages as m } from "./document-detail-messages.js";
 import { documentStateLabel, formatPageCount } from "./project-documents.js";
 
@@ -11,12 +13,16 @@ export function documentKindLabel(kind: string): string {
   return Object.hasOwn(m.kinds, kind) ? m.kinds[kind]! : `${kind} (${m.unknownKind})`;
 }
 
-export function DocumentDetailPanel({ api, projectId, documentId, canExport = false, reloadToken = 0, offlineDecision, onClose }: {
-  api: DocumentDetailApi & DocumentDownloadApi;
+export function DocumentDetailPanel({ api, projectId, documentId, canExport = false, canRevise = false, reloadToken = 0, offlineDecision, onRevised, onClose }: {
+  api: DocumentDetailApi & DocumentDownloadApi & DocumentRevisionApi;
   projectId: string;
   documentId: string;
   /** True when the bootstrap enables assets.export. */
   canExport?: boolean;
+  /** True when the bootstrap enables assets.upload: shows the new-revision action. */
+  canRevise?: boolean;
+  /** Called after a new revision was created and the detail reloaded (refreshes the list). */
+  onRevised?: () => void;
   /** Bumping this re-queries the open document (explicit reload from the changed-documents banner). */
   reloadToken?: number;
   offlineDecision?: OfflineDecision;
@@ -37,18 +43,20 @@ export function DocumentDetailPanel({ api, projectId, documentId, canExport = fa
     if (session !== null && session.key === key) void session.controller.load();
   }, [reloadToken, session, key]);
   if (session === null || session.key !== key) return <p>{desktopMessages.loading}</p>;
-  return <DetailContent controller={session.controller} api={api} projectId={projectId} canExport={canExport} offlineDecision={offlineDecision} onClose={onClose} />;
+  return <DetailContent controller={session.controller} api={api} projectId={projectId} canExport={canExport} canRevise={canRevise} offlineDecision={offlineDecision} onRevised={onRevised} onClose={onClose} />;
 }
 
-function DetailContent({ controller, api, projectId, canExport, offlineDecision, onClose }: {
+function DetailContent({ controller, api, projectId, canExport, canRevise, offlineDecision, onRevised, onClose }: {
   controller: DocumentDetailController;
-  api: DocumentDownloadApi;
+  api: DocumentDownloadApi & DocumentRevisionApi;
   projectId: string;
   canExport: boolean;
+  canRevise: boolean;
+  onRevised?: (() => void) | undefined;
   offlineDecision?: OfflineDecision;
   onClose: () => void;
 }) {
-  const { status, document, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const { status, document, etag, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   return (
     <aside aria-label={m.title}>
       <h3>{m.title}</h3>
@@ -65,6 +73,16 @@ function DetailContent({ controller, api, projectId, canExport, offlineDecision,
           <DocumentFields document={document} />
           {canExport && <DocumentDownload key={document.sourceRevisionId} api={api} projectId={projectId} document={document} offlineDecision={offlineDecision} />}
         </>
+      )}
+      {canRevise && (
+        <DocumentRevisionAction
+          api={api}
+          detail={controller}
+          projectId={projectId}
+          hasEtag={status === "ready" && etag !== null}
+          onRevised={onRevised ?? (() => undefined)}
+          offlineDecision={offlineDecision}
+        />
       )}
     </aside>
   );

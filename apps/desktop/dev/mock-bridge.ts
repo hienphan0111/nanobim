@@ -525,13 +525,18 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       : fail(method, 422, "UNPROCESSABLE_ENTITY", "limit must be between 1 and 100 (mock).");
   };
 
+  /** Opaque to the client; the mock derives it from the document revision. */
+  const documentEtag = (d: MockDocument): string => `W/"doc-${d.id}-${d.revision}"`;
+  /** documentId -> labels of its revisions, for the uniqueness check. */
+  const revisionLabels = new Map<string, Set<string>>();
+
   const getDocument = async (payload: Payload<"getDocument">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getDocument">> => {
     const method = "shared.getDocument";
     await delay();
     const denied = unauthenticated(method);
     if (denied) return denied;
     const found = documentsByProject.get(payload.path.projectId)?.find((d) => d.id === payload.path.documentId);
-    return found ? ok(method, { ...found }) : fail(method, 404, "NOT_FOUND", "Unknown document (mock).");
+    return found ? ok(method, { ...found }, { etag: documentEtag(found) }) : fail(method, 404, "NOT_FOUND", "Unknown document (mock).");
   };
 
   const listModels = async (payload: Payload<"listModels">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listModels">> => {
@@ -612,6 +617,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const uploadSeq = { n: 0 };
   /** sourceRevisionId -> terminal state chosen at finalize; the mock scan is instant. */
   const sources = new Map<string, "READY" | "REJECTED">();
+  /** assetId -> state chosen at finalize. */
+  const assetStates = new Map<string, "READY" | "REJECTED">();
   const mockUuid = (base: number, n: number): string => `00000000-0000-4000-8000-${(base + n).toString(16).padStart(12, "0")}`;
 
   const pickAsset = async (_payload: Parameters<BridgeApi["assets"]["pick"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.pick">> => {
@@ -643,6 +650,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const state = shouldReject() ? "REJECTED" : "READY";
       const sourceRevisionId = mockUuid(0xf2000000, sources.size + 1);
       sources.set(sourceRevisionId, state);
+      assetStates.set(mockUuid(0xf3000000, sources.size), state);
       return ok(method, {
         assetId: mockUuid(0xf3000000, sources.size),
         sourceRevisionId,
@@ -695,6 +703,40 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     });
   };
 
+  const createDocumentRevision = async (payload: Payload<"createDocumentRevision">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createDocumentRevision">> => {
+    const method = "shared.createDocumentRevision";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const { projectId } = payload.path;
+      const docs = documentsByProject.get(projectId);
+      if (!docs) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      const { body } = payload;
+      const index = docs.findIndex((d) => d.id === body.documentId);
+      const current = docs[index];
+      if (current === undefined) return fail(method, 404, "NOT_FOUND", "Unknown document (mock).");
+      const sent = payload.header?.["If-Match"];
+      if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
+      if (sent !== documentEtag(current)) {
+        return fail(method, 409, "PRECONDITION_FAILED_STALE", "The document changed (mock).", false, { currentRevisionId: current.currentRevisionId });
+      }
+      const label = body.revisionLabel.trim();
+      if (label === "") return fail(method, 422, "VALIDATION_FAILED", "revisionLabel is required (mock).");
+      const state = assetStates.get(body.assetId);
+      if (state === undefined) return fail(method, 404, "NOT_FOUND", "Unknown asset (mock).");
+      if (state === "REJECTED") return fail(method, 409, "SOURCE_NOT_READY", "The source was rejected (mock).", false, { state });
+      const labels = revisionLabels.get(current.id) ?? new Set<string>();
+      if (labels.has(label)) return fail(method, 409, "DOCUMENT_REVISION_LABEL_CONFLICT", "A revision with this label already exists (mock).");
+      labels.add(label);
+      revisionLabels.set(current.id, labels);
+      const revisionId = mockUuid(0xf6000000, labels.size + docs.length * 100 + index);
+      const next: MockDocument = { ...current, currentRevisionId: revisionId, revision: current.revision + 1 };
+      documentsByProject.set(projectId, docs.map((d, i) => (i === index ? next : d)));
+      return ok(method, { id: revisionId, assetId: body.assetId, revisionLabel: label, sha256: body.sha256 ?? null, state: "READY", createdAt: new Date().toISOString() }, { statusCode: 201 });
+    });
+  };
+
   const listDevices = async (payload: Payload<"listDevices">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listDevices">> => {
     const method = "shared.listDevices";
     await delay();
@@ -741,6 +783,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       finalizeUpload,
       getJob,
       createDocument,
+      createDocumentRevision,
     },
     assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset },
     events,

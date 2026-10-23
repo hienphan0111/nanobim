@@ -57,7 +57,7 @@ describe("SourceUploadController", () => {
     await vi.advanceTimersByTimeAsync(POLL_START_MS);
     expect(c.getState()).toEqual({
       step: "ready",
-      asset: { assetId: UUID(3), sourceRevisionId: REV, jobId: JOB, state: "PROCESSING" },
+      asset: { uploadId: "u1", sha256: "abc", assetId: UUID(3), sourceRevisionId: REV, jobId: JOB, state: "PROCESSING" },
     });
     expect(JSON.stringify(c.getState())).not.toMatch(/uploadUrl/);
   });

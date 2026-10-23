@@ -18,6 +18,8 @@ export type SourceUploadStep =
 
 /** The finalized asset; deliberately has no upload URL or file path. */
 export interface UploadedAsset {
+  uploadId: string;
+  sha256: string;
   assetId: string;
   sourceRevisionId: string;
   jobId: string;
@@ -175,7 +177,7 @@ export class SourceUploadController {
       if (!this.current(run)) return;
       if ("error" in frame) return this.fail(frame.error);
       const { assetId, sourceRevisionId, jobId, state } = frame.result;
-      const asset: UploadedAsset = { assetId, sourceRevisionId, jobId, state };
+      const asset: UploadedAsset = { uploadId, sha256, assetId, sourceRevisionId, jobId, state };
       if (state === "READY") return this.set({ step: "ready", asset });
       this.startScan(run, asset);
     } catch (e) {
