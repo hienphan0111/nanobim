@@ -16,7 +16,7 @@ import sys
 import tempfile
 from typing import BinaryIO, cast
 
-from pypdf import PageObject, PdfReader
+from pypdf import PdfReader
 from pypdf.constants import PageAttributes as PA
 from pypdf.errors import PyPdfError
 from pypdf.generic import DictionaryObject, RectangleObject
@@ -43,29 +43,45 @@ def _positive(size: tuple[float, float]) -> bool:
     return size[0] > 0 and size[1] > 0 and size[0] < float("inf") and size[1] < float("inf")
 
 
-def _rotation(page: PageObject) -> int | None:
-    raw = page.get(PA.ROTATE, 0)
-    if hasattr(raw, "get_object"):
-        raw = raw.get_object()
+def _resolve(value: object) -> object:
+    return value.get_object() if hasattr(value, "get_object") else value
+
+
+def _box(raw: object) -> RectangleObject | None:
+    array = _resolve(raw)
+    if not isinstance(array, list) or len(array) != 4:
+        return None
+    numbers = [_resolve(v) for v in array]
+    if any(isinstance(v, bool) or not isinstance(v, int | float) for v in numbers):
+        return None
+    return RectangleObject(tuple(float(cast(float, v)) for v in numbers))
+
+
+def _rotation(raw: object) -> int | None:
+    raw = _resolve(raw)
     if isinstance(raw, bool) or not isinstance(raw, int | float) or raw != int(raw):
         return None
     degrees = int(raw)
     return degrees % 360 if degrees % 90 == 0 else None
 
 
-def _entry(index: int, page: PageObject) -> dict[str, object]:
+def _entry(index: int, attrs: dict[str, object]) -> dict[str, object]:
+    """``attrs`` holds the leaf's own and inherited ``/MediaBox``, ``/CropBox``, ``/Rotate``."""
+    media = _box(attrs[PA.MEDIABOX]) if PA.MEDIABOX in attrs else None
     try:
-        crop = _size(page.cropbox)
-        rotation = _rotation(page)
-        if _positive(crop) and rotation is not None:
-            return _page(index, crop, rotation, READY)
+        crop = _box(attrs[PA.CROPBOX]) if PA.CROPBOX in attrs else media
+        rotation = _rotation(attrs.get(PA.ROTATE, 0))
+        if crop is not None and rotation is not None:
+            size = _size(crop)
+            if _positive(size):
+                return _page(index, size, rotation, READY)
     except (PyPdfError, ValueError, TypeError, ArithmeticError):
         pass
     try:
-        media = _size(page.mediabox)
+        fallback = _size(media) if media is not None else (0.0, 0.0)
     except (PyPdfError, ValueError, TypeError, ArithmeticError):
-        media = (0.0, 0.0)
-    return _page(index, media if _positive(media) else (1.0, 1.0), 0, FAILED)
+        fallback = (0.0, 0.0)
+    return _page(index, fallback if _positive(fallback) else (1.0, 1.0), 0, FAILED)
 
 
 def _page(index: int, size: tuple[float, float], rotation: int, state: str) -> dict[str, object]:
@@ -78,14 +94,46 @@ def _page(index: int, size: tuple[float, float], rotation: int, state: str) -> d
     }
 
 
-def _declared_count(reader: PdfReader) -> int:
-    """``/Root`` -> ``/Pages`` -> ``/Count``, read before any page is visited."""
+def _pages_root(reader: PdfReader) -> DictionaryObject:
     root = cast(DictionaryObject, reader.trailer["/Root"].get_object())
-    pages = cast(DictionaryObject, root["/Pages"].get_object())
-    count = pages["/Count"].get_object()
-    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+    return cast(DictionaryObject, root["/Pages"].get_object())
+
+
+def _declared_count(pages: DictionaryObject) -> int:
+    """``/Root`` -> ``/Pages`` -> ``/Count``, read before any page is visited."""
+    count = _resolve(pages["/Count"])
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
         raise ValueError("bad page count")
-    return int(count)
+    return count
+
+
+def _walk(root: DictionaryObject, max_pages: int) -> list[dict[str, object]] | PdfFailure:
+    """Iterative page-tree walk; stops the moment more than ``max_pages`` leaves are seen."""
+    leaves: list[dict[str, object]] = []
+    visited: set[int] = set()
+    stack: list[tuple[object, dict[str, object]]] = [(root, {})]
+    while stack:
+        ref, inherited = stack.pop()
+        ident = getattr(ref, "idnum", None)
+        if ident is not None:
+            if ident in visited:
+                raise ValueError("page tree cycle")
+            visited.add(ident)
+        node = cast(DictionaryObject, _resolve(ref))
+        attrs = dict(inherited)
+        for key in (PA.MEDIABOX, PA.CROPBOX, PA.ROTATE):
+            if key in node:
+                attrs[key] = node[key]
+        if "/Kids" in node:
+            kids = _resolve(node["/Kids"])
+            if not isinstance(kids, list):
+                raise ValueError("bad kids")
+            stack.extend((kid, attrs) for kid in reversed(kids))
+            continue
+        leaves.append(attrs)
+        if len(leaves) > max_pages:
+            return PdfFailure(PDF_TOO_MANY_PAGES)
+    return leaves
 
 
 def parse_pdf(fileobj: BinaryIO, max_pages: int) -> PdfManifest | PdfFailure:
@@ -93,10 +141,16 @@ def parse_pdf(fileobj: BinaryIO, max_pages: int) -> PdfManifest | PdfFailure:
         reader = PdfReader(fileobj, strict=False)
         if reader.is_encrypted and not reader.decrypt(""):
             return PdfFailure(PDF_ENCRYPTED)
-        count = _declared_count(reader)
+        root = _pages_root(reader)
+        count = _declared_count(root)
         if count > max_pages:
             return PdfFailure(PDF_TOO_MANY_PAGES)
-        pages = tuple(_entry(i + 1, reader.pages[i]) for i in range(min(count, max_pages)))
+        leaves = _walk(root, max_pages)
+        if isinstance(leaves, PdfFailure):
+            return leaves
+        if len(leaves) != count:
+            return PdfFailure(PDF_UNREADABLE)
+        pages = tuple(_entry(i + 1, attrs) for i, attrs in enumerate(leaves))
     except Exception:
         return PdfFailure(PDF_UNREADABLE)
     return PdfManifest(pages)

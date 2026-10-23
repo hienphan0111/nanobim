@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import io
 import logging
+from typing import cast
 
 import pytest
 from pypdf import PdfWriter
-from pypdf.generic import NameObject, NumberObject
+from pypdf.generic import ArrayObject, DictionaryObject, NameObject, NumberObject
 
 from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.source_scan import PdfFailure, PdfManifest
@@ -134,3 +135,47 @@ def test_document_content_never_reaches_logs(caplog: pytest.LogCaptureFixture) -
         PypdfInspector().inspect(io.BytesIO(b"%PDF-1.7\n/" + marker + b" <<<<"), 10)
     assert marker.decode() not in caplog.text
     assert all(marker.decode() not in str(r.args) for r in caplog.records)
+
+
+def _pages_dict(writer: PdfWriter) -> DictionaryObject:
+    return cast(DictionaryObject, writer._pages.get_object())
+
+
+def _tree_pdf(mutate: object) -> bytes:
+    writer = three_pages()
+    mutate(writer)  # type: ignore[operator]
+    return pdf_bytes(writer)
+
+
+def _set_count(value: int) -> object:
+    def mutate(writer: PdfWriter) -> None:
+        _pages_dict(writer)[NameObject("/Count")] = NumberObject(value)
+
+    return mutate
+
+
+def test_understated_count_is_too_many_or_mismatch() -> None:
+    data = _tree_pdf(_set_count(1))
+    assert inspect(data, max_pages=2) == PdfFailure("PDF_TOO_MANY_PAGES")
+    assert inspect(data, max_pages=5) == PdfFailure("PDF_UNREADABLE")
+
+
+def test_bad_counts_are_unreadable() -> None:
+    assert inspect(_tree_pdf(_set_count(0))) == PdfFailure("PDF_UNREADABLE")
+    assert inspect(_tree_pdf(_set_count(7))) == PdfFailure("PDF_UNREADABLE")
+
+
+def test_kids_cycle_is_unreadable() -> None:
+    def mutate(writer: PdfWriter) -> None:
+        root = _pages_dict(writer)
+        cast(ArrayObject, root["/Kids"]).append(writer._pages)
+
+    assert inspect(_tree_pdf(mutate)) == PdfFailure("PDF_UNREADABLE")
+
+
+def test_rotate_is_inherited_from_pages_node() -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(100, 200)
+    _pages_dict(writer)[NameObject("/Rotate")] = NumberObject(90)
+    [entry] = pages(pdf_bytes(writer))
+    assert (entry["rotation"], entry["state"]) == (90, "READY")
