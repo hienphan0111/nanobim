@@ -51,14 +51,16 @@ export function loadConfig(): FactoryConfig {
     // Deterministic quality gate, run by the orchestrator (not the agent) after
     // every implement/fix/review step. `--if-present` keeps projects without a
     // given script green. Separate entries with `;;` in FACTORY_GATES.
+    // Test runners are bounded by `timeout` (exit 124): a deadlocked test once held a
+    // gate for 2h38m, and the orchestrator has no gate timeout of its own.
     gates: envList("FACTORY_GATES", [
       "npm run typecheck --if-present",
       "npm run lint --if-present",
-      "npm test --if-present",
+      "timeout -k 30s 20m npm test --if-present",
       // Python backend; skipped until apps/backend/pyproject.toml exists.
-      "test ! -f apps/backend/pyproject.toml || (cd apps/backend && uv sync --frozen --quiet && uv run --frozen ruff check . && uv run --frozen ruff format --check . && uv run --frozen mypy && uv run --frozen pytest -q)",
+      "test ! -f apps/backend/pyproject.toml || (cd apps/backend && uv sync --frozen --quiet && uv run --frozen ruff check . && uv run --frozen ruff format --check . && uv run --frozen mypy && timeout -k 30s 20m uv run --frozen pytest -q)",
       // C# agent and Revit add-in; skipped until agent/NanoBIM.Agent.sln exists.
-      "test ! -f agent/NanoBIM.Agent.sln || dotnet test agent/NanoBIM.Agent.sln --nologo -v quiet",
+      "test ! -f agent/NanoBIM.Agent.sln || timeout -k 30s 20m dotnet test agent/NanoBIM.Agent.sln --nologo -v quiet",
     ]),
 
     review: {

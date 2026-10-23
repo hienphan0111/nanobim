@@ -225,7 +225,7 @@ Sửa trực tiếp `.sandcastle/factory.config.mts`, hoặc đặt biến môi 
 | `FACTORY_IMPLEMENT_ITERATIONS` | 50 | Lượt agent tối đa cho implementer |
 | `FACTORY_FIX_ATTEMPTS` / `FACTORY_FIX_ITERATIONS` | 2 / 5 | Số lần fix sau gate đỏ, số lượt agent mỗi lần |
 | `FACTORY_IDLE_TIMEOUT` | 600 | Giây không có output thì huỷ run |
-| `FACTORY_GATES` | `npm run typecheck --if-present;;npm run lint --if-present;;npm test --if-present` + gate Python + gate C# | Lệnh gate, ngăn cách bằng `;;`. Gate Python (`uv sync --frozen`, `ruff`, `mypy`, `pytest` trong `apps/backend`) chỉ chạy khi có `apps/backend/pyproject.toml`; gate C# (`dotnet test agent/NanoBIM.Agent.sln`) chỉ chạy khi có file `.sln` đó. `doctor` chỉ đếm gate thực sự chạy |
+| `FACTORY_GATES` | `npm run typecheck --if-present;;npm run lint --if-present;;npm test --if-present` + gate Python + gate C# | Lệnh gate, ngăn cách bằng `;;`. Gate Python (`uv sync --frozen`, `ruff`, `mypy`, `pytest` trong `apps/backend`) chỉ chạy khi có `apps/backend/pyproject.toml`; gate C# (`dotnet test agent/NanoBIM.Agent.sln`) chỉ chạy khi có file `.sln` đó. `npm test`, `pytest` và `dotnet test` được bọc `timeout -k 30s 20m` (quá 20 phút thì gate trượt với mã 124, không treo cả lần chạy). `doctor` chỉ đếm gate thực sự chạy |
 | `FACTORY_REVIEW` | `true` | Bật/tắt AI review |
 | `FACTORY_MERGE_MODE` | `local` | `local` hoặc `pr` |
 | `FACTORY_RELEASE` / `FACTORY_RELEASE_BUMP` | `false` / `patch` | Bước release và kiểu bump (`none`, `patch`, `minor`) |
