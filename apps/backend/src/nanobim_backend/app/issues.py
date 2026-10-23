@@ -25,7 +25,12 @@ from nanobim_backend.app.messages import (
 )
 from nanobim_backend.app.notifications import notify
 from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow, UnitOfWork
-from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE, capabilities_for_roles
+from nanobim_backend.domain.capabilities import (
+    ISSUE_MANAGE,
+    MEMBER_WRITE,
+    capabilities_for_roles,
+    effective_capabilities,
+)
 from nanobim_backend.domain.etag import make_etag, matches
 from nanobim_backend.domain.issues import (
     ISSUE_STATUSES,
@@ -166,7 +171,7 @@ def _lock_caller(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
         raise AppError(404, NOT_FOUND, "project not found", False)
     if row.archived_at is not None:
         raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
-    return frozenset(capabilities_for_roles(membership.roles))
+    return effective_capabilities(membership.roles, membership.granted)
 
 
 def _lock_for_issue_manage(uow: UnitOfWork, scope: ProjectScope) -> None:

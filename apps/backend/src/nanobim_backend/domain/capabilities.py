@@ -38,6 +38,9 @@ CAPABILITIES = frozenset(
 # Read-only capabilities stay usable on an archived project.
 READ_CAPABILITIES = frozenset({PROJECT_READ, MODEL_READ})
 
+# Capabilities an operator may grant to a member on top of their roles.
+GRANTABLE = frozenset({TECHNICAL_APPROVE})
+
 _BASE = frozenset({PROJECT_READ})
 
 # technical.approve, model.approve, model.execute and skill.publish are never implied by a role.
@@ -58,3 +61,8 @@ def capabilities_for_roles(roles: Iterable[str]) -> frozenset[str]:
     for role in roles:
         granted |= ROLE_CAPABILITIES.get(role, frozenset())
     return granted
+
+
+def effective_capabilities(roles: Iterable[str], granted: Iterable[str]) -> frozenset[str]:
+    """Role capabilities plus the grantable ``granted`` ones; other strings are ignored."""
+    return capabilities_for_roles(roles) | (frozenset(granted) & GRANTABLE)

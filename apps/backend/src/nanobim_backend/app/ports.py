@@ -336,6 +336,7 @@ class MembershipRecord:
     project_archived: bool
     roles: frozenset[str]
     active: bool
+    granted: frozenset[str] = frozenset()
 
 
 class ScopeRepository(Protocol):
@@ -536,6 +537,12 @@ class MemberRepository(Protocol):
         exists: bool,
     ) -> int:
         """Insert (revision 1) or update a membership, bumping its revision; returns it."""
+        ...
+
+    def delete_grants(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, user_id: uuid.UUID
+    ) -> None:
+        """Delete every capability grant of the membership."""
         ...
 
     def bump_members_revision(self, project_id: uuid.UUID) -> int:
