@@ -156,11 +156,14 @@ def test_duplicate_open_code_is_normalized_and_active_code_is_a_replacement(
     assert rows(db_engine) == (2, 2)
 
 
-def test_source_missing_or_in_another_project(client: TestClient, db_engine: Engine) -> None:
+def test_source_missing_or_in_another_project_or_tenant(
+    client: TestClient, db_engine: Engine
+) -> None:
     w, sub = setup(db_engine)
     other = project(db_engine, w.tenant)
     elsewhere = source(w, project_id=other)
-    for src in (uuid.uuid4(), elsewhere):
+    foreign = source(World(db_engine))
+    for src in (uuid.uuid4(), elsewhere, foreign):
         resp = post(client, w.project, sub, body(w, src))
         assert resp.status_code == 422
         assert resp.json()["code"] == "SOURCE_NOT_FOUND"
