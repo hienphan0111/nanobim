@@ -449,6 +449,22 @@ def test_count_and_kind_rules(
     assert cred_row(db_engine, ref).deleted_at is None
 
 
+def test_project_scope_rejects_refs_and_reads_none(
+    app_client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    pid = make_project(db_engine, t, "REFS")
+    sid = scope(db_engine, t, "PROJECT", pid)
+    manager, sub = user(db_engine, t)
+    member(db_engine, t, pid, manager, "PROJECT_MANAGER")
+    ref = put_cred(db_engine, t)
+    resp = save(app_client, sub, sid, "PROJECT", [], refs=[ref])
+    assert resp.status_code == 422 and resp.json()["code"] == "VALIDATION_FAILED"
+    assert [e["path"] for e in resp.json()["fieldErrors"]] == ["/credentialRefs"]
+    assert cred_row(db_engine, ref).settings_scope_id is None
+    assert app_client.get(f"/v2/settings/{sid}", headers=token(sub)).json()["credentialRefs"] == []
+
+
 def test_value_problems_take_precedence(app_client: TestClient, db_engine: Engine) -> None:
     t = tenant(db_engine)
     sid = scope(db_engine, t, "TENANT", t)
@@ -510,15 +526,17 @@ def test_lock_order_scope_row_before_credential_rows(
         holder.execute(text("SELECT 1 FROM settings_scopes WHERE id = :s FOR UPDATE"), {"s": sid})
         saver = threading.Thread(target=run)
         saver.start()
+        holder_pid: int = holder.execute(text("SELECT pg_backend_pid()")).scalar_one()
         deadline = time.monotonic() + 10
-        with db_engine.connect() as probe:
+        # Autocommit: pg_stat_activity is snapshotted once per transaction.
+        with db_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as probe:
             while True:
                 blocked: int = probe.execute(
                     text(
                         "SELECT count(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() "
                         "AND :h = ANY(pg_blocking_pids(pid))"
                     ),
-                    {"h": holder.execute(text("SELECT pg_backend_pid()")).scalar_one()},
+                    {"h": holder_pid},
                 ).scalar_one()
                 if blocked:
                     break

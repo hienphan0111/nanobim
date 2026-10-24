@@ -201,9 +201,9 @@ def save_settings(
             False,
             tuple(FieldError(path, code, "") for path, code in problems),
         )
+    merged = merge_values(row.values, changes)
     new_ids: list[uuid.UUID] = []
     if row.kind == TENANT:
-        merged = merge_values(row.values, changes)
         ref_problems = credential_ref_problems(
             credential_refs, locked_credentials, merged.get("provider.kind")
         )
@@ -217,9 +217,7 @@ def save_settings(
             )
         new_ids = [i for i in map(parse_ref, credential_refs) if i is not None]
     new_revision = row.revision + 1
-    saved = uow.settings_scopes.update_values(
-        user.tenant_id, scope_id, merge_values(row.values, changes), new_revision
-    )
+    saved = uow.settings_scopes.update_values(user.tenant_id, scope_id, merged, new_revision)
     if saved is None:
         raise _not_found()
     reason = "keys: " + ",".join(str(c["key"]) for c in changes)
