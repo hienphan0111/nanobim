@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
 from threading import Barrier
-from typing import Any
+from typing import Any, Self
 
 import httpx
 import pytest
@@ -27,10 +27,18 @@ from tests.test_devices_repo import _device, _get, _revoked, _store
 HASH = "b" * 64
 
 
+class TimedUnitOfWork(SqlUnitOfWork):
+    def __enter__(self) -> Self:
+        super().__enter__()
+        # Bound the waiting side of the concurrency tests, including device/user locks.
+        self.session.execute(text("SET LOCAL lock_timeout = '10s'"))
+        return self
+
+
 @pytest.fixture
 def client(env: dict[str, str], db_engine: Engine) -> TestClient:
     settings = Settings.from_env({**env, "NANOBIM_OIDC_ISSUER": ISSUER})
-    app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: SqlUnitOfWork(db_engine))
+    app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: TimedUnitOfWork(db_engine))
     app.state.clock = lambda: NOW
     return TestClient(app)
 
@@ -206,6 +214,37 @@ def test_same_key_other_payload_is_idempotency_conflict(
     assert (resp.status_code, resp.json()["code"]) == (409, "IDEMPOTENCY_CONFLICT")
 
 
+def test_replay_returns_current_profile_and_expiry_without_rewriting_record(
+    client: TestClient, db_engine: Engine
+) -> None:
+    _, (_, sub), _ = two_users(db_engine)
+    body, key = payload(), str(uuid.uuid4())
+    assert enroll(client, sub, body, key).status_code == 201
+    with db_engine.begin() as conn:
+        original = conn.execute(
+            text("SELECT * FROM idempotency_records WHERE idem_key = :key"), {"key": key}
+        ).one()
+    updated = {**body, "hostname": "renamed", "agentBuildHash": "c" * 64}
+    assert enroll(client, sub, updated).status_code == 201
+    assert isinstance(client.app, FastAPI)
+    replay_time = NOW + timedelta(minutes=1)
+    client.app.state.clock = lambda: replay_time
+    replayed = enroll(client, sub, body, key)
+    assert replayed.status_code == 201, replayed.text
+    conforms(client, replayed)
+    assert replayed.json()["device"]["hostname"] == "renamed"
+    assert replayed.json()["device"]["agentBuildHash"] == "c" * 64
+    assert replayed.json()["credentialMetadata"]["expiresAt"].startswith(
+        (replay_time + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S")
+    )
+    with db_engine.begin() as conn:
+        stored = conn.execute(
+            text("SELECT * FROM idempotency_records WHERE idem_key = :key"), {"key": key}
+        ).one()
+    assert stored == original
+    assert hashes(db_engine) == [credential_hash(replayed.json()["credential"]["token"])]
+
+
 def test_replay_after_revoke_or_deactivation_writes_nothing(
     client: TestClient, db_engine: Engine
 ) -> None:
@@ -234,6 +273,68 @@ def test_inactive_caller_on_replay_is_401(client: TestClient, db_engine: Engine)
     resp = enroll(client, sub, body, key)
     assert resp.status_code == 401
     assert counts(db_engine) == before
+
+
+@pytest.mark.parametrize(
+    ("mode", "change"),
+    [
+        ("create", "deactivate"),
+        ("reenroll", "deactivate"),
+        ("replay", "deactivate"),
+        ("reenroll", "revoke"),
+        ("replay", "revoke"),
+    ],
+)
+def test_enroll_rechecks_concurrent_revocation_and_deactivation(
+    client: TestClient, db_engine: Engine, mode: str, change: str
+) -> None:
+    t, (uid, sub), _ = two_users(db_engine)
+    body, key = payload(), str(uuid.uuid4())
+    assert enroll(client, sub, body, key).status_code == 201
+    if mode == "create":
+        body = payload()
+    if mode != "replay":
+        key = str(uuid.uuid4())
+    device_id = uuid.UUID(body["deviceId"])
+    before = counts(db_engine)
+    expected_row = None if mode == "create" else _get(db_engine, device_id)
+
+    with ThreadPoolExecutor(1) as pool:
+        with SqlUnitOfWork(db_engine) as holder:
+            if mode == "create":
+                # The resolver sees the old committed ACTIVE user; the mutation must wait
+                # for this transaction and re-check active under its own user lock.
+                holder.session.execute(
+                    text("UPDATE users SET active = false WHERE id = :u"), {"u": uid}
+                )
+            else:
+                assert holder.devices.lock(device_id) is not None
+            holder_pid: int = holder.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+            pending = pool.submit(enroll, client, sub, body, key)
+            deadline = time.monotonic() + 10
+            with db_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as probe:
+                while not probe.execute(
+                    text(
+                        "SELECT 1 FROM pg_stat_activity p "
+                        "WHERE :h = ANY(pg_blocking_pids(p.pid)) LIMIT 1"
+                    ),
+                    {"h": holder_pid},
+                ).first():
+                    assert not pending.done(), "enroll finished without blocking"
+                    assert time.monotonic() < deadline, "enroll never blocked on holder"
+            if change == "revoke":
+                holder.devices.revoke(t, device_id, NOW)
+                expected_row = holder.devices.lock(device_id)
+            elif mode != "create":
+                holder.session.execute(
+                    text("UPDATE users SET active = false WHERE id = :u"), {"u": uid}
+                )
+        response = pending.result(timeout=15)
+    expected = (409, "DEVICE_REVOKED") if change == "revoke" else (401, "UNAUTHENTICATED")
+    assert (response.status_code, response.json()["code"]) == expected
+    assert counts(db_engine) == before
+    with SqlUnitOfWork(db_engine) as uow:
+        assert uow.devices.lock(device_id) == expected_row
 
 
 def test_concurrent_enrolls_of_one_new_id_have_one_winner(

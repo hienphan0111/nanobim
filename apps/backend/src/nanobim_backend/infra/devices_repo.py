@@ -7,7 +7,9 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
+from psycopg.errors import UniqueViolation
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from nanobim_backend.app.ports import DeviceProfile, DeviceRow
@@ -21,8 +23,7 @@ _NAMES = _FIELDS.split(", ")
 _INSERT = text(
     f"INSERT INTO devices ({_FIELDS}) VALUES (:device_id, :tenant_id, :user_id, :status, "
     ":hostname, :os_build, :agent_build_hash, :adapter_lanes, :credential_hash, "
-    ":credential_expires_at, :enrolled_at, :last_seen, :revoked_at, :revision) "
-    "ON CONFLICT (device_id) DO NOTHING RETURNING device_id"
+    ":credential_expires_at, :enrolled_at, :last_seen, :revoked_at, :revision)"
 )
 _LOCK = text(f"SELECT {_FIELDS} FROM devices WHERE device_id = :id FOR UPDATE")
 _LOCK_IN_TENANT = text(
@@ -67,7 +68,19 @@ class SqlDevicesRepository:
 
     def insert_if_absent(self, row: DeviceRow) -> bool:
         params = {**vars(row), "adapter_lanes": list(row.adapter_lanes)}
-        return self._session.execute(_INSERT, params).first() is not None
+        # Concurrent inserts can collide on either device identity index. Targeting only
+        # device_id with ON CONFLICT leaves the tenant/device unique constraint unhandled.
+        try:
+            with self._session.begin_nested():
+                self._session.execute(_INSERT, params)
+        except IntegrityError as exc:
+            if isinstance(exc.orig, UniqueViolation) and exc.orig.diag.constraint_name in {
+                "devices_pkey",
+                "uq_devices_tenant_device",
+            }:
+                return False
+            raise
+        return True
 
     def lock(self, device_id: uuid.UUID) -> DeviceRow | None:
         r = self._session.execute(_LOCK, {"id": device_id}).one_or_none()
