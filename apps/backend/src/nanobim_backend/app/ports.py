@@ -1377,3 +1377,25 @@ class SigningKeySource(Protocol):
     def get_key(self, kid: str) -> PublicKey | None:
         """Key for ``kid`` or ``None`` if unknown; ``SigningKeysUnavailable`` if the IdP fails."""
         ...
+
+
+class CredentialDecryptError(Exception):
+    """A stored credential failed authentication (wrong key, nonce, AAD or tampered bytes)."""
+
+
+class CredentialCipher(Protocol):
+    """Authenticated encryption of provider credentials under the server key-encryption key."""
+
+    key_id: str
+
+    def encrypt(self, plaintext: str, aad: bytes) -> tuple[bytes, bytes]:
+        """``(ciphertext, nonce)`` with a fresh nonce per call."""
+        ...
+
+    def decrypt(self, ciphertext: bytes, nonce: bytes, aad: bytes) -> str:
+        """Plaintext; ``CredentialDecryptError`` if authentication fails."""
+        ...
+
+    def fingerprint(self, plaintext: str) -> str:
+        """Lowercase hex keyed HMAC-SHA256 of the plaintext, for idempotency hashing only."""
+        ...

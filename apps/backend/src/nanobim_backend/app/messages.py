@@ -56,6 +56,7 @@ REFERENCE_REVISION_MISMATCH = "REFERENCE_REVISION_MISMATCH"
 DEVICE_REVOKED = "DEVICE_REVOKED"
 DEVICE_ID_CONFLICT = "DEVICE_ID_CONFLICT"
 DEVICE_EXPIRED = "DEVICE_EXPIRED"
+CREDENTIAL_REF_INVALID = "CREDENTIAL_REF_INVALID"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -132,6 +133,7 @@ MESSAGES = MappingProxyType(
         DEVICE_REVOKED: "Thiết bị đã bị thu hồi.",
         DEVICE_ID_CONFLICT: "Mã thiết bị đã được sử dụng.",
         DEVICE_EXPIRED: "Thông tin xác thực của thiết bị đã hết hạn. Hãy đăng ký lại thiết bị.",
+        CREDENTIAL_REF_INVALID: "Tham chiếu thông tin xác thực không hợp lệ hoặc không tồn tại.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",

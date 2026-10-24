@@ -24,6 +24,7 @@ from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.entitlements import LicenseSigner
 from nanobim_backend.app.ports import ObjectStore, SigningKeySource, UnitOfWork
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.credential_cipher import AesGcmCredentialCipher
 from nanobim_backend.infra.db import make_engine
 from nanobim_backend.infra.jwks import HttpJwksKeySource
 from nanobim_backend.infra.license_signer import load_license_signer
@@ -42,6 +43,11 @@ def create_app(
     app.state.settings = settings
     app.state.license_signer = license_signer
     app.state.object_store = object_store
+    app.state.credential_cipher = (
+        AesGcmCredentialCipher(settings.credential_kek, settings.credential_kek_id)
+        if settings.credential_kek is not None
+        else None
+    )
     app.state.signing_keys = signing_keys or HttpJwksKeySource(
         settings.oidc_issuer, settings.oidc_discovery_url
     )

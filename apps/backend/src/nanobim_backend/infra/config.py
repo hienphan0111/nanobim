@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import math
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field
 from urllib.parse import urlsplit
@@ -14,6 +17,9 @@ ENV_PREFIX = "NANOBIM_"
 MIN_CURSOR_SECRET_BYTES = 32
 MIN_IDEMPOTENCY_RETENTION_DAYS = 7
 MAX_MODULE_ID_LENGTH = 100
+CREDENTIAL_KEK_BYTES = 32
+DEFAULT_CREDENTIAL_KEK_ID = "k1"
+_KEK_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
 class ConfigError(Exception):
@@ -66,6 +72,8 @@ class Settings:
     pdf_parse_timeout_s: float = 30.0
     upload_max_bytes: int = DEFAULT_UPLOAD_MAX_BYTES
     upload_max_bytes_by_purpose: tuple[tuple[str, int], ...] = ()
+    credential_kek: bytes | None = field(default=None, repr=False)
+    credential_kek_id: str = DEFAULT_CREDENTIAL_KEK_ID
 
     def max_bytes_for(self, purpose: str) -> int:
         """The size limit for ``purpose``: its override, else the default."""
@@ -122,6 +130,8 @@ class Settings:
         )
         return cls(
             **values,
+            credential_kek=_credential_kek(env.get(ENV_PREFIX + "CREDENTIAL_KEK", "")),
+            credential_kek_id=_credential_kek_id(env.get(ENV_PREFIX + "CREDENTIAL_KEK_ID", "")),
             device_credential_ttl_days=int(
                 _positive(env, "device_credential_ttl_days", int, cls.device_credential_ttl_days)
             ),
@@ -184,6 +194,31 @@ class Settings:
                 env, "sse_max_stream_seconds", float, cls.sse_max_stream_seconds
             ),
         )
+
+
+def _credential_kek(raw: str) -> bytes | None:
+    """Optional KEK: standard base64 of exactly 32 bytes; the value is never echoed."""
+    key = ENV_PREFIX + "CREDENTIAL_KEK"
+    raw = raw.strip()
+    if not raw:
+        return None
+    try:
+        kek = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        raise ConfigError((key,)) from None
+    if len(kek) != CREDENTIAL_KEK_BYTES:
+        raise ConfigError((key,))
+    return kek
+
+
+def _credential_kek_id(raw: str) -> str:
+    """Identifier stored beside ciphertexts: ``[A-Za-z0-9_-]{1,32}``, default ``k1``."""
+    raw = raw.strip()
+    if not raw:
+        return DEFAULT_CREDENTIAL_KEK_ID
+    if not _KEK_ID_PATTERN.fullmatch(raw):
+        raise ConfigError((ENV_PREFIX + "CREDENTIAL_KEK_ID",))
+    return raw
 
 
 def _public_endpoint(env: Mapping[str, str]) -> str | None:
