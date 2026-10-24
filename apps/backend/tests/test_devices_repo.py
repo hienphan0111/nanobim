@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from queue import Queue
 
 import pytest
 from alembic import command
@@ -295,38 +296,34 @@ def test_authenticate_rechecks_owner_after_device_lock(db_engine: Engine) -> Non
     row = _device(t, u)
     _store(db_engine, row)
     assert row.credential_hash is not None
-    outcome: list[DeviceRow | None] = []
+    credential_hash = row.credential_hash
+    waiter_pid: Queue[int] = Queue()
 
-    def authenticate() -> None:
+    def authenticate() -> DeviceRow | None:
         with SqlUnitOfWork(db_engine) as uow:
             uow.session.execute(text("SET LOCAL lock_timeout = '10s'"))
-            outcome.append(
-                uow.devices.authenticate_and_touch(
-                    row.credential_hash or b"", T0 + timedelta(hours=1), allow_expired=False
-                )
+            waiter_pid.put(uow.session.execute(text("SELECT pg_backend_pid()")).scalar_one())
+            return uow.devices.authenticate_and_touch(
+                credential_hash, T0 + timedelta(hours=1), allow_expired=False
             )
 
-    worker = threading.Thread(target=authenticate)
-    with SqlUnitOfWork(db_engine) as holder:
-        assert holder.devices.lock(row.device_id) is not None
-        worker.start()
-        deadline = time.monotonic() + 10
-        blocked = 0
-        with db_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as probe:
-            while not blocked and time.monotonic() < deadline:
-                blocked = probe.execute(
-                    text(
-                        "SELECT count(*) FROM pg_stat_activity "
-                        "WHERE cardinality(pg_blocking_pids(pid)) > 0"
-                    )
-                ).scalar_one()
-                time.sleep(0.01)
-        assert blocked, "authentication never queued behind the device lock"
-        holder.session.execute(
-            text("UPDATE users SET active = false WHERE tenant_id = :t AND id = :u"),
-            {"t": t, "u": u},
-        )
-    worker.join(timeout=15)
-    assert not worker.is_alive()
-    assert outcome == [None]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with SqlUnitOfWork(db_engine) as holder:
+            assert holder.devices.lock(row.device_id) is not None
+            holder_pid: int = holder.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+            authenticating = pool.submit(authenticate)
+            pid = waiter_pid.get(timeout=10)
+            deadline = time.monotonic() + 10
+            with db_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as probe:
+                while not probe.execute(
+                    text("SELECT :holder = ANY(pg_blocking_pids(:waiter))"),
+                    {"holder": holder_pid, "waiter": pid},
+                ).scalar_one():
+                    assert not authenticating.done(), "authentication finished without blocking"
+                    assert time.monotonic() < deadline, "authentication never blocked on holder"
+            holder.session.execute(
+                text("UPDATE users SET active = false WHERE tenant_id = :t AND id = :u"),
+                {"t": t, "u": u},
+            )
+        assert authenticating.result(timeout=15) is None
     assert _get(db_engine, row.device_id).last_seen == T0

@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from nanobim_backend.app.ports import DeviceProfile, DeviceRow
+from nanobim_backend.infra.scopes_repo import SqlScopeRepository
 
 _FIELDS = (
     "device_id, tenant_id, user_id, status, hostname, os_build, agent_build_hash, adapter_lanes, "
@@ -41,7 +42,6 @@ _REVOKE = text(
     "WHERE tenant_id = :tenant AND device_id = :id"
 )
 _BY_HASH = text(f"SELECT {_FIELDS} FROM devices WHERE credential_hash = :hash FOR UPDATE")
-_LOCK_OWNER = text("SELECT active FROM users WHERE tenant_id = :tenant AND id = :user FOR SHARE")
 _TOUCH = text(
     "UPDATE devices SET last_seen = greatest(last_seen, :now) WHERE device_id = :id "
     "RETURNING last_seen"
@@ -117,15 +117,15 @@ class SqlDevicesRepository:
         if r is None:
             return None
         row = _row(r)
-        active = self._session.execute(
-            _LOCK_OWNER, {"tenant": row.tenant_id, "user": row.user_id}
-        ).scalar_one_or_none()
+        active = SqlScopeRepository(self._session).lock_active_user(row.tenant_id, row.user_id)
         if not active or row.status != "ACTIVE":
             return None
         expired = row.credential_expires_at is None or row.credential_expires_at <= now
         if expired:
             return row if allow_expired else None
-        seen = self._session.execute(_TOUCH, {"now": now, "id": row.device_id}).scalar_one()
+        seen: datetime = self._session.execute(
+            _TOUCH, {"now": now, "id": row.device_id}
+        ).scalar_one()
         return replace(row, last_seen=seen)
 
     def list_page(
