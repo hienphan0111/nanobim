@@ -59,6 +59,12 @@ export interface DispatcherOptions {
   actorId: string | (() => string | undefined);
   namespace?: string;
   handlers: Partial<Record<BridgeMethod, BridgeHandler>>;
+  /**
+   * Replaces the payload that is hashed into the persisted intent record. The handler
+   * still receives the original payload. A throwing hook fails the request closed with
+   * a fixed INTERNAL error before any intent is claimed.
+   */
+  intentHashInput?: (method: BridgeMethod, payload: unknown) => unknown;
 }
 
 export interface Dispatcher {
@@ -78,7 +84,7 @@ const REJECT_MESSAGES: Record<FrameReject["code"], string> = {
 };
 
 export function createDispatcher(options: DispatcherOptions): Dispatcher {
-  const { policy: policyOption, intentStore, inFlight, clock, actorId: actorOption, namespace, handlers } = options;
+  const { policy: policyOption, intentStore, inFlight, clock, actorId: actorOption, namespace, handlers, intentHashInput } = options;
 
   async function dispatch(raw: string | Uint8Array, ctx: FrameContext): Promise<DesktopResult | null> {
     const verdict = validateCommandFrame(raw, ctx);
@@ -153,11 +159,20 @@ export function createDispatcher(options: DispatcherOptions): Dispatcher {
       const checked = validateCommandPayload(ready);
       if (!checked.ok) return fail(400, "VALIDATION_FAILED", "Command failed validation", false, checked.errors);
       if (intentId !== undefined && actorId !== undefined) {
+        let hashInput: unknown = command.payload;
+        if (intentHashInput) {
+          try {
+            hashInput = intentHashInput(command.method, command.payload);
+          } catch {
+            // Neither the payload nor the exception message may reach the reply.
+            return fail(500, "INTERNAL", "Internal error");
+          }
+        }
         const intent = await resolveIntent(intentStore, {
           actorId,
           intentId,
           method: command.method,
-          payload: command.payload,
+          payload: hashInput,
           ...(namespace !== undefined ? { namespace } : {}),
         });
         if (!intent.ok) return fail(intent.statusCode, intent.code, "Intent conflicts with an earlier request");
