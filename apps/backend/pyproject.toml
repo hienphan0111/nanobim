@@ -16,7 +16,6 @@ dependencies = [
     "rfc3339-validator>=0.1.4",
     "boto3>=1.35,<2",
     "pyjwt[crypto]>=2.9,<3",
-    "cryptography>=43",
     "pypdf>=5,<7",
 ]
 
