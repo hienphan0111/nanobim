@@ -4,16 +4,21 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from datetime import timedelta
+from typing import Annotated, Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
+from nanobim_backend.api.auth import current_device
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.device_auth import DevicePrincipal
+from nanobim_backend.app.devices import enroll_device, revoke_device
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
@@ -29,6 +34,11 @@ def client(env: dict[str, str], db_engine: Engine) -> TestClient:
     settings = Settings.from_env({**env, "NANOBIM_OIDC_ISSUER": ISSUER})
     app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: TimedUnitOfWork(db_engine))
     app.state.clock = lambda: NOW
+
+    @app.get("/__test/device")
+    def device(p: Annotated[DevicePrincipal, Depends(current_device)]) -> dict[str, str]:
+        return {"deviceId": str(p.device_id)}
+
     return TestClient(app)
 
 
@@ -166,13 +176,18 @@ def test_enroll_after_revoke_is_device_revoked(client: TestClient, db_engine: En
     t = tenant(db_engine)
     _, sub = user(db_engine, t)
     body = payload()
-    assert enroll(client, sub, body).status_code == 201
+    enrolled = enroll(client, sub, body)
+    assert enrolled.status_code == 201
+    headers = {"Authorization": f"Bearer {enrolled.json()['credential']['token']}"}
+    assert client.get("/__test/device", headers=headers).status_code == 200
     assert revoke(client, sub, body["deviceId"]).status_code == 200
+    denied = client.get("/__test/device", headers=headers)
+    assert (denied.status_code, denied.json()["code"]) == (401, "UNAUTHENTICATED")
     again = enroll(client, sub, body)
     assert (again.status_code, again.json()["code"]) == (409, "DEVICE_REVOKED")
 
 
-def _wait_blocked(engine: Engine, holder_pid: int, done: Any) -> None:
+def _wait_blocked(engine: Engine, holder_pid: int, done: Callable[[], bool]) -> None:
     deadline = time.monotonic() + 10
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as probe:
         while not probe.execute(
@@ -194,21 +209,77 @@ def test_revoke_vs_concurrent_reenroll(
     body = payload()
     assert enroll(client, sub, body).status_code == 201
     device_id = uuid.UUID(body["deviceId"])
+    original = _get(db_engine, device_id)
     with ThreadPoolExecutor(1) as pool:
         with SqlUnitOfWork(db_engine) as holder:
-            assert holder.devices.lock(device_id) is not None
+            caller = holder.scopes.resolve_user(ISSUER, sub)
+            assert caller is not None
             pid: int = holder.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
             if revoke_first:
+                result = revoke_device(holder, caller, frozenset(), device_id, NOW, uuid.uuid4())
+                assert result.status_code == 200
                 pending = pool.submit(enroll, client, sub, body)
             else:
+                _, result = enroll_device(
+                    holder, caller, body, NOW, timedelta(days=30), uuid.uuid4()
+                )
+                assert result.status_code == 201
+                renewed = holder.devices.lock(device_id)
+                assert renewed is not None
+                assert renewed.credential_hash is not None
+                assert renewed.credential_hash != original.credential_hash
                 pending = pool.submit(revoke, client, sub, device_id)
             _wait_blocked(db_engine, pid, pending.done)
-            if revoke_first:
-                holder.devices.revoke(t, device_id, NOW)
         response = pending.result(timeout=15)
     if revoke_first:
         assert (response.status_code, response.json()["code"]) == (409, "DEVICE_REVOKED")
     else:
         assert response.status_code == 200
     final = _get(db_engine, device_id)
-    assert final.status == "REVOKED" and final.credential_hash is None
+    assert (final.status, final.credential_hash, final.credential_expires_at) == (
+        "REVOKED",
+        None,
+        None,
+    )
+    assert final.revision == original.revision + (1 if revoke_first else 2)
+    assert audits(db_engine) == 1
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_revoke_rechecks_concurrent_caller_deactivation(
+    client: TestClient, db_engine: Engine, admin: bool
+) -> None:
+    t = tenant(db_engine)
+    owner, owner_sub = user(db_engine, t)
+    caller_id, sub = user(db_engine, t) if admin else (owner, owner_sub)
+    row = _device(t, owner)
+    _store(db_engine, row)
+    before = counts(db_engine)
+    with ThreadPoolExecutor(1) as pool:
+        with SqlUnitOfWork(db_engine) as holder:
+            # Block at the device so the resolver has already observed ACTIVE.
+            assert holder.devices.lock(row.device_id) is not None
+            pid: int = holder.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+            pending = pool.submit(
+                revoke, client, sub, row.device_id, claims=ADMIN if admin else None
+            )
+            _wait_blocked(db_engine, pid, pending.done)
+            holder.session.execute(
+                text("UPDATE users SET active = false WHERE id = :u"), {"u": caller_id}
+            )
+        response = pending.result(timeout=15)
+    assert (response.status_code, response.json()["code"]) == (401, "UNAUTHENTICATED")
+    assert _get(db_engine, row.device_id) == row
+    assert counts(db_engine) == before
+
+
+def test_missing_idempotency_key_is_400(client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    uid, sub = user(db_engine, t)
+    row = _device(t, uid)
+    _store(db_engine, row)
+    before = counts(db_engine)
+    response = client.post(f"/v2/devices/{row.device_id}/revocations", headers=token(sub))
+    assert (response.status_code, response.json()["code"]) == (400, "VALIDATION_FAILED")
+    assert counts(db_engine) == before
+    assert _get(db_engine, row.device_id) == row

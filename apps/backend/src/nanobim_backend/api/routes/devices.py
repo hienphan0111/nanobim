@@ -1,4 +1,4 @@
-"""Device enrollment: ``enrollDevice``."""
+"""Device enrollment and revocation HTTP boundaries."""
 
 from __future__ import annotations
 
@@ -129,4 +129,11 @@ async def revoke_device_route(
         execute,
         now=now,
     )
+    registry = state.contracts
+    schema = registry.operation("revokeDevice").response_schemas.get(stored.status_code)
+    if schema is None:
+        raise AssertionError("revokeDevice has no response schema")
+    problems = registry.validate(schema, stored.body)
+    if problems:
+        raise AssertionError(f"revokeDevice response violates {schema}: {problems}")
     return JSONResponse(stored.body, status_code=stored.status_code, headers=no_store_headers())
