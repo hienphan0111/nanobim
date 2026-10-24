@@ -18,6 +18,7 @@ from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.test_authorization import ISSUER, NOW, Keys, tenant, token, user
 from tests.test_devices_enroll import enroll, payload
+from tests.test_devices_revoke import revoke
 from tests.test_devices_rotate import rotate
 
 ADMIN = {"realm_access": {"roles": ["nanobim-org-admin"]}}
@@ -98,15 +99,17 @@ def test_scanner_detects_a_planted_token(db_engine: Engine) -> None:
 def test_scanner_detects_token_in_idempotency_body(client: TestClient, db_engine: Engine) -> None:
     t = tenant(db_engine)
     _, sub = user(db_engine, t)
-    tok = issued(enroll(client, sub, payload()))
+    key = str(uuid.uuid4())
+    tok = issued(enroll(client, sub, payload(), key))
     assert tables_containing(db_engine, [tok, _decoded_hex(tok)]) == set()
     with db_engine.begin() as conn:
         conn.execute(
             text(
                 "UPDATE idempotency_records "
-                "SET response_body = jsonb_build_object('t', CAST(:t AS text))"
+                "SET response_body = jsonb_build_object('t', CAST(:t AS text)) "
+                "WHERE idem_key = :k"
             ),
-            {"t": tok},
+            {"t": tok, "k": key},
         )
     assert {name for name, _ in tables_containing(db_engine, [tok])} == {"idempotency_records"}
 
@@ -121,7 +124,6 @@ def test_minted_tokens_never_leak(
     client: TestClient, db_engine: Engine, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    logging.getLogger().setLevel(logging.DEBUG)
     t = tenant(db_engine)
     _, sub = user(db_engine, t)
     _, admin_sub = user(db_engine, t)
@@ -150,11 +152,7 @@ def test_minted_tokens_never_leak(
         record(listing, issues=False)
     assert len(own.json()["items"]) == 1
     for _ in range(2):
-        resp = client.post(
-            f"/v2/devices/{device_id}/revocations",
-            headers={**token(sub), "Idempotency-Key": revoke_key},
-        )
-        record(resp, issues=False)
+        record(revoke(client, sub, device_id, revoke_key), issues=False)
     # Revoked: every minted token is dead.
     for tok in minted:
         assert rotate(client, tok, device_id).status_code == 401

@@ -115,7 +115,9 @@ def test_rotate_holds_lock_revoke_waits_and_wins(client: TestClient, db_engine: 
             full, _ = rotate_device_credential(
                 holder, principal, str(did), credential_hash(tok), NOW, TTL, uuid.uuid4()
             )
-            new = str(full["credential"]["token"])  # type: ignore[index]
+            credential = full["credential"]
+            assert isinstance(credential, dict)
+            new = str(credential["token"])
             pid: int = holder.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
             pending = pool.submit(revoke, client, sub, did, key)
             _wait_blocked(db_engine, pid, pending.done)
