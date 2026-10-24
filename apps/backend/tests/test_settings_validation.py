@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
 import pytest
 
-from nanobim_backend.domain.settings import looks_like_secret, merge_values, validate_save
+from nanobim_backend.domain.provider_credentials import format_ref
+from nanobim_backend.domain.settings import (
+    credential_ref_problems,
+    looks_like_secret,
+    merge_values,
+    validate_save,
+)
 
 
 def one(kind: str, key: str, value: object) -> list[tuple[str, str]]:
@@ -167,3 +177,38 @@ def test_non_finite_floats_are_type_errors() -> None:
     assert one("TENANT", "provider.budget.monthlyCostUsd", float("inf")) == [
         ("/values/0/value", "type")
     ]
+
+
+def test_tenant_credential_refs_not_flagged_by_validate_save() -> None:
+    assert validate_save("TENANT", "TENANT", [], ["cred_x"]) == []
+    for kind in ("USER", "PROJECT"):
+        assert validate_save(kind, kind, [], ["cred_x"]) == [("/credentialRefs", "invalid")]
+
+
+@dataclass(frozen=True)
+class _Cred:
+    provider_kind: str
+    deleted_at: datetime | None = None
+
+
+def test_credential_ref_problems() -> None:
+    a, b = uuid.uuid4(), uuid.uuid4()
+    rows = {a: _Cred("anthropic"), b: _Cred("openai", datetime(2026, 1, 1, tzinfo=UTC))}
+    ref = format_ref(a)
+    assert credential_ref_problems([], rows, None) == []
+    assert credential_ref_problems([ref], rows, "anthropic") == []
+    invalid = [
+        ([ref, ref], "anthropic", [("/credentialRefs/1", "invalid")]),
+        (
+            [ref, "x", format_ref(b)],
+            "anthropic",
+            [(f"/credentialRefs/{i}", "invalid") for i in (1, 2)],
+        ),
+        (["cred_x"], "anthropic", [("/credentialRefs/0", "invalid")]),
+        ([format_ref(uuid.uuid4())], "anthropic", [("/credentialRefs/0", "invalid")]),
+        ([format_ref(b)], "openai", [("/credentialRefs/0", "invalid")]),
+        ([ref], "openai", [("/credentialRefs/0", "invalid")]),
+        ([ref], None, [("/credentialRefs/0", "invalid")]),
+    ]
+    for refs, kind, expected in invalid:
+        assert credential_ref_problems(refs, rows, kind) == expected

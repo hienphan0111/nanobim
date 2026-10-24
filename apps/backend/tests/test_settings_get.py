@@ -17,7 +17,9 @@ from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.settings import authorize_scope
 from nanobim_backend.domain.etag import make_etag
+from nanobim_backend.domain.provider_credentials import format_ref
 from nanobim_backend.domain.settings import effective_hash, public_values
+from nanobim_backend.infra.credential_cipher import AesGcmCredentialCipher
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.test_authorization import ISSUER, NOW, member, tenant, token, user
 from tests.test_projects_read import app_client, check, make_project
@@ -111,6 +113,24 @@ def test_credential_refs_always_empty(app_client: TestClient, db_engine: Engine)
     uid, sub = user(db_engine, t)
     sid = scope(db_engine, t, "USER", uid, {"credentialRefs": "x"})
     assert app_client.get(f"/v2/settings/{sid}", headers=token(sub)).json()["credentialRefs"] == []
+
+
+def test_tenant_reads_attached_ref_others_stay_empty(
+    app_client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    uid, sub = user(db_engine, t)
+    sid = scope(db_engine, t, "TENANT", t)
+    usid = scope(db_engine, t, "USER", uid)
+    cipher = AesGcmCredentialCipher(bytes(range(32)), "k1")
+    with SqlUnitOfWork(db_engine, cipher) as uow:
+        row = uow.provider_credentials.insert(t, "anthropic", "sk-x", uid, NOW)
+        uow.provider_credentials.attach(t, sid, [row.id])
+    resp = app_client.get(f"/v2/settings/{sid}", headers=token(sub))
+    assert resp.json()["credentialRefs"] == [format_ref(row.id)]
+    check(app_client, resp, "getSettings")
+    assert "anthropic" not in resp.text
+    assert app_client.get(f"/v2/settings/{usid}", headers=token(sub)).json()["credentialRefs"] == []
 
 
 def test_inactive_user_cannot_read_tenant_scope(app_client: TestClient, db_engine: Engine) -> None:

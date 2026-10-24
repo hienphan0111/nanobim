@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 
 from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.identity import org_capabilities, resolve_caller
 from nanobim_backend.app.messages import (
+    CREDENTIAL_REF_INVALID,
     FORBIDDEN,
     NOT_FOUND,
     PRECONDITION_FAILED_STALE,
     PROJECT_ARCHIVED,
     VALIDATION_FAILED,
 )
-from nanobim_backend.app.ports import SettingsScopeRow, UnitOfWork
+from nanobim_backend.app.ports import ProviderCredentialRow, SettingsScopeRow, UnitOfWork
 from nanobim_backend.domain.capabilities import (
     ORG_ADMIN,
     PROJECT_MANAGE,
@@ -24,7 +26,9 @@ from nanobim_backend.domain.capabilities import (
     capabilities_for_roles,
 )
 from nanobim_backend.domain.etag import make_etag, matches
+from nanobim_backend.domain.provider_credentials import format_ref, parse_ref
 from nanobim_backend.domain.settings import (
+    credential_ref_problems,
     effective_hash,
     merge_values,
     public_values,
@@ -84,22 +88,45 @@ def authorize_scope(
     membership are indistinguishable (404). Archived projects stay readable.
     """
     with uow:
-        user = resolve_caller(uow, caller)
-        row = uow.settings_scopes.get(user.tenant_id, scope_id)
-        if row is None:
-            raise _not_found()
-        _check_access(uow, user.tenant_id, user.user_id, caller, row, write)
-        return row
+        return _authorize(uow, caller, scope_id, write)
 
 
-def to_public_settings(row: SettingsScopeRow) -> dict[str, object]:
+def _authorize(
+    uow: UnitOfWork, caller: Principal, scope_id: uuid.UUID, write: bool
+) -> SettingsScopeRow:
+    user = resolve_caller(uow, caller)
+    row = uow.settings_scopes.get(user.tenant_id, scope_id)
+    if row is None:
+        raise _not_found()
+    _check_access(uow, user.tenant_id, user.user_id, caller, row, write)
+    return row
+
+
+def read_settings(
+    uow: UnitOfWork, caller: Principal, scope_id: uuid.UUID
+) -> tuple[SettingsScopeRow, list[str]]:
+    """The readable scope row and its attached refs, loaded in one transaction."""
+    with uow:
+        row = _authorize(uow, caller, scope_id, write=False)
+        return row, load_credential_refs(uow, row)
+
+
+def load_credential_refs(uow: UnitOfWork, row: SettingsScopeRow) -> list[str]:
+    """Refs attached to a TENANT scope, sorted; other scopes have none. Inside ``with uow:``."""
+    if row.kind != TENANT:
+        return []
+    attached = uow.provider_credentials.attached(row.tenant_id, row.id)
+    return sorted(format_ref(c.id) for c in attached)
+
+
+def to_public_settings(row: SettingsScopeRow, credential_refs: Sequence[str]) -> dict[str, object]:
     """The ``settings.json`` wire form."""
     values = public_values(row.kind, row.values)
     return {
         "scopeId": str(row.id),
         "revision": row.revision,
         "values": values,
-        "credentialRefs": [],
+        "credentialRefs": sorted(credential_refs),
         "effectiveHash": effective_hash(values),
     }
 
@@ -135,6 +162,17 @@ def save_settings(
     row = uow.settings_scopes.lock(user.tenant_id, scope_id)
     if row is None or row.kind != peek.kind or row.owner_id != peek.owner_id:
         raise _not_found()
+    attached_ids: set[uuid.UUID] = set()
+    locked_credentials: dict[uuid.UUID, ProviderCredentialRow] = {}
+    if row.kind == TENANT:
+        attached_ids = {c.id for c in uow.provider_credentials.attached(user.tenant_id, scope_id)}
+        body_ids = {i for i in map(parse_ref, credential_refs) if i is not None}
+        locked_credentials = {
+            c.id: c
+            for c in uow.provider_credentials.lock_many(
+                user.tenant_id, sorted(attached_ids | body_ids)
+            )
+        }
     # Everything below is decided from the locked state: membership, roles and the caller's
     # active flag are re-read now, not taken from before the locks were acquired.
     if project_id is not None:
@@ -163,12 +201,35 @@ def save_settings(
             False,
             tuple(FieldError(path, code, "") for path, code in problems),
         )
+    new_ids: list[uuid.UUID] = []
+    if row.kind == TENANT:
+        merged = merge_values(row.values, changes)
+        ref_problems = credential_ref_problems(
+            credential_refs, locked_credentials, merged.get("provider.kind")
+        )
+        if ref_problems:
+            raise AppError(
+                422,
+                CREDENTIAL_REF_INVALID,
+                "credential reference is invalid",
+                False,
+                tuple(FieldError(path, code, "") for path, code in ref_problems),
+            )
+        new_ids = [i for i in map(parse_ref, credential_refs) if i is not None]
     new_revision = row.revision + 1
     saved = uow.settings_scopes.update_values(
         user.tenant_id, scope_id, merge_values(row.values, changes), new_revision
     )
     if saved is None:
         raise _not_found()
+    reason = "keys: " + ",".join(str(c["key"]) for c in changes)
+    if row.kind == TENANT:
+        uow.provider_credentials.attach(user.tenant_id, scope_id, new_ids)
+        uow.provider_credentials.delete(
+            user.tenant_id, sorted(attached_ids - set(new_ids)), datetime.now(UTC)
+        )
+        if set(new_ids) != attached_ids:
+            reason += "; credentialRefs: " + ",".join(format_ref(i) for i in sorted(new_ids))
     record_audit(
         uow,
         scope_or_ids=(user.tenant_id, project_id, user.user_id),
@@ -176,6 +237,6 @@ def save_settings(
         entity_id=scope_id,
         entity_revision=new_revision,
         correlation_id=correlation_id,
-        reason="keys: " + ",".join(str(c["key"]) for c in changes),
+        reason=reason,
     )
     return saved

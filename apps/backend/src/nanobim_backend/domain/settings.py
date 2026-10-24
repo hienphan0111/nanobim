@@ -6,11 +6,15 @@ import hashlib
 import json
 import math
 import re
+import uuid
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from decimal import Decimal
-from typing import TypeGuard
+from typing import Protocol, TypeGuard
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from nanobim_backend.domain.provider_credentials import parse_ref
 
 
 def public_values(kind: str, values: Mapping[str, object]) -> list[dict[str, object]]:
@@ -211,7 +215,7 @@ def validate_save(
     problems: list[Problem] = []
     if body_scope != kind or body_scope == "DEVICE":
         problems.append(("/scope", "invalid"))
-    if credential_refs:
+    if credential_refs and kind != TENANT:
         problems.append(("/credentialRefs", "invalid"))
     if len(values) > MAX_ENTRIES:
         problems.append(("/values", "maxItems"))
@@ -252,3 +256,38 @@ def merge_values(
         else:
             merged[key] = entry["value"]
     return merged
+
+
+class CredentialRow(Protocol):
+    """The fields of a credential row the ref rules read."""
+
+    @property
+    def provider_kind(self) -> str: ...
+
+    @property
+    def deleted_at(self) -> datetime | None: ...
+
+
+def credential_ref_problems(
+    refs: Sequence[object],
+    parsed_rows: Mapping[uuid.UUID, CredentialRow],
+    effective_provider_kind: object,
+) -> list[Problem]:
+    """422 problems of a TENANT ``credentialRefs`` list; ``parsed_rows`` holds the tenant's rows.
+
+    At most one ref is allowed (duplicates count as two). A ref must parse, name a live row of the
+    tenant and match the effective ``provider.kind``; an absent kind is a mismatch.
+    """
+    problems: list[Problem] = []
+    for i, ref in enumerate(refs):
+        path = f"/credentialRefs/{i}"
+        credential_id = parse_ref(ref)
+        row = parsed_rows.get(credential_id) if credential_id is not None else None
+        if (
+            i > 0
+            or row is None
+            or row.deleted_at is not None
+            or row.provider_kind != effective_provider_kind
+        ):
+            problems.append((path, "invalid"))
+    return problems
