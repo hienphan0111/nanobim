@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -212,3 +215,39 @@ def revoke_device(
             correlation_id=correlation_id,
         )
     return StoredResponse(200, to_public_device(row, now))
+
+
+def devices_filter_hash(status: str | None) -> str:
+    canonical = json.dumps([status], separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class DevicePage:
+    rows: list[DeviceRow]
+    next_position: tuple[datetime, uuid.UUID] | None
+
+
+def list_devices(
+    uow: UnitOfWork,
+    caller: UserRecord,
+    capabilities: frozenset[str],
+    target_user_id: uuid.UUID | None,
+    status: str | None,
+    now: datetime,
+    after: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> DevicePage:
+    """One keyset page of ``target_user_id``'s devices (default: the caller's) in the tenant.
+
+    Another user's devices need ``org.admin``; a user outside the tenant simply has no rows.
+    """
+    owner = caller.user_id if target_user_id is None else target_user_id
+    if owner != caller.user_id and ORG_ADMIN not in capabilities:
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    with uow:
+        rows = uow.devices.list_page(caller.tenant_id, owner, status, now, after, limit + 1)
+    if len(rows) <= limit:
+        return DevicePage(rows, None)
+    page = rows[:limit]
+    return DevicePage(page, (page[-1].enrolled_at, page[-1].device_id))

@@ -15,14 +15,124 @@ from nanobim_backend.api.cache import no_store_headers
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.app.auth import Principal
-from nanobim_backend.app.devices import enroll_device, replay_enroll, revoke_device
-from nanobim_backend.app.errors import AppError
+from nanobim_backend.app.devices import (
+    devices_filter_hash,
+    enroll_device,
+    list_devices,
+    replay_enroll,
+    revoke_device,
+    to_public_device,
+)
+from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.identity import org_capabilities, resolve_caller
-from nanobim_backend.app.messages import NOT_FOUND, VALIDATION_FAILED
+from nanobim_backend.app.messages import CURSOR_INVALID, FORBIDDEN, NOT_FOUND, VALIDATION_FAILED
 from nanobim_backend.app.ports import UserRecord
+from nanobim_backend.domain.capabilities import ORG_ADMIN
+from nanobim_backend.domain.cursor import CursorBinding, CursorInvalid, decode_cursor, encode_cursor
 
 router = APIRouter(prefix="/v2")
+
+_STATUSES = frozenset({"ACTIVE", "EXPIRED", "REVOKED"})
+
+
+def _invalid_query(name: str, code: str) -> AppError:
+    message = f"{name} is invalid"
+    return AppError(
+        422, VALIDATION_FAILED, message, False, (FieldError(f"/query/{name}", code, message),)
+    )
+
+
+def _limit(raw: str | None) -> int:
+    if raw is None:
+        return 50
+    try:
+        value = int(raw)
+    except ValueError:
+        raise _invalid_query("limit", "type") from None
+    if not 1 <= value <= 100:
+        raise _invalid_query("limit", "range")
+    return value
+
+
+def _user_id(raw: str | None) -> uuid.UUID | None:
+    if raw is None:
+        return None
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        raise _invalid_query("userId", "format") from None
+
+
+def _after(position: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
+    try:
+        if len(position) != 2:
+            raise ValueError(position)
+        return datetime.fromisoformat(position[0]), uuid.UUID(position[1])
+    except ValueError:
+        raise AppError(422, CURSOR_INVALID, "cursor is invalid", False) from None
+
+
+@router.get("/devices", operation_id="listDevices")
+async def list_devices_route(
+    request: Request,
+    principal: Annotated[Principal, Depends(current_principal)],
+    cursor: str | None = None,
+    limit: str | None = None,
+    status: str | None = None,
+    userId: str | None = None,
+) -> JSONResponse:
+    page_size = _limit(limit)
+    target = _user_id(userId)
+    if status is not None and status not in _STATUSES:
+        raise _invalid_query("status", "enum")
+    state = request.app.state
+    clock = getattr(state, "clock", None)
+    now: datetime = datetime.now(UTC) if clock is None else clock()
+    uow = state.uow_factory()
+
+    def resolve() -> UserRecord:
+        with uow:
+            return resolve_caller(uow, principal)
+
+    caller = await run_in_threadpool(resolve)
+    owner = caller.user_id if target is None else target
+    binding = CursorBinding(
+        "listDevices",
+        str(caller.tenant_id),
+        str(caller.user_id),
+        str(owner),
+        devices_filter_hash(status),
+        None,
+    )
+    secret = state.settings.cursor_secret
+    capabilities = org_capabilities(principal)
+    if owner != caller.user_id and ORG_ADMIN not in capabilities:
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    after = None
+    if cursor is not None:
+        try:
+            position = decode_cursor(secret, cursor, binding)
+        except CursorInvalid:
+            raise AppError(422, CURSOR_INVALID, "cursor is invalid", False) from None
+        after = _after(position)
+
+    page = await run_in_threadpool(
+        list_devices, uow, caller, capabilities, target, status, now, after, page_size
+    )
+    next_cursor = None
+    if page.next_position is not None:
+        enrolled_at, device_id = page.next_position
+        next_cursor = encode_cursor(secret, binding, (enrolled_at.isoformat(), str(device_id)))
+    body = {"items": [to_public_device(r, now) for r in page.rows], "nextCursor": next_cursor}
+    registry = state.contracts
+    schema = registry.operation("listDevices").response_schemas.get(200)
+    if schema is None:
+        raise AssertionError("listDevices has no 200 response schema")
+    problems = registry.validate(schema, body)
+    if problems:
+        raise AssertionError(f"listDevices response violates {schema}: {problems}")
+    return JSONResponse(body, headers=no_store_headers())
 
 
 @router.post("/devices", operation_id="enrollDevice", status_code=201)
