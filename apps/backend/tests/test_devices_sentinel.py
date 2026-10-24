@@ -16,6 +16,7 @@ from sqlalchemy import Engine, text
 from nanobim_backend.api.main import create_app
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
+from tests.leak_scan import log_text, response_text
 from tests.test_authorization import ISSUER, NOW, Keys, tenant, token, user
 from tests.test_devices_enroll import enroll, payload
 from tests.test_devices_revoke import revoke
@@ -66,14 +67,6 @@ def tables_containing(engine: Engine, needles: Iterable[str]) -> set[tuple[str, 
             blob = "\n".join(rows)
             found.update((name, n) for n in wanted if n in blob)
     return found
-
-
-def log_text(records: Iterable[logging.LogRecord]) -> str:
-    return "\n".join(f"{r.getMessage()}\n{r.msg}\n{r.args}\n{r.exc_text}" for r in records)
-
-
-def response_text(resp: httpx.Response) -> str:
-    return resp.text + "\n" + "\n".join(f"{k}: {v}" for k, v in resp.headers.items())
 
 
 def issued(resp: httpx.Response) -> str:
