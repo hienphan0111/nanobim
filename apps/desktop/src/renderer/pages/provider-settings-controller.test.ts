@@ -1,0 +1,253 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ProviderSettingsController, type ProviderSettingsApi } from "./provider-settings-controller.js";
+import * as dirtyState from "../dirty-state.js";
+
+const SCOPE = "00000000-0000-4000-8000-000000000101";
+const settings = (values: Record<string, string | number | boolean>, refs: string[] = ["ref-1"]) => ({
+  scopeId: SCOPE,
+  revision: 3,
+  effectiveHash: "a".repeat(64),
+  values: Object.entries(values).map(([key, value]) => ({ key, value, origin: "TENANT" })),
+  credentialRefs: refs,
+});
+const BASE = {
+  "provider.kind": "openai_compatible",
+  "provider.baseUrl": "https://llm.example.com/v1",
+  "provider.model.default": "m1",
+  "provider.egress.projectDocuments": true,
+  "provider.budget.monthlyTokens": 1000,
+};
+const okGet = (result = settings(BASE), etag = 'W/"e1"') => ({ ok: true, statusCode: 200, result, etag });
+const fail = (statusCode: number, code: string, extra: Record<string, unknown> = {}) => ({
+  ok: false, statusCode, error: { code, message: `raw ${code}`, retryable: false, ...extra },
+});
+const deferred = () => {
+  let resolve!: (v: unknown) => void;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+};
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+function setup(over: { get?: unknown; save?: unknown; canSubmit?: () => boolean } = {}) {
+  const api = {
+    shared: {
+      getSettings: vi.fn().mockResolvedValue(over.get ?? okGet()),
+      saveSettings: vi.fn().mockResolvedValue(over.save ?? { ok: true, statusCode: 200, result: settings(BASE) }),
+    },
+  };
+  let n = 0;
+  const c = new ProviderSettingsController(api as unknown as ProviderSettingsApi, {
+    newIntentId: () => `intent-${++n}`,
+    ...(over.canSubmit ? { canSubmit: over.canSubmit } : {}),
+  });
+  return { api, c };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("ProviderSettingsController", () => {
+  it("load fills the draft and keeps etag and all credentialRefs", async () => {
+    const { api, c } = setup({ get: okGet(settings(BASE, ["a", "b"])) });
+    await c.load(SCOPE);
+    expect(api.shared.getSettings).toHaveBeenCalledWith({ path: { scopeId: SCOPE } });
+    expect(c.getState()).toMatchObject({
+      status: "ready", dirty: false, etag: 'W/"e1"', credentialRefs: ["a", "b"],
+      draft: { kind: "openai_compatible", baseUrl: "https://llm.example.com/v1", defaultModel: "m1", egressProjectDocuments: true, monthlyTokens: "1000", monthlyCostUsd: "" },
+    });
+  });
+
+  it("tracks dirty on edit, clears when set back, and revert restores loaded values", async () => {
+    const { c } = setup();
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    expect(c.getState().dirty).toBe(true);
+    c.setField("defaultModel", "m1");
+    expect(c.getState().dirty).toBe(false);
+    c.setField("egressProjectDocuments", false);
+    c.setField("monthlyCostUsd", "5");
+    expect(c.getState().dirty).toBe(true);
+    c.revert();
+    expect(c.getState().draft).toEqual(c.getState().loaded);
+    expect(c.getState().dirty).toBe(false);
+  });
+
+  it("follows dirty with markDirty/markClean and dispose marks clean", async () => {
+    const dirty = vi.spyOn(dirtyState, "markDirty");
+    const clean = vi.spyOn(dirtyState, "markClean");
+    const { c } = setup();
+    await c.load(SCOPE);
+    c.setField("defaultModel", "x");
+    expect(dirty).toHaveBeenLastCalledWith("provider-settings");
+    c.revert();
+    expect(clean).toHaveBeenLastCalledWith("provider-settings");
+    c.setField("defaultModel", "x");
+    clean.mockClear();
+    c.dispose();
+    expect(clean).toHaveBeenCalledWith("provider-settings");
+    expect(dirtyState.count()).toBe(0);
+  });
+
+  it("save sends If-Match, a fresh intent, current refs; success reloads and clears dirty", async () => {
+    const { api, c } = setup({ get: okGet(settings(BASE, ["a", "b"])) });
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    await c.save();
+    expect(api.shared.saveSettings).toHaveBeenCalledWith(
+      {
+        path: { scopeId: SCOPE },
+        header: { "If-Match": 'W/"e1"' },
+        body: {
+          scope: "TENANT",
+          values: [
+            { key: "provider.kind", value: "openai_compatible" },
+            { key: "provider.baseUrl", value: "https://llm.example.com/v1" },
+            { key: "provider.model.default", value: "m2" },
+            { key: "provider.egress.projectDocuments", value: true },
+            { key: "provider.budget.monthlyTokens", value: 1000 },
+          ],
+          credentialRefs: ["a", "b"],
+        },
+      },
+      { intentId: "intent-1" },
+    );
+    expect(api.shared.getSettings).toHaveBeenCalledTimes(2);
+    await c.save();
+    expect(api.shared.saveSettings.mock.calls[1]![1]).toEqual({ intentId: "intent-2" });
+    expect(c.getState()).toMatchObject({ dirty: false, status: "ready", saving: false });
+  });
+
+  it("omits baseUrl unless openai_compatible and sends attachRef as the only ref", async () => {
+    const { api, c } = setup();
+    await c.load(SCOPE);
+    c.setField("kind", "anthropic");
+    await c.save("new-ref");
+    const body = api.shared.saveSettings.mock.calls[0]![0].body;
+    expect(body.values.map((v: { key: string }) => v.key)).not.toContain("provider.baseUrl");
+    expect(body.credentialRefs).toEqual(["new-ref"]);
+  });
+
+  it("maps client validation errors to fields without a request", async () => {
+    const { api, c } = setup();
+    await c.load(SCOPE);
+    c.setField("defaultModel", "");
+    c.setField("monthlyTokens", "abc");
+    await c.save();
+    expect(api.shared.saveSettings).not.toHaveBeenCalled();
+    expect(c.getState().fieldErrors).toEqual({ defaultModel: "required", monthlyTokens: "outOfRange" });
+  });
+
+  it("403 keeps the draft and sets forbidden", async () => {
+    const { c } = setup({ save: fail(403, "FORBIDDEN") });
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    await c.save();
+    expect(c.getState()).toMatchObject({ message: "forbidden", dirty: true, draft: { defaultModel: "m2" }, saving: false });
+  });
+
+  it("409 reloads exactly once, replaces the draft and sets reloaded", async () => {
+    const { api, c } = setup({ save: fail(409, "PRECONDITION_FAILED_STALE") });
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    await c.save();
+    expect(api.shared.getSettings).toHaveBeenCalledTimes(2);
+    expect(c.getState()).toMatchObject({ message: "reloaded", dirty: false, draft: { defaultModel: "m1" } });
+  });
+
+  it("422 VALIDATION_FAILED maps value index to the sent key; bad paths become form errors", async () => {
+    const { c } = setup({
+      save: fail(422, "VALIDATION_FAILED", {
+        fieldErrors: [
+          { path: "/values/2/value", code: "outOfRange" },
+          { path: "/values/99/value", code: "x" },
+          { path: "/credentialRefs/0", code: "x" },
+        ],
+      }),
+    });
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    await c.save();
+    expect(c.getState().fieldErrors).toEqual({ defaultModel: "outOfRange" });
+    expect(c.getState().error).toBe("VALIDATION_FAILED");
+  });
+
+  it("422 with only an unknown path is a form-level error", async () => {
+    const { c } = setup({ save: fail(422, "VALIDATION_FAILED", { fieldErrors: [{ path: "/values/x/value", code: "required" }] }) });
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    await c.save();
+    expect(c.getState()).toMatchObject({ fieldErrors: {}, error: "VALIDATION_FAILED" });
+  });
+
+  it("422 CREDENTIAL_REF_INVALID sets kindNeedsNewKey", async () => {
+    const { c } = setup({ save: fail(422, "CREDENTIAL_REF_INVALID") });
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    await c.save();
+    expect(c.getState().message).toBe("kindNeedsNewKey");
+  });
+
+  it("sends no request when canSubmit() is false", async () => {
+    const { api, c } = setup({ canSubmit: () => false });
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    await c.save();
+    expect(api.shared.saveSettings).not.toHaveBeenCalled();
+    expect(c.getState().message).toBe("offline");
+  });
+
+  it("without an etag Save is disabled and a load error is shown", async () => {
+    const { api, c } = setup({ get: { ok: true, statusCode: 200, result: settings(BASE) } });
+    await c.load(SCOPE);
+    expect(c.getState()).toMatchObject({ status: "error", error: "ETAG_MISSING", canSave: false });
+    await c.save();
+    expect(api.shared.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("drops a late getSettings reply after dispose or after a newer load", async () => {
+    const first = deferred();
+    const { api, c } = setup();
+    api.shared.getSettings.mockReturnValueOnce(first.promise);
+    const p = c.load(SCOPE);
+    await c.load(SCOPE);
+    first.resolve(okGet(settings({ ...BASE, "provider.model.default": "stale" }), 'W/"old"'));
+    await p;
+    expect(c.getState()).toMatchObject({ etag: 'W/"e1"', draft: { defaultModel: "m1" } });
+
+    const late = deferred();
+    api.shared.getSettings.mockReturnValueOnce(late.promise);
+    const q = c.load(SCOPE);
+    c.dispose();
+    const before = c.getState();
+    late.resolve(okGet());
+    await q;
+    expect(c.getState()).toBe(before);
+  });
+
+  it("ignores a second save while one is in flight", async () => {
+    const pending = deferred();
+    const { api, c } = setup();
+    await c.load(SCOPE);
+    api.shared.saveSettings.mockReturnValueOnce(pending.promise);
+    c.setField("defaultModel", "m2");
+    const a = c.save();
+    await c.save();
+    expect(api.shared.saveSettings).toHaveBeenCalledTimes(1);
+    pending.resolve({ ok: true, statusCode: 200, result: settings(BASE) });
+    await a;
+    await flush();
+  });
+
+  it("never touches web storage", async () => {
+    const spies = [
+      vi.spyOn(Storage.prototype, "setItem"),
+      vi.spyOn(Storage.prototype, "getItem"),
+    ];
+    const { c } = setup();
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    await c.save();
+    c.dispose();
+    for (const s of spies) expect(s).not.toHaveBeenCalled();
+  });
+});

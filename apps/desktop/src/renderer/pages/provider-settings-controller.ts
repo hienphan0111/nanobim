@@ -1,0 +1,257 @@
+import type { BridgeApi } from "@mach-bim/desktop-preload";
+import {
+  PROVIDER_SETTING_KEYS,
+  buildSaveProviderSettingsPayload,
+  readProviderSettings,
+  type ProviderKind,
+  type ProviderSettingsInput,
+} from "@mach-bim/settings-core";
+import { markClean, markDirty } from "../dirty-state.js";
+
+export type ProviderSettingsApi = { shared: Pick<BridgeApi["shared"], "getSettings" | "saveSettings"> };
+
+export const PROVIDER_DIRTY_KEY = "provider-settings";
+
+export interface ProviderDraft {
+  kind: ProviderKind | "";
+  baseUrl: string;
+  defaultModel: string;
+  egressProjectDocuments: boolean;
+  /** Text as typed; "" means no limit. */
+  monthlyTokens: string;
+  monthlyCostUsd: string;
+}
+
+export type ProviderDraftField = keyof ProviderDraft;
+export type ProviderSettingsMessage = "forbidden" | "reloaded" | "kindNeedsNewKey" | "offline";
+
+export interface ProviderSettingsState {
+  status: "idle" | "loading" | "ready" | "error";
+  draft: ProviderDraft;
+  loaded: ProviderDraft | null;
+  etag: string | null;
+  credentialRefs: readonly string[];
+  dirty: boolean;
+  saving: boolean;
+  canSave: boolean;
+  /** Error code per draft field (ProviderErrorCode, or "invalid" for an unknown server code). */
+  fieldErrors: Readonly<Partial<Record<ProviderDraftField, string>>>;
+  /** Form-level error code (load/save failure or an unmappable field error). */
+  error: string | null;
+  message: ProviderSettingsMessage | null;
+}
+
+const EMPTY_DRAFT: ProviderDraft = {
+  kind: "", baseUrl: "", defaultModel: "", egressProjectDocuments: false, monthlyTokens: "", monthlyCostUsd: "",
+};
+
+const KEY_TO_FIELD: Readonly<Record<string, ProviderDraftField>> = {
+  "provider.kind": "kind",
+  "provider.baseUrl": "baseUrl",
+  "provider.model.default": "defaultModel",
+  "provider.egress.projectDocuments": "egressProjectDocuments",
+  "provider.budget.monthlyTokens": "monthlyTokens",
+  "provider.budget.monthlyCostUsd": "monthlyCostUsd",
+};
+// Guards the table above against drifting from settings-core.
+for (const k of PROVIDER_SETTING_KEYS) if (!(k in KEY_TO_FIELD)) throw new Error(`Unmapped provider key ${k}`);
+
+const HELPER_PATH_TO_FIELD: Readonly<Record<string, ProviderDraftField>> = {
+  "/kind": "kind",
+  "/baseUrl": "baseUrl",
+  "/defaultModel": "defaultModel",
+  "/egressProjectDocuments": "egressProjectDocuments",
+  "/monthlyTokens": "monthlyTokens",
+  "/monthlyCostUsd": "monthlyCostUsd",
+};
+
+const KNOWN_CODES: ReadonlySet<string> = new Set([
+  "required", "invalidEnum", "invalidUrl", "notAllowed", "outOfRange", "notBoolean", "invalidCredentialRef",
+]);
+
+const VALUE_PATH = /^\/values\/(\d+)\/value$/;
+
+function sameDraft(a: ProviderDraft, b: ProviderDraft): boolean {
+  return a.kind === b.kind && a.baseUrl === b.baseUrl && a.defaultModel === b.defaultModel
+    && a.egressProjectDocuments === b.egressProjectDocuments && a.monthlyTokens === b.monthlyTokens
+    && a.monthlyCostUsd === b.monthlyCostUsd;
+}
+
+function errorCode(e: unknown): string {
+  return typeof e === "object" && e !== null && "code" in e && typeof e.code === "string" ? e.code : "REQUEST_FAILED";
+}
+
+/**
+ * Draft + Save/Revert for the tenant AI provider settings (DEC2-08). Saves with `If-Match` from the
+ * last `getSettings` frame. The API key never passes through here: `attachRef` is an opaque ref.
+ * Late replies (older epoch or after dispose) are dropped; the draft is discarded on dispose.
+ */
+export class ProviderSettingsController {
+  private state: ProviderSettingsState = {
+    status: "idle", draft: EMPTY_DRAFT, loaded: null, etag: null, credentialRefs: [], dirty: false,
+    saving: false, canSave: false, fieldErrors: {}, error: null, message: null,
+  };
+  private readonly listeners = new Set<() => void>();
+  private epoch = 0;
+  private disposed = false;
+  private scopeId: string | null = null;
+  private readonly newIntentId: () => string;
+  private readonly canSubmit: () => boolean;
+
+  constructor(
+    private readonly api: ProviderSettingsApi,
+    options: { newIntentId?: () => string; canSubmit?: () => boolean } = {},
+  ) {
+    this.newIntentId = options.newIntentId ?? (() => globalThis.crypto.randomUUID());
+    this.canSubmit = options.canSubmit ?? (() => true);
+  }
+
+  getState = (): ProviderSettingsState => this.state;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  async load(scopeId: string): Promise<void> {
+    if (this.disposed) return;
+    this.scopeId = scopeId;
+    await this.fetch(scopeId, null);
+  }
+
+  setField<K extends ProviderDraftField>(field: K, value: ProviderDraft[K]): void {
+    if (this.disposed || this.state.status !== "ready") return;
+    const { [field]: _cleared, ...fieldErrors } = this.state.fieldErrors;
+    this.set({ draft: { ...this.state.draft, [field]: value }, fieldErrors, message: null });
+  }
+
+  revert(): void {
+    if (this.disposed || this.state.loaded === null || this.state.saving) return;
+    this.set({ draft: this.state.loaded, fieldErrors: {}, error: null, message: null });
+  }
+
+  async save(attachRef?: string): Promise<void> {
+    const s = this.state;
+    const scopeId = this.scopeId;
+    if (this.disposed || s.saving || s.status !== "ready" || s.etag === null || scopeId === null) return;
+    if (!this.canSubmit()) {
+      this.set({ message: "offline" });
+      return;
+    }
+    const d = s.draft;
+    const input: ProviderSettingsInput = { kind: d.kind, defaultModel: d.defaultModel, egressProjectDocuments: d.egressProjectDocuments };
+    if (d.kind === "openai_compatible") input.baseUrl = d.baseUrl;
+    if (d.monthlyTokens.trim() !== "") input.monthlyTokens = Number(d.monthlyTokens);
+    if (d.monthlyCostUsd.trim() !== "") input.monthlyCostUsd = Number(d.monthlyCostUsd);
+    if (attachRef !== undefined) input.credentialRef = attachRef;
+    const built = buildSaveProviderSettingsPayload({ scopeId, ifMatch: s.etag, input });
+    if (!built.ok) {
+      const fieldErrors: Partial<Record<ProviderDraftField, string>> = {};
+      let error: string | null = null;
+      for (const e of built.errors) {
+        const field = HELPER_PATH_TO_FIELD[e.path];
+        if (field) fieldErrors[field] ??= e.code;
+        else error ??= e.code;
+      }
+      this.set({ fieldErrors, error, message: null });
+      return;
+    }
+    const { payload } = built;
+    const sent = payload.body.values;
+    const body = { ...payload.body, credentialRefs: attachRef !== undefined ? [attachRef] : [...s.credentialRefs] };
+    const epoch = ++this.epoch;
+    this.set({ saving: true, fieldErrors: {}, error: null, message: null });
+    let failure: Partial<ProviderSettingsState> | null = null;
+    let reload = false;
+    let ok = false;
+    try {
+      const frame = await this.api.shared.saveSettings(
+        { path: payload.path, header: payload.header, body },
+        { intentId: this.newIntentId() },
+      );
+      if ("error" in frame) {
+        const e = frame.error;
+        if (frame.statusCode === 403) failure = { message: "forbidden" };
+        else if (frame.statusCode === 409 || frame.statusCode === 428) reload = true;
+        else if (frame.statusCode === 422 && e.code === "CREDENTIAL_REF_INVALID") failure = { message: "kindNeedsNewKey" };
+        else if (frame.statusCode === 422 && e.code === "VALIDATION_FAILED") failure = mapValidation(e.fieldErrors, sent);
+        else failure = { error: e.code };
+      } else {
+        ok = true;
+      }
+    } catch (e) {
+      failure = { error: errorCode(e) };
+    }
+    if (this.disposed || epoch !== this.epoch) return;
+    if (ok || reload) {
+      this.set({ saving: false });
+      await this.fetch(scopeId, reload ? "reloaded" : null);
+      return;
+    }
+    this.set({ saving: false, ...failure });
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.epoch++;
+    this.listeners.clear();
+    markClean(PROVIDER_DIRTY_KEY);
+  }
+
+  private async fetch(scopeId: string, message: ProviderSettingsMessage | null): Promise<void> {
+    const epoch = ++this.epoch;
+    this.set({ status: "loading", fieldErrors: {}, error: null, message: null });
+    let next: Partial<ProviderSettingsState>;
+    try {
+      const frame = await this.api.shared.getSettings({ path: { scopeId } });
+      if ("error" in frame) {
+        next = { status: "error", error: frame.error.code };
+      } else if (typeof frame.etag !== "string" || frame.etag === "") {
+        next = { status: "error", error: "ETAG_MISSING" };
+      } else {
+        const p = readProviderSettings(frame.result);
+        const draft: ProviderDraft = {
+          kind: p.kind ?? "",
+          baseUrl: p.baseUrl ?? "",
+          defaultModel: p.defaultModel,
+          egressProjectDocuments: p.egressProjectDocuments,
+          monthlyTokens: p.monthlyTokens === undefined ? "" : String(p.monthlyTokens),
+          monthlyCostUsd: p.monthlyCostUsd === undefined ? "" : String(p.monthlyCostUsd),
+        };
+        next = {
+          status: "ready", draft, loaded: draft, etag: frame.etag, credentialRefs: [...frame.result.credentialRefs],
+          error: null, message,
+        };
+      }
+    } catch (e) {
+      next = { status: "error", error: e instanceof Error && e.message.startsWith("Invalid settings") ? "INVALID_RESPONSE" : errorCode(e) };
+    }
+    if (this.disposed || epoch !== this.epoch) return;
+    this.set(next);
+  }
+
+  private set(patch: Partial<ProviderSettingsState>): void {
+    const merged = { ...this.state, ...patch };
+    const dirty = merged.loaded !== null && !sameDraft(merged.draft, merged.loaded);
+    this.state = { ...merged, dirty, canSave: merged.status === "ready" && merged.etag !== null && !merged.saving };
+    if (dirty) markDirty(PROVIDER_DIRTY_KEY);
+    else markClean(PROVIDER_DIRTY_KEY);
+    for (const l of [...this.listeners]) l();
+  }
+}
+
+function mapValidation(errors: unknown, sent: readonly { key: string }[]): Partial<ProviderSettingsState> {
+  const fieldErrors: Partial<Record<ProviderDraftField, string>> = {};
+  let error: string | null = null;
+  const items = Array.isArray(errors) ? errors : [];
+  for (const item of items) {
+    const { path, code } = (typeof item === "object" && item !== null ? item : {}) as { path?: unknown; code?: unknown };
+    const index = typeof path === "string" ? VALUE_PATH.exec(path)?.[1] : undefined;
+    const key = index === undefined ? undefined : sent[Number(index)]?.key;
+    const field = key === undefined ? undefined : KEY_TO_FIELD[key];
+    if (field) fieldErrors[field] ??= typeof code === "string" && KNOWN_CODES.has(code) ? code : "invalid";
+    else error ??= "VALIDATION_FAILED";
+  }
+  if (items.length === 0) error = "VALIDATION_FAILED";
+  return { fieldErrors, error };
+}
