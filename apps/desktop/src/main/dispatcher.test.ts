@@ -45,7 +45,7 @@ const frame = (method: string, payload: Record<string, unknown> = {}, n = 1) =>
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function setup(
-  opts: { config?: DesktopConfig | undefined; enabledPhases?: ReadonlySet<ReleasePhase>; exporter?: AppDispatcherDeps["exporter"]; uploader?: AppDispatcherDeps["uploader"] } = {},
+  opts: { config?: DesktopConfig | undefined; enabledPhases?: ReadonlySet<ReleasePhase>; exporter?: AppDispatcherDeps["exporter"]; uploader?: AppDispatcherDeps["uploader"]; extra?: Partial<AppDispatcherDeps> } = {},
 ) {
   const vault = new InMemoryCredentialVault();
   let now = NOW;
@@ -89,6 +89,7 @@ function setup(
     backend: { baseUrl: config.apiBaseUrl, fetch: backendFetch },
     ...(opts.exporter ? { exporter: opts.exporter } : {}),
     ...(opts.uploader ? { uploader: opts.uploader } : {}),
+    ...opts.extra,
   });
   const send = (method: string, payload?: Record<string, unknown>, n?: number) => dispatcher.dispatch(frame(method, payload, n), ctx);
   return {
@@ -519,6 +520,8 @@ describe("forwarded mutations", () => {
     new URL(`../../../../docs/prd/contracts/examples/${name}.json`, import.meta.url), "utf8",
   ));
   const ifMatch = { "If-Match": 'W/"revision-7"' };
+  // A header object without keys only carries the dispatcher-owned Idempotency-Key (no If-Match).
+  const requiresIfMatch = (p: { header?: object }) => p.header !== undefined && Object.keys(p.header).length > 0;
   const mutations: Record<typeof FORWARDED_MUTATIONS[number], {
     httpMethod: string;
     route: string;
@@ -577,6 +580,10 @@ describe("forwarded mutations", () => {
     "shared.saveSettings": {
       httpMethod: "PATCH", route: `/settings/${P}`, status: 200, result: "settings",
       payload: { path: { scopeId: P }, header: ifMatch, body: example("settings-update") },
+    },
+    "shared.putProviderCredential": {
+      httpMethod: "POST", route: "/provider-credentials", status: 201, result: "provider-credential-ref",
+      payload: { header: {}, body: example("provider-credential-put") },
     },
     "shared.testConnection": {
       httpMethod: "POST", route: `/settings/${P}/connection-tests`, status: 200, result: "connection-test-result",
@@ -655,7 +662,7 @@ describe("forwarded mutations", () => {
     expect(init.headers).toEqual({
       Authorization: "Bearer AT-secret",
       "Idempotency-Key": EXPECTED_KEY,
-      ...(spec.payload.header ? ifMatch : {}),
+      ...(requiresIfMatch(spec.payload) ? ifMatch : {}),
       ...(spec.payload.body !== undefined ? { "Content-Type": "application/json" } : {}),
     });
     expect(await t.send("desktop.bootstrap", {}, 11)).toMatchObject({
@@ -666,14 +673,14 @@ describe("forwarded mutations", () => {
   it.each(Object.entries(mutations))("%s rejects missing intentId and invalid headers before fetch", async (method, { payload }) => {
     const t = await ready();
     expect(await send(t, method, payload, 10, null)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
-    const header = payload.header ? ifMatch : {};
+    const header = requiresIfMatch(payload) ? ifMatch : {};
     for (const name of ["Idempotency-Key", "idempotency-key", "Authorization", "X-Untrusted"]) {
       expect(await send(t, method, { ...payload, header: { ...header, [name]: "forged" } }, 11)).toMatchObject({
         ok: false, error: { code: "VALIDATION_FAILED" },
       });
     }
     // Every declared If-Match is required; methods without it must reject it.
-    const invalid = payload.header ? { ...payload, header: {} } : { ...payload, header: ifMatch };
+    const invalid = requiresIfMatch(payload) ? { ...payload, header: {} } : { ...payload, header: ifMatch };
     expect(await send(t, method, invalid, 12)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
     expect(t.backendFetch).not.toHaveBeenCalled();
   });
@@ -966,6 +973,116 @@ describe("forwarded mutations", () => {
       t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(bad), { status: 200 }));
       expect(await t.send("shared.getEntitlements", {}, 10)).toMatchObject({ ok: false, statusCode: 500 });
       expect("settingsScopeIds" in (await bootstrap(t))).toBe(false);
+    });
+  });
+
+  describe("shared.putProviderCredential", () => {
+    const KEY_INTENT = "00000000-0000-4000-8000-0000000000d1";
+    const credPayload = (apiKey: string) => ({
+      header: {},
+      body: { providerKind: "anthropic", apiKey },
+    });
+
+    it("is not advertised and not forwarded when signed out", async () => {
+      const t = setup();
+      const boot = await t.send("desktop.bootstrap", {}, 1);
+      expect(boot).toMatchObject({ result: { enabledMethods: expect.not.arrayContaining(["shared.putProviderCredential"]) } });
+      expect(await send(t, "shared.putProviderCredential", credPayload("sk-x"), 2, KEY_INTENT)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+      expect(t.backendFetch).not.toHaveBeenCalled();
+    });
+
+    function withStore(dir: string, logs: string[]) {
+      const file = path.join(dir, "intents.json");
+      return { file, extra: { createIntentStore: () => new FileIntentStore(file), log: (l: string) => logs.push(l) } };
+    }
+    async function signedIn(extra: Partial<AppDispatcherDeps>) {
+      const t = setup({ extra });
+      await t.send("auth.signIn", {}, 1);
+      t.returnFromBrowser();
+      await tick();
+      t.backendFetch.mockClear();
+      return t;
+    }
+
+    it("forwards POST /provider-credentials and keeps the key and its hashes out of the store and logs", async () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "intent-"));
+      try {
+        const logs: string[] = [];
+        const { file, extra } = withStore(dir, logs);
+        const t = await signedIn(extra);
+        const sentinel = `sk-SENTINEL-${Math.random().toString(36).slice(2)}`;
+        const payload = credPayload(sentinel);
+        const ref = { credentialRef: "cred-1", providerKind: "anthropic", createdAt: "2026-10-24T00:00:00Z" };
+        t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(ref), { status: 201 }));
+        const ok = await send(t, "shared.putProviderCredential", payload, 10, KEY_INTENT);
+        expect(ok).toMatchObject({ ok: true, result: ref });
+        const [url, init] = t.backendFetch.mock.calls[0]!;
+        expect(url).toBe("https://api.example/v2/provider-credentials");
+        expect(init.method).toBe("POST");
+        expect(init.headers["Idempotency-Key"]).toBeDefined();
+        expect(JSON.parse(init.body!).apiKey).toBe(sentinel);
+
+        const errBody = { code: "VALIDATION_FAILED", message: `bad ${sentinel}`, correlationId: CORR, retryable: false };
+        for (const [n, status] of [[11, 422], [12, 500]] as const) {
+          t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...errBody, fieldErrors: [{ path: "apiKey", code: "x", message: sentinel }] }), { status }));
+          const res = await send(t, "shared.putProviderCredential", credPayload(sentinel), n, `00000000-0000-4000-8000-0000000000${n}`);
+          expect(res).toMatchObject({ ok: false, statusCode: status, error: { code: "VALIDATION_FAILED", correlationId: CORR } });
+          expect(JSON.stringify(res)).not.toContain(sentinel);
+        }
+
+        const stored = readFileSync(file, "utf8");
+        const variants = [payload, { ...payload, body: { apiKey: sentinel } }, payload.body, { apiKey: sentinel }, sentinel, { header: payload.header, body: payload.body }];
+        const digests = variants.map((v) => bridgeCore.hashPayload(v));
+        for (const text of [stored, ...logs]) {
+          expect(text).not.toContain(sentinel);
+          for (const d of digests) expect(text).not.toContain(d);
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("keeps the same Idempotency-Key on retry, conflicts on a different key or a restart", async () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "intent-"));
+      try {
+        const file = path.join(dir, "intents.json");
+        let store = new FileIntentStore(file);
+        const t = await signedIn({ createIntentStore: () => store });
+        const respond = () => new Response(JSON.stringify({ credentialRef: "cred-1", providerKind: "anthropic", createdAt: "2026-10-24T00:00:00Z" }), { status: 201 });
+        t.backendFetch.mockImplementation(async () => respond());
+        await send(t, "shared.putProviderCredential", credPayload("sk-A"), 10, KEY_INTENT);
+        await send(t, "shared.putProviderCredential", credPayload("sk-A"), 11, KEY_INTENT);
+        const [a, b] = t.backendFetch.mock.calls.map((c) => c[1].headers["Idempotency-Key"]);
+        expect(a).toBeDefined();
+        expect(a).toBe(b);
+        t.backendFetch.mockClear();
+        expect(await send(t, "shared.putProviderCredential", credPayload("sk-B"), 12, KEY_INTENT)).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+        expect(t.backendFetch).not.toHaveBeenCalled();
+        // Simulated restart: a new process has a new random HMAC key.
+        await store.close?.();
+        store = new FileIntentStore(file);
+        const t2 = await signedIn({ createIntentStore: () => store });
+        expect(await send(t2, "shared.putProviderCredential", credPayload("sk-A"), 10, KEY_INTENT)).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+        await store.close?.();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("leaves payloadHash of other mutations unchanged", async () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "intent-"));
+      try {
+        const file = path.join(dir, "intents.json");
+        const store = new FileIntentStore(file);
+        const t = await signedIn({ createIntentStore: () => store });
+        const payload = { path: { scopeId: P }, header: { "If-Match": 'W/"7"' }, body: { scope: "USER", values: [{ key: "k", value: true }], credentialRefs: [] } };
+        t.backendFetch.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+        await send(t, "shared.saveSettings", payload, 10, KEY_INTENT);
+        await store.close?.();
+        expect(readFileSync(file, "utf8")).toContain(bridgeCore.hashPayload(payload));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 

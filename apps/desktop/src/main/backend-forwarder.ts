@@ -119,6 +119,14 @@ function mapResponse(
       retryable: boolean;
       fieldErrors?: { path: string; code: string; message: string }[];
     };
+    if (command.method === "shared.putProviderCredential") {
+      // Free text from the backend could echo the key: keep only code, status, correlationId and retryable.
+      return {
+        ok: false,
+        statusCode: status,
+        error: { code, message: "Provider credential request failed", correlationId, retryable },
+      };
+    }
     return {
       ok: false,
       statusCode: status,
