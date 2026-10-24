@@ -8,7 +8,7 @@ from typing import Self
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from nanobim_backend.app.ports import OpenWorkCheck
+from nanobim_backend.app.ports import CredentialCipher, OpenWorkCheck
 from nanobim_backend.infra.audit_repo import SqlAuditRepository
 from nanobim_backend.infra.devices_repo import SqlDevicesRepository
 from nanobim_backend.infra.documents_repo import SqlDocumentsRepository
@@ -21,6 +21,7 @@ from nanobim_backend.infra.members_repo import SqlMemberRepository
 from nanobim_backend.infra.notifications_repo import SqlNotificationRepository
 from nanobim_backend.infra.open_work_issues import SqlOpenWorkCheck
 from nanobim_backend.infra.projects_repo import SqlProjectRepository
+from nanobim_backend.infra.provider_credentials_repo import SqlProviderCredentialRepository
 from nanobim_backend.infra.references_repo import SqlReferencesRepository
 from nanobim_backend.infra.results_repo import SqlResultRepository
 from nanobim_backend.infra.scopes_repo import SqlScopeRepository
@@ -32,7 +33,8 @@ from nanobim_backend.infra.sweeps import SqlDiagnosticsRepository, SqlSweepRepos
 class SqlUnitOfWork:
     """Implements ``nanobim_backend.app.ports.UnitOfWork`` on a SQLAlchemy engine."""
 
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, credential_cipher: CredentialCipher | None = None) -> None:
+        self._cipher = credential_cipher
         self._factory = sessionmaker(
             engine, autoflush=False, expire_on_commit=False, autobegin=False
         )
@@ -120,6 +122,10 @@ class SqlUnitOfWork:
     @property
     def devices(self) -> SqlDevicesRepository:
         return SqlDevicesRepository(self.session)
+
+    @property
+    def provider_credentials(self) -> SqlProviderCredentialRepository:
+        return SqlProviderCredentialRepository(self.session, self._cipher)
 
     @property
     def open_work(self) -> OpenWorkCheck:

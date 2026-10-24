@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from typing import Any
 
@@ -15,6 +16,8 @@ from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.settings import save_settings
 from nanobim_backend.domain.etag import make_etag
+from nanobim_backend.domain.provider_credentials import format_ref
+from nanobim_backend.infra.credential_cipher import AesGcmCredentialCipher
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.test_authorization import ISSUER, NOW, member, tenant, token, user
 from tests.test_projects_read import app_client, check, make_project
@@ -325,3 +328,227 @@ def test_huge_integer_is_422_not_500(app_client: TestClient, db_engine: Engine) 
     assert [(e["path"], e["code"]) for e in resp.json()["fieldErrors"]] == [
         ("/values/0/value", "maximum")
     ]
+
+
+CIPHER = AesGcmCredentialCipher(bytes(range(32)), "k1")
+KEY = "sk-ant-very-secret"
+PROVIDER = {"key": "provider.kind", "value": "anthropic"}
+
+
+def put_cred(engine: Engine, tid: uuid.UUID, kind: str = "anthropic") -> str:
+    uid, _ = user(engine, tid)
+    with SqlUnitOfWork(engine, CIPHER) as uow:
+        row = uow.provider_credentials.insert(tid, kind, KEY, uid, NOW)
+    return format_ref(row.id)
+
+
+def cred_row(engine: Engine, ref: str) -> Any:
+    with engine.connect() as conn:
+        return conn.execute(
+            text("SELECT * FROM provider_credentials WHERE id = :i"), {"i": ref[len("cred_") :]}
+        ).one()
+
+
+def tenant_save(
+    client: TestClient,
+    engine: Engine,
+    sid: uuid.UUID,
+    sub: str,
+    refs: list[str],
+    values: list[dict[str, Any]] | None = None,
+    revision: int = 1,
+) -> Response:
+    vals = [PROVIDER] if values is None else values
+    return save(client, sub, sid, "TENANT", vals, revision, claims=ADMIN, refs=refs)
+
+
+def test_tenant_attaches_ref_and_reads_it_back(app_client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    sid = scope(db_engine, t, "TENANT", t)
+    _, sub = user(db_engine, t)
+    ref = put_cred(db_engine, t)
+    resp = tenant_save(app_client, db_engine, sid, sub, [ref])
+    assert resp.status_code == 200, resp.text
+    check(app_client, resp, "saveSettings")
+    assert resp.json()["credentialRefs"] == [ref]
+    got = app_client.get(f"/v2/settings/{sid}", headers=token(sub))
+    assert got.json()["credentialRefs"] == [ref]
+    check(app_client, got, "getSettings")
+    reason = count(
+        db_engine,
+        "SELECT count(*) FROM audit_records WHERE entity_id = :s AND reason LIKE :r "
+        "AND reason NOT LIKE '%sk-%'",
+        s=sid,
+        r=f"keys: provider.kind; credentialRefs: {ref}",
+    )
+    assert reason == 1
+    # Re-saving the same set keeps it attached and untouched.
+    again = tenant_save(app_client, db_engine, sid, sub, [ref], [], revision=2)
+    assert again.status_code == 200 and again.json()["revision"] == 3
+    assert cred_row(db_engine, ref).deleted_at is None
+    assert again.json()["credentialRefs"] == [ref]
+
+
+@pytest.mark.parametrize("bad", ["cred_x", "abc"])
+def test_malformed_ref_is_rejected(app_client: TestClient, db_engine: Engine, bad: str) -> None:
+    t = tenant(db_engine)
+    sid = scope(db_engine, t, "TENANT", t)
+    _, sub = user(db_engine, t)
+    resp = tenant_save(app_client, db_engine, sid, sub, [bad])
+    assert resp.status_code == 422 and resp.json()["code"] == "CREDENTIAL_REF_INVALID"
+    assert resp.json()["fieldErrors"][0]["path"] == "/credentialRefs/0"
+    assert bad not in resp.text.replace('"path"', "")
+
+
+def test_unknown_and_foreign_refs_are_indistinguishable(
+    app_client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    other = tenant(db_engine)
+    sid = scope(db_engine, t, "TENANT", t)
+    _, sub = user(db_engine, t)
+    foreign = put_cred(db_engine, other)
+    unknown = format_ref(uuid.uuid4())
+    bodies = []
+    for ref in (foreign, unknown):
+        resp = tenant_save(app_client, db_engine, sid, sub, [ref])
+        assert resp.status_code == 422 and resp.json()["code"] == "CREDENTIAL_REF_INVALID"
+        assert resp.json()["fieldErrors"][0]["path"] == "/credentialRefs/0"
+        check(app_client, resp, "saveSettings")
+        body = resp.json()
+        body.pop("correlationId")
+        bodies.append(body)
+    assert bodies[0] == bodies[1]
+    assert cred_row(db_engine, foreign).deleted_at is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "values", "two", "path"),
+    [
+        ("anthropic", [PROVIDER], True, "/credentialRefs/1"),
+        ("openai", [PROVIDER], False, "/credentialRefs/0"),
+        ("anthropic", [{"key": "provider.kind", "value": None}], False, "/credentialRefs/0"),
+    ],
+)
+def test_count_and_kind_rules(
+    app_client: TestClient,
+    db_engine: Engine,
+    kind: str,
+    values: list[dict[str, Any]],
+    two: bool,
+    path: str,
+) -> None:
+    t = tenant(db_engine)
+    sid = scope(db_engine, t, "TENANT", t)
+    _, sub = user(db_engine, t)
+    ref = put_cred(db_engine, t, kind)
+    refs = [ref, ref] if two else [ref]
+    resp = tenant_save(app_client, db_engine, sid, sub, refs, values)
+    assert resp.status_code == 422 and resp.json()["code"] == "CREDENTIAL_REF_INVALID"
+    assert resp.json()["fieldErrors"][0]["path"] == path
+    assert cred_row(db_engine, ref).deleted_at is None
+
+
+def test_project_scope_rejects_refs_and_reads_none(
+    app_client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    pid = make_project(db_engine, t, "REFS")
+    sid = scope(db_engine, t, "PROJECT", pid)
+    manager, sub = user(db_engine, t)
+    member(db_engine, t, pid, manager, "PROJECT_MANAGER")
+    ref = put_cred(db_engine, t)
+    resp = save(app_client, sub, sid, "PROJECT", [], refs=[ref])
+    assert resp.status_code == 422 and resp.json()["code"] == "VALIDATION_FAILED"
+    assert [e["path"] for e in resp.json()["fieldErrors"]] == ["/credentialRefs"]
+    assert cred_row(db_engine, ref).settings_scope_id is None
+    assert app_client.get(f"/v2/settings/{sid}", headers=token(sub)).json()["credentialRefs"] == []
+
+
+def test_value_problems_take_precedence(app_client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    sid = scope(db_engine, t, "TENANT", t)
+    _, sub = user(db_engine, t)
+    resp = tenant_save(app_client, db_engine, sid, sub, ["cred_x"], [{"key": "nope", "value": 1}])
+    assert resp.status_code == 422 and resp.json()["code"] == "VALIDATION_FAILED"
+
+
+def test_rotation_deletes_old_secret_and_failed_save_rolls_back(
+    app_client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    sid = scope(db_engine, t, "TENANT", t)
+    _, sub = user(db_engine, t)
+    a, b = put_cred(db_engine, t), put_cred(db_engine, t)
+    assert tenant_save(app_client, db_engine, sid, sub, [a]).status_code == 200
+    # Failed saves leave A attached and alive.
+    stale = tenant_save(app_client, db_engine, sid, sub, [b], [], revision=1)
+    assert stale.status_code == 409
+    bad = tenant_save(app_client, db_engine, sid, sub, ["cred_x"], [], revision=2)
+    assert bad.status_code == 422
+    assert cred_row(db_engine, a).deleted_at is None and cred_row(db_engine, a).ciphertext
+    assert tenant_save(app_client, db_engine, sid, sub, [b], [], revision=2).status_code == 200
+    row = cred_row(db_engine, a)
+    assert row.deleted_at is not None and row.ciphertext is None and row.nonce is None
+    with SqlUnitOfWork(db_engine, CIPHER) as uow:
+        assert uow.provider_credentials.reveal(t, a) is None
+    assert tenant_save(app_client, db_engine, sid, sub, [a], [], revision=3).status_code == 422
+    # Saving [] detaches and deletes B.
+    cleared = tenant_save(app_client, db_engine, sid, sub, [], [], revision=3)
+    assert cleared.status_code == 200 and cleared.json()["credentialRefs"] == []
+    assert cred_row(db_engine, b).deleted_at is not None
+
+
+def test_non_admin_cannot_change_credentials(app_client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    sid = scope(db_engine, t, "TENANT", t)
+    _, sub = user(db_engine, t)
+    ref = put_cred(db_engine, t)
+    resp = save(app_client, sub, sid, "TENANT", [PROVIDER], refs=[ref])
+    assert resp.status_code == 403
+    assert cred_row(db_engine, ref).settings_scope_id is None
+
+
+def test_lock_order_scope_row_before_credential_rows(
+    app_client: TestClient, db_engine: Engine
+) -> None:
+    t = tenant(db_engine)
+    sid = scope(db_engine, t, "TENANT", t)
+    _, sub = user(db_engine, t)
+    ref = put_cred(db_engine, t)
+    cid = ref[len("cred_") :]
+    outcome: list[int] = []
+
+    def run() -> None:
+        outcome.append(tenant_save(app_client, db_engine, sid, sub, [ref]).status_code)
+
+    with db_engine.connect() as holder:
+        holder.execute(text("SELECT 1 FROM settings_scopes WHERE id = :s FOR UPDATE"), {"s": sid})
+        saver = threading.Thread(target=run)
+        saver.start()
+        holder_pid: int = holder.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        deadline = time.monotonic() + 10
+        # Autocommit: pg_stat_activity is snapshotted once per transaction.
+        with db_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as probe:
+            while True:
+                blocked: int = probe.execute(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() "
+                        "AND :h = ANY(pg_blocking_pids(pid))"
+                    ),
+                    {"h": holder_pid},
+                ).scalar_one()
+                if blocked:
+                    break
+                assert time.monotonic() < deadline, "save never blocked on the scope row"
+                saver.join(0.01)
+        # The save has not locked the credential row yet.
+        with db_engine.connect() as third:
+            third.execute(
+                text("SELECT 1 FROM provider_credentials WHERE id = :i FOR UPDATE NOWAIT"),
+                {"i": cid},
+            )
+            third.rollback()
+        holder.rollback()
+        saver.join(10)
+    assert outcome == [200]

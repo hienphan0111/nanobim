@@ -18,7 +18,13 @@ from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.identity import resolve_caller
 from nanobim_backend.app.messages import VALIDATION_FAILED
-from nanobim_backend.app.settings import authorize_scope, save_settings, to_public_settings
+from nanobim_backend.app.settings import (
+    authorize_scope,
+    load_credential_refs,
+    read_settings,
+    save_settings,
+    to_public_settings,
+)
 from nanobim_backend.domain.etag import make_etag
 
 router = APIRouter(prefix="/v2")
@@ -49,9 +55,10 @@ def get_settings(
     principal: Annotated[Principal, Depends(current_principal)],
 ) -> dict[str, object]:
     scope_id = _scope_id(scopeId)
-    row = authorize_scope(request.app.state.uow_factory(), principal, scope_id, write=False)
+    uow = request.app.state.uow_factory()
+    row, refs = read_settings(uow, principal, scope_id)
     response.headers["ETag"] = make_etag("settings", str(row.id), row.revision)
-    return to_public_settings(row)
+    return to_public_settings(row, refs)
 
 
 @router.patch("/settings/{scopeId}", operation_id="saveSettings")
@@ -97,7 +104,7 @@ async def save_settings_route(
         )
         return StoredResponse(
             200,
-            to_public_settings(saved),
+            to_public_settings(saved, load_credential_refs(uow, saved)),
             {"ETag": make_etag("settings", str(saved.id), saved.revision)},
         )
 

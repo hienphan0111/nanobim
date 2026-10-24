@@ -1,3 +1,5 @@
+import base64
+
 import pytest
 
 from nanobim_backend.infra.config import ConfigError, Settings
@@ -138,3 +140,47 @@ def test_pdf_max_pages_defaults_to_5000_and_reads_env(env: dict[str, str]) -> No
         Settings.from_env({**env, "NANOBIM_PDF_MAX_PAGES": "0"})
     assert Settings.from_env(env).pdf_parse_timeout_s == 30.0
     assert Settings.from_env({**env, "NANOBIM_PDF_PARSE_TIMEOUT_S": "5"}).pdf_parse_timeout_s == 5
+
+
+KEK = bytes(range(32))
+
+
+def _b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode()
+
+
+def test_credential_kek_not_in_repr(env: dict[str, str]) -> None:
+    env["NANOBIM_CREDENTIAL_KEK"] = _b64(KEK)
+    assert _b64(KEK) not in repr(Settings.from_env(env))
+
+
+def test_credential_kek_defaults_and_reads_env(env: dict[str, str]) -> None:
+    loaded = Settings.from_env(env)
+    assert loaded.credential_kek is None and loaded.credential_kek_id == "k1"
+    env["NANOBIM_CREDENTIAL_KEK"] = _b64(KEK)
+    env["NANOBIM_CREDENTIAL_KEK_ID"] = "prod_2-a"
+    loaded = Settings.from_env(env)
+    assert loaded.credential_kek == KEK and loaded.credential_kek_id == "prod_2-a"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("KEK", _b64(bytes(31))),
+        ("KEK", _b64(bytes(33))),
+        ("KEK", "not*base64!!"),
+        ("KEK", base64.urlsafe_b64encode(b"\xfb\xff" * 16).decode()),
+        ("KEK", _b64(KEK)[:20] + " " + _b64(KEK)[20:]),
+        ("KEK_ID", "bad id"),
+        ("KEK_ID", "x" * 33),
+        ("KEK_ID", "ké"),
+    ],
+)
+def test_credential_kek_rejects_bad_values_without_echoing_them(
+    env: dict[str, str], name: str, value: str
+) -> None:
+    env["NANOBIM_CREDENTIAL_" + name] = value
+    with pytest.raises(ConfigError) as info:
+        Settings.from_env(env)
+    assert "NANOBIM_CREDENTIAL_" + name in str(info.value)
+    assert value not in str(info.value)

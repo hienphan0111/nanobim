@@ -90,7 +90,7 @@ def test_migration_roundtrip(pg_server: str) -> None:
             command.upgrade(config, "head")
             conn.commit()
             assert conn.execute(text("SELECT to_regclass('devices')")).scalar()
-            command.downgrade(config, "-1")
+            command.downgrade(config, "0020")
             conn.commit()
             assert conn.execute(text("SELECT to_regclass('devices')")).scalar() is None
             command.upgrade(config, "head")

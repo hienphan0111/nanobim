@@ -21,6 +21,7 @@ from nanobim_backend.app.ports import (
     NotificationRepository,
     OpenWorkCheck,
     ProjectRepository,
+    ProviderCredentialRepository,
     ReferencesRepository,
     ResultRepository,
     ScopeRepository,
@@ -160,6 +161,10 @@ class FakeUnitOfWork:
 
     @property
     def devices(self) -> DeviceRepository:
+        raise NotImplementedError
+
+    @property
+    def provider_credentials(self) -> ProviderCredentialRepository:
         raise NotImplementedError
 
     @property
