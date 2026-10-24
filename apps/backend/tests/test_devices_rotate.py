@@ -17,6 +17,8 @@ from nanobim_backend.api.auth import current_device
 from nanobim_backend.api.main import create_app
 from nanobim_backend.app.device_auth import DevicePrincipal
 from nanobim_backend.app.devices import rotate_device_credential
+from nanobim_backend.app.errors import AppError
+from nanobim_backend.app.idempotency import StoredResponse
 from nanobim_backend.domain.devices import credential_hash, mint_credential
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
@@ -154,9 +156,9 @@ def test_key_reuse_on_other_path_conflicts(client: TestClient, db_engine: Engine
     sibling_tok, digest = mint_credential()
     sibling = _device(t, uid, credential_hash=digest, credential_expires_at=NOW + timedelta(days=1))
     _store(db_engine, sibling)
+    assert new
     resp = rotate(client, sibling_tok, sibling.device_id, key)
     assert (resp.status_code, resp.json()["code"]) == (409, "IDEMPOTENCY_CONFLICT")
-    assert new
 
 
 def test_concurrent_rotates_one_wins(client: TestClient, db_engine: Engine) -> None:
@@ -176,3 +178,66 @@ def test_concurrent_rotates_one_wins(client: TestClient, db_engine: Engine) -> N
     assert _get(db_engine, did).credential_hash == credential_hash(
         str(full["credential"]["token"])  # type: ignore[index]
     )
+
+
+def _rotate_directly(
+    engine: Engine, principal: DevicePrincipal, presented: bytes
+) -> tuple[dict[str, object], StoredResponse]:
+    with TimedUnitOfWork(engine) as uow:
+        return rotate_device_credential(
+            uow, principal, str(principal.device_id), presented, NOW, TTL, uuid.uuid4()
+        )
+
+
+@pytest.mark.parametrize("change", ["revoked", "rotated", "expired", "owner_inactive"])
+def test_locked_row_recheck_rejects_state_changed_after_auth(
+    db_engine: Engine, change: str
+) -> None:
+    # The principal was authenticated in an earlier transaction; the use case must decide
+    # again from the rows it locks (PY-9), not from the principal.
+    tok, t, uid, did = setup(db_engine)
+    principal = DevicePrincipal(t, uid, did, NOW + timedelta(days=1), False)
+    if change == "revoked":
+        with SqlUnitOfWork(db_engine) as uow:
+            uow.devices.revoke(t, did, NOW)
+    with db_engine.begin() as conn:
+        if change == "rotated":
+            conn.execute(
+                text("UPDATE devices SET credential_hash = :h WHERE device_id = :d"),
+                {"h": mint_credential()[1], "d": did},
+            )
+        elif change == "expired":
+            conn.execute(
+                text("UPDATE devices SET credential_expires_at = :n WHERE device_id = :d"),
+                {"n": NOW, "d": did},
+            )
+        elif change == "owner_inactive":
+            conn.execute(text("UPDATE users SET active = false WHERE id = :u"), {"u": uid})
+    before, row_before = counts(db_engine), _get(db_engine, did)
+    with pytest.raises(AppError) as exc:
+        _rotate_directly(db_engine, principal, credential_hash(tok))
+    assert (exc.value.status, exc.value.code) == (401, "UNAUTHENTICATED")
+    assert counts(db_engine) == before and _get(db_engine, did) == row_before
+
+
+def test_rotate_waiting_on_device_lock_rechecks_after_rival_commits(db_engine: Engine) -> None:
+    # Both rotates already authenticated; the waiter blocks on the use case's own device lock
+    # (not on authentication) and must see the rival's new hash once it commits.
+    tok, t, uid, did = setup(db_engine)
+    principal = DevicePrincipal(t, uid, did, NOW + timedelta(days=1), False)
+    presented = credential_hash(tok)
+    with ThreadPoolExecutor(1) as pool:
+        with SqlUnitOfWork(db_engine) as holder:
+            assert holder.devices.lock_in_tenant(t, did) is not None
+            pid: int = holder.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+            pending = pool.submit(_rotate_directly, db_engine, principal, presented)
+            _wait_blocked(db_engine, pid, pending.done)
+            full, _ = rotate_device_credential(
+                holder, principal, str(did), presented, NOW, TTL, uuid.uuid4()
+            )
+        with pytest.raises(AppError) as exc:
+            pending.result(timeout=15)
+    assert (exc.value.status, exc.value.code) == (401, "UNAUTHENTICATED")
+    winner = full["credential"]
+    assert isinstance(winner, dict)
+    assert _get(db_engine, did).credential_hash == credential_hash(str(winner["token"]))

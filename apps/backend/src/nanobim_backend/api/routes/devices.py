@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from nanobim_backend.api.auth import (
-    _bearer_token,
+    bearer_token,
     current_device_allow_expired,
     current_principal,
 )
@@ -268,7 +268,7 @@ async def rotate_device_credential_route(
     clock = getattr(state, "clock", None)
     now: datetime = datetime.now(UTC) if clock is None else clock()
     ttl = timedelta(days=state.settings.device_credential_ttl_days)
-    presented = credential_hash(_bearer_token(request))
+    presented = credential_hash(bearer_token(request))
     uow = state.uow_factory()
     issued: list[dict[str, object]] = []
 

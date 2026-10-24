@@ -31,7 +31,7 @@ def _unauthenticated(category: str) -> AppError:
     )
 
 
-def _bearer_token(request: Request) -> str:
+def bearer_token(request: Request) -> str:
     values = request.headers.getlist("authorization")
     if len(values) != 1:
         raise _unauthenticated("authorization_header_count")
@@ -46,7 +46,7 @@ def _bearer_token(request: Request) -> str:
 
 
 def current_principal(request: Request) -> Principal:
-    token = _bearer_token(request)
+    token = bearer_token(request)
     state = request.app.state
     keys: SigningKeySource = state.signing_keys
     now = datetime.now(UTC) if getattr(state, "clock", None) is None else state.clock()
@@ -71,7 +71,7 @@ def _now(request: Request) -> datetime:
 
 
 def _device_principal(request: Request, *, allow_expired: bool) -> DevicePrincipal:
-    token = _bearer_token(request)
+    token = bearer_token(request)
     uow = request.app.state.uow_factory()
     principal = authenticate_device(uow, token, _now(request), allow_expired=allow_expired)
     if principal is None:
