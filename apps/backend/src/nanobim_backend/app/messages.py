@@ -53,6 +53,9 @@ DOCUMENT_REVISION_LABEL_CONFLICT = "DOCUMENT_REVISION_LABEL_CONFLICT"
 REFERENCE_CODE_CONFLICT = "REFERENCE_CODE_CONFLICT"
 REFERENCE_STATE_INVALID = "REFERENCE_STATE_INVALID"
 REFERENCE_REVISION_MISMATCH = "REFERENCE_REVISION_MISMATCH"
+DEVICE_REVOKED = "DEVICE_REVOKED"
+DEVICE_ID_CONFLICT = "DEVICE_ID_CONFLICT"
+DEVICE_EXPIRED = "DEVICE_EXPIRED"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -126,6 +129,9 @@ MESSAGES = MappingProxyType(
         REFERENCE_CODE_CONFLICT: "Mã tài liệu tham chiếu đã tồn tại trong dự án.",
         REFERENCE_STATE_INVALID: "Trạng thái tài liệu tham chiếu không cho phép thao tác này.",
         REFERENCE_REVISION_MISMATCH: "Tài liệu tham chiếu đã thay đổi; hãy tải lại và thử lại.",
+        DEVICE_REVOKED: "Thiết bị đã bị thu hồi.",
+        DEVICE_ID_CONFLICT: "Mã thiết bị đã được sử dụng.",
+        DEVICE_EXPIRED: "Thông tin xác thực của thiết bị đã hết hạn. Hãy đăng ký lại thiết bị.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",

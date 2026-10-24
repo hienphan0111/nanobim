@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from nanobim_backend.app.ports import OpenWorkCheck
 from nanobim_backend.infra.audit_repo import SqlAuditRepository
+from nanobim_backend.infra.devices_repo import SqlDevicesRepository
 from nanobim_backend.infra.documents_repo import SqlDocumentsRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
@@ -115,6 +116,10 @@ class SqlUnitOfWork:
     @property
     def references(self) -> SqlReferencesRepository:
         return SqlReferencesRepository(self.session)
+
+    @property
+    def devices(self) -> SqlDevicesRepository:
+        return SqlDevicesRepository(self.session)
 
     @property
     def open_work(self) -> OpenWorkCheck:

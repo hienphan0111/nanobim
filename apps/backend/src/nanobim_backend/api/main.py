@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from nanobim_backend.api.cache import CachePolicyMiddleware
 from nanobim_backend.api.errors import install_error_handling
 from nanobim_backend.api.routes.audit import router as audit_router
+from nanobim_backend.api.routes.devices import router as devices_router
 from nanobim_backend.api.routes.documents import router as documents_router
 from nanobim_backend.api.routes.events import router as events_router
 from nanobim_backend.api.routes.issues import router as issues_router
@@ -62,6 +63,7 @@ def create_app(
     app.include_router(sources_router)
     app.include_router(documents_router)
     app.include_router(references_router)
+    app.include_router(devices_router)
     # Added last so it is outermost and also covers the 500 rendered by CorrelationIdMiddleware.
     app.add_middleware(CachePolicyMiddleware)
     return app

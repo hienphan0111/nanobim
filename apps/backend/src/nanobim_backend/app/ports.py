@@ -1030,6 +1030,80 @@ class ReferenceCodeTaken(Exception):
     """An open or active reference in the project already uses the normalized code."""
 
 
+@dataclass(frozen=True)
+class DeviceRow:
+    device_id: uuid.UUID
+    tenant_id: uuid.UUID
+    user_id: uuid.UUID
+    status: str  # stored status: ACTIVE | REVOKED (EXPIRED is derived, never stored)
+    hostname: str | None
+    os_build: str | None
+    agent_build_hash: str | None
+    adapter_lanes: tuple[str, ...]
+    credential_hash: bytes | None
+    credential_expires_at: datetime | None
+    enrolled_at: datetime
+    last_seen: datetime
+    revoked_at: datetime | None
+    revision: int
+
+
+@dataclass(frozen=True)
+class DeviceProfile:
+    """Optional device facts to overwrite on re-enrol; ``None`` keeps the stored value."""
+
+    hostname: str | None = None
+    os_build: str | None = None
+    agent_build_hash: str | None = None
+    adapter_lanes: tuple[str, ...] | None = None
+
+
+class DeviceRepository(Protocol):
+    def insert_if_absent(self, row: DeviceRow) -> bool:
+        """Insert unless ``device_id`` exists (any tenant); False means nothing changed."""
+        ...
+
+    def lock(self, device_id: uuid.UUID) -> DeviceRow | None:
+        """``FOR UPDATE`` by id without tenant filter, so "foreign" differs from "unknown"."""
+        ...
+
+    def lock_in_tenant(self, tenant_id: uuid.UUID, device_id: uuid.UUID) -> DeviceRow | None: ...
+
+    def replace_credential(
+        self,
+        tenant_id: uuid.UUID,
+        device_id: uuid.UUID,
+        credential_hash: bytes,
+        expires_at: datetime,
+        now: datetime,
+        *,
+        profile: DeviceProfile | None = None,
+    ) -> None:
+        """Swap the credential, bump ``revision``, move ``last_seen`` forward, apply profile."""
+        ...
+
+    def revoke(self, tenant_id: uuid.UUID, device_id: uuid.UUID, now: datetime) -> None: ...
+
+    def authenticate_and_touch(
+        self, credential_hash: bytes, now: datetime, *, allow_expired: bool
+    ) -> DeviceRow | None:
+        """Device behind an ACTIVE credential of an active user, touching ``last_seen``.
+
+        An expired credential yields ``None`` unless ``allow_expired`` (then ``last_seen`` stays).
+        """
+        ...
+
+    def list_page(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID,
+        status_filter: str | None,
+        now: datetime,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[DeviceRow]: ...
+
+
 class ReferencesRepository(Protocol):
     def insert(self, row: ReferenceRow) -> None:
         """Insert the reference.
@@ -1269,6 +1343,9 @@ class UnitOfWork(Protocol):
 
     @property
     def references(self) -> ReferencesRepository: ...
+
+    @property
+    def devices(self) -> DeviceRepository: ...
 
     @property
     def open_work(self) -> OpenWorkCheck: ...
