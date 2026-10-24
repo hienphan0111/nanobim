@@ -61,12 +61,18 @@ def run_idempotent(
     retention: timedelta = timedelta(days=7),
     lock_timeout_seconds: float = 10.0,
     now: datetime | None = None,
+    on_replay: Callable[[StoredResponse], StoredResponse] | None = None,
 ) -> StoredResponse:
     """Run ``execute`` at most once per (tenant, actor, operation, key) and commit with it.
 
     ``execute`` must perform its writes in ``uow``. An exception or a non-2xx result without
     ``commit=True`` rolls back the placeholder together with those writes, so the key stays
     reusable. Explicitly committed terminal errors are stored and replayed like 2xx results.
+
+    ``on_replay`` (default ``None``: replay the stored record untouched) turns a same-hash replay
+    into a new write: it receives the stored response, runs inside the open transaction and its
+    result is returned with its writes committed. The stored record is not rewritten; an
+    exception rolls its writes back and leaves the stored record in place.
     """
     current = now or datetime.now(UTC)
     digest = request_hash(request_body, scope.path_params)
@@ -84,10 +90,13 @@ def run_idempotent(
             stored = uow.idempotency.load(record)
             if stored.request_hash != digest:
                 raise AppError(409, IDEMPOTENCY_CONFLICT, "Idempotency key reused", False)
-            uow.rollback()
-            return StoredResponse(
+            replayed = StoredResponse(
                 stored.status_code or 0, stored.response_body, stored.response_headers
             )
+            if on_replay is None:
+                uow.rollback()
+                return replayed
+            return on_replay(replayed)
         result = execute()
         if not 200 <= result.status_code < 300 and not result.commit:
             uow.rollback()

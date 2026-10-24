@@ -1,0 +1,171 @@
+"""Device enrollment: create, re-enroll and token-free idempotent replay."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from nanobim_backend.app.audit import record_audit
+from nanobim_backend.app.errors import AppError
+from nanobim_backend.app.idempotency import StoredResponse
+from nanobim_backend.app.messages import DEVICE_ID_CONFLICT, DEVICE_REVOKED, UNAUTHENTICATED
+from nanobim_backend.app.ports import DeviceProfile, DeviceRow, UnitOfWork, UserRecord
+from nanobim_backend.domain.devices import credential_metadata, derive_status, mint_credential
+
+ENROLL_ACTION = "enrollDevice"
+
+
+def _timestamp(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def to_public_device(row: DeviceRow, now: datetime) -> dict[str, object]:
+    """Project a row to exactly the ``device.json`` properties (no credential material)."""
+    return {
+        "deviceId": str(row.device_id),
+        "userId": str(row.user_id),
+        "tenantId": str(row.tenant_id),
+        "status": derive_status(row.status, row.credential_expires_at, now),
+        "lastSeen": _timestamp(row.last_seen),
+        "hostname": row.hostname or "",
+        "osBuild": row.os_build or "",
+        "agentBuildHash": row.agent_build_hash or "",
+    }
+
+
+def _metadata(row: DeviceRow) -> dict[str, Any]:
+    if row.credential_expires_at is None:
+        raise AssertionError("active device without credential expiry")
+    return credential_metadata(row.device_id, row.credential_expires_at)
+
+
+def _check_owner(row: DeviceRow, caller: UserRecord) -> None:
+    """Foreign owner first, so a foreign revoked id never reveals its state."""
+    if row.tenant_id != caller.tenant_id or row.user_id != caller.user_id:
+        raise AppError(409, DEVICE_ID_CONFLICT, "deviceId is already in use", False)
+    if row.status == "REVOKED":
+        raise AppError(409, DEVICE_REVOKED, "device has been revoked", False)
+
+
+def _lock_active_caller(uow: UnitOfWork, caller: UserRecord) -> None:
+    if not uow.scopes.lock_active_user(caller.tenant_id, caller.user_id):
+        raise AppError(
+            401, UNAUTHENTICATED, "inactive user", False, headers={"WWW-Authenticate": "Bearer"}
+        )
+
+
+def _issue(
+    uow: UnitOfWork,
+    caller: UserRecord,
+    row: DeviceRow,
+    profile: DeviceProfile | None,
+    now: datetime,
+    ttl: timedelta,
+) -> tuple[DeviceRow, str]:
+    token, digest = mint_credential()
+    uow.devices.replace_credential(
+        caller.tenant_id, row.device_id, digest, now + ttl, now, profile=profile
+    )
+    updated = uow.devices.lock(row.device_id)
+    if updated is None:
+        raise AssertionError("locked device vanished")
+    return updated, token
+
+
+def _result(row: DeviceRow, token: str, now: datetime) -> tuple[dict[str, object], StoredResponse]:
+    device = to_public_device(row, now)
+    metadata = _metadata(row)
+    full: dict[str, object] = {
+        "device": device,
+        "credentialMetadata": metadata,
+        "credential": {"token": token},
+    }
+    return full, StoredResponse(201, {"device": device, "credentialMetadata": metadata})
+
+
+def enroll_device(
+    uow: UnitOfWork,
+    caller: UserRecord,
+    body: Mapping[str, Any],
+    now: datetime,
+    ttl: timedelta,
+    correlation_id: uuid.UUID | str,
+) -> tuple[dict[str, object], StoredResponse]:
+    """Create or re-enroll a device; call inside ``with uow:`` (``caller`` from ``resolve_caller``).
+
+    Returns the full response body (with the one-time token) and the token-free response to
+    store for idempotency. Lock order (PY-9): device, caller user, audit. Every decision is made
+    on the locked row; any exception rolls everything back. ``body`` is already schema-valid.
+    """
+    device_id = uuid.UUID(str(body["deviceId"]))
+    lanes = tuple(str(lane) for lane in body["adapterLanes"])
+    token, digest = mint_credential()
+    inserted = uow.devices.insert_if_absent(
+        DeviceRow(
+            device_id=device_id,
+            tenant_id=caller.tenant_id,
+            user_id=caller.user_id,
+            status="ACTIVE",
+            hostname=str(body["hostname"]),
+            os_build=str(body["osBuild"]),
+            agent_build_hash=str(body["agentBuildHash"]),
+            adapter_lanes=lanes,
+            credential_hash=digest,
+            credential_expires_at=now + ttl,
+            enrolled_at=now,
+            last_seen=now,
+            revoked_at=None,
+            revision=1,
+        )
+    )
+    row = uow.devices.lock(device_id)
+    if row is None:
+        raise AssertionError("device missing after insert")
+    if not inserted:
+        _check_owner(row, caller)
+    _lock_active_caller(uow, caller)
+    if not inserted:
+        profile = DeviceProfile(
+            str(body["hostname"]), str(body["osBuild"]), str(body["agentBuildHash"]), lanes
+        )
+        row, token = _issue(uow, caller, row, profile, now, ttl)
+    record_audit(
+        uow,
+        scope_or_ids=(caller.tenant_id, None, caller.user_id),
+        action=ENROLL_ACTION,
+        entity_id=device_id,
+        entity_revision=row.revision,
+        correlation_id=correlation_id,
+        reason=f"reenroll={'false' if inserted else 'true'}",
+    )
+    return _result(row, token, now)
+
+
+def replay_enroll(
+    uow: UnitOfWork,
+    caller: UserRecord,
+    stored: StoredResponse,
+    now: datetime,
+    ttl: timedelta,
+    correlation_id: uuid.UUID | str,
+) -> tuple[dict[str, object], StoredResponse]:
+    """Same key and payload again: mint a new token for the current device (``on_replay``)."""
+    device_id = uuid.UUID(str(stored.body["device"]["deviceId"]))
+    row = uow.devices.lock(device_id)
+    if row is None:
+        raise AppError(409, DEVICE_ID_CONFLICT, "deviceId is already in use", False)
+    _check_owner(row, caller)
+    _lock_active_caller(uow, caller)
+    row, token = _issue(uow, caller, row, None, now, ttl)
+    record_audit(
+        uow,
+        scope_or_ids=(caller.tenant_id, None, caller.user_id),
+        action=ENROLL_ACTION,
+        entity_id=device_id,
+        entity_revision=row.revision,
+        correlation_id=correlation_id,
+        reason="reenroll=true",
+    )
+    return _result(row, token, now)
