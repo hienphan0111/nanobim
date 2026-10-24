@@ -16,3 +16,7 @@ export const exportMessages = {
   grantExpired: "Liên kết tải đã hết hạn.",
   failed: "Đã xảy ra lỗi khi xuất file.",
 } as const;
+
+export const providerCredentialMessages = {
+  failed: "Không thể lưu khóa API của provider.",
+} as const;

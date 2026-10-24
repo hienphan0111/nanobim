@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   InFlightTracker,
   InMemoryIntentStore,
@@ -23,6 +24,7 @@ import { createAssetsExportHandler } from "./export-handler.js";
 import type { AssetsExportOptions } from "./export-handler.js";
 import { createAssetsUploadHandler } from "./upload-handler.js";
 import type { AssetsUploadOptions } from "./upload-handler.js";
+import { createIntentHashInput } from "./intent-hash.js";
 import { SettingsScopeHolder } from "./settings-scopes.js";
 import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
@@ -76,6 +78,7 @@ export const FORWARDED_MUTATIONS = [
   "shared.createReference",
   "shared.archiveReference",
   "shared.saveSettings",
+  "shared.putProviderCredential",
   "shared.testConnection",
   "shared.manageMembers",
   "shared.publishProjectConfig",
@@ -263,6 +266,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     policy,
     intentStore: openIntentStore(deps.createIntentStore, deps.log),
     inFlight: new InFlightTracker(),
+    intentHashInput: createIntentHashInput(randomBytes),
     clock: systemClock,
     actorId: () => {
       const principal = auth?.session.principalSummary();
