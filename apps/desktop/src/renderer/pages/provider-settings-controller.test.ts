@@ -35,6 +35,7 @@ function setup(over: { get?: unknown; save?: unknown; canSubmit?: () => boolean 
     shared: {
       getSettings: vi.fn().mockResolvedValue(over.get ?? okGet()),
       saveSettings: vi.fn().mockResolvedValue(over.save ?? { ok: true, statusCode: 200, result: settings(BASE) }),
+      putProviderCredential: vi.fn().mockResolvedValue({ ok: true, statusCode: 201, result: { credentialRef: "ref-new" } }),
     },
   };
   let n = 0;
@@ -321,5 +322,83 @@ describe("ProviderSettingsController", () => {
     await saving;
     expect(c.getState()).toBe(before);
     expect(api.shared.getSettings).toHaveBeenCalledTimes(1);
+  });
+
+  describe("saveWithKey", () => {
+    it("puts the key for the draft kind, then saves once with [newRef] and If-Match, clearing in between", async () => {
+      const { api, c } = setup();
+      await c.load(SCOPE);
+      c.setField("kind", "openai");
+      const order: string[] = [];
+      api.shared.putProviderCredential.mockImplementation(async () => {
+        order.push("put");
+        return { ok: true, statusCode: 201, result: { credentialRef: "ref-new" } };
+      });
+      api.shared.saveSettings.mockImplementation(async () => {
+        order.push("save");
+        return { ok: true, statusCode: 200, result: settings(BASE, ["ref-new"]) };
+      });
+      await c.saveWithKey("sk-test-XYZ", () => order.push("settled"));
+      expect(order).toEqual(["put", "settled", "save"]);
+      expect(api.shared.putProviderCredential).toHaveBeenCalledTimes(1);
+      expect(api.shared.putProviderCredential).toHaveBeenCalledWith(
+        { header: {}, body: { providerKind: "openai", apiKey: "sk-test-XYZ" } }, { intentId: "intent-1" },
+      );
+      expect(api.shared.saveSettings).toHaveBeenCalledTimes(1);
+      const arg = api.shared.saveSettings.mock.calls[0]![0];
+      expect(arg.body.credentialRefs).toEqual(["ref-new"]);
+      expect(arg.header).toEqual({ "If-Match": 'W/"e1"' });
+      expect(JSON.stringify(c.getState())).not.toContain("sk-test-XYZ");
+    });
+
+    it("does not put when client validation fails", async () => {
+      const { api, c } = setup({ get: okGet(settings({ "provider.model.default": "m1" })) });
+      await c.load(SCOPE);
+      const settled = vi.fn();
+      await c.saveWithKey("sk-x", settled);
+      expect(api.shared.putProviderCredential).not.toHaveBeenCalled();
+      expect(settled).not.toHaveBeenCalled();
+      expect(c.getState().fieldErrors.kind).toBe("required");
+    });
+
+    it.each([
+      [503, "keyStoreUnavailable", null],
+      [403, "forbidden", null],
+      [422, null, "VALIDATION_FAILED"],
+    ])("put %i stops before saveSettings and settles", async (status, message, error) => {
+      const { api, c } = setup();
+      await c.load(SCOPE);
+      api.shared.putProviderCredential.mockResolvedValue(fail(status, "X", { message: "echo sk-x" }));
+      const settled = vi.fn();
+      await c.saveWithKey("sk-x", settled);
+      expect(settled).toHaveBeenCalledTimes(1);
+      expect(api.shared.saveSettings).not.toHaveBeenCalled();
+      expect(c.getState()).toMatchObject({ message, error, saving: false });
+      expect(JSON.stringify(c.getState())).not.toContain("sk-x");
+    });
+
+    it("abandons the ref when save fails and mints a new one next time", async () => {
+      const { api, c } = setup();
+      await c.load(SCOPE);
+      api.shared.saveSettings.mockResolvedValueOnce(fail(409, "PRECONDITION_FAILED_STALE"));
+      await c.saveWithKey("sk-a");
+      expect(c.getState().message).toBe("reloaded");
+      c.setField("defaultModel", "m2");
+      api.shared.putProviderCredential.mockResolvedValueOnce({ ok: true, statusCode: 201, result: { credentialRef: "ref-2" } });
+      await c.saveWithKey("sk-b");
+      expect(api.shared.putProviderCredential).toHaveBeenCalledTimes(2);
+      expect(api.shared.saveSettings.mock.calls[1]![0].body.credentialRefs).toEqual(["ref-2"]);
+    });
+
+    it("save without a key keeps current refs and shows the kind-change message on CREDENTIAL_REF_INVALID", async () => {
+      const { api, c } = setup();
+      await c.load(SCOPE);
+      c.setField("kind", "anthropic");
+      api.shared.saveSettings.mockResolvedValueOnce(fail(422, "CREDENTIAL_REF_INVALID"));
+      await c.save();
+      expect(api.shared.putProviderCredential).not.toHaveBeenCalled();
+      expect(api.shared.saveSettings.mock.calls[0]![0].body.credentialRefs).toEqual(["ref-1"]);
+      expect(c.getState().message).toBe("kindNeedsNewKey");
+    });
   });
 });

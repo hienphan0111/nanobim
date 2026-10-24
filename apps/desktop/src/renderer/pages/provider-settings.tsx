@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ProviderKind } from "@mach-bim/settings-core";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import {
@@ -48,6 +48,14 @@ function ProviderSettingsContent({
   blocked: boolean;
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  // The key is never in controller state: it lives here until the put settles.
+  const [apiKey, setApiKey] = useState("");
+  const apiKeyRef = useRef("");
+  const hasKey = apiKey.trim() !== "";
+  const clearKey = () => {
+    apiKeyRef.current = "";
+    setApiKey("");
+  };
   const { draft, fieldErrors } = s;
   const ready = s.status === "ready";
   const fieldError = (field: ProviderDraftField) => {
@@ -64,7 +72,7 @@ function ProviderSettingsContent({
   });
   const messageText =
     s.message === null ? null : s.message === "offline" ? t.offline : t[s.message];
-  const saveDisabled = !s.dirty || s.saving || blocked || !s.canSave;
+  const saveDisabled = (!s.dirty && !hasKey) || s.saving || blocked || !s.canSave;
   return (
     <section aria-labelledby="provider-settings-title">
       <h2 id="provider-settings-title">{t.title}</h2>
@@ -82,7 +90,9 @@ function ProviderSettingsContent({
           aria-labelledby="provider-settings-title"
           onSubmit={(e) => {
             e.preventDefault();
-            void controller.save();
+            const key = apiKeyRef.current.trim();
+            if (key === "") void controller.save();
+            else void controller.saveWithKey(key, clearKey);
           }}
         >
           <div>
@@ -167,6 +177,22 @@ function ProviderSettingsContent({
               {...describe("monthlyCostUsd")}
             />
             {fieldError("monthlyCostUsd")}
+          </div>
+          <div>
+            <label htmlFor="provider-apiKey">{t.apiKey}</label>
+            <input
+              id="provider-apiKey"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={apiKey}
+              disabled={s.saving}
+              onChange={(e) => {
+                apiKeyRef.current = e.target.value;
+                setApiKey(e.target.value);
+              }}
+            />
+            <p id="provider-apiKey-status">{s.credentialRefs.length > 0 ? t.keySaved : t.keyMissing}</p>
           </div>
           <button type="submit" disabled={saveDisabled} aria-describedby={blocked ? "provider-save-offline" : undefined}>
             {s.saving ? t.saving : t.save}
