@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -18,7 +20,7 @@ from nanobim_backend.app.messages import (
     DEVICE_REVOKED,
     MESSAGES,
 )
-from nanobim_backend.app.ports import DeviceRow
+from nanobim_backend.app.ports import DeviceProfile, DeviceRow
 from nanobim_backend.domain.devices import mint_credential
 from nanobim_backend.infra.config import ConfigError, Settings
 from nanobim_backend.infra.db import make_engine
@@ -169,7 +171,7 @@ def test_replace_credential_and_revoke(db_engine: Engine) -> None:
             new_hash,
             exp,
             T0 + timedelta(hours=1),
-            profile={"hostname": "pc-2", "adapter_lanes": ["revit", "ifc"]},
+            profile=DeviceProfile(hostname="pc-2", adapter_lanes=("revit", "ifc")),
         )
     got = _get(db_engine, row.device_id)
     assert got == replace(
@@ -285,3 +287,46 @@ def test_settings_ttl(env: dict[str, str]) -> None:
 def test_messages_cataloged() -> None:
     for code in (DEVICE_REVOKED, DEVICE_ID_CONFLICT, DEVICE_EXPIRED):
         assert MESSAGES[code]
+
+
+def test_authenticate_rechecks_owner_after_device_lock(db_engine: Engine) -> None:
+    t = _tenant(db_engine)
+    u = _user(db_engine, t)
+    row = _device(t, u)
+    _store(db_engine, row)
+    assert row.credential_hash is not None
+    outcome: list[DeviceRow | None] = []
+
+    def authenticate() -> None:
+        with SqlUnitOfWork(db_engine) as uow:
+            uow.session.execute(text("SET LOCAL lock_timeout = '10s'"))
+            outcome.append(
+                uow.devices.authenticate_and_touch(
+                    row.credential_hash or b"", T0 + timedelta(hours=1), allow_expired=False
+                )
+            )
+
+    worker = threading.Thread(target=authenticate)
+    with SqlUnitOfWork(db_engine) as holder:
+        assert holder.devices.lock(row.device_id) is not None
+        worker.start()
+        deadline = time.monotonic() + 10
+        blocked = 0
+        with db_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as probe:
+            while not blocked and time.monotonic() < deadline:
+                blocked = probe.execute(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE cardinality(pg_blocking_pids(pid)) > 0"
+                    )
+                ).scalar_one()
+                time.sleep(0.01)
+        assert blocked, "authentication never queued behind the device lock"
+        holder.session.execute(
+            text("UPDATE users SET active = false WHERE tenant_id = :t AND id = :u"),
+            {"t": t, "u": u},
+        )
+    worker.join(timeout=15)
+    assert not worker.is_alive()
+    assert outcome == [None]
+    assert _get(db_engine, row.device_id).last_seen == T0

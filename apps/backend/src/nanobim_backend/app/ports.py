@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from types import TracebackType
-from typing import Any, BinaryIO, Protocol, Self
+from typing import BinaryIO, Protocol, Self
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -1048,6 +1048,16 @@ class DeviceRow:
     revision: int
 
 
+@dataclass(frozen=True)
+class DeviceProfile:
+    """Optional device facts to overwrite on re-enrol; ``None`` keeps the stored value."""
+
+    hostname: str | None = None
+    os_build: str | None = None
+    agent_build_hash: str | None = None
+    adapter_lanes: tuple[str, ...] | None = None
+
+
 class DeviceRepository(Protocol):
     def insert_if_absent(self, row: DeviceRow) -> bool:
         """Insert unless ``device_id`` exists (any tenant); False means nothing changed."""
@@ -1067,12 +1077,9 @@ class DeviceRepository(Protocol):
         expires_at: datetime,
         now: datetime,
         *,
-        profile: dict[str, Any] | None = None,
+        profile: DeviceProfile | None = None,
     ) -> None:
-        """Swap the credential, bump ``revision``, move ``last_seen`` forward, apply profile.
-
-        ``profile`` keys: hostname, os_build, agent_build_hash, adapter_lanes.
-        """
+        """Swap the credential, bump ``revision``, move ``last_seen`` forward, apply profile."""
         ...
 
     def revoke(self, tenant_id: uuid.UUID, device_id: uuid.UUID, now: datetime) -> None: ...

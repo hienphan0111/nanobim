@@ -3,20 +3,20 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import DeviceRow
+from nanobim_backend.app.ports import DeviceProfile, DeviceRow
 
 _FIELDS = (
     "device_id, tenant_id, user_id, status, hostname, os_build, agent_build_hash, adapter_lanes, "
     "credential_hash, credential_expires_at, enrolled_at, last_seen, revoked_at, revision"
 )
 _NAMES = _FIELDS.split(", ")
-_RETURNING = ", ".join("d." + n for n in _NAMES)
 _INSERT = text(
     f"INSERT INTO devices ({_FIELDS}) VALUES (:device_id, :tenant_id, :user_id, :status, "
     ":hostname, :os_build, :agent_build_hash, :adapter_lanes, :credential_hash, "
@@ -40,12 +40,11 @@ _REVOKE = text(
     "credential_expires_at = NULL, revoked_at = :now, revision = revision + 1 "
     "WHERE tenant_id = :tenant AND device_id = :id"
 )
-_AUTH = text(
-    "UPDATE devices d SET last_seen = CASE WHEN d.credential_expires_at > :now "
-    "THEN greatest(d.last_seen, :now) ELSE d.last_seen END "
-    "FROM users u WHERE u.tenant_id = d.tenant_id AND u.id = d.user_id "
-    "AND d.credential_hash = :hash AND d.status = 'ACTIVE' AND u.active "
-    f"AND (d.credential_expires_at > :now OR :allow_expired) RETURNING {_RETURNING}"
+_BY_HASH = text(f"SELECT {_FIELDS} FROM devices WHERE credential_hash = :hash FOR UPDATE")
+_LOCK_OWNER = text("SELECT active FROM users WHERE tenant_id = :tenant AND id = :user FOR SHARE")
+_TOUCH = text(
+    "UPDATE devices SET last_seen = greatest(last_seen, :now) WHERE device_id = :id "
+    "RETURNING last_seen"
 )
 _STATUS_PREDICATES = {
     "ACTIVE": " AND status = 'ACTIVE' AND credential_expires_at > :now",
@@ -87,10 +86,10 @@ class SqlDevicesRepository:
         expires_at: datetime,
         now: datetime,
         *,
-        profile: dict[str, Any] | None = None,
+        profile: DeviceProfile | None = None,
     ) -> None:
-        p = profile or {}
-        lanes = p.get("adapter_lanes")
+        p = profile or DeviceProfile()
+        lanes = p.adapter_lanes
         self._session.execute(
             _REPLACE,
             {
@@ -99,9 +98,9 @@ class SqlDevicesRepository:
                 "hash": credential_hash,
                 "expires": expires_at,
                 "now": now,
-                "hostname": p.get("hostname"),
-                "os_build": p.get("os_build"),
-                "agent_build_hash": p.get("agent_build_hash"),
+                "hostname": p.hostname,
+                "os_build": p.os_build,
+                "agent_build_hash": p.agent_build_hash,
                 "adapter_lanes": None if lanes is None else list(lanes),
             },
         )
@@ -112,10 +111,22 @@ class SqlDevicesRepository:
     def authenticate_and_touch(
         self, credential_hash: bytes, now: datetime, *, allow_expired: bool
     ) -> DeviceRow | None:
-        r = self._session.execute(
-            _AUTH, {"hash": credential_hash, "now": now, "allow_expired": allow_expired}
-        ).one_or_none()
-        return None if r is None else _row(r)
+        # PY-9 order: device row first, then its owner; a single UPDATE ... FROM users would
+        # re-check only the device row after waiting and miss a concurrent deactivation.
+        r = self._session.execute(_BY_HASH, {"hash": credential_hash}).one_or_none()
+        if r is None:
+            return None
+        row = _row(r)
+        active = self._session.execute(
+            _LOCK_OWNER, {"tenant": row.tenant_id, "user": row.user_id}
+        ).scalar_one_or_none()
+        if not active or row.status != "ACTIVE":
+            return None
+        expired = row.credential_expires_at is None or row.credential_expires_at <= now
+        if expired:
+            return row if allow_expired else None
+        seen = self._session.execute(_TOUCH, {"now": now, "id": row.device_id}).scalar_one()
+        return replace(row, last_seen=seen)
 
     def list_page(
         self,
