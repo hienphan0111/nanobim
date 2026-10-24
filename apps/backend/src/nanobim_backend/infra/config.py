@@ -41,6 +41,7 @@ class Settings:
     object_store_region: str = "us-east-1"
     s3_public_endpoint: str | None = None
     idempotency_retention_days: int = 7
+    device_credential_ttl_days: int = 30
     idempotency_purge_interval_seconds: float = 300.0
     idempotency_purge_limit: int = 500
     upload_sweep_interval_seconds: float = 300.0
@@ -121,6 +122,9 @@ class Settings:
         )
         return cls(
             **values,
+            device_credential_ttl_days=int(
+                _positive(env, "device_credential_ttl_days", int, cls.device_credential_ttl_days)
+            ),
             pdf_max_pages=int(_positive(env, "pdf_max_pages", int, cls.pdf_max_pages)),
             pdf_parse_timeout_s=float(
                 _positive(env, "pdf_parse_timeout_s", float, cls.pdf_parse_timeout_s)

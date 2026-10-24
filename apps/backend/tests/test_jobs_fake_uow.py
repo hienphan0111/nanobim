@@ -10,6 +10,7 @@ import pytest
 from nanobim_backend.app.jobs import JOB_ACCEPTED_TOPIC, accept_job
 from nanobim_backend.app.ports import (
     AuditRepository,
+    DeviceRepository,
     DiagnosticsRepository,
     DocumentsRepository,
     EventRepository,
@@ -155,6 +156,10 @@ class FakeUnitOfWork:
 
     @property
     def references(self) -> ReferencesRepository:
+        raise NotImplementedError
+
+    @property
+    def devices(self) -> DeviceRepository:
         raise NotImplementedError
 
     @property
