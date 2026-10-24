@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
@@ -41,6 +42,11 @@ def make_client(env: dict[str, str], db_engine: Engine, with_kek: bool) -> TestC
 @pytest.fixture
 def client(env: dict[str, str], db_engine: Engine) -> TestClient:
     return make_client(env, db_engine, True)
+
+
+def conforms(client: TestClient, resp: httpx.Response) -> None:
+    assert isinstance(client.app, FastAPI)
+    assert_route_matches_contract(client.app, "putProviderCredential", resp)
 
 
 def put(
@@ -82,7 +88,7 @@ def test_admin_stores_key_and_gets_opaque_ref(client: TestClient, db_engine: Eng
     resp = put(client, sub, good())
     assert resp.status_code == 201, resp.text
     assert resp.headers["cache-control"] == "no-store"
-    assert_route_matches_contract(client.app, "putProviderCredential", resp)  # type: ignore[arg-type]
+    conforms(client, resp)
     body = resp.json()
     assert REF.match(body["credentialRef"]) and body["providerKind"] == "anthropic"
     assert SECRET not in resp.text
@@ -91,7 +97,8 @@ def test_admin_stores_key_and_gets_opaque_ref(client: TestClient, db_engine: Eng
             text("SELECT id FROM provider_credentials WHERE tenant_id = :t"), {"t": t}
         ).scalar_one()
     assert body["credentialRef"] == f"cred_{row_id}"
-    with SqlUnitOfWork(db_engine, client.app.state.credential_cipher) as uow:  # type: ignore[attr-defined]
+    assert isinstance(client.app, FastAPI)
+    with SqlUnitOfWork(db_engine, client.app.state.credential_cipher) as uow:
         assert uow.provider_credentials.reveal(t, body["credentialRef"]) == ("anthropic", SECRET)
 
 
@@ -101,6 +108,7 @@ def test_non_admin_is_403_and_writes_nothing(client: TestClient, db_engine: Engi
     resp = put(client, sub, good(), claims=None)
     assert (resp.status_code, resp.json()["code"]) == (403, "FORBIDDEN")
     assert resp.headers["cache-control"] == "no-store"
+    conforms(client, resp)
     assert counts(db_engine) == before
 
 
@@ -126,6 +134,7 @@ def test_user_deactivated_after_token_is_404_from_the_locked_check(
     assert entered >= 2
     assert (resp.status_code, resp.json()["code"]) == (404, "NOT_FOUND")
     assert resp.headers["cache-control"] == "no-store"
+    conforms(client, resp)
     assert counts(db_engine) == before
 
 
@@ -140,6 +149,7 @@ def test_without_kek_admin_gets_503_and_no_idempotency_row(
     assert resp.json()["code"] == "DEPENDENCY_UNAVAILABLE"
     assert resp.json()["retryable"] is False
     assert resp.headers["cache-control"] == "no-store"
+    conforms(c, resp)
     assert counts(db_engine) == before
 
 
@@ -172,6 +182,7 @@ def test_invalid_body_is_422_without_echoing_values(
     resp = put(client, sub, body)
     assert (resp.status_code, resp.json()["code"]) == (422, "VALIDATION_FAILED")
     assert resp.headers["cache-control"] == "no-store"
+    conforms(client, resp)
     paths = {e["path"] for e in resp.json()["fieldErrors"]}
     # The registry reports an additional property at the root ("").
     assert paths == {path}
@@ -179,7 +190,7 @@ def test_invalid_body_is_422_without_echoing_values(
     for value in (SECRET, "k" * 4097, "not-a-provider-"):
         if value in str(body.values()):
             assert value not in resp.text and value not in logs
-    assert "12345678" not in logs and SECRET not in logs
+    assert "12345678" not in resp.text + logs and SECRET not in logs
     assert counts(db_engine) == before
 
 
@@ -204,8 +215,9 @@ def test_same_key_different_payload_is_409(
     assert put(client, sub, good(), key).status_code == 201
     before = counts(db_engine)
     resp = put(client, sub, other, key)
-    assert resp.status_code == 409
+    assert (resp.status_code, resp.json()["code"]) == (409, "IDEMPOTENCY_CONFLICT")
     assert resp.headers["cache-control"] == "no-store"
+    conforms(client, resp)
     assert counts(db_engine) == before
 
 
