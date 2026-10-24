@@ -14,6 +14,7 @@ import type { BackendFetch } from "./backend-forwarder.js";
 import { FORWARDED_METHODS, FORWARDED_MUTATIONS, createAppDispatcher, openIntentStore } from "./dispatcher.js";
 import type { AppDispatcherDeps } from "./dispatcher.js";
 import type { DesktopConfig } from "./desktop-config.js";
+import { providerCredentialMessages } from "./messages.js";
 
 const SESSION = "00000000-0000-4000-8000-000000000101";
 const ID = "00000000-0000-4000-8000-0000000000aa";
@@ -1026,7 +1027,7 @@ describe("forwarded mutations", () => {
         for (const [n, status] of [[11, 422], [12, 500]] as const) {
           t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...errBody, fieldErrors: [{ path: "apiKey", code: "x", message: sentinel }] }), { status }));
           const res = await send(t, "shared.putProviderCredential", credPayload(sentinel), n, `00000000-0000-4000-8000-0000000000${n}`);
-          expect(res).toMatchObject({ ok: false, statusCode: status, error: { code: "VALIDATION_FAILED", correlationId: CORR } });
+          expect(res).toMatchObject({ ok: false, statusCode: status, error: { code: "VALIDATION_FAILED", message: providerCredentialMessages.failed, correlationId: CORR } });
           expect(JSON.stringify(res)).not.toContain(sentinel);
         }
 
@@ -1069,17 +1070,19 @@ describe("forwarded mutations", () => {
       }
     });
 
-    it("leaves payloadHash of other mutations unchanged", async () => {
+    it.each(["shared.saveSettings", "shared.cancelJob"] as const)("leaves payloadHash of %s unchanged", async (method) => {
       const dir = mkdtempSync(path.join(tmpdir(), "intent-"));
       try {
         const file = path.join(dir, "intents.json");
         const store = new FileIntentStore(file);
         const t = await signedIn({ createIntentStore: () => store });
-        const payload = { path: { scopeId: P }, header: { "If-Match": 'W/"7"' }, body: { scope: "USER", values: [{ key: "k", value: true }], credentialRefs: [] } };
+        const payload = mutations[method].payload;
+        const expectedHash = bridgeCore.hashPayload(payload);
         t.backendFetch.mockResolvedValueOnce(new Response("{}", { status: 500 }));
-        await send(t, "shared.saveSettings", payload, 10, KEY_INTENT);
+        await send(t, method, payload, 10, KEY_INTENT);
+        expect(t.backendFetch).toHaveBeenCalledTimes(1);
         await store.close?.();
-        expect(readFileSync(file, "utf8")).toContain(bridgeCore.hashPayload(payload));
+        expect(readFileSync(file, "utf8")).toContain(expectedHash);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

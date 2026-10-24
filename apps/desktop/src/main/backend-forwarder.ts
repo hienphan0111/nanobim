@@ -8,6 +8,7 @@ import {
 import type { BridgeCommand, BridgeHandler, DeadlineClock, HandlerOutcome } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import { BRIDGE_REGISTRY } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+import { providerCredentialMessages } from "./messages.js";
 
 export interface BackendFetchInit {
   method: string;
@@ -124,7 +125,7 @@ function mapResponse(
       return {
         ok: false,
         statusCode: status,
-        error: { code, message: "Provider credential request failed", correlationId, retryable },
+        error: { code, message: providerCredentialMessages.failed, correlationId, retryable },
       };
     }
     return {
