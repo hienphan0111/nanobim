@@ -1049,6 +1049,55 @@ class DeviceRow:
 
 
 @dataclass(frozen=True)
+class ProviderCredentialRow:
+    """A vault row without its ciphertext and nonce; only ``reveal`` reads those."""
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    provider_kind: str
+    key_id: str
+    created_at: datetime
+    created_by: uuid.UUID
+    deleted_at: datetime | None
+    settings_scope_id: uuid.UUID | None
+
+
+class ProviderCredentialRepository(Protocol):
+    def insert(
+        self,
+        tenant_id: uuid.UUID,
+        provider_kind: str,
+        api_key: str,
+        created_by: uuid.UUID,
+        now: datetime,
+    ) -> ProviderCredentialRow:
+        """Encrypt and store; ``CredentialVaultUnavailable`` without a cipher."""
+        ...
+
+    def lock_many(
+        self, tenant_id: uuid.UUID, ids: Sequence[uuid.UUID]
+    ) -> list[ProviderCredentialRow]:
+        """Rows of the tenant among ``ids`` in id order, ``FOR UPDATE``; others are absent."""
+        ...
+
+    def attached(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> list[ProviderCredentialRow]:
+        """Non-deleted rows attached to the scope, ordered by id."""
+        ...
+
+    def attach(
+        self, tenant_id: uuid.UUID, scope_id: uuid.UUID, ids: Sequence[uuid.UUID]
+    ) -> None: ...
+
+    def delete(self, tenant_id: uuid.UUID, ids: Sequence[uuid.UUID], now: datetime) -> None:
+        """Wipe secret and attachment of live rows; already deleted rows are left as they are."""
+        ...
+
+    def reveal(self, tenant_id: uuid.UUID, credential_ref: str) -> tuple[str, str] | None:
+        """``(provider_kind, api_key)`` of a live ref of the tenant, else ``None``."""
+        ...
+
+
+@dataclass(frozen=True)
 class DeviceProfile:
     """Optional device facts to overwrite on re-enrol; ``None`` keeps the stored value."""
 
@@ -1348,6 +1397,9 @@ class UnitOfWork(Protocol):
     def devices(self) -> DeviceRepository: ...
 
     @property
+    def provider_credentials(self) -> ProviderCredentialRepository: ...
+
+    @property
     def open_work(self) -> OpenWorkCheck: ...
 
     def __enter__(self) -> Self: ...
@@ -1399,3 +1451,7 @@ class CredentialCipher(Protocol):
     def fingerprint(self, plaintext: str) -> str:
         """Lowercase hex keyed HMAC-SHA256 of the plaintext, for idempotency hashing only."""
         ...
+
+
+class CredentialVaultUnavailable(Exception):
+    """No key-encryption key is configured, so credentials can be neither stored nor revealed."""
