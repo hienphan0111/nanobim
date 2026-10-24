@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from nanobim_backend.api.main import create_app
 from nanobim_backend.infra.config import Settings
@@ -53,17 +53,25 @@ def conforms(client: TestClient, op: str, resp: httpx.Response) -> None:
     assert_route_matches_contract(client.app, op, resp)
 
 
-def wait_blocked(engine: Engine, waiting: int, futures: list[Future[Any]]) -> None:
-    """Return once ``waiting`` backends are blocked on a lock; fail at the deadline."""
+def wait_blocked(
+    engine: Engine, holder: Connection, waiting: int, futures: list[Future[Any]]
+) -> None:
+    """Prove the waiting backends are blocked by this holder, directly or in a lock queue."""
+    holder_pid: int = holder.execute(text("SELECT pg_backend_pid()")).scalar_one()
     deadline = time.monotonic() + 10
     # Autocommit: pg_stat_activity is snapshotted once per transaction.
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as probe:
         while True:
             blocked: int = probe.execute(
                 text(
-                    "SELECT count(*) FROM pg_stat_activity "
-                    "WHERE pid <> pg_backend_pid() AND cardinality(pg_blocking_pids(pid)) > 0"
-                )
+                    "WITH RECURSIVE blocked(pid) AS ("
+                    "SELECT CAST(:holder AS integer) UNION "
+                    "SELECT a.pid FROM pg_stat_activity a JOIN blocked b "
+                    "ON b.pid = ANY(pg_blocking_pids(a.pid)) "
+                    "WHERE a.datname = current_database()) "
+                    "SELECT count(*) FROM blocked WHERE pid <> :holder"
+                ),
+                {"holder": holder_pid},
             ).scalar_one()
             if blocked >= waiting:
                 return
@@ -72,7 +80,10 @@ def wait_blocked(engine: Engine, waiting: int, futures: list[Future[Any]]) -> No
 
 
 def etag_of(client: TestClient, sub: str, sid: uuid.UUID) -> int:
-    revision: int = client.get(f"/v2/settings/{sid}", headers=token(sub)).json()["revision"]
+    resp = client.get(f"/v2/settings/{sid}", headers=token(sub))
+    assert resp.status_code == 200
+    conforms(client, "getSettings", resp)
+    revision: int = resp.json()["revision"]
     return revision
 
 
@@ -92,7 +103,9 @@ def test_two_saves_replacing_refs_one_wins_one_stale(client: TestClient, db_engi
     sid = scope(db_engine, t, "TENANT", t)
     _, sub = user(db_engine, t)
     previous, a, b = (put_cred(db_engine, t) for _ in range(3))
-    assert tenant_save(client, db_engine, sid, sub, [previous]).status_code == 200
+    initial = tenant_save(client, db_engine, sid, sub, [previous])
+    assert initial.status_code == 200
+    conforms(client, "saveSettings", initial)
     revision = etag_of(client, sub, sid)
     with ThreadPoolExecutor(2) as pool, db_engine.connect() as holder:
         holder.execute(text("SELECT 1 FROM settings_scopes WHERE id = :s FOR UPDATE"), {"s": sid})
@@ -100,7 +113,7 @@ def test_two_saves_replacing_refs_one_wins_one_stale(client: TestClient, db_engi
             ref: pool.submit(tenant_save, client, db_engine, sid, sub, [ref], [], revision)
             for ref in (a, b)
         }
-        wait_blocked(db_engine, 2, list(futures.values()))
+        wait_blocked(db_engine, holder, 2, list(futures.values()))
         holder.rollback()
         responses = {ref: f.result(timeout=DEADLINE) for ref, f in futures.items()}
     codes = sorted(r.status_code for r in responses.values())
@@ -115,8 +128,10 @@ def test_two_saves_replacing_refs_one_wins_one_stale(client: TestClient, db_engi
     assert cred_row(db_engine, loser).deleted_at is None and cred_row(db_engine, loser).ciphertext
     assert cred_row(db_engine, winner).deleted_at is None
     assert cred_row(db_engine, previous).deleted_at is not None
-    got = client.get(f"/v2/settings/{sid}", headers=token(sub)).json()
-    assert got["credentialRefs"] == [winner]
+    got = client.get(f"/v2/settings/{sid}", headers=token(sub))
+    assert got.status_code == 200
+    conforms(client, "getSettings", got)
+    assert got.json()["credentialRefs"] == [winner]
     assert (
         count(db_engine, "SELECT count(*) FROM provider_credentials WHERE deleted_at IS NULL") == 2
     )
@@ -127,14 +142,18 @@ def test_rotated_out_ref_cannot_be_reattached(client: TestClient, db_engine: Eng
     sid = scope(db_engine, t, "TENANT", t)
     _, sub = user(db_engine, t)
     a, b = put_cred(db_engine, t), put_cred(db_engine, t)
-    assert tenant_save(client, db_engine, sid, sub, [a]).status_code == 200
+    initial = tenant_save(client, db_engine, sid, sub, [a])
+    assert initial.status_code == 200
+    conforms(client, "saveSettings", initial)
     revision = etag_of(client, sub, sid)
     with ThreadPoolExecutor(1) as pool, db_engine.connect() as holder:
         holder.execute(text("SELECT 1 FROM settings_scopes WHERE id = :s FOR UPDATE"), {"s": sid})
         rotation = pool.submit(tenant_save, client, db_engine, sid, sub, [b], [], revision)
-        wait_blocked(db_engine, 1, [rotation])
+        wait_blocked(db_engine, holder, 1, [rotation])
         holder.rollback()
-        assert rotation.result(timeout=DEADLINE).status_code == 200
+        rotated = rotation.result(timeout=DEADLINE)
+        assert rotated.status_code == 200
+        conforms(client, "saveSettings", rotated)
     fresh = etag_of(client, sub, sid)
     assert fresh == revision + 1
     resp = tenant_save(client, db_engine, sid, sub, [a], [], fresh)
@@ -154,7 +173,7 @@ def test_put_waits_for_caller_deactivation_then_404(client: TestClient, db_engin
     with ThreadPoolExecutor(1) as pool, db_engine.connect() as deactivation:
         deactivation.execute(text("UPDATE users SET active = false WHERE id = :u"), {"u": uid})
         pending = pool.submit(put, client, sub, good())
-        wait_blocked(db_engine, 1, [pending])
+        wait_blocked(db_engine, deactivation, 1, [pending])
         deactivation.commit()
         resp = pending.result(timeout=DEADLINE)
     assert (resp.status_code, resp.json()["code"]) == (404, "NOT_FOUND")
@@ -173,7 +192,7 @@ def test_concurrent_replay_of_one_idempotency_key_stores_one_row(
         # The first request waits on the user row, the second on the first's reservation.
         holder.execute(text("SELECT 1 FROM users WHERE id = :u FOR UPDATE"), {"u": uid})
         futures = [pool.submit(put, client, sub, good(), key) for _ in range(2)]
-        wait_blocked(db_engine, 2, futures)
+        wait_blocked(db_engine, holder, 2, futures)
         holder.rollback()
         responses = [f.result(timeout=DEADLINE) for f in futures]
     assert [r.status_code for r in responses] == [201, 201]

@@ -73,13 +73,46 @@ def test_scanner_detects_a_planted_raw_key(db_engine: Engine) -> None:
     }
 
 
+def test_scanner_detects_each_form_in_new_public_table(db_engine: Engine) -> None:
+    columns = {"note", "varying", "fixed", "doc", "binary_doc", "blob", "notes", "blobs"}
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE sentinel_scratch (note text, varying varchar, fixed char(256), "
+                "doc json, binary_doc jsonb, blob bytea, notes text[], blobs bytea[])"
+            )
+        )
+    try:
+        for form in key_forms(SENTINEL):
+            with db_engine.begin() as conn:
+                conn.execute(text("TRUNCATE sentinel_scratch"))
+                conn.execute(
+                    text(
+                        "INSERT INTO sentinel_scratch VALUES "
+                        "(CAST(:s AS text), CAST(:s AS text), CAST(:s AS text), "
+                        "json_build_object('key', CAST(:s AS text)), "
+                        "jsonb_build_object('key', CAST(:s AS text)), "
+                        ":b, ARRAY[CAST(:s AS text)], ARRAY[CAST(:b AS bytea)])"
+                    ),
+                    {"s": form, "b": form.encode()},
+                )
+            assert columns_containing(db_engine, [form, "absent-" + secrets.token_hex(24)]) == {
+                ("sentinel_scratch", col, form) for col in columns
+            }
+    finally:
+        with db_engine.begin() as conn:
+            conn.execute(text("DROP TABLE sentinel_scratch"))
+
+
 def test_scanner_detects_planted_sha256_in_every_form(
     client: TestClient, db_engine: Engine
 ) -> None:
     t = tenant(db_engine)
     _, sub = user(db_engine, t)
     key = str(uuid.uuid4())
-    assert put(client, sub, good(SENTINEL), key).status_code == 201
+    resp = put(client, sub, good(SENTINEL), key)
+    assert resp.status_code == 201
+    conforms(client, "putProviderCredential", resp)
     forms = key_forms(SENTINEL)
     assert columns_containing(db_engine, forms) == set()
     digest = hashlib.sha256(SENTINEL.encode()).digest()

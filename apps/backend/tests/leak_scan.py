@@ -6,7 +6,6 @@ import base64
 import hashlib
 import logging
 from collections.abc import Iterable
-from typing import Any
 
 import httpx
 from sqlalchemy import Engine, text
@@ -64,26 +63,33 @@ def columns_containing(engine: Engine, needles: Iterable[str]) -> set[tuple[str,
     found: set[tuple[str, str, str]] = set()
     with engine.begin() as conn:
         for table, column, dtype in scanned_columns(engine):
-            ident = f'public."{table}"'
-            if dtype == "bytea":
-                values: list[Any] = list(
-                    conn.execute(text(f'SELECT "{column}" FROM {ident}')).scalars()
-                )
-                for blob in (bytes(v) for v in values if v is not None):
-                    hexed = blob.hex()
-                    for n in wanted:
-                        hit = n.encode("utf-8") in blob
-                        if _is_hex(n):
-                            hit = hit or n.lower() in hexed or bytes.fromhex(n) in blob
-                        if hit:
-                            found.add((table, column, n))
-            else:
-                texts: list[str | None] = list(
-                    conn.execute(text(f'SELECT "{column}"::text FROM {ident}')).scalars()
-                )
-                blob_text = "\n".join(v for v in texts if v is not None)
-                found.update((table, column, n) for n in wanted if n in blob_text)
+            quote = engine.dialect.identifier_preparer.quote_identifier
+            ident = f"public.{quote(table)}"
+            # Keep binary array elements as bytes; PostgreSQL's array text representation
+            # hex-encodes them, hiding a planted plaintext key.
+            cast = "" if dtype in ("bytea", "ARRAY") else "::text"
+            values: Iterable[object] = conn.execute(
+                text(f"SELECT {quote(column)}{cast} FROM {ident}")
+            ).scalars()
+            for value in values:
+                found.update((table, column, n) for n in wanted if _contains(value, n))
     return found
+
+
+def tables_containing(engine: Engine, needles: Iterable[str]) -> set[tuple[str, str]]:
+    """Table-level view of the same scanner for device sentinel tests."""
+    return {(table, needle) for table, _, needle in columns_containing(engine, needles)}
+
+
+def _contains(value: object, needle: str) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, (list, tuple)):
+        return any(_contains(item, needle) for item in value)
+    if isinstance(value, (bytes, memoryview)):
+        blob = bytes(value)
+        return needle.encode("utf-8") in blob or (_is_hex(needle) and needle.lower() in blob.hex())
+    return needle in str(value)
 
 
 def _is_hex(value: str) -> bool:
