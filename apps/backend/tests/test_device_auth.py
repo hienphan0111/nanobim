@@ -21,7 +21,7 @@ from nanobim_backend.domain.devices import credential_hash, mint_credential
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.test_authorization import ISSUER, NOW, Keys, tenant, token, user
-from tests.test_devices_repo import _device, _revoked, _store
+from tests.test_devices_repo import _device, _store
 
 
 @pytest.fixture
@@ -96,15 +96,22 @@ def test_rejected_requests_do_not_touch(client: TestClient, db_engine: Engine) -
     inactive, _ = user(db_engine, t, active=False)
     tok_exp, h_exp = mint_credential()
     tok_inactive, h_inactive = mint_credential()
-    expired = _device(t, uid, credential_hash=h_exp, credential_expires_at=NOW)
-    orphan = _device(t, inactive, credential_hash=h_inactive)
-    revoked = _revoked(t, uid)
-    for row in (expired, orphan, revoked):
+    previous_seen = NOW - timedelta(days=1)
+    expired = _device(
+        t, uid, credential_hash=h_exp, credential_expires_at=NOW, last_seen=previous_seen
+    )
+    orphan = _device(t, inactive, credential_hash=h_inactive, last_seen=previous_seen)
+    for row in (expired, orphan):
         _store(db_engine, row)
-    # An old token replaced by re-enroll: the stored hash no longer matches it.
-    old_tok, _ = mint_credential()
-    replaced = _device(t, uid)
+    old_tok, old_hash = mint_credential()
+    replaced = _device(t, uid, credential_hash=old_hash, last_seen=previous_seen)
     _store(db_engine, replaced)
+    # Exercise the same credential replacement used by re-enrollment.
+    with SqlUnitOfWork(db_engine) as uow:
+        assert uow.devices.lock(replaced.device_id) is not None
+        uow.devices.replace_credential(
+            t, replaced.device_id, mint_credential()[1], NOW + timedelta(days=30), previous_seen
+        )
     before = {r.device_id: _seen(db_engine, r.device_id) for r in (expired, orphan, replaced)}
     cases: list[dict[str, str]] = [
         _bearer(mint_credential()[0]),
@@ -130,7 +137,9 @@ def test_revoked_device_token_rejected(client: TestClient, db_engine: Engine) ->
     tok, t, _, did = _setup(db_engine)
     with SqlUnitOfWork(db_engine) as uow:
         uow.devices.revoke(t, did, NOW)
+    before = _seen(db_engine, did)
     _assert_401(client.get("/__test/device", headers=_bearer(tok)))
+    assert _seen(db_engine, did) == before
 
 
 def test_device_token_on_user_route(client: TestClient, db_engine: Engine) -> None:
@@ -139,22 +148,25 @@ def test_device_token_on_user_route(client: TestClient, db_engine: Engine) -> No
 
 
 def test_allow_expired(client: TestClient, db_engine: Engine) -> None:
-    tok, t, uid, did = _setup(db_engine, credential_expires_at=NOW - timedelta(seconds=1))
+    tok, t, _, did = _setup(db_engine, credential_expires_at=NOW - timedelta(seconds=1))
+    before = _seen(db_engine, did)
     resp = client.get("/__test/device-expired", headers=_bearer(tok))
     assert resp.status_code == 200
     assert resp.json()["expired"] is True
-    assert _seen(db_engine, did) != NOW
+    assert _seen(db_engine, did) == before
     _assert_401(client.get("/__test/device", headers=_bearer(tok)))
     # Unknown, revoked and inactive-owner credentials still fail.
     _assert_401(client.get("/__test/device-expired", headers=_bearer(mint_credential()[0])))
     with SqlUnitOfWork(db_engine) as uow:
         uow.devices.revoke(t, did, NOW)
     _assert_401(client.get("/__test/device-expired", headers=_bearer(tok)))
-    tok2, _, uid2, _ = _setup(db_engine, credential_expires_at=NOW - timedelta(seconds=1))
+    assert _seen(db_engine, did) == before
+    tok2, _, uid2, did2 = _setup(db_engine, credential_expires_at=NOW - timedelta(seconds=1))
+    before2 = _seen(db_engine, did2)
     with db_engine.begin() as conn:
         conn.execute(text("UPDATE users SET active = false WHERE id = :u"), {"u": uid2})
     _assert_401(client.get("/__test/device-expired", headers=_bearer(tok2)))
-    assert uid
+    assert _seen(db_engine, did2) == before2
 
 
 def test_token_and_digest_never_logged(
@@ -162,10 +174,11 @@ def test_token_and_digest_never_logged(
 ) -> None:
     tok, *_ = _setup(db_engine)
     bad, _ = mint_credential()
-    digest = credential_hash(bad)
     with caplog.at_level(logging.DEBUG):
         client.get("/__test/device", headers=_bearer(tok))
         client.get("/__test/device", headers=_bearer(bad))
-    text_all = "\n".join(r.getMessage() for r in caplog.records)
-    for secret in (tok, bad, digest.hex(), base64.b64encode(digest).decode()):
-        assert secret not in text_all
+    text_all = "\n".join(f"{r.getMessage()} {r.__dict__}" for r in caplog.records)
+    for presented in (tok, bad):
+        digest = credential_hash(presented)
+        for secret in (presented, digest.hex(), base64.b64encode(digest).decode()):
+            assert secret not in text_all
