@@ -10,11 +10,19 @@ from typing import Any
 from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.idempotency import StoredResponse
-from nanobim_backend.app.messages import DEVICE_ID_CONFLICT, DEVICE_REVOKED, UNAUTHENTICATED
+from nanobim_backend.app.messages import (
+    DEVICE_ID_CONFLICT,
+    DEVICE_REVOKED,
+    FORBIDDEN,
+    NOT_FOUND,
+    UNAUTHENTICATED,
+)
 from nanobim_backend.app.ports import DeviceProfile, DeviceRow, UnitOfWork, UserRecord
+from nanobim_backend.domain.capabilities import ORG_ADMIN
 from nanobim_backend.domain.devices import credential_metadata, derive_status, mint_credential
 
 ENROLL_ACTION = "enrollDevice"
+REVOKE_ACTION = "revokeDevice"
 
 
 def _timestamp(value: datetime) -> str:
@@ -169,3 +177,38 @@ def replay_enroll(
         reason="reenroll=true",
     )
     return _result(row, token, now)
+
+
+def revoke_device(
+    uow: UnitOfWork,
+    caller: UserRecord,
+    capabilities: frozenset[str],
+    device_id: uuid.UUID,
+    now: datetime,
+    correlation_id: uuid.UUID | str,
+) -> StoredResponse:
+    """Set a device REVOKED (terminal); call inside ``with uow:``.
+
+    Lock order (PY-9): device, caller user, audit. A device outside the caller's tenant is
+    indistinguishable from a missing one. Re-revoking is a no-op that writes nothing.
+    """
+    row = uow.devices.lock_in_tenant(caller.tenant_id, device_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "device not found", False)
+    _lock_active_caller(uow, caller)
+    if row.user_id != caller.user_id and ORG_ADMIN not in capabilities:
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    if row.status != "REVOKED":
+        uow.devices.revoke(caller.tenant_id, device_id, now)
+        row = uow.devices.lock_in_tenant(caller.tenant_id, device_id)
+        if row is None:
+            raise AssertionError("locked device vanished")
+        record_audit(
+            uow,
+            scope_or_ids=(caller.tenant_id, None, caller.user_id),
+            action=REVOKE_ACTION,
+            entity_id=device_id,
+            entity_revision=row.revision,
+            correlation_id=correlation_id,
+        )
+    return StoredResponse(200, to_public_device(row, now))

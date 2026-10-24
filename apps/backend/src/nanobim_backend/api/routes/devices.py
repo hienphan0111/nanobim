@@ -15,11 +15,11 @@ from nanobim_backend.api.cache import no_store_headers
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.app.auth import Principal
-from nanobim_backend.app.devices import enroll_device, replay_enroll
+from nanobim_backend.app.devices import enroll_device, replay_enroll, revoke_device
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
-from nanobim_backend.app.identity import resolve_caller
-from nanobim_backend.app.messages import VALIDATION_FAILED
+from nanobim_backend.app.identity import org_capabilities, resolve_caller
+from nanobim_backend.app.messages import NOT_FOUND, VALIDATION_FAILED
 from nanobim_backend.app.ports import UserRecord
 
 router = APIRouter(prefix="/v2")
@@ -84,3 +84,49 @@ async def enroll_device_route(
     if problems:
         raise AssertionError(f"enrollDevice response violates {schema}: {problems}")
     return JSONResponse(full_body, status_code=201, headers=no_store_headers())
+
+
+@router.post("/devices/{deviceId}/revocations", operation_id="revokeDevice")
+async def revoke_device_route(
+    deviceId: str,
+    request: Request,
+    principal: Annotated[Principal, Depends(current_principal)],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+) -> JSONResponse:
+    try:
+        device_id = uuid.UUID(deviceId)
+        if str(device_id) != deviceId.lower():
+            raise ValueError(deviceId)
+    except ValueError:
+        raise AppError(404, NOT_FOUND, "device not found", False) from None
+    state = request.app.state
+    correlation_id = request_correlation_id(request)
+    clock = getattr(state, "clock", None)
+    now: datetime = datetime.now(UTC) if clock is None else clock()
+    uow = state.uow_factory()
+
+    def resolve() -> UserRecord:
+        with uow:
+            return resolve_caller(uow, principal)
+
+    caller = await run_in_threadpool(resolve)
+    capabilities = org_capabilities(principal)
+
+    def execute() -> StoredResponse:
+        return revoke_device(uow, caller, capabilities, device_id, now, correlation_id)
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(caller.tenant_id),
+            str(caller.user_id),
+            "revokeDevice",
+            {"deviceId": str(device_id)},
+        ),
+        key,
+        None,
+        execute,
+        now=now,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=no_store_headers())
