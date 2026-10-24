@@ -156,6 +156,19 @@ describe("ProviderSettingsSection", () => {
     expect(el.textContent).toBe("Bắt buộc nhập.");
   });
 
+  it("saves a monthly cost with cents", async () => {
+    const api = makeApi();
+    await mount(api);
+    q("monthlyCostUsd").focus();
+    await type(q("monthlyCostUsd"), "12.34");
+    expect(q("monthlyCostUsd").validity.stepMismatch).toBe(false);
+    await click(btn("Lưu"));
+    expect(api.shared.saveSettings).toHaveBeenCalledTimes(1);
+    expect(api.shared.saveSettings.mock.calls[0]![0].body.values).toContainEqual({
+      key: "provider.budget.monthlyCostUsd", value: 12.34,
+    });
+  });
+
   it("renders the 403 message and the 409 reload message", async () => {
     const api = makeApi({ save: fail(403, "FORBIDDEN") });
     await mount(api);

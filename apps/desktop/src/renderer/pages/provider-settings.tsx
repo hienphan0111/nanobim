@@ -1,13 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ProviderKind } from "@mach-bim/settings-core";
-import { desktopMessages } from "../messages.js";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import {
   ProviderSettingsController,
   type ProviderDraftField,
   type ProviderSettingsApi,
 } from "./provider-settings-controller.js";
-import { providerFieldErrorMessages, providerSettingsMessages as t } from "./provider-settings-messages.js";
+import { providerFieldErrorMessages, providerKindLabels, providerSettingsMessages as t } from "./provider-settings-messages.js";
 
 const KINDS: readonly ProviderKind[] = ["anthropic", "openai", "openai_compatible"];
 
@@ -30,7 +29,7 @@ export function ProviderSettingsSection({
     void c.load(scopeId);
     return () => c.dispose();
   }, [api, scopeId, canSubmit]);
-  if (controller === null) return <p>{desktopMessages.loading}</p>;
+  if (controller === null) return <p>{t.loading}</p>;
   return <ProviderSettingsContent controller={controller} scopeId={scopeId} blocked={blocked} />;
 }
 
@@ -98,7 +97,7 @@ function ProviderSettingsContent({
               {draft.kind === "" && <option value="" />}
               {KINDS.map((k) => (
                 <option key={k} value={k}>
-                  {k}
+                  {providerKindLabels[k]}
                 </option>
               ))}
             </select>
@@ -160,6 +159,8 @@ function ProviderSettingsContent({
             <input
               id="provider-monthlyCostUsd"
               type="number"
+              min="0"
+              step="0.01"
               value={draft.monthlyCostUsd}
               disabled={s.saving}
               onChange={(e) => controller.setField("monthlyCostUsd", e.target.value)}

@@ -1,4 +1,10 @@
-import type { ProviderErrorCode } from "@mach-bim/settings-core";
+import type { ProviderErrorCode, ProviderKind } from "@mach-bim/settings-core";
+
+export const providerKindLabels: Readonly<Record<ProviderKind, string>> = {
+  anthropic: "anthropic",
+  openai: "openai",
+  openai_compatible: "openai_compatible",
+};
 
 export const providerSettingsMessages = {
   title: "Provider AI",
