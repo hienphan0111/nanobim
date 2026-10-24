@@ -10,17 +10,23 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from nanobim_backend.api.auth import current_principal
+from nanobim_backend.api.auth import (
+    _bearer_token,
+    current_device_allow_expired,
+    current_principal,
+)
 from nanobim_backend.api.cache import no_store_headers
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.app.auth import Principal
+from nanobim_backend.app.device_auth import DevicePrincipal
 from nanobim_backend.app.devices import (
     devices_filter_hash,
     enroll_device,
     list_devices,
     replay_enroll,
     revoke_device,
+    rotate_device_credential,
     to_public_device,
 )
 from nanobim_backend.app.errors import AppError, FieldError
@@ -30,6 +36,7 @@ from nanobim_backend.app.messages import CURSOR_INVALID, FORBIDDEN, NOT_FOUND, V
 from nanobim_backend.app.ports import UserRecord
 from nanobim_backend.domain.capabilities import ORG_ADMIN
 from nanobim_backend.domain.cursor import CursorBinding, CursorInvalid, decode_cursor, encode_cursor
+from nanobim_backend.domain.devices import credential_hash
 
 router = APIRouter(prefix="/v2")
 
@@ -247,3 +254,55 @@ async def revoke_device_route(
     if problems:
         raise AssertionError(f"revokeDevice response violates {schema}: {problems}")
     return JSONResponse(stored.body, status_code=stored.status_code, headers=no_store_headers())
+
+
+@router.post("/devices/{deviceId}/credential-rotations", operation_id="rotateDeviceCredential")
+async def rotate_device_credential_route(
+    deviceId: str,
+    request: Request,
+    device: Annotated[DevicePrincipal, Depends(current_device_allow_expired)],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+) -> JSONResponse:
+    state = request.app.state
+    correlation_id = request_correlation_id(request)
+    clock = getattr(state, "clock", None)
+    now: datetime = datetime.now(UTC) if clock is None else clock()
+    ttl = timedelta(days=state.settings.device_credential_ttl_days)
+    presented = credential_hash(_bearer_token(request))
+    uow = state.uow_factory()
+    issued: list[dict[str, object]] = []
+
+    def execute() -> StoredResponse:
+        full, stored = rotate_device_credential(
+            uow, device, deviceId, presented, now, ttl, correlation_id
+        )
+        issued.append(full)
+        return stored
+
+    def on_replay(_: StoredResponse) -> StoredResponse:
+        return execute()
+
+    await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(device.tenant_id),
+            str(device.user_id),
+            "rotateDeviceCredential",
+            {"deviceId": deviceId},
+        ),
+        key,
+        None,
+        execute,
+        now=now,
+        on_replay=on_replay,
+    )
+    full_body = issued[-1]
+    registry = state.contracts
+    schema = registry.operation("rotateDeviceCredential").response_schemas.get(200)
+    if schema is None:
+        raise AssertionError("rotateDeviceCredential has no 200 response schema")
+    problems = registry.validate(schema, full_body)
+    if problems:
+        raise AssertionError(f"rotateDeviceCredential response violates {schema}: {problems}")
+    return JSONResponse(full_body, headers=no_store_headers())

@@ -11,9 +11,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from nanobim_backend.app.audit import record_audit
+from nanobim_backend.app.device_auth import DevicePrincipal
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.idempotency import StoredResponse
 from nanobim_backend.app.messages import (
+    DEVICE_EXPIRED,
     DEVICE_ID_CONFLICT,
     DEVICE_REVOKED,
     FORBIDDEN,
@@ -26,6 +28,7 @@ from nanobim_backend.domain.devices import credential_metadata, derive_status, m
 
 ENROLL_ACTION = "enrollDevice"
 REVOKE_ACTION = "revokeDevice"
+ROTATE_ACTION = "rotateDeviceCredential"
 
 
 def _timestamp(value: datetime) -> str:
@@ -215,6 +218,67 @@ def revoke_device(
             correlation_id=correlation_id,
         )
     return StoredResponse(200, to_public_device(row, now))
+
+
+def rotate_device_credential(
+    uow: UnitOfWork,
+    device: DevicePrincipal,
+    path_device_id: str,
+    presented_hash: bytes,
+    now: datetime,
+    ttl: timedelta,
+    correlation_id: uuid.UUID | str,
+) -> tuple[dict[str, object], StoredResponse]:
+    """Exchange the device's current credential for a new one; call inside ``with uow:``.
+
+    Also the ``on_replay`` body: a replay re-runs every step and only succeeds with the
+    credential that is current at replay time. Lock order (PY-9): device, owner, audit.
+    Returns the full body (with the one-time token) and the token-free response to store.
+    """
+    if path_device_id != str(device.device_id):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    if device.expired:
+        raise AppError(409, DEVICE_EXPIRED, "device credential has expired", False)
+    row = uow.devices.lock_in_tenant(device.tenant_id, device.device_id)
+    if (
+        row is None
+        or row.status != "ACTIVE"
+        or row.credential_hash != presented_hash
+        or row.credential_expires_at is None
+        or row.credential_expires_at <= now
+    ):
+        raise AppError(
+            401,
+            UNAUTHENTICATED,
+            "invalid credential",
+            False,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not uow.scopes.lock_active_user(device.tenant_id, device.user_id):
+        raise AppError(
+            401, UNAUTHENTICATED, "inactive user", False, headers={"WWW-Authenticate": "Bearer"}
+        )
+    token, digest = mint_credential()
+    uow.devices.replace_credential(device.tenant_id, device.device_id, digest, now + ttl, now)
+    updated = uow.devices.lock_in_tenant(device.tenant_id, device.device_id)
+    if updated is None:
+        raise AssertionError("locked device vanished")
+    record_audit(
+        uow,
+        scope_or_ids=(device.tenant_id, None, device.user_id),
+        action=ROTATE_ACTION,
+        entity_id=device.device_id,
+        entity_revision=updated.revision,
+        correlation_id=correlation_id,
+    )
+    public = to_public_device(updated, now)
+    metadata = _metadata(updated)
+    full: dict[str, object] = {
+        "device": public,
+        "credentialMetadata": metadata,
+        "credential": {"token": token},
+    }
+    return full, StoredResponse(200, {"device": public, "credentialMetadata": metadata})
 
 
 def devices_filter_hash(status: str | None) -> str:
