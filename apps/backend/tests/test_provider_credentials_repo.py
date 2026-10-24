@@ -10,7 +10,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from nanobim_backend.app.ports import (
     CredentialDecryptError,
@@ -164,6 +164,28 @@ def test_reveal_rejects_ciphertext_moved_to_other_tenant_or_kind(db_engine: Engi
             uow.provider_credentials.reveal(t, format_ref(copy_kind.id))
 
 
+def test_reveal_rejects_row_whose_tenant_or_kind_changed_in_place(db_engine: Engine) -> None:
+    t = _tenant(db_engine)
+    u = _user(db_engine, t)
+    moved, rekinded = _put(db_engine, t, u), _put(db_engine, t, u)
+    other = _tenant(db_engine)
+    other_user = _user(db_engine, other)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE provider_credentials SET tenant_id = :t, created_by = :u WHERE id = :i"),
+            {"t": other, "u": other_user, "i": moved.id},
+        )
+        conn.execute(
+            text("UPDATE provider_credentials SET provider_kind = 'openai' WHERE id = :i"),
+            {"i": rekinded.id},
+        )
+    with _uow(db_engine) as uow:
+        with pytest.raises(CredentialDecryptError):
+            uow.provider_credentials.reveal(other, format_ref(moved.id))
+        with pytest.raises(CredentialDecryptError):
+            uow.provider_credentials.reveal(t, format_ref(rekinded.id))
+
+
 def test_delete_wipes_secret_and_is_idempotent(db_engine: Engine) -> None:
     t = _tenant(db_engine)
     u = _user(db_engine, t)
@@ -225,7 +247,7 @@ def test_lock_many_orders_locks_and_skips_other_tenants(db_engine: Engine) -> No
     with _uow(db_engine) as uow:
         locked = uow.provider_credentials.lock_many(t, ids[::-1])
         assert [r.id for r in locked] == sorted(r.id for r in rows)
-        with db_engine.connect() as conn, pytest.raises(Exception, match="lock"):
+        with db_engine.connect() as conn, pytest.raises(OperationalError, match="obtain lock"):
             conn.execute(
                 text("SELECT 1 FROM provider_credentials WHERE id = :i FOR UPDATE NOWAIT"),
                 {"i": rows[0].id},
