@@ -120,7 +120,7 @@ export class ProviderSettingsController {
   }
 
   setField<K extends ProviderDraftField>(field: K, value: ProviderDraft[K]): void {
-    if (this.disposed || this.state.status !== "ready") return;
+    if (this.disposed || this.state.saving || this.state.status !== "ready") return;
     const { [field]: _cleared, ...fieldErrors } = this.state.fieldErrors;
     this.set({ draft: { ...this.state.draft, [field]: value }, fieldErrors, message: null });
   }
@@ -157,6 +157,13 @@ export class ProviderSettingsController {
       return;
     }
     const { payload } = built;
+    // PATCH omission preserves a stored value; clearing an existing limit needs a null removal.
+    if (s.loaded?.monthlyTokens && d.monthlyTokens.trim() === "") {
+      payload.body.values.push({ key: "provider.budget.monthlyTokens", value: null });
+    }
+    if (s.loaded?.monthlyCostUsd && d.monthlyCostUsd.trim() === "") {
+      payload.body.values.push({ key: "provider.budget.monthlyCostUsd", value: null });
+    }
     const sent = payload.body.values;
     const body = { ...payload.body, credentialRefs: attachRef !== undefined ? [attachRef] : [...s.credentialRefs] };
     const epoch = ++this.epoch;
@@ -182,13 +189,18 @@ export class ProviderSettingsController {
     } catch (e) {
       failure = { error: errorCode(e) };
     }
-    if (this.disposed || epoch !== this.epoch) return;
-    if (ok || reload) {
-      this.set({ saving: false });
-      await this.fetch(scopeId, reload ? "reloaded" : null);
-      return;
+    try {
+      if (this.disposed || epoch !== this.epoch) return;
+      if (ok || reload) {
+        await this.fetch(scopeId, reload ? "reloaded" : null);
+        return;
+      }
+      this.set({ ...failure });
+    } finally {
+      // The lock belongs to this request, even if a newer load superseded its result.
+      // Keep it through the follow-up read so subscribers cannot save with the old ETag.
+      if (!this.disposed) this.set({ saving: false });
     }
-    this.set({ saving: false, ...failure });
   }
 
   dispose(): void {

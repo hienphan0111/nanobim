@@ -28,6 +28,7 @@ const deferred = () => {
   return { promise, resolve };
 };
 const flush = () => new Promise((r) => setTimeout(r, 0));
+const controllers: ProviderSettingsController[] = [];
 
 function setup(over: { get?: unknown; save?: unknown; canSubmit?: () => boolean } = {}) {
   const api = {
@@ -41,10 +42,14 @@ function setup(over: { get?: unknown; save?: unknown; canSubmit?: () => boolean 
     newIntentId: () => `intent-${++n}`,
     ...(over.canSubmit ? { canSubmit: over.canSubmit } : {}),
   });
+  controllers.push(c);
   return { api, c };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  for (const c of controllers.splice(0)) c.dispose();
+  vi.restoreAllMocks();
+});
 
 describe("ProviderSettingsController", () => {
   it("load fills the draft and keeps etag and all credentialRefs", async () => {
@@ -249,5 +254,72 @@ describe("ProviderSettingsController", () => {
     await c.save();
     c.dispose();
     for (const s of spies) expect(s).not.toHaveBeenCalled();
+  });
+
+  it("clearing loaded budgets sends null removals instead of retaining the old limits", async () => {
+    const { api, c } = setup({ get: okGet(settings({ ...BASE, "provider.budget.monthlyCostUsd": 10 })) });
+    await c.load(SCOPE);
+    c.setField("monthlyTokens", "");
+    c.setField("monthlyCostUsd", " ");
+    await c.save();
+    expect(api.shared.saveSettings.mock.calls[0]![0].body.values).toEqual(expect.arrayContaining([
+      { key: "provider.budget.monthlyTokens", value: null },
+      { key: "provider.budget.monthlyCostUsd", value: null },
+    ]));
+  });
+
+  it("locks edits and Save until the success reload finishes", async () => {
+    const pending = deferred();
+    const reload = deferred();
+    const { api, c } = setup();
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    api.shared.saveSettings.mockReturnValueOnce(pending.promise);
+    api.shared.getSettings.mockReturnValueOnce(reload.promise);
+    const saving = c.save();
+    c.setField("defaultModel", "unsent");
+    expect(c.getState().draft.defaultModel).toBe("m2");
+    const unlocked: boolean[] = [];
+    const unsubscribe = c.subscribe(() => unlocked.push(c.getState().canSave));
+    pending.resolve({ ok: true, statusCode: 200, result: settings(BASE) });
+    await flush();
+    expect(c.getState()).toMatchObject({ status: "loading", saving: true, canSave: false });
+    expect(unlocked).not.toContain(true);
+    await c.save();
+    expect(api.shared.saveSettings).toHaveBeenCalledTimes(1);
+    reload.resolve(okGet(settings({ ...BASE, "provider.model.default": "m2" })));
+    await saving;
+    unsubscribe();
+    expect(c.getState()).toMatchObject({ saving: false, dirty: false, status: "ready" });
+  });
+
+  it("a newer load drops the old Save result and releases its in-flight lock", async () => {
+    const pending = deferred();
+    const { api, c } = setup();
+    await c.load(SCOPE);
+    c.setField("defaultModel", "m2");
+    api.shared.saveSettings.mockReturnValueOnce(pending.promise);
+    const saving = c.save();
+    await c.load(SCOPE);
+    await c.save();
+    expect(api.shared.saveSettings).toHaveBeenCalledTimes(1);
+    pending.resolve(fail(409, "PRECONDITION_FAILED_STALE"));
+    await saving;
+    expect(api.shared.getSettings).toHaveBeenCalledTimes(2);
+    expect(c.getState()).toMatchObject({ saving: false, canSave: true, message: null, error: null, draft: { defaultModel: "m1" } });
+  });
+
+  it("drops a Save reply after dispose without reloading or publishing", async () => {
+    const pending = deferred();
+    const { api, c } = setup();
+    await c.load(SCOPE);
+    api.shared.saveSettings.mockReturnValueOnce(pending.promise);
+    const saving = c.save();
+    c.dispose();
+    const before = c.getState();
+    pending.resolve({ ok: true, statusCode: 200, result: settings(BASE) });
+    await saving;
+    expect(c.getState()).toBe(before);
+    expect(api.shared.getSettings).toHaveBeenCalledTimes(1);
   });
 });
