@@ -1,0 +1,46 @@
+using System.Text.Json.Nodes;
+
+namespace NanoBIM.Agent.Logging;
+
+public sealed class JsonLineChannelLog : IChannelLog
+{
+    private readonly TextWriter _writer;
+    private readonly object _gate = new();
+
+    public JsonLineChannelLog(TextWriter writer)
+    {
+        _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+    }
+
+    public void ConnectionAccepted(string connectionId) => Emit("connection.accepted", connectionId);
+
+    public void HelloOk(string connectionId) => Emit("hello.ok", connectionId);
+
+    public void HelloRejected(string connectionId, string code) =>
+        Emit("hello.rejected", connectionId, ("code", code));
+
+    public void RequestError(string connectionId, string? method, string code) =>
+        Emit("request.error", connectionId, ("method", method), ("code", code));
+
+    public void ConnectionClosed(string connectionId, string reason) =>
+        Emit("connection.closed", connectionId, ("reason", reason));
+
+    private void Emit(string evt, string connectionId, params (string Key, string? Value)[] fields)
+    {
+        var line = new JsonObject
+        {
+            ["ts"] = DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            ["event"] = evt,
+            ["connectionId"] = connectionId,
+        };
+        foreach (var (key, value) in fields)
+        {
+            if (value is not null) line[key] = value;
+        }
+        lock (_gate)
+        {
+            _writer.WriteLine(line.ToJsonString());
+            _writer.Flush();
+        }
+    }
+}
