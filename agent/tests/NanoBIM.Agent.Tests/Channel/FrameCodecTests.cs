@@ -195,12 +195,12 @@ public class FrameCodecTests
 
     private sealed class LimitedReadStream(byte[] bytes, int limit) : MemoryStream(bytes)
     {
-        private int _read;
+        private int _requested;
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
-            var n = Math.Min(buffer.Length, Math.Max(0, (int)Length - (int)Position));
-            _read += n;
-            Assert.True(_read <= limit, "read more than the header");
+            // Count requested bytes so an attempted body read fails even at EOF.
+            _requested += buffer.Length;
+            Assert.True(_requested <= limit, "requested more than the header");
             return base.ReadAsync(buffer, ct);
         }
     }
