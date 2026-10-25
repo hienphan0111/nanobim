@@ -3,6 +3,7 @@ import type { RouteId } from "@mach-bim/app-routes";
 import type { BridgeApi, EventApi } from "@mach-bim/desktop-preload";
 import type { Bootstrap } from "../auth-controller.js";
 import type { CurrentProjectStore } from "../current-project.js";
+import type { PreferencesStore } from "../preferences-store.js";
 import type { OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import { ProjectCatalogPage } from "./project-catalog.js";
@@ -19,6 +20,7 @@ export interface PageProps {
   events: EventApi;
   bootstrap: Bootstrap;
   project: CurrentProjectStore;
+  preferences: PreferencesStore;
   /** Network/token action matrix for the current auth state; pages that ignore it keep working. */
   offlineDecision?: OfflineDecision;
   /** Re-reads `desktop.bootstrap` through the auth controller (e.g. after entitlements load). */

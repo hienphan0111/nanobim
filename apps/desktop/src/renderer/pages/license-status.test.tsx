@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import { CurrentProjectStore } from "../current-project.js";
+import { PreferencesStore } from "../preferences-store.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
 import { LicenseStatusController, type LicenseStatusApi } from "./license-status-controller.js";
 import { LicenseStatusSection } from "./license-status.js";
@@ -125,6 +126,7 @@ describe("LicenseStatusSection", () => {
       },
       events: fakeEvents(),
       project: new CurrentProjectStore(),
+      preferences: new PreferencesStore(),
     };
     await act(async () => root.render(<Page {...props} />));
     expect(listDevices).toHaveBeenCalled();

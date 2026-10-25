@@ -2,6 +2,7 @@ import { createBridgeApi } from "@mach-bim/desktop-preload";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
+import { PreferencesStore } from "../preferences-store.js";
 import { familyCatalogMessages as t } from "./family-catalog-messages.js";
 import { FamilyCatalogPage } from "./family-catalog.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
@@ -12,7 +13,7 @@ describe("FamilyCatalogPage", () => {
     rendererSessionId: "00000000-0000-4000-8000-000000000001",
   });
   const html = renderToStaticMarkup(
-    <FamilyCatalogPage events={fakeEvents()} api={api} project={new CurrentProjectStore()} bootstrap={{
+    <FamilyCatalogPage events={fakeEvents()} api={api} project={new CurrentProjectStore()} preferences={new PreferencesStore()} bootstrap={{
       bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "00000000-0000-4000-8000-000000000001",
       authState: "SIGNED_IN", userId: "00000000-0000-4000-8000-000000000002",
       agentState: "OFFLINE", enabledMethods: ["shared.listFamilies"],

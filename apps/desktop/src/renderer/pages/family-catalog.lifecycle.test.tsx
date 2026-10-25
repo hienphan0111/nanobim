@@ -3,6 +3,7 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
+import { PreferencesStore } from "../preferences-store.js";
 import { familyCatalogMessages as t } from "./family-catalog-messages.js";
 import { FamilyCatalogPage } from "./family-catalog.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
@@ -38,7 +39,7 @@ describe("family catalog lifecycle", () => {
     await act(async () => {
       root.render(
         <StrictMode>
-          <FamilyCatalogPage events={fakeEvents()} api={{ shared: { listFamilies } } as never} bootstrap={{} as never} project={new CurrentProjectStore()} />
+          <FamilyCatalogPage events={fakeEvents()} api={{ shared: { listFamilies } } as never} bootstrap={{} as never} project={new CurrentProjectStore()} preferences={new PreferencesStore()} />
         </StrictMode>,
       );
     });
@@ -56,7 +57,7 @@ describe("family catalog lifecycle", () => {
     await act(async () => {
       root.render(
         <StrictMode>
-          <FamilyCatalogPage events={fakeEvents()} api={{ shared: { listFamilies } } as never} bootstrap={{} as never} project={new CurrentProjectStore()} />
+          <FamilyCatalogPage events={fakeEvents()} api={{ shared: { listFamilies } } as never} bootstrap={{} as never} project={new CurrentProjectStore()} preferences={new PreferencesStore()} />
         </StrictMode>,
       );
     });
