@@ -15,10 +15,11 @@ const note = (id: string, readAt: string | null) => ({
   readAt,
 });
 const noop = () => undefined;
-const render = (view: Partial<InboxViewState["inbox"]>, open = true, error: string | null = null) =>
+const render = (view: Partial<InboxViewState["inbox"]>, open = true, error: string | null = null, timeZone = "Asia/Ho_Chi_Minh") =>
   renderToStaticMarkup(
     <InboxView
       view={{ inbox: { ...createInbox(), ...view }, loading: false, acking: [], error }}
+      timeZone={timeZone}
       open={open}
       onToggle={noop}
       onLoadMore={noop}
@@ -28,6 +29,19 @@ const render = (view: Partial<InboxViewState["inbox"]>, open = true, error: stri
   );
 
 describe("InboxView", () => {
+  it.each([
+    ["Asia/Tokyo", "2026-10-25 09:00:00"],
+    ["Asia/Ho_Chi_Minh", "2026-10-25 07:00:00"],
+  ])("formats createdAt in %s and keeps the raw ISO", (zone, text) => {
+    const html = render({ items: [{ ...note("a", null), createdAt: "2026-10-25T00:00:00Z" }] }, true, null, zone);
+    expect(html).toContain(`<time dateTime="2026-10-25T00:00:00Z">${text}</time>`);
+  });
+
+  it("shows an invalid createdAt unchanged and falls back from a bad zone", () => {
+    expect(render({ items: [{ ...note("a", null), createdAt: "not-a-date" }] })).toContain(">not-a-date</time>");
+    expect(render({ items: [{ ...note("a", null), createdAt: "2026-10-25T00:00:00Z" }] }, true, null, "Mars/Base")).toContain("2026-10-25 07:00:00");
+  });
+
   it("offers reload after a failed first page without claiming the inbox is empty", () => {
     const html = render({}, true, "DEADLINE_EXCEEDED");
     expect(html).toContain("Tải lại");

@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderSettingsSection } from "./provider-settings.js";
 import { pageRegistry, type PageProps } from "./registry.js";
+import { PreferencesStore } from "../preferences-store.js";
 import type { ProviderSettingsApi } from "./provider-settings-controller.js";
 
 const SCOPE = "00000000-0000-4000-8000-000000000101";
@@ -220,7 +221,7 @@ describe("app-settings registration", () => {
       shared: { ...api.shared, getEntitlements: vi.fn().mockResolvedValue(fail(500, "X")), listDevices: vi.fn().mockResolvedValue(fail(500, "X")) },
     };
     await act(async () => {
-      root.render(<AppSettings {...({ api: full, bootstrap } as unknown as PageProps)} />);
+      root.render(<AppSettings {...({ api: full, bootstrap, preferences: new PreferencesStore() } as unknown as PageProps)} />);
     });
   };
   const signedIn = { authState: "SIGNED_IN", enabledMethods: [], settingsScopeIds: { user: "u", tenant: SCOPE } };

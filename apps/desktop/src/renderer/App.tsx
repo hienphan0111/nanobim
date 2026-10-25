@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useSyncExternalStore, useState } from "react";
 import { ROUTE_IDS } from "@mach-bim/app-routes";
 import { AuthController, type AuthViewState, type Bootstrap } from "./auth-controller.js";
+import { applyAppearance } from "./appearance.js";
 import { CurrentProjectStore } from "./current-project.js";
+import { PreferencesStore } from "./preferences-store.js";
 import { InboxPanel } from "./notifications/InboxPanel.js";
 import { PageOutlet } from "./pages/registry.js";
 import { NetworkStatusStore, useOfflineDecision, type NetworkSource } from "./network-status.js";
@@ -99,12 +101,14 @@ function NetworkPageOutlet({
   route,
   bootstrap,
   project,
+  preferences,
   refreshBootstrap,
 }: {
   store: NetworkStatusStore | null;
   route: string;
   bootstrap: Bootstrap;
   project: CurrentProjectStore;
+  preferences: PreferencesStore;
   refreshBootstrap: () => Promise<void>;
 }) {
   // One element type before and after the store arrives, so the page is not remounted when it does.
@@ -116,6 +120,7 @@ function NetworkPageOutlet({
       events={window.machBim.events}
       bootstrap={bootstrap}
       project={project}
+      preferences={preferences}
       offlineDecision={offlineDecision}
       refreshBootstrap={refreshBootstrap}
     />
@@ -125,14 +130,27 @@ function NetworkPageOutlet({
 export function Ready({ initial, route, networkSource }: { initial: Bootstrap; route: string; networkSource?: NetworkSource }) {
   const controller = useMemo(() => new AuthController(window.machBim, initial), [initial]);
   const project = useMemo(() => new CurrentProjectStore(), []);
+  const preferences = useMemo(() => new PreferencesStore(), []);
   useEffect(() => {
+    const apply = (): void => applyAppearance(preferences.getState());
+    apply();
+    const stopApply = preferences.subscribe(apply);
+    let disposed = false;
+    let stopBind: (() => void) | undefined;
+    // StrictMode replays setup/cleanup synchronously; only the surviving effect starts a load.
+    queueMicrotask(() => {
+      if (!disposed) stopBind = preferences.bindToAuth(controller, window.machBim);
+    });
     const stop = project.clearOnSignOut(controller);
     controller.resumeSignIn();
     return () => {
+      disposed = true;
       stop();
+      stopBind?.();
+      stopApply();
       controller.dispose();
     };
-  }, [controller, project]);
+  }, [controller, project, preferences]);
   const view = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [network, setNetwork] = useState<NetworkStatusStore | null>(null);
   // Created in the effect so StrictMode's setup replay gets a fresh, undisposed store.
@@ -153,10 +171,10 @@ export function Ready({ initial, route, networkSource }: { initial: Bootstrap; r
         onSignIn={() => void controller.signIn()}
         onSignOut={() => void controller.signOut()}
       />
-      {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} />}
+      {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} preferences={preferences} />}
       {view.bootstrap.authState === "SIGNED_IN" && (
         <section>
-          <NetworkPageOutlet store={network} route={route} bootstrap={view.bootstrap} project={project} refreshBootstrap={controller.refreshBootstrap} />
+          <NetworkPageOutlet store={network} route={route} bootstrap={view.bootstrap} project={project} preferences={preferences} refreshBootstrap={controller.refreshBootstrap} />
         </section>
       )}
       <p>{desktopMessages.enabledMethods} ({view.bootstrap.enabledMethods.length}):</p>

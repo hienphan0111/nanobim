@@ -3,6 +3,7 @@ import type { RouteId } from "@mach-bim/app-routes";
 import type { BridgeApi, EventApi } from "@mach-bim/desktop-preload";
 import type { Bootstrap } from "../auth-controller.js";
 import type { CurrentProjectStore } from "../current-project.js";
+import type { PreferencesStore } from "../preferences-store.js";
 import type { OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import { ProjectCatalogPage } from "./project-catalog.js";
@@ -13,26 +14,38 @@ import { ProjectDocumentsPage } from "./project-documents.js";
 import { DeviceListPage } from "./device-list.js";
 import { LicenseStatusSection } from "./license-status.js";
 import { ProviderSettingsSection } from "./provider-settings.js";
+import { AppearanceSettingsSection } from "./appearance-settings.js";
 
 export interface PageProps {
   api: BridgeApi;
   events: EventApi;
   bootstrap: Bootstrap;
   project: CurrentProjectStore;
+  preferences: PreferencesStore;
   /** Network/token action matrix for the current auth state; pages that ignore it keep working. */
   offlineDecision?: OfflineDecision;
   /** Re-reads `desktop.bootstrap` through the auth controller (e.g. after entitlements load). */
   refreshBootstrap?: () => void | Promise<void>;
 }
 
-function AppSettingsPage({ api, bootstrap, offlineDecision, refreshBootstrap }: PageProps) {
+function AppSettingsPage({ api, bootstrap, preferences, offlineDecision, refreshBootstrap }: PageProps) {
   const tenantScopeId = bootstrap.settingsScopeIds?.tenant;
+  const userScopeId = bootstrap.settingsScopeIds?.user;
   return (
     <>
       {bootstrap.authState === "SIGNED_IN" && tenantScopeId && (
         <ProviderSettingsSection key={tenantScopeId} api={api} scopeId={tenantScopeId} offlineDecision={offlineDecision} />
       )}
-      <LicenseStatusSection api={api} bootstrap={bootstrap} onLoaded={refreshBootstrap} />
+      {bootstrap.authState === "SIGNED_IN" && userScopeId && (
+        <AppearanceSettingsSection
+          key={userScopeId}
+          api={api}
+          scopeId={userScopeId}
+          preferences={preferences}
+          offlineDecision={offlineDecision}
+        />
+      )}
+      <LicenseStatusSection api={api} bootstrap={bootstrap} preferences={preferences} onLoaded={refreshBootstrap} />
       <DeviceListPage api={api} />
     </>
   );
