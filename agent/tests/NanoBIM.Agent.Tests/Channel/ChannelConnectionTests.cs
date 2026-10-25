@@ -167,6 +167,9 @@ public class ChannelConnectionTests
     private static JsonObject Request(long id, string method, JsonNode? payload) =>
         new() { ["requestId"] = id, ["method"] = method, ["payload"] = payload };
 
+    private static byte[] RawFrame(byte[] body) =>
+        BitConverter.GetBytes((uint)body.Length).Concat(body).ToArray();
+
     private static string ErrorCode(JsonObject reply) => reply["error"]!["code"]!.GetValue<string>();
 
     private static ValueTask<JsonNode?> Ok(JsonNode? _, CancellationToken __) =>
@@ -659,7 +662,7 @@ public class ChannelConnectionTests
     // ---- review regressions ----
 
     [Fact]
-    public async Task Blocked_writer_never_lets_more_than_32_handlers_start_or_33_frames_queue()
+    public async Task Blocked_writer_never_lets_more_than_33_handlers_start_or_33_frames_queue()
     {
         var depth33 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var peak = 0;
@@ -680,7 +683,8 @@ public class ChannelConnectionTests
         for (long id = 2; id < 42; id++) await h.Send(Request(id, "agent.fast", new JsonObject()));
 
         await depth33.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(32, Volatile.Read(ref started));
+        // 32 slots plus the one whose reply the writer already took (its slot is free while it is written).
+        Assert.True(Volatile.Read(ref started) <= 33);
         Assert.Equal(33, Volatile.Read(ref peak));
 
         release.SetResult();
@@ -789,5 +793,102 @@ public class ChannelConnectionTests
         var objReply = await h.Reply();
         Assert.IsType<JsonObject>(objReply["result"]);
         Assert.Empty(objReply["result"]!.AsObject());
+    }
+
+    [Fact]
+    public async Task Handler_result_that_cannot_be_encoded_yields_one_internal_reply_and_connection_stays_open()
+    {
+        await using var h = new Harness();
+        h.Registry.Register("agent.wrap", (p, _) => new ValueTask<JsonNode?>(new JsonObject { ["w"] = p?.DeepClone() }));
+        h.Registry.Register("agent.big", (_, _) => new ValueTask<JsonNode?>(new JsonObject { ["s"] = new string('x', FrameCodec.MaxFrameBytes) }));
+        h.Registry.Register("agent.ping", Ok);
+        await h.HandshakeAsync();
+
+        JsonNode deep = new JsonObject();
+        for (var i = 0; i < 62; i++) deep = new JsonObject { ["a"] = deep };
+        await h.Send(Request(2, "agent.wrap", deep));
+        var wrapped = await h.Reply();
+        Assert.Equal(2, wrapped["requestId"]!.GetValue<long>());
+        Assert.Equal("INTERNAL", ErrorCode(wrapped));
+
+        await h.Send(Request(3, "agent.big", new JsonObject()));
+        Assert.Equal("INTERNAL", ErrorCode(await h.Reply()));
+
+        await h.Send(Request(4, "agent.ping", new JsonObject()));
+        var ok = await h.Reply();
+        Assert.Equal(4, ok["requestId"]!.GetValue<long>());
+        Assert.True(ok["ok"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task Id_can_be_reused_immediately_after_its_reply_is_received()
+    {
+        await using var h = new Harness();
+        h.Registry.Register("agent.ping", Ok);
+        await h.HandshakeAsync();
+        for (var i = 0; i < 1000; i++)
+        {
+            await h.Send(Request(7, "agent.ping", new JsonObject()));
+            var reply = await h.Reply();
+            Assert.True(reply["ok"]!.GetValue<bool>(), $"iteration {i}");
+        }
+    }
+
+    [Fact]
+    public async Task Freed_slot_is_usable_immediately_after_a_reply_is_received()
+    {
+        await using var h = new Harness();
+        var gates = new TaskCompletionSource[32];
+        for (var i = 0; i < gates.Length; i++) gates[i] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Registry.Register("agent.gated", async (p, _) =>
+        {
+            await gates[p!["i"]!.GetValue<int>()].Task;
+            return new JsonObject();
+        });
+        h.Registry.Register("agent.ping", Ok);
+        await h.HandshakeAsync();
+        for (var i = 0; i < 32; i++) await h.Send(Request(100 + i, "agent.gated", new JsonObject { ["i"] = i }));
+        gates[0].SetResult();
+        Assert.True((await h.Reply())["ok"]!.GetValue<bool>());
+        for (var round = 0; round < 50; round++)
+        {
+            await h.Send(Request(500 + round, "agent.ping", new JsonObject()));
+            var reply = await h.Reply();
+            Assert.True(reply["ok"]!.GetValue<bool>(), $"round {round}");
+        }
+        foreach (var g in gates) g.TrySetResult();
+    }
+
+    [Theory]
+    [InlineData("7")]
+    [InlineData("7.0")]
+    [InlineData("7e0")]
+    [InlineData("70e-1")]
+    public async Task Integral_request_ids_are_accepted_and_echoed_canonically(string raw)
+    {
+        await using var h = new Harness();
+        h.Registry.Register("agent.ping", Ok);
+        await h.HandshakeAsync();
+        await h.SendRaw(RawFrame(System.Text.Encoding.UTF8.GetBytes(
+            "{\"requestId\":" + raw + ",\"method\":\"agent.ping\",\"payload\":{}}")));
+        var reply = await h.Reply();
+        Assert.True(reply["ok"]!.GetValue<bool>());
+        Assert.Equal("7", reply["requestId"]!.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("7.5")]
+    [InlineData("7.000001")]
+    [InlineData("1e300")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("9007199254740992")]
+    public async Task Non_integral_or_out_of_range_request_ids_are_not_readable(string raw)
+    {
+        await using var h = new Harness();
+        await h.HandshakeAsync();
+        await h.SendRaw(RawFrame(System.Text.Encoding.UTF8.GetBytes(
+            "{\"requestId\":" + raw + ",\"method\":\"agent.ping\",\"payload\":{}}")));
+        Assert.Equal(CloseReason.ProtocolViolation("INVALID_REQUEST"), await h.Closed());
     }
 }

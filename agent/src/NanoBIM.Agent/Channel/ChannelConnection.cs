@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -21,6 +22,8 @@ public sealed class ChannelConnectionOptions
 public sealed partial class ChannelConnection
 {
     public const int MaxInFlight = 32;
+    /// <summary>32 slots plus one rejection frame (queued or being written).</summary>
+    public const int MaxQueuedFrames = MaxInFlight + 1;
     public const long MaxRequestId = 9_007_199_254_740_991;
     private const int MaxMethodLength = 200;
     private const string HelloMethod = "channel.hello";
@@ -68,14 +71,16 @@ public sealed partial class ChannelConnection
     private sealed class Entry(long id)
     {
         public long Id { get; } = id;
-        public int Pending = 2; // reply written + handler finished
+        public int Pending = 2; // reply taken by the writer + handler finished
+        public int ReplyReleased;
     }
 
     private readonly record struct HandlerOutcome(bool Ok, JsonNode? Result);
 
-    private sealed class WriteItem(byte[] bytes)
+    private sealed class WriteItem(byte[] bytes, Entry? entry)
     {
         public byte[] Bytes { get; } = bytes;
+        public Entry? Entry { get; } = entry;
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -89,6 +94,8 @@ public sealed partial class ChannelConnection
         private readonly ConcurrentDictionary<long, Task> _tracked = new();
         private readonly System.Threading.Channels.Channel<WriteItem> _queue =
             System.Threading.Channels.Channel.CreateUnbounded<WriteItem>(new() { SingleReader = true });
+        private readonly object _gate = new(); // dispatch (reader) and reply release (writer) serialize here
+        private readonly SemaphoreSlim _writeSlots = new(MaxQueuedFrames, MaxQueuedFrames);
         private int _busy;
         private int _queued;
         private readonly object _reasonGate = new();
@@ -254,26 +261,28 @@ public sealed partial class ChannelConnection
 
         private async Task DispatchAsync(Request request)
         {
-            if (_inFlight.ContainsKey(request.Id))
+            string? rejection = null;
+            MethodRegistry.Registration? registration = null;
+            Entry? entry = null;
+            // Same lock as the writer's reply release: a client that saw a reply can reuse its id at once.
+            lock (_gate)
             {
-                await SendErrorAsync(request.Id, request.Method, "DUPLICATE_REQUEST_ID").ConfigureAwait(false);
+                if (_inFlight.ContainsKey(request.Id)) rejection = "DUPLICATE_REQUEST_ID";
+                else if (!_owner._registry.TryGet(request.Method, out registration)) rejection = "METHOD_NOT_FOUND";
+                // Slots are held until the reply is taken by the writer and any cancelled handler has finished.
+                else if (Volatile.Read(ref _busy) >= MaxInFlight) rejection = "BACKPRESSURE";
+                else
+                {
+                    entry = new Entry(request.Id);
+                    _inFlight[request.Id] = entry;
+                    Interlocked.Increment(ref _busy);
+                }
+            }
+            if (entry is null || registration is null)
+            {
+                await SendErrorAsync(request.Id, request.Method, rejection!).ConfigureAwait(false);
                 return;
             }
-            if (!_owner._registry.TryGet(request.Method, out var registration))
-            {
-                await SendErrorAsync(request.Id, request.Method, "METHOD_NOT_FOUND").ConfigureAwait(false);
-                return;
-            }
-            // Slots are held until the reply is written and any cancelled handler has actually finished.
-            if (Volatile.Read(ref _busy) >= MaxInFlight)
-            {
-                await SendErrorAsync(request.Id, request.Method, "BACKPRESSURE").ConfigureAwait(false);
-                return;
-            }
-
-            var entry = new Entry(request.Id);
-            _inFlight[request.Id] = entry;
-            Interlocked.Increment(ref _busy);
             var reqCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token);
             var handler = RunHandlerAsync(entry, registration, request.Payload, reqCts.Token);
             Track(MonitorAsync(entry, request, registration, handler, reqCts));
@@ -329,13 +338,13 @@ public sealed partial class ChannelConnection
                 {
                     timerCts.Cancel();
                     var outcome = await handler.ConfigureAwait(false);
-                    if (outcome.Ok) await SendResultAsync(request.Id, outcome.Result, request.Method).ConfigureAwait(false);
-                    else await SendErrorAsync(request.Id, request.Method, "INTERNAL").ConfigureAwait(false);
+                    if (outcome.Ok) await SendResultAsync(request.Id, outcome.Result, request.Method, entry).ConfigureAwait(false);
+                    else await SendErrorAsync(request.Id, request.Method, "INTERNAL", entry: entry).ConfigureAwait(false);
                 }
                 else
                 {
                     await reqCts.CancelAsync().ConfigureAwait(false);
-                    await SendErrorAsync(request.Id, request.Method, "DEADLINE_EXCEEDED").ConfigureAwait(false);
+                    await SendErrorAsync(request.Id, request.Method, "DEADLINE_EXCEEDED", entry: entry).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -344,13 +353,24 @@ public sealed partial class ChannelConnection
             }
             finally
             {
-                // Ownership-aware: never erase a newer request that reused this id.
-                _inFlight.TryRemove(new KeyValuePair<long, Entry>(request.Id, entry));
-                Settle(entry);
+                // No-op when the writer already took the reply; frees the id if the connection closed first.
+                ReleaseReply(entry);
                 // The handler may still be draining; its token source is disposed once it ends.
                 _ = handler.ContinueWith(
                     _ => reqCts.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
+        }
+
+        // Called when the writer dequeues the reply (before the bytes are written), under the dispatch lock.
+        private void ReleaseReply(Entry entry)
+        {
+            if (Interlocked.Exchange(ref entry.ReplyReleased, 1) != 0) return;
+            lock (_gate)
+            {
+                // Ownership-aware: only removes this entry, never a newer request that reused the id.
+                _inFlight.TryRemove(new KeyValuePair<long, Entry>(entry.Id, entry));
+            }
+            Settle(entry);
         }
 
         private Request? Parse(JsonObject frame, out long? readableId)
@@ -376,64 +396,98 @@ public sealed partial class ChannelConnection
                 // Nodes built in-process (not parsed) carry CLR numbers.
                 return value.TryGetValue<long>(out var l) && l is >= 1 and <= MaxRequestId ? l : null;
             }
-            return el.ValueKind == JsonValueKind.Number && el.TryGetInt64(out var id) && id is >= 1 and <= MaxRequestId
-                ? id
-                : null;
-        }
+            if (el.ValueKind != JsonValueKind.Number) return null;
+            if (el.TryGetInt64(out var id)) return id is >= 1 and <= MaxRequestId ? id : null;
 
-        private Task SendResultAsync(long requestId, JsonNode? result, string? method = null)
-        {
-            var reply = new JsonObject
+            // Integral by value (7.0, 7e0, 70e-1), parsed exactly. Text beyond decimal's 28 digits could be
+            // silently rounded by the parser, so it is treated as not readable instead.
+            var raw = el.GetRawText();
+            if (raw.Length > 28
+                || !decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+                || d != decimal.Truncate(d)
+                || d < 1 || d > MaxRequestId)
             {
-                ["requestId"] = requestId,
-                ["ok"] = true,
-                ["result"] = result?.Parent is null ? result : result.DeepClone(),
-            };
-            return SendAsync(reply, requestId, method);
+                return null;
+            }
+            return (long)d;
         }
 
-        private async Task SendErrorAsync(long requestId, string? method, string code, bool log = true)
+        private async Task SendResultAsync(long requestId, JsonNode? result, string? method = null, Entry? entry = null)
+        {
+            byte[]? bytes = null;
+            try
+            {
+                var reply = new JsonObject
+                {
+                    ["requestId"] = requestId,
+                    ["ok"] = true,
+                    ["result"] = result?.Parent is null ? result : result.DeepClone(),
+                };
+                bytes = FrameCodec.Encode(reply);
+            }
+            catch (Exception)
+            {
+                // Depth, oversize or any other encoding failure: fall back to a fixed INTERNAL reply.
+            }
+            if (bytes is null)
+            {
+                await SendErrorAsync(requestId, method, "INTERNAL", entry: entry).ConfigureAwait(false);
+                return;
+            }
+            await WriteAsync(bytes, entry).ConfigureAwait(false);
+        }
+
+        private async Task SendErrorAsync(long requestId, string? method, string code, bool log = true, Entry? entry = null)
         {
             if (log) _owner._log.RequestError(Id, method, code);
             var retryable = code is "BACKPRESSURE" or "DEADLINE_EXCEEDED";
-            var reply = new JsonObject
-            {
-                ["requestId"] = requestId,
-                ["ok"] = false,
-                ["error"] = new JsonObject
-                {
-                    ["code"] = code,
-                    ["message"] = Messages.GetValueOrDefault(code, "Request failed"),
-                    ["correlationId"] = Guid.NewGuid().ToString(),
-                    ["retryable"] = retryable,
-                },
-            };
-            await WriteAsync(FrameCodec.Encode(reply)).ConfigureAwait(false);
-        }
-
-        private async Task SendAsync(JsonObject reply, long requestId, string? method)
-        {
             byte[] bytes;
             try
             {
-                bytes = FrameCodec.Encode(reply);
+                bytes = FrameCodec.Encode(new JsonObject
+                {
+                    ["requestId"] = requestId,
+                    ["ok"] = false,
+                    ["error"] = new JsonObject
+                    {
+                        ["code"] = code,
+                        ["message"] = Messages.GetValueOrDefault(code, "Request failed"),
+                        ["correlationId"] = Guid.NewGuid().ToString(),
+                        ["retryable"] = retryable,
+                    },
+                });
             }
-            catch (FrameException)
+            catch (Exception)
             {
-                await SendErrorAsync(requestId, method, "INTERNAL").ConfigureAwait(false);
+                // Even the fixed error cannot be encoded: never release a request silently, close instead.
+                if (entry is not null) ReleaseReply(entry);
+                Close(CloseReason.IoError);
                 return;
             }
-            await WriteAsync(bytes).ConfigureAwait(false);
+            await WriteAsync(bytes, entry).ConfigureAwait(false);
         }
 
-        private async Task WriteAsync(byte[] bytes)
+        private async Task WriteAsync(byte[] bytes, Entry? entry = null)
         {
-            var item = new WriteItem(bytes);
+            // At most MaxQueuedFrames frames wait or are being written; beyond that the caller (and so the
+            // reader, for rejections) stops until the writer drains.
+            try
+            {
+                await _writeSlots.WaitAsync(_conn.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (entry is not null) ReleaseReply(entry);
+                return;
+            }
+            var item = new WriteItem(bytes, entry);
             var depth = Interlocked.Increment(ref _queued);
             _owner._options.QueueDepthObserver?.Invoke(depth);
             if (!_queue.Writer.TryWrite(item))
             {
                 Interlocked.Decrement(ref _queued);
+                _writeSlots.Release();
+                if (entry is not null) ReleaseReply(entry);
                 return;
             }
             await item.Done.Task.ConfigureAwait(false);
@@ -446,8 +500,11 @@ public sealed partial class ChannelConnection
             {
                 while (reader.TryRead(out var item))
                 {
+                    // Release the id and slot as the writer takes the frame, before the bytes go out.
+                    if (item.Entry is { } entry) ReleaseReply(entry);
                     if (!_conn.IsCancellationRequested) await WriteOneAsync(item.Bytes).ConfigureAwait(false);
                     Interlocked.Decrement(ref _queued);
+                    _writeSlots.Release();
                     item.Done.TrySetResult();
                 }
             }
