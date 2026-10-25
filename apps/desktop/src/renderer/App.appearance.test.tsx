@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Ready } from "./App.js";
 import type { Bootstrap } from "./auth-controller.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
+const TENANT = "22222222-2222-4222-8222-222222222222";
 const bootstrap = (over: Partial<Bootstrap>): Bootstrap =>
   ({
     bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "s", authState: "SIGNED_IN", userId: "u-1",
     agentState: "OFFLINE", enabledMethods: [], ...over,
-  }) as Bootstrap;
+  });
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 let container: HTMLDivElement;
@@ -30,8 +31,8 @@ afterEach(async () => {
 });
 
 describe("Ready appearance wiring", () => {
-  it("applies stored appearance after load and reverts it on sign-out", async () => {
-    const withScope = bootstrap({ settingsScopeIds: { user: USER } } as Partial<Bootstrap>);
+  it("loads appearance once under StrictMode and reverts it on sign-out", async () => {
+    const withScope = bootstrap({ settingsScopeIds: { user: USER, tenant: TENANT } });
     const result = {
       scopeId: USER, revision: 1, effectiveHash: "a".repeat(64), credentialRefs: [],
       values: [
@@ -54,7 +55,11 @@ describe("Ready appearance wiring", () => {
       },
     }));
     window.location.hash = "#/qto";
-    await act(async () => root.render(<Ready initial={withScope} route="qto" networkSource={{ isOnline: () => true, addListener: () => () => undefined }} />));
+    await act(async () => root.render(
+      <StrictMode>
+        <Ready initial={withScope} route="qto" networkSource={{ isOnline: () => true, addListener: () => () => undefined }} />
+      </StrictMode>,
+    ));
     await flush();
     const el = document.documentElement;
     expect(getSettings).toHaveBeenCalledTimes(1);

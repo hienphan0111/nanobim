@@ -135,12 +135,18 @@ export function Ready({ initial, route, networkSource }: { initial: Bootstrap; r
     const apply = (): void => applyAppearance(preferences.getState());
     apply();
     const stopApply = preferences.subscribe(apply);
-    const stopBind = preferences.bindToAuth(controller, window.machBim);
+    let disposed = false;
+    let stopBind: (() => void) | undefined;
+    // StrictMode replays setup/cleanup synchronously; only the surviving effect starts a load.
+    queueMicrotask(() => {
+      if (!disposed) stopBind = preferences.bindToAuth(controller, window.machBim);
+    });
     const stop = project.clearOnSignOut(controller);
     controller.resumeSignIn();
     return () => {
+      disposed = true;
       stop();
-      stopBind();
+      stopBind?.();
       stopApply();
       controller.dispose();
     };

@@ -115,7 +115,10 @@ describe("PreferencesStore", () => {
     ["missing etag", { ok: true, statusCode: 200, result: settings({ "ui.theme": "dark" }) }],
   ])("keeps defaults without logging on %s", async (_n, get) => {
     const spies = (["log", "warn", "error", "info", "debug"] as const).map((m) => vi.spyOn(console, m));
-    const { store, getSettings } = setup(get, { user: USER });
+    const { store, emit, getSettings } = setup(get, { user: USER });
+    await flush();
+    emit({});
+    emit({ user: USER });
     await flush();
     expect(getSettings).toHaveBeenCalledTimes(1);
     expect(store.getState()).toEqual(DEFAULT_PREFERENCES);
@@ -129,6 +132,40 @@ describe("PreferencesStore", () => {
     d.resolve(okGet({ "ui.theme": "dark" }));
     await flush();
     expect(store.getState()).toEqual(DEFAULT_PREFERENCES);
+  });
+
+  it.each([{ userId: "u-2" }, { user: USER2 }])("discards the old reply after an identity change: %j", async (next) => {
+    const oldLoad = deferred();
+    const newLoad = deferred();
+    const get = vi.fn().mockReturnValueOnce(oldLoad.promise).mockReturnValueOnce(newLoad.promise);
+    const { store, emit, getSettings } = setup(get, { user: USER });
+    emit(next);
+    expect(getSettings).toHaveBeenCalledTimes(2);
+    newLoad.resolve(okGet({ "ui.theme": "light" }));
+    await flush();
+    oldLoad.resolve(okGet({ "ui.theme": "dark" }));
+    await flush();
+    expect(store.getState().theme).toBe("light");
+  });
+
+  it("discards pending replies and removes the auth listener on unbind", async () => {
+    const d = deferred();
+    const { store, emit, unbind, getSettings } = setup(() => d.promise, { user: USER });
+    unbind();
+    emit({ user: USER2 });
+    d.resolve(okGet({ "ui.theme": "dark" }));
+    await flush();
+    expect(getSettings).toHaveBeenCalledTimes(1);
+    expect(store.getState()).toEqual(DEFAULT_PREFERENCES);
+  });
+
+  it("does not overwrite a successful save with a pending load", async () => {
+    const d = deferred();
+    const { store } = setup(() => d.promise, { user: USER });
+    store.set({ ...DEFAULT_PREFERENCES, theme: "light" });
+    d.resolve(okGet({ "ui.theme": "dark" }));
+    await flush();
+    expect(store.getState().theme).toBe("light");
   });
 
   it("returns frozen state and supports set/reset", () => {
