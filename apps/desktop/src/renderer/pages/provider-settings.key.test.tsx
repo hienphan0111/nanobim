@@ -72,6 +72,8 @@ async function mount(api: ReturnType<typeof makeApi>) {
 }
 const keyInput = () => container.querySelector("#provider-apiKey") as HTMLInputElement;
 const saveBtn = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Lưu")!;
+const revertBtn = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Hoàn tác")!;
+const unloadBlocked = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 const typeKey = async (value: string) => {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(keyInput(), value);
@@ -119,6 +121,33 @@ describe("provider API key input", () => {
     expect(saveBtn().disabled).toBe(false);
   });
 
+  it("a typed key activates the dirty guard, which clears on deletion and unmount", async () => {
+    await mount(makeApi());
+    expect(unloadBlocked()).toBe(false);
+    await typeKey(SENTINEL);
+    expect(unloadBlocked()).toBe(true);
+    await typeKey("");
+    expect(unloadBlocked()).toBe(false);
+    await typeKey(SENTINEL);
+    await act(async () => root.render(null));
+    expect(unloadBlocked()).toBe(false);
+    expectNoSentinel();
+  });
+
+  it("Revert discards a key-only draft without storing the key", async () => {
+    const api = makeApi();
+    await mount(api);
+    await typeKey(SENTINEL);
+    expect(revertBtn().disabled).toBe(false);
+    await act(async () => revertBtn().click());
+    expect(keyInput().value).toBe("");
+    expect(saveBtn().disabled).toBe(true);
+    expect(revertBtn().disabled).toBe(true);
+    expect(unloadBlocked()).toBe(false);
+    expect(api.shared.putProviderCredential).not.toHaveBeenCalled();
+    expectNoSentinel();
+  });
+
   it("puts the trimmed key, then saves once with [newRef]; input is empty before saveSettings resolves", async () => {
     const pendingSave = deferred();
     const api = makeApi({ save: pendingSave.promise });
@@ -158,12 +187,21 @@ describe("provider API key input", () => {
     await typeKey(SENTINEL);
     await act(async () => {
       root.render(
-        <ProviderSettingsSection api={api as unknown as ProviderSettingsApi} scopeId="00000000-0000-4000-8000-000000000202" />,
+        <StrictMode>
+          <ProviderSettingsSection api={api as unknown as ProviderSettingsApi} scopeId="00000000-0000-4000-8000-000000000202" />
+        </StrictMode>,
       );
     });
     expect(keyInput().value).toBe("");
     expect(saveBtn().disabled).toBe(true);
+    const model = container.querySelector("#provider-defaultModel") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(model, "m2");
+      model.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await submit();
+    expect(api.shared.saveSettings).toHaveBeenCalledTimes(1);
+    expect(api.shared.saveSettings.mock.calls[0]![0].path.scopeId).toBe("00000000-0000-4000-8000-000000000202");
     expect(api.shared.putProviderCredential).not.toHaveBeenCalled();
     expectNoSentinel();
   });

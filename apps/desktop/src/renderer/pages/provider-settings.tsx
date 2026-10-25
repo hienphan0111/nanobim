@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ProviderKind } from "@mach-bim/settings-core";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
+import { markClean, markDirty } from "../dirty-state.js";
 import {
   ProviderSettingsController,
   type ProviderDraftField,
@@ -9,6 +10,7 @@ import {
 import { providerFieldErrorMessages, providerKindLabels, providerSettingsMessages as t } from "./provider-settings-messages.js";
 
 const KINDS: readonly ProviderKind[] = ["anthropic", "openai", "openai_compatible"];
+const KEY_DIRTY_KEY = "provider-settings-key";
 
 /** Tenant-scoped provider form; the caller decides whether to render it (signed in + tenant scope id). */
 export function ProviderSettingsSection(props: {
@@ -67,6 +69,11 @@ function ProviderSettingsContent({
   useEffect(() => {
     if (!ready) setHasKey(false);
   }, [ready]);
+  useEffect(() => {
+    // Track the key separately so controller draft updates cannot clear its dirty guard.
+    if (hasKey) markDirty(KEY_DIRTY_KEY);
+    return () => markClean(KEY_DIRTY_KEY);
+  }, [hasKey]);
   const fieldError = (field: ProviderDraftField) => {
     const code = fieldErrors[field];
     return code === undefined ? null : (
@@ -214,7 +221,15 @@ function ProviderSettingsContent({
           <button type="submit" disabled={saveDisabled} aria-describedby={blocked ? "provider-save-offline" : undefined}>
             {s.saving ? t.saving : t.save}
           </button>
-          <button type="button" disabled={!s.dirty || s.saving} onClick={() => controller.revert()}>
+          <button
+            type="button"
+            disabled={(!s.dirty && !hasKey) || s.saving}
+            onClick={() => {
+              if (apiKeyRef.current) apiKeyRef.current.value = "";
+              setHasKey(false);
+              controller.revert();
+            }}
+          >
             {t.revert}
           </button>
           <button type="button" disabled aria-describedby="provider-test-reason">

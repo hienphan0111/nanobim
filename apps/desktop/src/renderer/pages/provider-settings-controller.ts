@@ -83,7 +83,7 @@ function errorCode(e: unknown): string {
 
 /**
  * Draft + Save/Revert for the tenant AI provider settings (DEC2-08). Saves with `If-Match` from the
- * last `getSettings` frame. The API key never passes through here: `attachRef` is an opaque ref.
+ * last `getSettings` frame. Keys pass only through `saveWithKey` locals; state holds opaque refs.
  * Late replies (older epoch or after dispose) are dropped; the draft is discarded on dispose.
  */
 export class ProviderSettingsController {
