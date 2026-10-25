@@ -33,12 +33,12 @@ afterEach(async () => {
 
 const enabled = { enabledMethods: ["shared.getEntitlements"] };
 const button = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Tải lại");
-async function mount(getEntitlements: LicenseStatusApi["getEntitlements"], bootstrap = enabled) {
+async function mount(getEntitlements: LicenseStatusApi["getEntitlements"], bootstrap = enabled, preferences = new PreferencesStore()) {
   const api = { shared: { getEntitlements } };
   await act(async () => {
     root.render(
       <StrictMode>
-        <LicenseStatusSection api={api} bootstrap={bootstrap} />
+        <LicenseStatusSection api={api} bootstrap={bootstrap} preferences={preferences} />
       </StrictMode>,
     );
   });
@@ -49,9 +49,9 @@ describe("LicenseStatusSection", () => {
     await mount(vi.fn().mockResolvedValue({ result: summary }));
     const text = container.textContent ?? "";
     expect(text).toContain("Đang hiệu lực");
-    expect(text).toContain(new Date(summary.exp).toLocaleString());
-    expect(text).toContain(new Date(summary.checkedAt).toLocaleString());
-    expect(text).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(text).toContain("2026-10-28 21:00:00");
+    expect(text).toContain("2026-10-14 21:00:00");
+    expect(text).toContain("Asia/Ho_Chi_Minh");
     expect(text).toContain("core");
     expect(text).toContain("cad-to-bim");
     expect(text).toContain("quantities");
@@ -60,6 +60,17 @@ describe("LicenseStatusSection", () => {
     expect(text).toContain("MODULE_NOT_LICENSED");
     expect(text).toContain("SEAT_LIMIT_XYZ");
     expect(text).toContain("DEC2-18");
+  });
+
+  it("uses the preference zone and re-renders when it changes", async () => {
+    const preferences = new PreferencesStore();
+    await mount(vi.fn().mockResolvedValue({ result: summary }), enabled, preferences);
+    await act(async () => preferences.set({ ...preferences.getState(), timezoneDisplay: "Asia/Tokyo" }));
+    const text = container.textContent ?? "";
+    expect(text).toContain("2026-10-28 23:00:00");
+    expect(text).toContain("2026-10-14 23:00:00");
+    expect(text).toContain("Asia/Tokyo");
+    expect(container.querySelector("dl dd:last-child")?.textContent).toBe("Asia/Tokyo");
   });
 
   it("rejects interim false under the current schema and hides the note", async () => {

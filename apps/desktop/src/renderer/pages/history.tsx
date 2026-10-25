@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { isInvalidCursorError } from "../keyset-list.js";
+import { formatZoned } from "../format-time.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { HistoryController, type AuditItem, type HistoryApi } from "./history-controller.js";
@@ -10,23 +11,7 @@ export function formatOccurredAt(iso: string, timeZone: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   try {
-    const p = Object.fromEntries(
-      new Intl.DateTimeFormat("en-GB", {
-        timeZone,
-        calendar: "gregory",
-        numberingSystem: "latn",
-        hourCycle: "h23",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      })
-        .formatToParts(date)
-        .map((x) => [x.type, x.value]),
-    );
-    return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+    return formatZoned(date, timeZone);
   } catch {
     return iso;
   }

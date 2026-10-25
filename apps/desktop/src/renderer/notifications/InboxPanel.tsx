@@ -1,17 +1,14 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { BridgeApi } from "@mach-bim/desktop-preload";
 import { unreadLoadedCount } from "@mach-bim/settings-core";
+import { formatInZone } from "../format-time.js";
+import type { PreferencesStore } from "../preferences-store.js";
 import { inboxMessages } from "../messages.js";
 import { InboxController, type InboxViewState } from "./inbox-controller.js";
 
-/** OS locale and timezone: notifications are cross-project and carry no project timezone. */
-const formatCreatedAt = (iso: string): string => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
-};
-
 export function InboxView({
   view,
+  timeZone,
   open,
   onToggle,
   onLoadMore,
@@ -19,6 +16,8 @@ export function InboxView({
   onAck,
 }: {
   view: InboxViewState;
+  /** Display timezone preference: notifications are cross-project and carry no project timezone. */
+  timeZone: string;
   open: boolean;
   onToggle: () => void;
   onLoadMore: () => void;
@@ -44,7 +43,7 @@ export function InboxView({
               <li key={n.id}>
                 <span>{inboxMessages.type}: {n.type}</span>{" "}
                 <span>{inboxMessages.project}: {n.projectId}</span>{" "}
-                <time dateTime={n.createdAt}>{formatCreatedAt(n.createdAt)}</time>{" "}
+                <time dateTime={n.createdAt}>{formatInZone(n.createdAt, timeZone)}</time>{" "}
                 <strong>{n.readAt === null ? inboxMessages.unreadLabel : inboxMessages.read}</strong>
                 {n.readAt === null && (
                   <button type="button" disabled={acking.includes(n.id)} onClick={() => onAck(n.id)}>
@@ -64,7 +63,7 @@ export function InboxView({
 }
 
 /** Signed-in inbox. Mounted only while signed in, so unmount (sign-out) disposes the controller. */
-export function InboxPanel({ api }: { api: Pick<BridgeApi, "shared"> }) {
+export function InboxPanel({ api, preferences }: { api: Pick<BridgeApi, "shared">; preferences: PreferencesStore }) {
   const [controller, setController] = useState<InboxController | null>(null);
   useEffect(() => {
     // Each effect setup owns a fresh controller, including StrictMode's setup replay.
@@ -72,15 +71,17 @@ export function InboxPanel({ api }: { api: Pick<BridgeApi, "shared"> }) {
     setController(current);
     return () => current.dispose();
   }, [api]);
-  return controller === null ? null : <ConnectedInbox controller={controller} />;
+  return controller === null ? null : <ConnectedInbox controller={controller} preferences={preferences} />;
 }
 
-function ConnectedInbox({ controller }: { controller: InboxController }) {
+function ConnectedInbox({ controller, preferences }: { controller: InboxController; preferences: PreferencesStore }) {
   const [open, setOpen] = useState(false);
   const view = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const { timezoneDisplay } = useSyncExternalStore(preferences.subscribe, preferences.getState, preferences.getState);
   return (
     <InboxView
       view={view}
+      timeZone={timezoneDisplay}
       open={open}
       onToggle={() => {
         if (!open) void controller.open();

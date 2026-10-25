@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import { expect, it, vi } from "vitest";
+import { PreferencesStore } from "../preferences-store.js";
 import { InboxPanel } from "./InboxPanel.js";
 import { InboxController } from "./inbox-controller.js";
 
@@ -20,7 +21,7 @@ it("creates a usable controller after effect cleanup and replay, and disposes ea
   const bridge = createBridgeApi({ invoke: vi.fn() }, { rendererSessionId: "test-session" });
   const getNotifications = vi.fn().mockRejectedValue(new Error("offline"));
   const api = { shared: { ...bridge.shared, getNotifications } };
-  renderToStaticMarkup(<InboxPanel api={api} />);
+  renderToStaticMarkup(<InboxPanel api={api} preferences={new PreferencesStore()} />);
   const setup = hooks.effects[0]!;
   const cleanup = setup();
   const first: unknown = hooks.setController.mock.calls[0]![0];
