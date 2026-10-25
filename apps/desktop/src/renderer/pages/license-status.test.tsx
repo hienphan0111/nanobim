@@ -3,7 +3,6 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
-import { formatInZone } from "../format-time.js";
 import { CurrentProjectStore } from "../current-project.js";
 import { PreferencesStore } from "../preferences-store.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
@@ -50,8 +49,8 @@ describe("LicenseStatusSection", () => {
     await mount(vi.fn().mockResolvedValue({ result: summary }));
     const text = container.textContent ?? "";
     expect(text).toContain("Đang hiệu lực");
-    expect(text).toContain(formatInZone(summary.exp, "Asia/Ho_Chi_Minh"));
-    expect(text).toContain(formatInZone(summary.checkedAt, "Asia/Ho_Chi_Minh"));
+    expect(text).toContain("2026-10-28 21:00:00");
+    expect(text).toContain("2026-10-14 21:00:00");
     expect(text).toContain("Asia/Ho_Chi_Minh");
     expect(text).toContain("core");
     expect(text).toContain("cad-to-bim");
@@ -68,10 +67,10 @@ describe("LicenseStatusSection", () => {
     await mount(vi.fn().mockResolvedValue({ result: summary }), enabled, preferences);
     await act(async () => preferences.set({ ...preferences.getState(), timezoneDisplay: "Asia/Tokyo" }));
     const text = container.textContent ?? "";
-    expect(text).toContain(formatInZone(summary.exp, "Asia/Tokyo"));
-    expect(text).toContain(formatInZone(summary.checkedAt, "Asia/Tokyo"));
+    expect(text).toContain("2026-10-28 23:00:00");
+    expect(text).toContain("2026-10-14 23:00:00");
     expect(text).toContain("Asia/Tokyo");
-    expect(text).not.toContain(Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tokyo" ? "\u0000" : Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(container.querySelector("dl dd:last-child")?.textContent).toBe("Asia/Tokyo");
   });
 
   it("rejects interim false under the current schema and hides the note", async () => {

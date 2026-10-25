@@ -12,10 +12,9 @@ describe("formatInZone", () => {
     expect(formatInZone("nope", "Asia/Tokyo")).toBe("nope");
     expect(formatInZone("2026-10-25T00:00:00Z", "Mars/Base")).toBe("2026-10-25 07:00:00");
   });
-  it("project-scoped formatters keep the project zone regardless of the display preference", () => {
-    // A display preference of Asia/Tokyo is never an input to these functions.
+  it("project-scoped formatters distinguish project zones across midnight", () => {
     expect(formatOccurredAt("2026-10-25T00:00:00Z", "Asia/Ho_Chi_Minh")).toBe("2026-10-25 07:00:00");
-    expect(formatCreatedAt("2026-10-25T20:00:00Z", "Asia/Ho_Chi_Minh")).toBe("26/10/2026");
-    expect(formatCreatedAt("2026-10-25T20:00:00Z", "Asia/Tokyo")).toBe("26/10/2026");
+    expect(formatCreatedAt("2026-10-25T16:00:00Z", "Asia/Ho_Chi_Minh")).toBe("25/10/2026");
+    expect(formatCreatedAt("2026-10-25T16:00:00Z", "Asia/Tokyo")).toBe("26/10/2026");
   });
 });
