@@ -171,7 +171,7 @@ export function Ready({ initial, route, networkSource }: { initial: Bootstrap; r
         onSignIn={() => void controller.signIn()}
         onSignOut={() => void controller.signOut()}
       />
-      {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} />}
+      {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} preferences={preferences} />}
       {view.bootstrap.authState === "SIGNED_IN" && (
         <section>
           <NetworkPageOutlet store={network} route={route} bootstrap={view.bootstrap} project={project} preferences={preferences} refreshBootstrap={controller.refreshBootstrap} />

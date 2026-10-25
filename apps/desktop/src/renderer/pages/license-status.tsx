@@ -1,4 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { formatInZone } from "../format-time.js";
+import type { PreferencesStore } from "../preferences-store.js";
 import { desktopMessages } from "../messages.js";
 import { LicenseStatusController, type EntitlementSummary, type LicenseStatusApi } from "./license-status-controller.js";
 import { licenseStatusMessages as t } from "./license-status-messages.js";
@@ -16,17 +18,19 @@ const GETTER = "shared.getEntitlements";
 export function LicenseStatusSection({
   api,
   bootstrap,
+  preferences,
   onLoaded,
 }: {
   api: { shared: LicenseStatusApi };
+  preferences: PreferencesStore;
   bootstrap: { enabledMethods: readonly string[] };
   onLoaded?: () => void | Promise<void>;
 }) {
   if (!bootstrap.enabledMethods.includes(GETTER)) return null;
-  return <LicenseStatusLoader api={api} onLoaded={onLoaded} />;
+  return <LicenseStatusLoader api={api} preferences={preferences} onLoaded={onLoaded} />;
 }
 
-function LicenseStatusLoader({ api, onLoaded }: { api: { shared: LicenseStatusApi }; onLoaded?: () => void | Promise<void> }) {
+function LicenseStatusLoader({ api, preferences, onLoaded }: { api: { shared: LicenseStatusApi }; preferences: PreferencesStore; onLoaded?: () => void | Promise<void> }) {
   const [session, setSession] = useState<{ api: typeof api; controller: LicenseStatusController } | null>(null);
   useEffect(() => {
     const controller = new LicenseStatusController(api.shared, onLoaded);
@@ -35,16 +39,12 @@ function LicenseStatusLoader({ api, onLoaded }: { api: { shared: LicenseStatusAp
     return () => controller.dispose();
   }, [api]);
   if (session === null || session.api !== api) return <p>{desktopMessages.loading}</p>;
-  return <LicenseStatusContent controller={session.controller} />;
+  return <LicenseStatusContent controller={session.controller} preferences={preferences} />;
 }
 
-function formatLocal(iso: string): string {
-  return new Date(iso).toLocaleString();
-}
-
-function LicenseStatusContent({ controller }: { controller: LicenseStatusController }) {
+function LicenseStatusContent({ controller, preferences }: { controller: LicenseStatusController; preferences: PreferencesStore }) {
   const { status, entitlements, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { timezoneDisplay: timeZone } = useSyncExternalStore(preferences.subscribe, preferences.getState, preferences.getState);
   return (
     <section aria-labelledby="license-status-title">
       <h2 id="license-status-title">{t.title}</h2>
@@ -56,9 +56,9 @@ function LicenseStatusContent({ controller }: { controller: LicenseStatusControl
             <dt>{t.state}</dt>
             <dd>{stateLabel[entitlements.state]}</dd>
             <dt>{t.exp}</dt>
-            <dd>{formatLocal(entitlements.exp)}</dd>
+            <dd>{formatInZone(entitlements.exp, timeZone)}</dd>
             <dt>{t.checkedAt}</dt>
-            <dd>{formatLocal(entitlements.checkedAt)}</dd>
+            <dd>{formatInZone(entitlements.checkedAt, timeZone)}</dd>
             <dt>{t.timeZone}</dt>
             <dd>{timeZone}</dd>
           </dl>

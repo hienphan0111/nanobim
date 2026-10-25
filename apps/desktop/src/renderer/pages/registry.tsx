@@ -27,14 +27,14 @@ export interface PageProps {
   refreshBootstrap?: () => void | Promise<void>;
 }
 
-function AppSettingsPage({ api, bootstrap, offlineDecision, refreshBootstrap }: PageProps) {
+function AppSettingsPage({ api, bootstrap, preferences, offlineDecision, refreshBootstrap }: PageProps) {
   const tenantScopeId = bootstrap.settingsScopeIds?.tenant;
   return (
     <>
       {bootstrap.authState === "SIGNED_IN" && tenantScopeId && (
         <ProviderSettingsSection key={tenantScopeId} api={api} scopeId={tenantScopeId} offlineDecision={offlineDecision} />
       )}
-      <LicenseStatusSection api={api} bootstrap={bootstrap} onLoaded={refreshBootstrap} />
+      <LicenseStatusSection api={api} bootstrap={bootstrap} preferences={preferences} onLoaded={refreshBootstrap} />
       <DeviceListPage api={api} />
     </>
   );

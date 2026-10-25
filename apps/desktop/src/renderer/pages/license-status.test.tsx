@@ -3,6 +3,7 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
+import { formatInZone } from "../format-time.js";
 import { CurrentProjectStore } from "../current-project.js";
 import { PreferencesStore } from "../preferences-store.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
@@ -33,12 +34,12 @@ afterEach(async () => {
 
 const enabled = { enabledMethods: ["shared.getEntitlements"] };
 const button = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Tải lại");
-async function mount(getEntitlements: LicenseStatusApi["getEntitlements"], bootstrap = enabled) {
+async function mount(getEntitlements: LicenseStatusApi["getEntitlements"], bootstrap = enabled, preferences = new PreferencesStore()) {
   const api = { shared: { getEntitlements } };
   await act(async () => {
     root.render(
       <StrictMode>
-        <LicenseStatusSection api={api} bootstrap={bootstrap} />
+        <LicenseStatusSection api={api} bootstrap={bootstrap} preferences={preferences} />
       </StrictMode>,
     );
   });
@@ -49,9 +50,9 @@ describe("LicenseStatusSection", () => {
     await mount(vi.fn().mockResolvedValue({ result: summary }));
     const text = container.textContent ?? "";
     expect(text).toContain("Đang hiệu lực");
-    expect(text).toContain(new Date(summary.exp).toLocaleString());
-    expect(text).toContain(new Date(summary.checkedAt).toLocaleString());
-    expect(text).toContain(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(text).toContain(formatInZone(summary.exp, "Asia/Ho_Chi_Minh"));
+    expect(text).toContain(formatInZone(summary.checkedAt, "Asia/Ho_Chi_Minh"));
+    expect(text).toContain("Asia/Ho_Chi_Minh");
     expect(text).toContain("core");
     expect(text).toContain("cad-to-bim");
     expect(text).toContain("quantities");
@@ -60,6 +61,17 @@ describe("LicenseStatusSection", () => {
     expect(text).toContain("MODULE_NOT_LICENSED");
     expect(text).toContain("SEAT_LIMIT_XYZ");
     expect(text).toContain("DEC2-18");
+  });
+
+  it("uses the preference zone and re-renders when it changes", async () => {
+    const preferences = new PreferencesStore();
+    await mount(vi.fn().mockResolvedValue({ result: summary }), enabled, preferences);
+    await act(async () => preferences.set({ ...preferences.getState(), timezoneDisplay: "Asia/Tokyo" }));
+    const text = container.textContent ?? "";
+    expect(text).toContain(formatInZone(summary.exp, "Asia/Tokyo"));
+    expect(text).toContain(formatInZone(summary.checkedAt, "Asia/Tokyo"));
+    expect(text).toContain("Asia/Tokyo");
+    expect(text).not.toContain(Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tokyo" ? "\u0000" : Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
   it("rejects interim false under the current schema and hides the note", async () => {
