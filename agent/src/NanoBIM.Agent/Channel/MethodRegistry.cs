@@ -10,9 +10,15 @@ public sealed class MethodRegistry
 
     private readonly ConcurrentDictionary<string, Registration> _methods = new(StringComparer.Ordinal);
 
-    public sealed record Registration(Func<JsonNode, CancellationToken, ValueTask<JsonNode>> Handler, TimeSpan Deadline);
+    public sealed record Registration(Func<JsonNode?, CancellationToken, ValueTask<JsonNode?>> Handler, TimeSpan Deadline);
 
-    public void Register(string method, Func<JsonNode, CancellationToken, ValueTask<JsonNode>> handler, TimeSpan? deadline = null)
+    /// <summary>
+    /// Registers a handler. A JSON <c>null</c> payload reaches the handler as <c>null</c>; a <c>null</c> result is
+    /// sent as <c>"result": null</c>. Handlers MUST observe their <see cref="CancellationToken"/>: it is cancelled on
+    /// deadline expiry and on connection close, and a draining handler keeps its in-flight slot and delays
+    /// <c>ChannelConnection.RunAsync</c> returning until it actually completes.
+    /// </summary>
+    public void Register(string method, Func<JsonNode?, CancellationToken, ValueTask<JsonNode?>> handler, TimeSpan? deadline = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(method);
         ArgumentNullException.ThrowIfNull(handler);

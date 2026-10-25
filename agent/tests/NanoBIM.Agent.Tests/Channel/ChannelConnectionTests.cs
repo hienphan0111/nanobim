@@ -58,10 +58,12 @@ public class ChannelConnectionTests
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+        public volatile Task? WriteGate;
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
         {
+            if (WriteGate is { } gate) await gate.WaitAsync(ct);
             _out.Write(buffer);
-            return ValueTask.CompletedTask;
         }
     }
 
@@ -107,6 +109,7 @@ public class ChannelConnectionTests
     private sealed class Harness : IAsyncDisposable
     {
         private readonly DuplexStream _client;
+        private readonly DuplexStream _server;
         private readonly CancellationTokenSource _cts = new();
         private readonly CancellationTokenSource _timeout = new(TimeSpan.FromSeconds(10));
         public FakeHello Hello { get; } = new();
@@ -119,7 +122,7 @@ public class ChannelConnectionTests
             var c2s = new ByteQueue();
             var s2c = new ByteQueue();
             _client = new DuplexStream(s2c, c2s);
-            var server = new DuplexStream(c2s, s2c);
+            var server = _server = new DuplexStream(c2s, s2c);
             var conn = new ChannelConnection(Hello, Registry, new JsonLineChannelLog(LogText), options);
             Run = Task.Run(async () =>
             {
@@ -129,6 +132,7 @@ public class ChannelConnectionTests
             });
         }
 
+        public void SetWriteGate(Task? gate) => _server.WriteGate = gate;
         public void Cancel() => _cts.Cancel();
         public void Eof() => _client.CompleteWriting();
 
@@ -165,7 +169,7 @@ public class ChannelConnectionTests
 
     private static string ErrorCode(JsonObject reply) => reply["error"]!["code"]!.GetValue<string>();
 
-    private static ValueTask<JsonNode> Ok(JsonNode _, CancellationToken __) =>
+    private static ValueTask<JsonNode?> Ok(JsonNode? _, CancellationToken __) =>
         new(new JsonObject { ["v"] = ResultSentinel });
 
     // ---- hello gate ----
@@ -413,8 +417,8 @@ public class ChannelConnectionTests
     public async Task Replies_are_written_in_completion_order()
     {
         await using var h = new Harness();
-        var slow = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
-        h.Registry.Register("agent.slow", (_, _) => new ValueTask<JsonNode>(slow.Task));
+        var slow = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Registry.Register("agent.slow", (_, _) => new ValueTask<JsonNode?>(slow.Task));
         h.Registry.Register("agent.fast", Ok);
         await h.HandshakeAsync();
         await h.Send(Request(2, "agent.slow", new JsonObject()));
@@ -431,13 +435,13 @@ public class ChannelConnectionTests
     {
         await using var h = new Harness();
         var gates = Enumerable.Range(0, 32)
-            .ToDictionary(i => (long)i + 2, _ => new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously));
+            .ToDictionary(i => (long)i + 2, _ => new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously));
         var started = 0;
         var ranExtra = 0;
         h.Registry.Register("agent.block", (p, _) =>
         {
             Interlocked.Increment(ref started);
-            return new ValueTask<JsonNode>(gates[p["id"]!.GetValue<long>()].Task);
+            return new ValueTask<JsonNode?>(gates[p!["id"]!.GetValue<long>()].Task);
         });
         h.Registry.Register("agent.extra", (p, c) => { Interlocked.Increment(ref ranExtra); return Ok(p, c); });
         await h.HandshakeAsync();
@@ -466,9 +470,9 @@ public class ChannelConnectionTests
     public async Task Duplicate_in_flight_id_is_rejected_without_disturbing_the_original_and_ids_can_be_reused()
     {
         await using var h = new Harness();
-        var gate = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
-        h.Registry.Register("agent.block", (_, _) => { Interlocked.Increment(ref calls); return new ValueTask<JsonNode>(gate.Task); });
+        h.Registry.Register("agent.block", (_, _) => { Interlocked.Increment(ref calls); return new ValueTask<JsonNode?>(gate.Task); });
         await h.HandshakeAsync();
         await h.Send(Request(2, "agent.block", new JsonObject()));
         await h.Send(Request(2, "agent.block", new JsonObject()));
@@ -495,7 +499,7 @@ public class ChannelConnectionTests
         h.Registry.Register("agent.big", async (p, _) =>
         {
             await gate.Task;
-            return new JsonObject { ["pad"] = new string('x', 20_000), ["id"] = p["id"]!.GetValue<long>() };
+            return new JsonObject { ["pad"] = new string('x', 20_000), ["id"] = p!["id"]!.GetValue<long>() };
         });
         await h.HandshakeAsync();
         for (long id = 2; id < 34; id++)
@@ -520,12 +524,12 @@ public class ChannelConnectionTests
     public async Task Deadline_exceeded_replies_cancels_handler_and_drops_late_result()
     {
         await using var h = new Harness();
-        var gate = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.Registry.Register("agent.hang", (_, ct) =>
         {
             ct.Register(() => cancelled.TrySetResult());
-            return new ValueTask<JsonNode>(gate.Task);
+            return new ValueTask<JsonNode?>(gate.Task);
         }, TimeSpan.FromMilliseconds(100));
         h.Registry.Register("agent.ping", Ok);
         await h.HandshakeAsync();
@@ -650,5 +654,140 @@ public class ChannelConnectionTests
         Assert.Contains("hello.rejected", log);
         Assert.Contains("PEER_MISMATCH", log);
         Assert.Contains("HelloRejected:PEER_MISMATCH", log);
+    }
+
+    // ---- review regressions ----
+
+    [Fact]
+    public async Task Blocked_writer_never_lets_more_than_32_handlers_start_or_33_frames_queue()
+    {
+        var depth33 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var peak = 0;
+        await using var h = new Harness(new ChannelConnectionOptions
+        {
+            QueueDepthObserver = d =>
+            {
+                int cur;
+                while ((cur = Volatile.Read(ref peak)) < d && Interlocked.CompareExchange(ref peak, d, cur) != cur) { }
+                if (d >= 33) depth33.TrySetResult();
+            },
+        });
+        var started = 0;
+        h.Registry.Register("agent.fast", (p, c) => { Interlocked.Increment(ref started); return Ok(p, c); });
+        await h.HandshakeAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.SetWriteGate(release.Task);
+        for (long id = 2; id < 42; id++) await h.Send(Request(id, "agent.fast", new JsonObject()));
+
+        await depth33.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(32, Volatile.Read(ref started));
+        Assert.Equal(33, Volatile.Read(ref peak));
+
+        release.SetResult();
+        for (var i = 0; i < 40; i++) await h.Reply();
+        Assert.True(Volatile.Read(ref started) <= 40);
+        Assert.True(Volatile.Read(ref peak) <= 33);
+    }
+
+    [Fact]
+    public async Task Stale_cleanup_of_a_timed_out_request_does_not_erase_a_newer_one_with_the_same_id()
+    {
+        await using var h = new Harness();
+        var oldGate = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var newGate = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        h.Registry.Register("agent.hang", (_, _) =>
+            new ValueTask<JsonNode?>(Interlocked.Increment(ref calls) == 1 ? oldGate.Task : newGate.Task), TimeSpan.FromMilliseconds(100));
+        h.Registry.Register("agent.long", (_, _) => new ValueTask<JsonNode?>(newGate.Task));
+        await h.HandshakeAsync();
+        await h.Send(Request(7, "agent.hang", new JsonObject()));
+        Assert.Equal("DEADLINE_EXCEEDED", ErrorCode(await h.Reply()));
+
+        await h.Send(Request(7, "agent.long", new JsonObject()));
+        oldGate.SetResult(new JsonObject()); // old handler drains late
+        await h.Send(Request(7, "agent.long", new JsonObject()));
+        Assert.Equal("DUPLICATE_REQUEST_ID", ErrorCode(await h.Reply()));
+        newGate.SetResult(new JsonObject());
+        Assert.True((await h.Reply())["ok"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task RunAsync_waits_for_a_handler_that_keeps_running_after_cancellation()
+    {
+        await using var h = new Harness();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = 0;
+        h.Registry.Register("agent.slowstop", async (_, ct) =>
+        {
+            entered.SetResult();
+            try { await Task.Delay(Timeout.Infinite, ct); }
+            catch (OperationCanceledException) { }
+            await Task.Delay(200);
+            Volatile.Write(ref finished, 1);
+            return new JsonObject();
+        });
+        await h.HandshakeAsync();
+        await h.Send(Request(2, "agent.slowstop", new JsonObject()));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        h.Eof();
+        Assert.Equal(CloseReason.ClientEof, await h.Closed());
+        Assert.Equal(1, Volatile.Read(ref finished));
+    }
+
+    [Fact]
+    public async Task RunAsync_waits_for_a_deadline_exceeded_handler_that_is_still_draining()
+    {
+        await using var h = new Harness();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = 0;
+        h.Registry.Register("agent.ignore", async (_, _) =>
+        {
+            await release.Task; // ignores cancellation
+            Volatile.Write(ref finished, 1);
+            return new JsonObject();
+        }, TimeSpan.FromMilliseconds(100));
+        await h.HandshakeAsync();
+        await h.Send(Request(2, "agent.ignore", new JsonObject()));
+        Assert.Equal("DEADLINE_EXCEEDED", ErrorCode(await h.Reply()));
+        h.Eof();
+        await Task.Delay(200);
+        Assert.False(h.Run.IsCompleted);
+        release.SetResult();
+        Assert.Equal(CloseReason.ClientEof, await h.Closed());
+        Assert.Equal(1, Volatile.Read(ref finished));
+    }
+
+    [Fact]
+    public async Task Deadline_exceeded_handler_still_draining_keeps_counting_against_the_32_slots()
+    {
+        await using var h = new Harness();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Registry.Register("agent.ignore", async (_, _) => { await release.Task; return new JsonObject(); }, TimeSpan.FromMilliseconds(100));
+        h.Registry.Register("agent.ping", Ok);
+        await h.HandshakeAsync();
+        for (long id = 2; id < 34; id++) await h.Send(Request(id, "agent.ignore", new JsonObject()));
+        for (var i = 0; i < 32; i++) Assert.Equal("DEADLINE_EXCEEDED", ErrorCode(await h.Reply()));
+
+        await h.Send(Request(100, "agent.ping", new JsonObject()));
+        Assert.Equal("BACKPRESSURE", ErrorCode(await h.Reply()));
+        release.SetResult();
+    }
+
+    [Fact]
+    public async Task Null_payload_reaches_the_handler_as_null_and_null_result_is_serialized()
+    {
+        await using var h = new Harness();
+        h.Registry.Register("agent.echo", (p, _) => new ValueTask<JsonNode?>(p?.DeepClone()));
+        await h.HandshakeAsync();
+        await h.Send(Request(2, "agent.echo", null));
+        var nullReply = await h.Reply();
+        Assert.True(nullReply["ok"]!.GetValue<bool>());
+        Assert.True(nullReply.ContainsKey("result"));
+        Assert.Null(nullReply["result"]);
+
+        await h.Send(Request(3, "agent.echo", new JsonObject()));
+        var objReply = await h.Reply();
+        Assert.IsType<JsonObject>(objReply["result"]);
+        Assert.Empty(objReply["result"]!.AsObject());
     }
 }

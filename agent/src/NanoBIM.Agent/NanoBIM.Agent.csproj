@@ -4,4 +4,7 @@
     <RootNamespace>NanoBIM.Agent</RootNamespace>
     <AssemblyName>NanoBIM.Agent</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="NanoBIM.Agent.Tests" />
+  </ItemGroup>
 </Project>

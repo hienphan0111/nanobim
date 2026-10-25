@@ -10,6 +10,8 @@ public sealed class ChannelConnectionOptions
 {
     public TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan HelloTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>Test hook: called with the number of frames waiting to be written.</summary>
+    internal Action<int>? QueueDepthObserver { get; init; }
 }
 
 /// <summary>
@@ -21,7 +23,6 @@ public sealed partial class ChannelConnection
     public const int MaxInFlight = 32;
     public const long MaxRequestId = 9_007_199_254_740_991;
     private const int MaxMethodLength = 200;
-    private static readonly TimeSpan CloseGrace = TimeSpan.FromSeconds(5);
     private const string HelloMethod = "channel.hello";
 
     private static readonly Dictionary<string, string> Messages = new()
@@ -62,7 +63,21 @@ public sealed partial class ChannelConnection
         return new Session(this, stream, ctx, ct).RunAsync();
     }
 
-    private sealed record Request(long Id, string Method, JsonNode Payload);
+    private sealed record Request(long Id, string Method, JsonNode? Payload);
+
+    private sealed class Entry(long id)
+    {
+        public long Id { get; } = id;
+        public int Pending = 2; // reply written + handler finished
+    }
+
+    private readonly record struct HandlerOutcome(bool Ok, JsonNode? Result);
+
+    private sealed class WriteItem(byte[] bytes)
+    {
+        public byte[] Bytes { get; } = bytes;
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class Session
     {
@@ -70,9 +85,12 @@ public sealed partial class ChannelConnection
         private readonly Stream _stream;
         private readonly ConnectionContext _ctx;
         private readonly CancellationTokenSource _conn;
-        private readonly SemaphoreSlim _writeLock = new(1, 1);
-        private readonly ConcurrentDictionary<long, bool> _inFlight = new();
-        private readonly ConcurrentDictionary<long, Task> _running = new();
+        private readonly ConcurrentDictionary<long, Entry> _inFlight = new();
+        private readonly ConcurrentDictionary<long, Task> _tracked = new();
+        private readonly System.Threading.Channels.Channel<WriteItem> _queue =
+            System.Threading.Channels.Channel.CreateUnbounded<WriteItem>(new() { SingleReader = true });
+        private int _busy;
+        private int _queued;
         private readonly object _reasonGate = new();
         private CloseReason? _reason;
         private long _seq;
@@ -90,6 +108,7 @@ public sealed partial class ChannelConnection
         public async Task<CloseReason> RunAsync()
         {
             _owner._log.ConnectionAccepted(Id);
+            var writer = Task.Run(WriterLoopAsync);
             try
             {
                 await ReadLoopAsync().ConfigureAwait(false);
@@ -109,14 +128,13 @@ public sealed partial class ChannelConnection
 
             var reason = SetReason(CloseReason.Cancelled);
             await _conn.CancelAsync().ConfigureAwait(false);
-            try
+            // Handlers must observe cancellation; there is no abandonment, so wait for every one.
+            while (!_tracked.IsEmpty)
             {
-                await Task.WhenAll(_running.Values).ConfigureAwait(false);
+                await Task.WhenAll(_tracked.Values).ConfigureAwait(false);
             }
-            catch (Exception)
-            {
-                // wrappers swallow their own failures; nothing client-caused may escape.
-            }
+            _queue.Writer.TryComplete();
+            await writer.ConfigureAwait(false);
             _owner._log.ConnectionClosed(Id, reason.ToString());
             _conn.Dispose();
             return reason;
@@ -208,7 +226,7 @@ public sealed partial class ChannelConnection
                 helloCts.CancelAfter(_owner._options.HelloTimeout);
                 try
                 {
-                    outcome = await _owner._hello.HandleAsync(request.Payload, _ctx, helloCts.Token).ConfigureAwait(false);
+                    outcome = await _owner._hello.HandleAsync(request.Payload ?? new JsonObject(), _ctx, helloCts.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (!_conn.IsCancellationRequested)
                 {
@@ -246,60 +264,79 @@ public sealed partial class ChannelConnection
                 await SendErrorAsync(request.Id, request.Method, "METHOD_NOT_FOUND").ConfigureAwait(false);
                 return;
             }
-            if (_inFlight.Count >= MaxInFlight)
+            // Slots are held until the reply is written and any cancelled handler has actually finished.
+            if (Volatile.Read(ref _busy) >= MaxInFlight)
             {
                 await SendErrorAsync(request.Id, request.Method, "BACKPRESSURE").ConfigureAwait(false);
                 return;
             }
 
-            _inFlight[request.Id] = true;
-            var key = Interlocked.Increment(ref _seq);
-            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _running[key] = ExecuteAsync(key, gate.Task, request, registration);
-            gate.SetResult();
+            var entry = new Entry(request.Id);
+            _inFlight[request.Id] = entry;
+            Interlocked.Increment(ref _busy);
+            var reqCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token);
+            var handler = RunHandlerAsync(entry, registration, request.Payload, reqCts.Token);
+            Track(MonitorAsync(entry, request, registration, handler, reqCts));
         }
 
-        private async Task ExecuteAsync(long key, Task started, Request request, MethodRegistry.Registration registration)
+        private void Track(Task task)
         {
-            await started.ConfigureAwait(false);
-            using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token);
+            var key = Interlocked.Increment(ref _seq);
+            _tracked[key] = task;
+            _ = task.ContinueWith(
+                _ => { _tracked.TryRemove(new KeyValuePair<long, Task>(key, task)); }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        // The handler task is tracked itself and never faults: its outcome is returned as a value.
+        private Task<HandlerOutcome> RunHandlerAsync(Entry entry, MethodRegistry.Registration registration, JsonNode? payload, CancellationToken token)
+        {
+            var task = Task.Run(async () =>
+            {
+                try
+                {
+                    return new HandlerOutcome(true, await registration.Handler(payload, token).ConfigureAwait(false));
+                }
+                catch (Exception)
+                {
+                    return new HandlerOutcome(false, null);
+                }
+                finally
+                {
+                    Settle(entry);
+                }
+            });
+            Track(task);
+            return task;
+        }
+
+        // A slot frees only when both the reply is written and the handler has finished.
+        private void Settle(Entry entry)
+        {
+            if (Interlocked.Decrement(ref entry.Pending) == 0) Interlocked.Decrement(ref _busy);
+        }
+
+        private async Task MonitorAsync(
+            Entry entry, Request request, MethodRegistry.Registration registration, Task<HandlerOutcome> handler, CancellationTokenSource reqCts)
+        {
             try
             {
-                var token = reqCts.Token;
-                var handlerTask = Task.Run(async () => await registration.Handler(request.Payload, token).ConfigureAwait(false));
-                // A handler that finishes after its deadline must not surface an unobserved exception.
-                _ = handlerTask.ContinueWith(
-                    static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-
                 using var timerCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token);
                 var timer = Task.Delay(registration.Deadline, timerCts.Token);
-                var winner = await Task.WhenAny(handlerTask, timer).ConfigureAwait(false);
+                var winner = await Task.WhenAny(handler, timer).ConfigureAwait(false);
+                if (_conn.IsCancellationRequested) return;
 
-                if (winner == handlerTask)
+                if (winner == handler)
                 {
                     timerCts.Cancel();
-                    if (handlerTask.IsCompletedSuccessfully)
-                    {
-                        Release(request.Id);
-                        await SendResultAsync(request.Id, handlerTask.Result, request.Method).ConfigureAwait(false);
-                    }
-                    else if (!_conn.IsCancellationRequested)
-                    {
-                        Release(request.Id);
-                        await SendErrorAsync(request.Id, request.Method, "INTERNAL").ConfigureAwait(false);
-                    }
-                    return;
+                    var outcome = await handler.ConfigureAwait(false);
+                    if (outcome.Ok) await SendResultAsync(request.Id, outcome.Result, request.Method).ConfigureAwait(false);
+                    else await SendErrorAsync(request.Id, request.Method, "INTERNAL").ConfigureAwait(false);
                 }
-
-                if (_conn.IsCancellationRequested)
+                else
                 {
-                    // Closing: give a cooperative handler a bounded chance to observe its cancellation.
-                    await Task.WhenAny(handlerTask, Task.Delay(CloseGrace)).ConfigureAwait(false);
-                    return;
+                    await reqCts.CancelAsync().ConfigureAwait(false);
+                    await SendErrorAsync(request.Id, request.Method, "DEADLINE_EXCEEDED").ConfigureAwait(false);
                 }
-                await reqCts.CancelAsync().ConfigureAwait(false);
-                Release(request.Id);
-                await SendErrorAsync(request.Id, request.Method, "DEADLINE_EXCEEDED").ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -307,13 +344,14 @@ public sealed partial class ChannelConnection
             }
             finally
             {
-                _inFlight.TryRemove(request.Id, out _);
-                _running.TryRemove(key, out _);
+                // Ownership-aware: never erase a newer request that reused this id.
+                _inFlight.TryRemove(new KeyValuePair<long, Entry>(request.Id, entry));
+                Settle(entry);
+                // The handler may still be draining; its token source is disposed once it ends.
+                _ = handler.ContinueWith(
+                    _ => reqCts.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
         }
-
-        // The id must be free before its reply is visible to the client, which may reuse it at once.
-        private void Release(long requestId) => _inFlight.TryRemove(requestId, out _);
 
         private Request? Parse(JsonObject frame, out long? readableId)
         {
@@ -326,8 +364,8 @@ public sealed partial class ChannelConnection
                 return null;
             }
             if (!frame.TryGetPropertyValue("payload", out var payload)) return null;
-            // A JSON null payload is schema-valid; handlers get an empty object instead of a CLR null.
-            return new Request(readableId.Value, method, payload ?? new JsonObject());
+            // A JSON null payload is schema-valid and reaches the handler as null.
+            return new Request(readableId.Value, method, payload);
         }
 
         private static long? ReadRequestId(JsonObject frame)
@@ -343,13 +381,13 @@ public sealed partial class ChannelConnection
                 : null;
         }
 
-        private Task SendResultAsync(long requestId, JsonNode result, string? method = null)
+        private Task SendResultAsync(long requestId, JsonNode? result, string? method = null)
         {
             var reply = new JsonObject
             {
                 ["requestId"] = requestId,
                 ["ok"] = true,
-                ["result"] = result.Parent is null ? result : result.DeepClone(),
+                ["result"] = result?.Parent is null ? result : result.DeepClone(),
             };
             return SendAsync(reply, requestId, method);
         }
@@ -390,19 +428,36 @@ public sealed partial class ChannelConnection
 
         private async Task WriteAsync(byte[] bytes)
         {
-            try
+            var item = new WriteItem(bytes);
+            var depth = Interlocked.Increment(ref _queued);
+            _owner._options.QueueDepthObserver?.Invoke(depth);
+            if (!_queue.Writer.TryWrite(item))
             {
-                await _writeLock.WaitAsync(_conn.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
+                Interlocked.Decrement(ref _queued);
                 return;
             }
+            await item.Done.Task.ConfigureAwait(false);
+        }
 
+        private async Task WriterLoopAsync()
+        {
+            var reader = _queue.Reader;
+            while (await reader.WaitToReadAsync().ConfigureAwait(false))
+            {
+                while (reader.TryRead(out var item))
+                {
+                    if (!_conn.IsCancellationRequested) await WriteOneAsync(item.Bytes).ConfigureAwait(false);
+                    Interlocked.Decrement(ref _queued);
+                    item.Done.TrySetResult();
+                }
+            }
+        }
+
+        private async Task WriteOneAsync(byte[] bytes)
+        {
             try
             {
-                var write = WriteFrameAsync(bytes);
-                await write.WaitAsync(_owner._options.WriteTimeout, _conn.Token).ConfigureAwait(false);
+                await WriteFrameAsync(bytes).WaitAsync(_owner._options.WriteTimeout, _conn.Token).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -415,10 +470,6 @@ public sealed partial class ChannelConnection
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
                 Close(CloseReason.IoError);
-            }
-            finally
-            {
-                _writeLock.Release();
             }
         }
 
