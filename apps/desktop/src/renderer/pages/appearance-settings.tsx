@@ -46,6 +46,11 @@ function timezones(): string[] {
   }
 }
 
+function formError(code: string, ready: boolean): string {
+  if (code === "ETAG_MISSING") return t.etagMissing;
+  return code === "VALIDATION_FAILED" || ready ? t.saveFailed : t.loadFailed;
+}
+
 function AppearanceContent({
   controller,
   blocked,
@@ -78,19 +83,11 @@ function AppearanceContent({
   };
   const showOffline = blocked || offlineHit;
   const messageText = s.message === null ? null : t[s.message];
-  const formErrorText =
-    s.error === null
-      ? null
-      : s.error === "ETAG_MISSING"
-        ? t.etagMissing
-        : s.error === "VALIDATION_FAILED" || ready
-          ? t.saveFailed
-          : t.loadFailed;
   return (
     <section aria-labelledby="appearance-settings-title">
       <h2 id="appearance-settings-title">{t.title}</h2>
       {s.status === "loading" && <p>{t.loading}</p>}
-      {formErrorText !== null && <p role="alert">{formErrorText}</p>}
+      {s.error !== null && <p role="alert">{formError(s.error, ready)}</p>}
       {messageText !== null && <p role="status">{messageText}</p>}
       {showOffline && <p id="appearance-save-offline">{t.offline}</p>}
       {s.status === "error" && (
@@ -121,6 +118,7 @@ function AppearanceContent({
                   value={value}
                   checked={draft.density === value}
                   onChange={() => controller.edit({ density: value })}
+                  {...describe("density")}
                 />
                 {text}
               </label>

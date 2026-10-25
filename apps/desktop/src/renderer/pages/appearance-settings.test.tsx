@@ -156,6 +156,19 @@ describe("AppearanceSettingsSection", () => {
     expect(err.getAttribute("role")).toBe("alert");
   });
 
+  it("links a 422 on ui.density to the density radios", async () => {
+    const api = makeApi({
+      save: fail(422, "VALIDATION_FAILED", { fieldErrors: [{ path: "/values/0/value", code: "invalidEnum" }] }),
+    });
+    await mount(api);
+    await click(label("Gọn"));
+    await click(btn("Lưu"));
+    for (const radio of [label("Thoải mái"), label("Gọn")]) {
+      expect(radio.getAttribute("aria-invalid")).toBe("true");
+      expect(document.getElementById(radio.getAttribute("aria-describedby")!)?.textContent).toBe("Giá trị không hợp lệ.");
+    }
+  });
+
   it("shows the reloaded notice in role=status after a 409", async () => {
     const api = makeApi({ save: fail(409, "CONFLICT") });
     await mount(api);
