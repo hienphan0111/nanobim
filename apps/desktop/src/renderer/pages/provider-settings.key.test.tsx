@@ -137,6 +137,37 @@ describe("provider API key input", () => {
     expectNoSentinel();
   });
 
+  it("the input is empty and the DOM sentinel-free inside the put and save mocks", async () => {
+    const api = makeApi();
+    const seen: [string, string, boolean][] = [];
+    const snap = (where: string) => seen.push([where, keyInput().value, document.body.innerHTML.includes(SENTINEL)]);
+    api.shared.putProviderCredential.mockImplementation(async () => { snap("put"); return putOk(); });
+    api.shared.saveSettings.mockImplementation(async () => {
+      snap("save");
+      return { ok: true, statusCode: 200, result: settings(["ref-new"]) };
+    });
+    await mount(api);
+    await typeKey(SENTINEL);
+    await submit();
+    expect(seen).toEqual([["put", "", false], ["save", "", false]]);
+  });
+
+  it("does not carry a typed key to another scope", async () => {
+    const api = makeApi();
+    await mount(api);
+    await typeKey(SENTINEL);
+    await act(async () => {
+      root.render(
+        <ProviderSettingsSection api={api as unknown as ProviderSettingsApi} scopeId="00000000-0000-4000-8000-000000000202" />,
+      );
+    });
+    expect(keyInput().value).toBe("");
+    expect(saveBtn().disabled).toBe(true);
+    await submit();
+    expect(api.shared.putProviderCredential).not.toHaveBeenCalled();
+    expectNoSentinel();
+  });
+
   it("saves without a key through the plain path", async () => {
     const api = makeApi();
     await mount(api);

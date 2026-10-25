@@ -190,19 +190,21 @@ export class ProviderSettingsController {
 
   /**
    * Put the typed key in the vault, then save with the returned ref in one request. The key lives only in
-   * this call's stack; `onPutSettled` runs once the put has settled (success or failure) so the caller can
-   * drop its copy before `saveSettings` starts. A failed save abandons the ref: the next call mints a new one.
+   * this call's stack and is not referenced once the put settles; the caller has already cleared its own copy.
+   * `onBlocked` runs synchronously when nothing was started (validation, offline, busy), so the caller can
+   * restore the key. A failed or superseded save abandons the ref: the next call mints a new one.
    */
-  async saveWithKey(apiKey: string, onPutSettled?: () => void): Promise<void> {
+  async saveWithKey(apiKey: string, onBlocked?: () => void): Promise<void> {
     const s = this.state;
     const scopeId = this.scopeId;
-    if (this.disposed || s.saving || s.status !== "ready" || s.etag === null || scopeId === null) return;
+    if (this.disposed || s.saving || s.status !== "ready" || s.etag === null || scopeId === null) return onBlocked?.();
     if (!this.canSubmit()) {
       this.set({ message: "offline" });
-      return;
+      return onBlocked?.();
     }
-    if (this.build(s, scopeId) === null || s.draft.kind === "") return;
+    if (this.build(s, scopeId) === null || s.draft.kind === "") return onBlocked?.();
     const providerKind = s.draft.kind;
+    const generation = this.epoch;
     this.set({ saving: true, fieldErrors: {}, error: null, message: null });
     let ref: string | null = null;
     let failure: Partial<ProviderSettingsState> = {};
@@ -223,9 +225,10 @@ export class ProviderSettingsController {
     } catch (e) {
       failure = { error: errorCode(e) };
     }
-    onPutSettled?.();
     if (this.disposed) return;
     this.set({ saving: false });
+    // A newer load replaced the draft and ETag: abandon the result (and its ref) without a retry.
+    if (this.epoch !== generation) return;
     if (ref === null) {
       this.set(failure);
       return;

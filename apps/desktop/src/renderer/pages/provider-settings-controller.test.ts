@@ -325,7 +325,7 @@ describe("ProviderSettingsController", () => {
   });
 
   describe("saveWithKey", () => {
-    it("puts the key for the draft kind, then saves once with [newRef] and If-Match, clearing in between", async () => {
+    it("puts the key for the draft kind, then saves once with [newRef] and If-Match, in that order", async () => {
       const { api, c } = setup();
       await c.load(SCOPE);
       c.setField("kind", "openai");
@@ -338,8 +338,8 @@ describe("ProviderSettingsController", () => {
         order.push("save");
         return { ok: true, statusCode: 200, result: settings(BASE, ["ref-new"]) };
       });
-      await c.saveWithKey("sk-test-XYZ", () => order.push("settled"));
-      expect(order).toEqual(["put", "settled", "save"]);
+      await c.saveWithKey("sk-test-XYZ");
+      expect(order).toEqual(["put", "save"]);
       expect(api.shared.putProviderCredential).toHaveBeenCalledTimes(1);
       expect(api.shared.putProviderCredential).toHaveBeenCalledWith(
         { header: {}, body: { providerKind: "openai", apiKey: "sk-test-XYZ" } }, { intentId: "intent-1" },
@@ -354,10 +354,10 @@ describe("ProviderSettingsController", () => {
     it("does not put when client validation fails", async () => {
       const { api, c } = setup({ get: okGet(settings({ "provider.model.default": "m1" })) });
       await c.load(SCOPE);
-      const settled = vi.fn();
-      await c.saveWithKey("sk-x", settled);
+      const blocked = vi.fn();
+      await c.saveWithKey("sk-x", blocked);
       expect(api.shared.putProviderCredential).not.toHaveBeenCalled();
-      expect(settled).not.toHaveBeenCalled();
+      expect(blocked).toHaveBeenCalledTimes(1);
       expect(c.getState().fieldErrors.kind).toBe("required");
     });
 
@@ -369,12 +369,23 @@ describe("ProviderSettingsController", () => {
       const { api, c } = setup();
       await c.load(SCOPE);
       api.shared.putProviderCredential.mockResolvedValue(fail(status, "X", { message: "echo sk-x" }));
-      const settled = vi.fn();
-      await c.saveWithKey("sk-x", settled);
-      expect(settled).toHaveBeenCalledTimes(1);
+      await c.saveWithKey("sk-x");
       expect(api.shared.saveSettings).not.toHaveBeenCalled();
       expect(c.getState()).toMatchObject({ message, error, saving: false });
       expect(JSON.stringify(c.getState())).not.toContain("sk-x");
+    });
+
+    it("abandons a put result superseded by a newer load", async () => {
+      const { api, c } = setup();
+      await c.load(SCOPE);
+      let resolvePut!: (v: unknown) => void;
+      api.shared.putProviderCredential.mockReturnValue(new Promise((r) => { resolvePut = r; }));
+      const saving = c.saveWithKey("sk-late");
+      await c.load(SCOPE);
+      resolvePut({ ok: true, statusCode: 201, result: { credentialRef: "ref-old" } });
+      await saving;
+      expect(api.shared.saveSettings).not.toHaveBeenCalled();
+      expect(c.getState().saving).toBe(false);
     });
 
     it("abandons the ref when save fails and mints a new one next time", async () => {

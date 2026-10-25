@@ -11,7 +11,16 @@ import { providerFieldErrorMessages, providerKindLabels, providerSettingsMessage
 const KINDS: readonly ProviderKind[] = ["anthropic", "openai", "openai_compatible"];
 
 /** Tenant-scoped provider form; the caller decides whether to render it (signed in + tenant scope id). */
-export function ProviderSettingsSection({
+export function ProviderSettingsSection(props: {
+  api: ProviderSettingsApi;
+  scopeId: string;
+  offlineDecision?: OfflineDecision;
+}) {
+  // A scope change remounts, so a typed key and the controller never cross tenants.
+  return <ScopedProviderSettings key={props.scopeId} {...props} />;
+}
+
+function ScopedProviderSettings({
   api,
   scopeId,
   offlineDecision,
@@ -48,16 +57,16 @@ function ProviderSettingsContent({
   blocked: boolean;
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
-  // The key is never in controller state: it lives here until the put settles.
-  const [apiKey, setApiKey] = useState("");
-  const apiKeyRef = useRef("");
-  const hasKey = apiKey.trim() !== "";
-  const clearKey = () => {
-    apiKeyRef.current = "";
-    setApiKey("");
-  };
+  // The key is never in React or controller state: an uncontrolled input read through a ref, plus a
+  // boolean "has a key" flag for the dirty/Save state.
+  const apiKeyRef = useRef<HTMLInputElement>(null);
+  const [hasKey, setHasKey] = useState(false);
   const { draft, fieldErrors } = s;
   const ready = s.status === "ready";
+  // The form (and its input) unmounts outside "ready", so the flag must not outlive the typed text.
+  useEffect(() => {
+    if (!ready) setHasKey(false);
+  }, [ready]);
   const fieldError = (field: ProviderDraftField) => {
     const code = fieldErrors[field];
     return code === undefined ? null : (
@@ -90,9 +99,20 @@ function ProviderSettingsContent({
           aria-labelledby="provider-settings-title"
           onSubmit={(e) => {
             e.preventDefault();
-            const key = apiKeyRef.current.trim();
-            if (key === "") void controller.save();
-            else void controller.saveWithKey(key, clearKey);
+            const input = apiKeyRef.current;
+            const raw = input?.value ?? "";
+            const key = raw.trim();
+            if (key === "") {
+              void controller.save();
+              return;
+            }
+            // Synchronous: read, clear, then hand the key over. Nothing awaits while the DOM still holds it.
+            if (input) input.value = "";
+            setHasKey(false);
+            void controller.saveWithKey(key, () => {
+              if (input) input.value = raw;
+              setHasKey(true);
+            });
           }}
         >
           <div>
@@ -185,12 +205,9 @@ function ProviderSettingsContent({
               type="password"
               autoComplete="off"
               spellCheck={false}
-              value={apiKey}
+              ref={apiKeyRef}
               disabled={s.saving}
-              onChange={(e) => {
-                apiKeyRef.current = e.target.value;
-                setApiKey(e.target.value);
-              }}
+              onInput={(e) => setHasKey(e.currentTarget.value.trim() !== "")}
             />
             <p id="provider-apiKey-status">{s.credentialRefs.length > 0 ? t.keySaved : t.keyMissing}</p>
           </div>
