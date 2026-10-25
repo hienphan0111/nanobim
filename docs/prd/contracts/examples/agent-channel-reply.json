@@ -1,0 +1,13 @@
+{
+  "requestId": 1,
+  "ok": true,
+  "result": {
+    "bridgeVersion": 1,
+    "nonce": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "agentBuildHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "capabilities": [
+      "model.read"
+    ],
+    "acceptedAt": "2026-10-18T00:00:00Z"
+  }
+}
