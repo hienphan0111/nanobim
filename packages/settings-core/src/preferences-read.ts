@@ -15,13 +15,13 @@ export function resolveTheme(theme: string): Theme {
   return THEMES.find((t) => t === theme) ?? "system";
 }
 
-const UI_FIELDS = {
-  "ui.density": "density",
-  "ui.theme": "theme",
-  "ui.language": "language",
-  "ui.timezoneDisplay": "timezoneDisplay",
-  "ui.panelRatio": "panelRatio",
-} as const;
+const UI_FIELDS = new Map<string, keyof UserPreferences>([
+  ["ui.density", "density"],
+  ["ui.theme", "theme"],
+  ["ui.language", "language"],
+  ["ui.timezoneDisplay", "timezoneDisplay"],
+  ["ui.panelRatio", "panelRatio"],
+]);
 
 export function readPreferences(settings: unknown): NormalizedPreferences {
   const checked = validate("settings", settings);
@@ -30,16 +30,25 @@ export function readPreferences(settings: unknown): NormalizedPreferences {
 
   // Wrong-typed values are passed through on purpose; normalizePreferences rejects them per field.
   const partial: Record<string, unknown> = {};
-  const toast: Record<string, unknown> = {};
+  const toast = new Map<string, unknown>();
   for (const { key, value } of s.values) {
-    if (key in UI_FIELDS) {
-      const field = UI_FIELDS[key as keyof typeof UI_FIELDS];
-      if (!(field in partial)) partial[field] = value;
+    const field = UI_FIELDS.get(key);
+    if (field !== undefined) {
+      if (!Object.hasOwn(partial, field)) partial[field] = value;
     } else if (key.startsWith(TOAST_KEY_PREFIX)) {
       const type = key.slice(TOAST_KEY_PREFIX.length);
-      if (!(type in toast)) toast[type] = value;
+      if (!toast.has(type)) toast.set(type, value);
     }
   }
-  if (Object.keys(toast).length > 0) partial.toast = toast;
-  return normalizePreferences(partial as Partial<UserPreferences>);
+  if (toast.size > 0) partial.toast = Object.fromEntries(toast);
+  const normalized = normalizePreferences(partial as Partial<UserPreferences>);
+  // The existing normalizer assigns into {}, whose __proto__ setter drops booleans.
+  // Preserve this valid key here without changing normalizePreferences for other callers.
+  const protoToast = toast.get("__proto__");
+  if (typeof protoToast === "boolean") {
+    Object.defineProperty(normalized.preferences.toast, "__proto__", {
+      value: protoToast, enumerable: true, writable: true, configurable: true,
+    });
+  }
+  return normalized;
 }

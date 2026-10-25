@@ -64,8 +64,63 @@ describe("readPreferences", () => {
     expect(r.preferences.theme).toBe("dark");
   });
 
+  it.each(["constructor", "toString", "hasOwnProperty", "__proto__"])(
+    "preserves toast type %s and keeps its first value",
+    (type) => {
+      const r = readPreferences(frame([
+        { key: `notify.toast.${type}`, value: false },
+        { key: `notify.toast.${type}`, value: true },
+      ]));
+      expect(r.errors).toEqual([]);
+      expect(Object.entries(r.preferences.toast)).toEqual([[type, false]]);
+      expect(toSettingsUpdate(r.preferences).values).toContainEqual({
+        key: `notify.toast.${type}`, value: false,
+      });
+    },
+  );
+
+  it.each(["x", "constructor", "__proto__"])(
+    "reports an invalid first toast value for %s even when a later duplicate is valid",
+    (type) => {
+      const r = readPreferences(frame([
+        { key: `notify.toast.${type}`, value: "yes" },
+        { key: `notify.toast.${type}`, value: true },
+      ]));
+      expect(r.preferences.toast).toEqual({});
+      expect(r.errors).toEqual([{ path: `/toast/${type}`, code: "notBoolean" }]);
+    },
+  );
+
+  it("passes wrong JS types through for per-field fallback", () => {
+    const r = readPreferences(frame([
+      { key: "ui.density", value: true },
+      { key: "ui.theme", value: 1 },
+      { key: "ui.language", value: null },
+      { key: "ui.timezoneDisplay", value: false },
+      { key: "ui.panelRatio", value: "0.3" },
+    ]));
+    expect(r.preferences).toEqual(DEFAULT_PREFERENCES);
+    expect(r.errors).toEqual(expect.arrayContaining([
+      { path: "/density", code: "invalidEnum" },
+      { path: "/theme", code: "emptyString" },
+      { path: "/language", code: "emptyString" },
+      { path: "/timezoneDisplay", code: "invalidTimezone" },
+      { path: "/panelRatio", code: "outOfRange" },
+    ]));
+    expect(r.errors).toHaveLength(5);
+  });
+
+  it("round-trips unknown themes while resolving them to system for display", () => {
+    const r = readPreferences(frame([{ key: "ui.theme", value: "sepia" }]));
+    expect(r.errors).toEqual([]);
+    expect(r.preferences.theme).toBe("sepia");
+    expect(resolveTheme(r.preferences.theme)).toBe("system");
+    expect(toSettingsUpdate(r.preferences).values).toContainEqual({ key: "ui.theme", value: "sepia" });
+  });
+
   it("throws on an invalid payload", () => {
-    expect(() => readPreferences({ scopeId: "x", revision: 1, values: [], credentialRefs: [] })).toThrow(
+    const { effectiveHash: _hash, ...missingHash } = frame([]);
+    expect(() => readPreferences(missingHash)).toThrow(
       "Invalid settings.json payload",
     );
   });
