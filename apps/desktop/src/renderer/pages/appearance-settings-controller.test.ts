@@ -109,13 +109,55 @@ describe("AppearanceSettingsController", () => {
     expect(dirty).toHaveBeenCalledWith(APPEARANCE_DIRTY_KEY);
   });
 
-  it("reloads when the save reply has no etag", async () => {
-    const { api, c } = setup({ save: { ok: true, statusCode: 200, result: settings() } });
+  it("applies the saved appearance when retrying a failed save without another edit", async () => {
+    const { api, c } = setup({ save: fail(500, "BOOM") });
     await c.load();
+    c.edit({ theme: "dark" });
+    await c.save();
+    expect(document.documentElement.dataset.theme).toBe("light");
+    api.shared.saveSettings.mockResolvedValueOnce(okGet(settings({ "ui.theme": "dark" }), 'W/"e2"'));
+    await c.save();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(c.getState()).toMatchObject({ dirty: false, error: null });
+  });
+
+  it("reloads when the save reply has no etag", async () => {
+    const { api, c, store } = setup({ save: { ok: true, statusCode: 200, result: settings() } });
+    await c.load();
+    api.shared.getSettings.mockResolvedValueOnce(okGet(settings({ "ui.density": "COMPACT", "ui.panelRatio": 0.4 }), 'W/"e2"'));
     c.edit({ density: "COMPACT" });
     await c.save();
     expect(api.shared.getSettings).toHaveBeenCalledTimes(2);
     expect(c.getState().message).toBeNull();
+    expect(store.getState().density).toBe("COMPACT");
+    expect(store.getState().panelRatio).toBe(0.4);
+    expect(c.getState()).toMatchObject({ dirty: false, etag: 'W/"e2"' });
+  });
+
+  it("keeps a confirmed save committed when its missing-etag reload fails", async () => {
+    const { api, c, store } = setup({ save: { ok: true, statusCode: 200, result: settings() } });
+    await c.load();
+    c.edit({ theme: "dark" });
+    api.shared.getSettings.mockRejectedValueOnce({ code: "OFFLINE" });
+    await c.save();
+    expect(store.getState().theme).toBe("dark");
+    expect(c.getState()).toMatchObject({ status: "error", error: "OFFLINE", dirty: false, etag: null });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it.each(["load", "conflict"])("restores preview and retains a revertible dirty draft after a failed %s reload", async (source) => {
+    const { api, c } = setup({ save: fail(409, "CONFLICT") });
+    await c.load();
+    c.edit({ theme: "dark" });
+    api.shared.getSettings.mockRejectedValueOnce({ code: "OFFLINE" });
+    await (source === "load" ? c.load() : c.save());
+    expect(c.getState()).toMatchObject({ status: "error", error: "OFFLINE", dirty: true, canRevert: true });
+    expect(c.getState().draft.theme).toBe("dark");
+    expect(dirtyState.count()).toBe(1);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    c.revert();
+    expect(c.getState()).toMatchObject({ dirty: false, canRevert: false });
+    expect(c.getState().draft.theme).toBe("light");
   });
 
   it.each([409, 428])("%i reloads once, discards the draft and reports reloaded", async (code) => {
@@ -209,6 +251,25 @@ describe("AppearanceSettingsController", () => {
     d.resolve(okGet());
     await p;
     expect(c.getState().status).toBe("loading");
+  });
+
+  it.each(["load", "save"])("discards a %s reply superseded by a newer load", async (source) => {
+    const d = deferred();
+    const { api, c, setSpy, apply } = setup();
+    await c.load();
+    c.edit({ theme: "dark" });
+    if (source === "load") api.shared.getSettings.mockReturnValueOnce(d.promise);
+    else api.shared.saveSettings.mockReturnValueOnce(d.promise);
+    const pending = source === "load" ? c.load() : c.save();
+    api.shared.getSettings.mockResolvedValueOnce(okGet(settings({ "ui.theme": "system" }), 'W/"new"'));
+    await c.load();
+    apply.mockClear();
+    d.resolve(okGet(settings({ "ui.theme": "dark" }), 'W/"old"'));
+    await pending;
+    expect(c.getState()).toMatchObject({ status: "ready", etag: 'W/"new"', dirty: false, saving: false });
+    expect(c.getState().draft.theme).toBe("system");
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
   });
 
   it("missing etag is a form error and cannot save", async () => {

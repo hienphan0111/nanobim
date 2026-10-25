@@ -171,8 +171,8 @@ export class AppearanceSettingsController {
     }
     try {
       if (this.disposed || epoch !== this.epoch) return;
-      if (reload) {
-        await this.fetch(conflict);
+      if (conflict) {
+        await this.fetch(true);
         return;
       }
       if (failure !== null) {
@@ -183,6 +183,9 @@ export class AppearanceSettingsController {
       const saved = d.commit();
       this.store.set(saved);
       this.set({ draft: saved, saved, etag: newEtag });
+      this.apply(saved);
+      // The write succeeded even if the follow-up read cannot recover its ETag.
+      if (reload) await this.fetch(false, true);
     } finally {
       if (!this.disposed) this.set({ saving: false });
     }
@@ -196,11 +199,12 @@ export class AppearanceSettingsController {
     markClean(APPEARANCE_DIRTY_KEY);
   }
 
-  private async fetch(conflict: boolean): Promise<void> {
+  private async fetch(conflict: boolean, updateStore = false): Promise<void> {
     const epoch = ++this.epoch;
     this.set({ status: "loading", fieldErrors: {}, error: null, message: null });
     let next: Partial<AppearanceSettingsState>;
-    let draft: PreferenceDraft | null = null;
+    // A failed read must retain the dirty draft and its Revert/close guard.
+    let draft = this.draft;
     try {
       const frame = await this.api.shared.getSettings({ path: { scopeId: this.scopeId } });
       if ("error" in frame) {
@@ -219,6 +223,7 @@ export class AppearanceSettingsController {
     if (this.disposed || epoch !== this.epoch) return;
     this.draft = draft;
     this.set(next);
+    if (updateStore && next.status === "ready") this.store.set(this.state.saved);
     if (draft !== null) this.apply(this.state.saved);
   }
 
