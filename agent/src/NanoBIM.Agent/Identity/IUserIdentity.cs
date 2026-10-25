@@ -16,5 +16,9 @@ public sealed class FixedUserIdentity(string sid) : IUserIdentity
 [SupportedOSPlatform("windows")]
 public sealed class WindowsUserIdentity : IUserIdentity
 {
-    public string GetUserSid() => WindowsIdentity.GetCurrent().User!.Value;
+    public string GetUserSid()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return identity.User!.Value;
+    }
 }
