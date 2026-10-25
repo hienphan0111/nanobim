@@ -77,7 +77,7 @@ for ex in examples:
  p=(C/'examples'/ex['schema']).resolve();s=j(p)
  try:Draft202012Validator(s,resolver=RefResolver(p.as_uri(),s),format_checker=FormatChecker()).validate(j(C/'examples'/ex['example']))
  except Exception as e:errors.append(ex['example']+': '+str(e)[:500])
-ck('99 Draft2020-12 schemas and101 examples',len(list((C/'schemas').glob('*.json')))==99 and len(examples)==101 and not errors,str(errors))
+ck('101 Draft2020-12 schemas and103 examples',len(list((C/'schemas').glob('*.json')))==101 and len(examples)==103 and not errors,str(errors))
 ck('raw MCP refs resolve after unzip',all((C/ref.split('#')[0]).resolve().exists() for ref in refs(j(C/'mcp-tools.json'))))
 mcp=j(C/'mcp-tools.bundled.json');merrs=[]
 for t in mcp['tools']:
@@ -86,12 +86,12 @@ for t in mcp['tools']:
   except Exception as e:merrs.append(str(e))
 ck('MCP bundle has no external schema refs',not list(refs(mcp)) and not merrs,str(merrs))
 # Negative shape cases validate validator behavior, not product business rules.
-neg=[('issue-create',{'title':''}),('issue-create',{'severity':'X'}),('project-create',{'code':''}),('model-bind',{'identityKind':'NAME_ONLY'}),('upload-intent',{'sizeBytes':-1}),('upload-finalize',{'sha256':'bad'}),('membership-update',{'changes':[]}),('document-create',{'calcRunId':'bad-id'}),('page-manifest',{'pages':[{'pageIndex':0}]}),('focus-result',{'state':'ACCEPTED'}),('change-set',{'elementCount':501}),('operation-receipt-v1',{'SchemaVersion':2}),('geometry-estimate',{'solidCount':-1}),('context-result',{'adapterBuildHash':'bad'})];accepted=[]
+neg=[('agent-channel-request',{'method':'Hello'}),('issue-create',{'title':''}),('issue-create',{'severity':'X'}),('project-create',{'code':''}),('model-bind',{'identityKind':'NAME_ONLY'}),('upload-intent',{'sizeBytes':-1}),('upload-finalize',{'sha256':'bad'}),('membership-update',{'changes':[]}),('document-create',{'calcRunId':'bad-id'}),('page-manifest',{'pages':[{'pageIndex':0}]}),('focus-result',{'state':'ACCEPTED'}),('change-set',{'elementCount':501}),('operation-receipt-v1',{'SchemaVersion':2}),('geometry-estimate',{'solidCount':-1}),('context-result',{'adapterBuildHash':'bad'})];accepted=[]
 for n,patch in neg:
  p=C/'schemas'/(n+'.json');s=j(p);x=j(C/'examples'/(n+'.json'));x.update(patch)
  try:Draft202012Validator(s,resolver=RefResolver(p.as_uri(),s),format_checker=FormatChecker()).validate(x);accepted.append(n)
  except Exception:pass
-ck('14 malformed payloads rejected',not accepted,str(accepted))
+ck('15 malformed payloads rejected',not accepted,str(accepted))
 docs=list((R/'docs').glob('*.md'));missing=[]
 for p in docs:
  for link in re.findall(r'!?\[[^\]]*\]\(([^)]+)\)',p.read_text(encoding='utf-8')):
@@ -129,6 +129,6 @@ ck('110 requirements each positive and negative test',all({'TC2-'+r['id'][3:]+'-
 ck('Revit wire2.1 preserved',j(C/'examples/context-result.json')['contractVersion']=='2.1' and j(C/'examples/desktop-release-manifest.json')['revitWireVersion']=='2.1')
 ck('10 Mermaid sources and10 SVG renderings',len(list((R/'diagrams').glob('*.mmd')))==10 and len(list((R/'diagrams').glob('*.svg')))==10)
 ck('accepted stack across key chapters',all(term in next((R/'docs').glob('03_*')).read_text(encoding='utf-8') for term in ['Electron','FastAPI','C#','W1']) and all(term in next((R/'docs').glob('22_*')).read_text(encoding='utf-8') for term in ['contextIsolation','nodeIntegration','sandbox','rendererSessionId']) and all(term in next((R/'docs').glob('23_*')).read_text(encoding='utf-8') for term in ['fencing','outbox','Python']))
-res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':56,'schemas':99,'desktopMethods':72},'checks':checks}
+res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':56,'schemas':101,'desktopMethods':72},'checks':checks}
 (R/'validation/report.json').write_text(json.dumps(res,ensure_ascii=False,indent=2),encoding='utf-8',newline='\n');(R/'validation/report.md').write_text('# Kiểm tra v2.2\n\n'+('PASS' if res['passed'] else 'FAIL')+' — consistency/schema only; không nghiệm thu phần mềm.\n\n| Check | Result | Details |\n|---|---|---|\n'+'\n'.join('| '+x['name']+' | '+('PASS' if x['passed'] else 'FAIL')+' | '+x['detail'].replace('|','/').replace('\n',' ')+' |' for x in checks),encoding='utf-8',newline='\n')
 print(json.dumps(res,ensure_ascii=False,indent=2));sys.exit(0 if res['passed'] else 1)

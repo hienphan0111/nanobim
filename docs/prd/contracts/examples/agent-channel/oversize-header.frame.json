@@ -1,0 +1,5 @@
+{
+  "description": "Only the 4-byte header declaring a 1048577-byte body (1 MiB + 1); the decoder must fail with FRAME_TOO_LARGE.",
+  "hex": "01001000",
+  "expectError": "FRAME_TOO_LARGE"
+}

@@ -61,8 +61,8 @@
     },
     {
       "path": "contracts/counts.json",
-      "bytes": 348,
-      "sha256": "fe3c7ae2546deeb2ea2b625b811237e2615dc186a6b722908acaacef81849b02"
+      "bytes": 349,
+      "sha256": "3cace81ec93de35b71d7d5cbee5883e8044e7e0936e8ee7f1f75b4d2b3a39b96"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
@@ -83,6 +83,41 @@
       "path": "contracts/examples/agent-channel-hello.json",
       "bytes": 430,
       "sha256": "1084e05460fbd3f648e75999ea3b90862e467303add3f5b422b61a3cf8d1eff3"
+    },
+    {
+      "path": "contracts/examples/agent-channel-reply.json",
+      "bytes": 338,
+      "sha256": "d401dc7846cfbe85fb6aa2a7fe57b1cb9f26228a83dec45ed2a2e3b8b697ed6c"
+    },
+    {
+      "path": "contracts/examples/agent-channel-request.json",
+      "bytes": 514,
+      "sha256": "697af8bc3e7dd2b100e9cffe735446bca3dc04bcb349c3caa04177d309a8be09"
+    },
+    {
+      "path": "contracts/examples/agent-channel/error-reply.frame.json",
+      "bytes": 650,
+      "sha256": "4b6cd325b827861387a8418787b784cdb3c8c945e310dc19b593f23df18d9581"
+    },
+    {
+      "path": "contracts/examples/agent-channel/hello-ack-reply.frame.json",
+      "bytes": 1063,
+      "sha256": "81f0859f5d77a0af8c9890fb66c59b4ba00bf86f9986a01a121f66bbd65c6177"
+    },
+    {
+      "path": "contracts/examples/agent-channel/hello-request.frame.json",
+      "bytes": 1647,
+      "sha256": "8582bcfe9a29ad08640b83e7bd29d232f73b709c118375308e5850b7269b33df"
+    },
+    {
+      "path": "contracts/examples/agent-channel/notification.frame.json",
+      "bytes": 351,
+      "sha256": "c9a7953183ce0fe12bd45194b1e8f5a551c5d9a4fcb4ed90b3c2607c077f0c98"
+    },
+    {
+      "path": "contracts/examples/agent-channel/oversize-header.frame.json",
+      "bytes": 190,
+      "sha256": "70b64e11d1793fac02cb81da0bded451e16b74ff3c4fdaa6cb2004610a082d8f"
     },
     {
       "path": "contracts/examples/approval-decision.json",
@@ -326,8 +361,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 15978,
-      "sha256": "0ca7bb4a72a43a2e5a131fa086aeb5823c1936256b3e9432a6559339b00844b6"
+      "bytes": 16316,
+      "sha256": "03319d6bfb0fad9f4747ef5808cd7f77c1931e8415cbcc05c304bc0fff022247"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -573,6 +608,16 @@
       "path": "contracts/schemas/agent-channel-hello.json",
       "bytes": 1038,
       "sha256": "7b09b1c2a5aa8cb40cf419438c0d56a2f0685213b5f815c61c24cde6d51dbfa4"
+    },
+    {
+      "path": "contracts/schemas/agent-channel-reply.json",
+      "bytes": 1571,
+      "sha256": "e2bbf534304e14eadeb491c0488f0326e435f8a40a936192d263f3609dae5524"
+    },
+    {
+      "path": "contracts/schemas/agent-channel-request.json",
+      "bytes": 1018,
+      "sha256": "15813bf1d0ded3e2808886a0702c81802b823735be12ec908517c75626c65eac"
     },
     {
       "path": "contracts/schemas/approval-decision.json",
@@ -1416,8 +1461,8 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 13753,
-      "sha256": "fd7295c1d90394feba2398b9bf5b1c477a20457118851f2e145a67c251377a63"
+      "bytes": 13801,
+      "sha256": "7dc4d2ba6c9e015c8020fbeb54444270352f51c32802b078ad91a47fb74a42d2"
     }
   ]
 }

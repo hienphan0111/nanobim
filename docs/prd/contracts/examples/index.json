@@ -1,5 +1,15 @@
 [
   {
+    "schema": "../schemas/agent-channel-request.json",
+    "example": "agent-channel-request.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/agent-channel-reply.json",
+    "example": "agent-channel-reply.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
     "schema": "../schemas/agent-channel-hello-ack.json",
     "example": "agent-channel-hello-ack.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"

@@ -1,0 +1,15 @@
+{
+  "requestId": 1,
+  "method": "channel.hello",
+  "payload": {
+    "channelVersion": 1,
+    "clientInstanceId": "00000000-0000-4000-8000-000000000101",
+    "clientBuildHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expectedAgentBuildHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "clientProcessId": 1234,
+    "nonce": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "requestedCapabilities": [
+      "model.read"
+    ]
+  }
+}

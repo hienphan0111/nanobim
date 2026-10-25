@@ -8,6 +8,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 for (const [name, outName] of [
   ["agent-channel-hello", "hello"],
   ["agent-channel-hello-ack", "hello-ack"],
+  ["agent-channel-request", "request"],
+  ["agent-channel-reply", "reply"],
 ]) {
   const schema = join(here, `../../../docs/prd/contracts/schemas/${name}.json`);
   const out = join(here, `../src/generated/${outName}.ts`);

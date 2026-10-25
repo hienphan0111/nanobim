@@ -1,0 +1,9 @@
+{
+  "description": "Agent-pushed notification frame (no requestId), agent-channel-hello-ack.json#/$defs/notificationFrame.",
+  "hex": "390000007b226b696e64223a226e6f74696669636174696f6e222c2274797065223a226167656e742e7265616479222c227061796c6f6164223a7b7d7d",
+  "json": {
+    "kind": "notification",
+    "type": "agent.ready",
+    "payload": {}
+  }
+}

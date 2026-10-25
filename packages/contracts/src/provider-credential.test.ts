@@ -111,9 +111,10 @@ describe("sample key never leaks", () => {
 
   it("appears in no example other than the request example", () => {
     const dir = join(CONTRACTS_DIR, "examples");
-    const hits = readdirSync(dir).filter((f) =>
-      readFileSync(join(dir, f), "utf8").includes("sk-test-"),
-    );
+    const hits = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => e.name)
+      .filter((f) => readFileSync(join(dir, f), "utf8").includes("sk-test-"));
     expect(hits).toEqual(["provider-credential-put.json"]);
   });
 

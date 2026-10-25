@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "agent-channel-reply",
+  "description": "Pipe-level reply frame from local agent to desktop (not an HTTP operation); requestId echoes the request. The success result of channel.hello is agent-channel-hello-ack.json. Agent error codes: CHANNEL_HELLO_REQUIRED (non-hello method or second hello before/after handshake), HELLO_INVALID (hello payload fails the schema), INVALID_REQUEST (frame is an object but not a valid request), METHOD_NOT_FOUND, BACKPRESSURE (> 32 in flight), DEADLINE_EXCEEDED, DUPLICATE_REQUEST_ID (id already in flight on this connection), AGENT_BUILD_HASH_MISMATCH, PEER_MISMATCH, INTERNAL. retryable is true only for BACKPRESSURE and DEADLINE_EXCEEDED.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {}
+      },
+      "required": [
+        "requestId",
+        "ok",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "$ref": "error.json"
+        }
+      },
+      "required": [
+        "requestId",
+        "ok",
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
