@@ -14,6 +14,7 @@ import { ProjectDocumentsPage } from "./project-documents.js";
 import { DeviceListPage } from "./device-list.js";
 import { LicenseStatusSection } from "./license-status.js";
 import { ProviderSettingsSection } from "./provider-settings.js";
+import { AppearanceSettingsSection } from "./appearance-settings.js";
 
 export interface PageProps {
   api: BridgeApi;
@@ -29,10 +30,20 @@ export interface PageProps {
 
 function AppSettingsPage({ api, bootstrap, preferences, offlineDecision, refreshBootstrap }: PageProps) {
   const tenantScopeId = bootstrap.settingsScopeIds?.tenant;
+  const userScopeId = bootstrap.settingsScopeIds?.user;
   return (
     <>
       {bootstrap.authState === "SIGNED_IN" && tenantScopeId && (
         <ProviderSettingsSection key={tenantScopeId} api={api} scopeId={tenantScopeId} offlineDecision={offlineDecision} />
+      )}
+      {bootstrap.authState === "SIGNED_IN" && userScopeId && (
+        <AppearanceSettingsSection
+          key={userScopeId}
+          api={api}
+          scopeId={userScopeId}
+          preferences={preferences}
+          offlineDecision={offlineDecision}
+        />
       )}
       <LicenseStatusSection api={api} bootstrap={bootstrap} preferences={preferences} onLoaded={refreshBootstrap} />
       <DeviceListPage api={api} />

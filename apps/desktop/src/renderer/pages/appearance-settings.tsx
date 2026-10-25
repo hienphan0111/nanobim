@@ -1,0 +1,195 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useActionGate, type OfflineDecision } from "../network-status.js";
+import type { PreferencesStore } from "../preferences-store.js";
+import {
+  AppearanceSettingsController,
+  type AppearanceField,
+  type AppearanceSettingsApi,
+} from "./appearance-settings-controller.js";
+import { appearanceFieldErrorMessages, appearanceSettingsMessages as t } from "./appearance-settings-messages.js";
+
+const THEMES = [
+  ["system", t.themeSystem],
+  ["light", t.themeLight],
+  ["dark", t.themeDark],
+] as const;
+const DENSITIES = [
+  ["COMFORTABLE", t.densityComfortable],
+  ["COMPACT", t.densityCompact],
+] as const;
+
+/** USER-scope Appearance form; the caller decides whether to render it (signed in + user scope id). */
+export function AppearanceSettingsSection(props: {
+  api: AppearanceSettingsApi;
+  scopeId: string;
+  preferences: PreferencesStore;
+  offlineDecision?: OfflineDecision;
+}) {
+  const { api, scopeId, preferences, offlineDecision } = props;
+  const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
+  const [controller, setController] = useState<AppearanceSettingsController | null>(null);
+  useEffect(() => {
+    const c = new AppearanceSettingsController(api, scopeId, { store: preferences });
+    setController(c);
+    void c.load();
+    return () => c.dispose();
+  }, [api, scopeId, preferences]);
+  if (controller === null) return <p>{t.loading}</p>;
+  return <AppearanceContent controller={controller} blocked={blocked} canSubmit={canSubmit} />;
+}
+
+function timezones(): string[] {
+  try {
+    return Intl.supportedValuesOf("timeZone");
+  } catch {
+    return [];
+  }
+}
+
+function AppearanceContent({
+  controller,
+  blocked,
+  canSubmit,
+}: {
+  controller: AppearanceSettingsController;
+  blocked: boolean;
+  canSubmit: () => boolean;
+}) {
+  const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const [offlineHit, setOfflineHit] = useState(false);
+  const { draft, fieldErrors } = s;
+  const ready = s.status === "ready";
+  const zones = useMemo(() => {
+    const list = timezones();
+    return list.includes(draft.timezoneDisplay) ? list : [draft.timezoneDisplay, ...list];
+  }, [draft.timezoneDisplay]);
+  const errorId = (f: AppearanceField) => `appearance-${f}-error`;
+  const fieldError = (f: AppearanceField) => {
+    const code = fieldErrors[f];
+    return code === undefined ? null : (
+      <p id={errorId(f)} role="alert">
+        {appearanceFieldErrorMessages[code] ?? appearanceFieldErrorMessages.invalid}
+      </p>
+    );
+  };
+  const describe = (f: AppearanceField, extra?: string) => {
+    const ids = [fieldErrors[f] !== undefined ? errorId(f) : undefined, extra].filter(Boolean).join(" ");
+    return { "aria-invalid": fieldErrors[f] !== undefined ? (true as const) : undefined, "aria-describedby": ids || undefined };
+  };
+  const showOffline = blocked || offlineHit;
+  const messageText = s.message === null ? null : t[s.message];
+  const formErrorText =
+    s.error === null
+      ? null
+      : s.error === "ETAG_MISSING"
+        ? t.etagMissing
+        : s.error === "VALIDATION_FAILED" || ready
+          ? t.saveFailed
+          : t.loadFailed;
+  return (
+    <section aria-labelledby="appearance-settings-title">
+      <h2 id="appearance-settings-title">{t.title}</h2>
+      {s.status === "loading" && <p>{t.loading}</p>}
+      {formErrorText !== null && <p role="alert">{formErrorText}</p>}
+      {messageText !== null && <p role="status">{messageText}</p>}
+      {showOffline && <p id="appearance-save-offline">{t.offline}</p>}
+      {s.status === "error" && (
+        <button type="button" onClick={() => void controller.load()}>
+          {t.reload}
+        </button>
+      )}
+      {ready && (
+        <form
+          aria-labelledby="appearance-settings-title"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!canSubmit()) {
+              setOfflineHit(true);
+              return;
+            }
+            setOfflineHit(false);
+            void controller.save();
+          }}
+        >
+          <fieldset disabled={s.saving}>
+            <legend>{t.density}</legend>
+            {DENSITIES.map(([value, text]) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="appearance-density"
+                  value={value}
+                  checked={draft.density === value}
+                  onChange={() => controller.edit({ density: value })}
+                />
+                {text}
+              </label>
+            ))}
+            {fieldError("density")}
+          </fieldset>
+          <div>
+            <label htmlFor="appearance-theme">{t.theme}</label>
+            <select
+              id="appearance-theme"
+              value={draft.theme}
+              disabled={s.saving}
+              onChange={(e) => controller.edit({ theme: e.target.value as (typeof THEMES)[number][0] })}
+              {...describe("theme")}
+            >
+              {THEMES.map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </select>
+            {fieldError("theme")}
+          </div>
+          <div>
+            <label htmlFor="appearance-timezoneDisplay">{t.timezoneDisplay}</label>
+            <select
+              id="appearance-timezoneDisplay"
+              value={draft.timezoneDisplay}
+              disabled={s.saving}
+              onChange={(e) => controller.edit({ timezoneDisplay: e.target.value })}
+              {...describe("timezoneDisplay")}
+            >
+              {zones.map((z) => (
+                <option key={z} value={z}>
+                  {z}
+                </option>
+              ))}
+            </select>
+            {fieldError("timezoneDisplay")}
+          </div>
+          <div>
+            <label htmlFor="appearance-language">{t.language}</label>
+            <select
+              id="appearance-language"
+              value={draft.language}
+              disabled={s.saving}
+              onChange={(e) => controller.edit({ language: e.target.value as "vi" | "en" })}
+              {...describe("language")}
+            >
+              <option value="vi">{t.languageVi}</option>
+              <option value="en" disabled aria-describedby="appearance-language-en-reason">
+                {t.languageEn}
+              </option>
+            </select>
+            <p id="appearance-language-en-reason">{t.languageEnUnavailable}</p>
+            {fieldError("language")}
+          </div>
+          <button
+            type="submit"
+            disabled={!s.canSave || s.saving || blocked}
+            aria-describedby={showOffline ? "appearance-save-offline" : undefined}
+          >
+            {s.saving ? t.saving : t.save}
+          </button>
+          <button type="button" disabled={!s.canRevert} onClick={() => controller.revert()}>
+            {t.revert}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}

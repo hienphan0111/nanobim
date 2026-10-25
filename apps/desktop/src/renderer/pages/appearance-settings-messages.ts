@@ -16,6 +16,14 @@ export const appearanceSettingsMessages = {
   loadFailed: "Không thể tải cài đặt giao diện.",
   saveFailed: "Không thể lưu cài đặt giao diện.",
   etagMissing: "Không xác định được phiên bản cài đặt, hãy tải lại.",
+  densityComfortable: "Thoải mái",
+  densityCompact: "Gọn",
+  themeSystem: "Theo hệ thống",
+  themeLight: "Sáng",
+  themeDark: "Tối",
+  languageVi: "Tiếng Việt",
+  languageEn: "English",
+  languageEnUnavailable: "Chưa có bản tiếng Anh",
 } as const;
 
 export type AppearanceSettingsMessageKey = "reloaded" | "forbidden" | "notFound" | "offline";
