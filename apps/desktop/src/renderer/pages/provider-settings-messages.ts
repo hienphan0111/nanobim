@@ -19,6 +19,7 @@ export const providerSettingsMessages = {
   saving: "Đang lưu…",
   loading: "Đang tải…",
   reload: "Tải lại",
+  apiKey: "API key",
   keySaved: "Đã lưu API key",
   keyMissing: "Chưa có API key",
   forbidden: "Cần quyền quản trị tổ chức để thay đổi provider",
@@ -33,7 +34,7 @@ export const providerSettingsMessages = {
   testConnectionDisabled: "Kiểm tra provider mở ở giai đoạn P4",
 } as const;
 
-export type ProviderSettingsMessageKey = "forbidden" | "reloaded" | "kindNeedsNewKey" | "offline";
+export type ProviderSettingsMessageKey = "forbidden" | "reloaded" | "kindNeedsNewKey" | "keyStoreUnavailable" | "offline";
 
 export const providerFieldErrorMessages: Readonly<Record<ProviderErrorCode | "invalid", string>> = {
   required: "Bắt buộc nhập.",

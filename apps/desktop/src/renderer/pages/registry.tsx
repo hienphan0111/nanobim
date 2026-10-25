@@ -30,7 +30,7 @@ function AppSettingsPage({ api, bootstrap, offlineDecision, refreshBootstrap }: 
   return (
     <>
       {bootstrap.authState === "SIGNED_IN" && tenantScopeId && (
-        <ProviderSettingsSection api={api} scopeId={tenantScopeId} offlineDecision={offlineDecision} />
+        <ProviderSettingsSection key={tenantScopeId} api={api} scopeId={tenantScopeId} offlineDecision={offlineDecision} />
       )}
       <LicenseStatusSection api={api} bootstrap={bootstrap} onLoaded={refreshBootstrap} />
       <DeviceListPage api={api} />

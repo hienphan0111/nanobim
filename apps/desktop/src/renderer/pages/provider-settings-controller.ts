@@ -8,7 +8,7 @@ import {
 } from "@mach-bim/settings-core";
 import { markClean, markDirty } from "../dirty-state.js";
 
-export type ProviderSettingsApi = { shared: Pick<BridgeApi["shared"], "getSettings" | "saveSettings"> };
+export type ProviderSettingsApi = { shared: Pick<BridgeApi["shared"], "getSettings" | "saveSettings" | "putProviderCredential"> };
 
 export const PROVIDER_DIRTY_KEY = "provider-settings";
 
@@ -23,7 +23,7 @@ export interface ProviderDraft {
 }
 
 export type ProviderDraftField = keyof ProviderDraft;
-export type ProviderSettingsMessage = "forbidden" | "reloaded" | "kindNeedsNewKey" | "offline";
+export type ProviderSettingsMessage = "forbidden" | "reloaded" | "kindNeedsNewKey" | "keyStoreUnavailable" | "offline";
 
 export interface ProviderSettingsState {
   status: "idle" | "loading" | "ready" | "error";
@@ -83,7 +83,7 @@ function errorCode(e: unknown): string {
 
 /**
  * Draft + Save/Revert for the tenant AI provider settings (DEC2-08). Saves with `If-Match` from the
- * last `getSettings` frame. The API key never passes through here: `attachRef` is an opaque ref.
+ * last `getSettings` frame. Keys pass only through `saveWithKey` locals; state holds opaque refs.
  * Late replies (older epoch or after dispose) are dropped; the draft is discarded on dispose.
  */
 export class ProviderSettingsController {
@@ -138,24 +138,9 @@ export class ProviderSettingsController {
       this.set({ message: "offline" });
       return;
     }
+    const built = this.build(s, scopeId, attachRef);
+    if (built === null) return;
     const d = s.draft;
-    const input: ProviderSettingsInput = { kind: d.kind, defaultModel: d.defaultModel, egressProjectDocuments: d.egressProjectDocuments };
-    if (d.kind === "openai_compatible") input.baseUrl = d.baseUrl;
-    if (d.monthlyTokens.trim() !== "") input.monthlyTokens = Number(d.monthlyTokens);
-    if (d.monthlyCostUsd.trim() !== "") input.monthlyCostUsd = Number(d.monthlyCostUsd);
-    if (attachRef !== undefined) input.credentialRef = attachRef;
-    const built = buildSaveProviderSettingsPayload({ scopeId, ifMatch: s.etag, input });
-    if (!built.ok) {
-      const fieldErrors: Partial<Record<ProviderDraftField, string>> = {};
-      let error: string | null = null;
-      for (const e of built.errors) {
-        const field = HELPER_PATH_TO_FIELD[e.path];
-        if (field) fieldErrors[field] ??= e.code;
-        else error ??= e.code;
-      }
-      this.set({ fieldErrors, error, message: null });
-      return;
-    }
     const { payload } = built;
     // PATCH omission preserves a stored value; clearing an existing limit needs a null removal.
     if (s.loaded?.monthlyTokens && d.monthlyTokens.trim() === "") {
@@ -201,6 +186,78 @@ export class ProviderSettingsController {
       // Keep it through the follow-up read so subscribers cannot save with the old ETag.
       if (!this.disposed) this.set({ saving: false });
     }
+  }
+
+  /**
+   * Put the typed key in the vault, then save with the returned ref in one request. The key lives only in
+   * this call's stack and is not referenced once the put settles; the caller has already cleared its own copy.
+   * `onBlocked` runs synchronously when nothing was started (validation, offline, busy), so the caller can
+   * restore the key. A failed or superseded save abandons the ref: the next call mints a new one.
+   */
+  async saveWithKey(apiKey: string, onBlocked?: () => void): Promise<void> {
+    const s = this.state;
+    const scopeId = this.scopeId;
+    if (this.disposed || s.saving || s.status !== "ready" || s.etag === null || scopeId === null) return onBlocked?.();
+    if (!this.canSubmit()) {
+      this.set({ message: "offline" });
+      return onBlocked?.();
+    }
+    if (this.build(s, scopeId) === null || s.draft.kind === "") return onBlocked?.();
+    const providerKind = s.draft.kind;
+    const generation = this.epoch;
+    this.set({ saving: true, fieldErrors: {}, error: null, message: null });
+    let ref: string | null = null;
+    let failure: Partial<ProviderSettingsState> = {};
+    try {
+      const frame = await this.api.shared.putProviderCredential(
+        { header: {}, body: { providerKind, apiKey } },
+        { intentId: this.newIntentId() },
+      );
+      if ("error" in frame) {
+        if (frame.statusCode === 503) failure = { message: "keyStoreUnavailable" };
+        else if (frame.statusCode === 403) failure = { message: "forbidden" };
+        else if (frame.statusCode === 422) failure = { error: "VALIDATION_FAILED" };
+        else failure = { error: frame.error.code };
+      } else {
+        ref = frame.result.credentialRef;
+        if (ref === null) failure = { error: "INVALID_RESPONSE" };
+      }
+    } catch (e) {
+      failure = { error: errorCode(e) };
+    }
+    if (this.disposed) return;
+    this.set({ saving: false });
+    // A newer load replaced the draft and ETag: abandon the result (and its ref) without a retry.
+    if (this.epoch !== generation) return;
+    if (ref === null) {
+      this.set(failure);
+      return;
+    }
+    await this.save(ref);
+  }
+
+  /** Client validation of the draft; on failure records the errors and returns null. */
+  private build(s: ProviderSettingsState, scopeId: string, attachRef?: string) {
+    if (s.etag === null) return null;
+    const d = s.draft;
+    const input: ProviderSettingsInput = { kind: d.kind, defaultModel: d.defaultModel, egressProjectDocuments: d.egressProjectDocuments };
+    if (d.kind === "openai_compatible") input.baseUrl = d.baseUrl;
+    if (d.monthlyTokens.trim() !== "") input.monthlyTokens = Number(d.monthlyTokens);
+    if (d.monthlyCostUsd.trim() !== "") input.monthlyCostUsd = Number(d.monthlyCostUsd);
+    if (attachRef !== undefined) input.credentialRef = attachRef;
+    const built = buildSaveProviderSettingsPayload({ scopeId, ifMatch: s.etag, input });
+    if (!built.ok) {
+      const fieldErrors: Partial<Record<ProviderDraftField, string>> = {};
+      let error: string | null = null;
+      for (const e of built.errors) {
+        const field = HELPER_PATH_TO_FIELD[e.path];
+        if (field) fieldErrors[field] ??= e.code;
+        else error ??= e.code;
+      }
+      this.set({ fieldErrors, error, message: null });
+      return null;
+    }
+    return built;
   }
 
   dispose(): void {

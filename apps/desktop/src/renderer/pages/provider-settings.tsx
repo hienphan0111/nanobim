@@ -1,6 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ProviderKind } from "@mach-bim/settings-core";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
+import { markClean, markDirty } from "../dirty-state.js";
 import {
   ProviderSettingsController,
   type ProviderDraftField,
@@ -9,9 +10,19 @@ import {
 import { providerFieldErrorMessages, providerKindLabels, providerSettingsMessages as t } from "./provider-settings-messages.js";
 
 const KINDS: readonly ProviderKind[] = ["anthropic", "openai", "openai_compatible"];
+const KEY_DIRTY_KEY = "provider-settings-key";
 
 /** Tenant-scoped provider form; the caller decides whether to render it (signed in + tenant scope id). */
-export function ProviderSettingsSection({
+export function ProviderSettingsSection(props: {
+  api: ProviderSettingsApi;
+  scopeId: string;
+  offlineDecision?: OfflineDecision;
+}) {
+  // A scope change remounts, so a typed key and the controller never cross tenants.
+  return <ScopedProviderSettings key={props.scopeId} {...props} />;
+}
+
+function ScopedProviderSettings({
   api,
   scopeId,
   offlineDecision,
@@ -48,8 +59,21 @@ function ProviderSettingsContent({
   blocked: boolean;
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  // The key is never in React or controller state: an uncontrolled input read through a ref, plus a
+  // boolean "has a key" flag for the dirty/Save state.
+  const apiKeyRef = useRef<HTMLInputElement>(null);
+  const [hasKey, setHasKey] = useState(false);
   const { draft, fieldErrors } = s;
   const ready = s.status === "ready";
+  // The form (and its input) unmounts outside "ready", so the flag must not outlive the typed text.
+  useEffect(() => {
+    if (!ready) setHasKey(false);
+  }, [ready]);
+  useEffect(() => {
+    // Track the key separately so controller draft updates cannot clear its dirty guard.
+    if (hasKey) markDirty(KEY_DIRTY_KEY);
+    return () => markClean(KEY_DIRTY_KEY);
+  }, [hasKey]);
   const fieldError = (field: ProviderDraftField) => {
     const code = fieldErrors[field];
     return code === undefined ? null : (
@@ -64,7 +88,7 @@ function ProviderSettingsContent({
   });
   const messageText =
     s.message === null ? null : s.message === "offline" ? t.offline : t[s.message];
-  const saveDisabled = !s.dirty || s.saving || blocked || !s.canSave;
+  const saveDisabled = (!s.dirty && !hasKey) || s.saving || blocked || !s.canSave;
   return (
     <section aria-labelledby="provider-settings-title">
       <h2 id="provider-settings-title">{t.title}</h2>
@@ -82,7 +106,20 @@ function ProviderSettingsContent({
           aria-labelledby="provider-settings-title"
           onSubmit={(e) => {
             e.preventDefault();
-            void controller.save();
+            const input = apiKeyRef.current;
+            const raw = input?.value ?? "";
+            const key = raw.trim();
+            if (key === "") {
+              void controller.save();
+              return;
+            }
+            // Synchronous: read, clear, then hand the key over. Nothing awaits while the DOM still holds it.
+            if (input) input.value = "";
+            setHasKey(false);
+            void controller.saveWithKey(key, () => {
+              if (input) input.value = raw;
+              setHasKey(true);
+            });
           }}
         >
           <div>
@@ -168,10 +205,31 @@ function ProviderSettingsContent({
             />
             {fieldError("monthlyCostUsd")}
           </div>
+          <div>
+            <label htmlFor="provider-apiKey">{t.apiKey}</label>
+            <input
+              id="provider-apiKey"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              ref={apiKeyRef}
+              disabled={s.saving}
+              onInput={(e) => setHasKey(e.currentTarget.value.trim() !== "")}
+            />
+            <p id="provider-apiKey-status">{s.credentialRefs.length > 0 ? t.keySaved : t.keyMissing}</p>
+          </div>
           <button type="submit" disabled={saveDisabled} aria-describedby={blocked ? "provider-save-offline" : undefined}>
             {s.saving ? t.saving : t.save}
           </button>
-          <button type="button" disabled={!s.dirty || s.saving} onClick={() => controller.revert()}>
+          <button
+            type="button"
+            disabled={(!s.dirty && !hasKey) || s.saving}
+            onClick={() => {
+              if (apiKeyRef.current) apiKeyRef.current.value = "";
+              setHasKey(false);
+              controller.revert();
+            }}
+          >
             {t.revert}
           </button>
           <button type="button" disabled aria-describedby="provider-test-reason">
