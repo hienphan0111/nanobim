@@ -43,9 +43,10 @@ public class PipeServerTests
         private readonly List<NamedPipeServerStream> _created = new();
         private readonly HashSet<NamedPipeServerStream> _disposed = new();
         public int MinOpenBeforeCreate = int.MaxValue;
-        public int FailNext;
-        public bool FailAfterFirst;
+        public volatile int FailNext;
+        public volatile bool FailAfterFirst;
         public int Created => _created.Count;
+        public int Disposed { get { lock (_gate) return _disposed.Count; } }
 
         public int OpenNow()
         {
@@ -107,8 +108,12 @@ public class PipeServerTests
             Assert.True(reply!["ok"]!.GetValue<bool>());
         }
 
+        private bool _disposed;
+
         public async ValueTask DisposeAsync()
         {
+            if (_disposed) return;
+            _disposed = true;
             _cts.Cancel();
             try { await Run.WaitAsync(TimeSpan.FromSeconds(10)); } catch (OperationCanceledException) { }
             _cts.Dispose();
@@ -251,24 +256,65 @@ public class PipeServerTests
     }
 
     [Fact]
-    public async Task Disconnect_throwing_on_the_last_instance_keeps_it_and_the_server_running()
+    public async Task Persistent_reset_failure_keeps_the_broken_instance_until_growth_succeeds()
     {
         var factory = new RecordingFactory { FailAfterFirst = true };
-        var throws = 1;
-        await using var h = new Harness(factory, s =>
-        {
-            if (Interlocked.Decrement(ref throws) >= 0) throw new IOException("boom");
-            s.Disconnect();
-        });
+        await using var h = new Harness(factory, _ => throw new IOException("boom"));
         await using (var client = await h.ConnectAsync())
         {
             await FrameCodec.WriteAsync(client, Hello(), h.Deadline.Token);
             Assert.NotNull(await FrameCodec.ReadAsync(client, h.Deadline.Token));
+            while (!h.LogText.ToString().Contains("pipe.instance_failed")) await Task.Yield();
         }
-        await h.AssertHelloWorksAsync(); // retried after back-off
-        Assert.False(h.Run.IsCompleted);
+        while (!h.LogText.ToString().Contains("pipe.instance_reset_failed")) await Task.Yield();
+        Assert.Equal(0, factory.Disposed);
         Assert.Equal(1, factory.OpenNow());
-        Assert.Contains("pipe.instance_reset_failed", h.LogText.ToString());
+        factory.FailNext = 2;
+        factory.FailAfterFirst = false;
+        while (factory.Disposed == 0) await Task.Delay(5, h.Deadline.Token);
+        Assert.Equal(1, factory.Disposed);
+        Assert.Equal(1, factory.OpenNow());
+        Assert.False(h.Run.IsCompleted);
+        await h.AssertHelloWorksAsync();
+    }
+
+    [Fact]
+    public async Task Healthy_turnover_recycles_instances_without_disposing()
+    {
+        var factory = new RecordingFactory();
+        await using var h = new Harness(factory);
+        for (var i = 0; i < 20; i++)
+        {
+            await h.AssertHelloWorksAsync();
+            Assert.Equal(0, factory.Disposed);
+            Assert.True(factory.OpenNow() >= 1);
+        }
+        // Created counts only pool growth (a client can race ahead of the previous recycle); never more than 5.
+        Assert.True(factory.Created <= PipeServer.MaxConnections + 1, $"created {factory.Created}");
+        Assert.Equal(0, factory.Disposed);
+        var created = factory.Created;
+        await h.DisposeAsync();
+        Assert.Equal(created, factory.Disposed);
+    }
+
+    [Fact]
+    public async Task Concurrent_then_sequential_clients_stay_within_the_pool_without_disposing()
+    {
+        var factory = new RecordingFactory();
+        await using var h = new Harness(factory);
+        var clients = new List<NamedPipeClientStream>();
+        for (var i = 0; i < PipeServer.MaxConnections; i++)
+        {
+            var c = await h.ConnectAsync();
+            await FrameCodec.WriteAsync(c, Hello(), h.Deadline.Token);
+            Assert.NotNull(await FrameCodec.ReadAsync(c, h.Deadline.Token));
+            clients.Add(c);
+        }
+        foreach (var c in clients) c.Dispose();
+        for (var i = 0; i < 20; i++) await h.AssertHelloWorksAsync();
+        Assert.True(factory.Created <= PipeServer.MaxConnections + 1, $"created {factory.Created}");
+        Assert.Equal(0, factory.Disposed);
+        Assert.True(factory.OpenNow() >= 1);
     }
 
     [Fact]
