@@ -11,17 +11,19 @@ public sealed class PipeNameInUseException(Exception? inner = null)
     : Exception("pipe name is already in use", inner);
 
 /// <summary>
-/// Accept loop. Semantics (same on Linux and Windows):
+/// Accept loop over a pool of at most <see cref="MaxConnections"/> + 1 instances (up to 4 served, 1 listening or held).
+/// Semantics (same on Linux and Windows):
 /// <list type="bullet">
-/// <item>Ownership: from the first instance until shutdown at least one server handle for the name is open. A
-/// replacement listener is created before the accepted instance is served, and a finished instance is disposed only
-/// after the held connection was promoted and a listener exists.</item>
+/// <item>Ownership: the first instance is created at startup (<c>FirstPipeInstance</c> on Windows; failure ends the run
+/// with <see cref="PipeNameInUseException"/>, exit code 3). Instances are recycled: a finished connection's instance is
+/// <c>Disconnect()</c>ed and listens again. Instances are disposed only at shutdown, plus a surplus idle one or a
+/// broken one when another instance remains open; the last open handle is never disposed while the server runs.</item>
 /// <item>The cap of <see cref="MaxConnections"/> counts connections that are <b>served</b>, not OS-level connects.
 /// A further client's connect may complete (Linux socket backlog, Windows listener instance), but its frames are not
 /// read until a served connection closes; exactly one such connection is held, and no new listener is created while
 /// it is held, so later clients wait in the OS backlog or block. The client's own hello deadline still applies.</item>
-/// <item>Creating a replacement fails: log <c>pipe.instance_failed</c>, keep serving, retry with 1 s, 2 s, 4 s ... capped
-/// at 30 s. If no handle remains open the run ends with <see cref="PipeNameInUseException"/> (exit code 3).</item>
+/// <item>Growing the pool fails: log <c>pipe.instance_failed</c>, keep serving with the existing instances, retry with
+/// 1 s, 2 s, 4 s ... capped at 30 s. A failure never disposes an instance and never ends the run.</item>
 /// </list>
 /// </summary>
 public sealed class PipeServer
@@ -34,15 +36,21 @@ public sealed class PipeServer
     private readonly ChannelConnection _connection;
     private readonly IChannelLog _log;
     private readonly TimeSpan _initialBackoff;
+    private readonly Action<NamedPipeServerStream> _disconnect;
+    private readonly Action<NamedPipeServerStream> _dispose;
 
+    /// <param name="disconnect">Seam for tests (<c>NamedPipeServerStream</c> is sealed); defaults to <c>stream.Disconnect()</c>.</param>
+    /// <param name="dispose">Seam for tests to record real disposals; defaults to <c>stream.Dispose()</c>.</param>
     public PipeServer(IPipeFactory factory, IPeerProcessIdProvider peers, ChannelConnection connection, IChannelLog log,
-        TimeSpan? initialBackoff = null)
+        TimeSpan? initialBackoff = null, Action<NamedPipeServerStream>? disconnect = null, Action<NamedPipeServerStream>? dispose = null)
     {
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _peers = peers ?? throw new ArgumentNullException(nameof(peers));
         _connection = connection ?? throw new ArgumentNullException(nameof(connection));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _initialBackoff = initialBackoff ?? TimeSpan.FromSeconds(1);
+        _disconnect = disconnect ?? (s => s.Disconnect());
+        _dispose = dispose ?? (s => s.Dispose());
     }
 
     public async Task RunAsync(string pipeShortName, CancellationToken ct)
@@ -51,40 +59,70 @@ public sealed class PipeServer
         var token = linked.Token;
         var finished = System.Threading.Channels.Channel.CreateUnbounded<NamedPipeServerStream>();
         var running = new ConcurrentDictionary<Task, byte>();
+        var instances = new HashSet<NamedPipeServerStream>();
         NamedPipeServerStream? listener = null;
         Task? listenTask = null;
         NamedPipeServerStream? held = null;
+        NamedPipeServerStream? broken = null; // the last open instance whose reset failed; retried with back-off
         Task? backoff = null;
         var served = 0;
-        var open = 0;
         var failures = 0;
-        var first = true;
         var readWait = finished.Reader.WaitToReadAsync(CancellationToken.None).AsTask();
 
-        bool TryCreateListener()
+        void ScheduleBackoff()
+        {
+            var delay = TimeSpan.FromTicks(Math.Min(MaxBackoff.Ticks, _initialBackoff.Ticks << Math.Min(failures, 20)));
+            failures++;
+            backoff = Task.Delay(delay, token);
+        }
+
+        // Puts an idle, disconnected instance into the listening state. False: the instance is unusable.
+        bool StartListen(NamedPipeServerStream stream)
         {
             try
             {
-                var created = _factory.Create(pipeShortName, first);
-                first = false;
-                listener = created;
-                listenTask = created.WaitForConnectionAsync(token);
-                open++;
-                failures = 0;
+                listenTask = stream.WaitForConnectionAsync(token);
+                listener = stream;
                 return true;
-            }
-            catch (Exception ex) when (first && ex is IOException or UnauthorizedAccessException)
-            {
-                throw new PipeNameInUseException(ex);
             }
             catch (Exception ex)
             {
-                if (first) throw;
-                SafeLog(ex.GetType().Name);
-                var delay = TimeSpan.FromTicks(Math.Min(MaxBackoff.Ticks, _initialBackoff.Ticks << Math.Min(failures, 20)));
-                failures++;
-                backoff = Task.Delay(delay, token);
+                SafeLog(ex.GetType().Name, reset: true);
                 return false;
+            }
+        }
+
+        // A reset failed: drop the instance unless it is the last open handle.
+        void Discard(NamedPipeServerStream stream)
+        {
+            if (instances.Count > 1)
+            {
+                instances.Remove(stream);
+                try { _dispose(stream); } catch (Exception) { }
+            }
+            else
+            {
+                broken = stream;
+                if (backoff is null) ScheduleBackoff();
+            }
+        }
+
+        // Disconnects a finished instance and makes it the listener, or promotes the held connection first.
+        void Recycle(NamedPipeServerStream stream)
+        {
+            try { _disconnect(stream); }
+            catch (Exception ex)
+            {
+                SafeLog(ex.GetType().Name, reset: true);
+                Discard(stream);
+                return;
+            }
+            if (listener is null && !StartListen(stream)) Discard(stream);
+            else if (listener != stream)
+            {
+                // A listener already exists (pool grew meanwhile): this instance is surplus, another handle stays open.
+                instances.Remove(stream);
+                try { _dispose(stream); } catch (Exception) { }
             }
         }
 
@@ -97,9 +135,47 @@ public sealed class PipeServer
             _ = task.ContinueWith(t => running.TryRemove(t, out _), TaskScheduler.Default);
         }
 
+        // Guarantees a listener unless a connection is held or a back-off is pending.
+        void EnsureListener()
+        {
+            if (listener is not null || held is not null || backoff is not null) return;
+            if (broken is not null)
+            {
+                var b = broken;
+                broken = null;
+                try { _disconnect(b); }
+                catch (Exception ex) { SafeLog(ex.GetType().Name, reset: true); broken = b; ScheduleBackoff(); return; }
+                if (StartListen(b)) { failures = 0; return; }
+                broken = b;
+                ScheduleBackoff();
+                return;
+            }
+            if (instances.Count >= MaxConnections + 1) return;
+            try
+            {
+                var created = _factory.Create(pipeShortName, false);
+                instances.Add(created);
+                failures = 0;
+                if (!StartListen(created)) Discard(created);
+            }
+            catch (Exception ex)
+            {
+                SafeLog(ex.GetType().Name, reset: false);
+                ScheduleBackoff();
+            }
+        }
+
         try
         {
-            TryCreateListener();
+            NamedPipeServerStream firstInstance;
+            try { firstInstance = _factory.Create(pipeShortName, true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new PipeNameInUseException(ex);
+            }
+            instances.Add(firstInstance);
+            if (!StartListen(firstInstance)) Discard(firstInstance);
+
             while (!token.IsCancellationRequested)
             {
                 var waits = new List<Task>(3) { readWait };
@@ -119,19 +195,12 @@ public sealed class PipeServer
                             held = null;
                             Serve(promoted);
                         }
-                        if (listener is null && backoff is null) TryCreateListener();
-                        done.Dispose();
-                        open--;
+                        Recycle(done);
                     }
-                    if (open == 0) throw new PipeNameInUseException();
                     readWait = finished.Reader.WaitToReadAsync(CancellationToken.None).AsTask();
                 }
 
-                if (backoff is { IsCompleted: true })
-                {
-                    backoff = null;
-                    if (listener is null && held is null) TryCreateListener();
-                }
+                if (backoff is { IsCompleted: true }) backoff = null;
 
                 if (listenTask is { IsCompleted: true } && listener is not null)
                 {
@@ -139,39 +208,31 @@ public sealed class PipeServer
                     var ok = listenTask.IsCompletedSuccessfully;
                     listener = null;
                     listenTask = null;
-                    if (!ok)
-                    {
-                        // A client that vanished while connecting: replace first, then release the dead instance.
-                        TryCreateListener();
-                        accepted.Dispose();
-                        open--;
-                        if (open == 0) throw new PipeNameInUseException();
-                    }
-                    else if (served < MaxConnections)
-                    {
-                        TryCreateListener();
-                        Serve(accepted);
-                    }
-                    else
-                    {
-                        held = accepted;
-                    }
+                    if (!ok) Recycle(accepted); // a client that vanished while connecting
+                    else if (served < MaxConnections) Serve(accepted);
+                    else held = accepted;
                 }
+
+                EnsureListener();
             }
         }
         finally
         {
             linked.Cancel();
             try { await Task.WhenAll(running.Keys).ConfigureAwait(false); } catch (Exception) { }
-            listener?.Dispose();
-            held?.Dispose();
-            while (finished.Reader.TryRead(out var done)) done.Dispose();
+            while (finished.Reader.TryRead(out _)) { }
+            foreach (var stream in instances) { try { _dispose(stream); } catch (Exception) { } }
         }
     }
 
-    private void SafeLog(string reason)
+    private void SafeLog(string reason, bool reset)
     {
-        try { _log.PipeInstanceFailed(reason); } catch (Exception) { }
+        try
+        {
+            if (reset) _log.PipeInstanceResetFailed(reason);
+            else _log.PipeInstanceFailed(reason);
+        }
+        catch (Exception) { }
     }
 
     private int? SafePeerId(NamedPipeServerStream stream)
@@ -196,7 +257,7 @@ public sealed class PipeServer
         }
         finally
         {
-            // The accept loop disposes the handle, after promoting a held connection and ensuring a listener.
+            // The accept loop recycles the instance (Disconnect + listen again); it is disposed only at shutdown.
             finished.TryWrite(stream);
         }
     }

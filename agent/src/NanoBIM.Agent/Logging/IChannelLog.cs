@@ -17,4 +17,7 @@ public interface IChannelLog
 
     /// <summary>The pipe server could not create a replacement instance; open connections keep being served.</summary>
     void PipeInstanceFailed(string reason) { }
+
+    /// <summary>Disconnecting a finished pipe instance for reuse failed.</summary>
+    void PipeInstanceResetFailed(string reason) { }
 }

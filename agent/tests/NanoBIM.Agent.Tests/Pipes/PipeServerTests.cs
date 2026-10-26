@@ -36,28 +36,35 @@ public class PipeServerTests
         }
     }
 
+    // Records real Dispose calls; open = created - disposed.
     private sealed class RecordingFactory : IPipeFactory
     {
         private readonly object _gate = new();
         private readonly List<NamedPipeServerStream> _created = new();
+        private readonly HashSet<NamedPipeServerStream> _disposed = new();
         public int MinOpenBeforeCreate = int.MaxValue;
         public int FailNext;
-
-        // A listening Unix instance has no handle yet; CanRead turns false only once the stream is disposed.
-        private static bool IsOpen(NamedPipeServerStream p) => p.CanRead;
+        public bool FailAfterFirst;
+        public int Created => _created.Count;
 
         public int OpenNow()
         {
-            lock (_gate) return _created.Count(p => IsOpen(p));
+            lock (_gate) return _created.Count(p => !_disposed.Contains(p));
+        }
+
+        public void Dispose(NamedPipeServerStream s)
+        {
+            lock (_gate) _disposed.Add(s);
+            s.Dispose();
         }
 
         public NamedPipeServerStream Create(string pipeShortName, bool first)
         {
             lock (_gate)
             {
-                // Every replacement must be created while some handle for the name is still open.
-                if (!first) MinOpenBeforeCreate = Math.Min(MinOpenBeforeCreate, _created.Count(p => IsOpen(p)));
-                if (FailNext > 0) { FailNext--; throw new UnauthorizedAccessException("denied"); }
+                if (!first) MinOpenBeforeCreate = Math.Min(MinOpenBeforeCreate, _created.Count(p => !_disposed.Contains(p)));
+                if (!first && FailAfterFirst) throw new UnauthorizedAccessException("denied");
+                if (FailNext > 0 && !first) { FailNext--; throw new UnauthorizedAccessException("denied"); }
                 var pipe = new DefaultPipeFactory().Create(pipeShortName, first);
                 _created.Add(pipe);
                 return pipe;
@@ -73,12 +80,13 @@ public class PipeServerTests
         public Task Run { get; }
         public StringWriter LogText { get; } = new();
 
-        public Harness(IPipeFactory? factory = null)
+        public Harness(IPipeFactory? factory = null, Action<NamedPipeServerStream>? disconnect = null)
         {
+            var dispose = (factory as RecordingFactory) is { } rf ? (Action<NamedPipeServerStream>)rf.Dispose : null;
             var log = new JsonLineChannelLog(LogText);
             var conn = new ChannelConnection(new AcceptHello(), new MethodRegistry(), log);
             var server = new PipeServer(factory ?? new DefaultPipeFactory(), new NullPeerProcessIdProvider(), conn, log,
-                TimeSpan.FromMilliseconds(20));
+                TimeSpan.FromMilliseconds(20), disconnect, dispose);
             Run = server.RunAsync(Name, _cts.Token);
         }
 
@@ -212,6 +220,55 @@ public class PipeServerTests
         Assert.NotNull(await FrameCodec.ReadAsync(client, h.Deadline.Token));
         Assert.Contains("pipe.instance_failed", h.LogText.ToString());
         await h.AssertHelloWorksAsync(); // listener recreated after back-off
+    }
+
+    [Fact]
+    public async Task Replacement_failure_then_only_client_disconnects_keeps_the_handle_and_serves_again()
+    {
+        var factory = new RecordingFactory { FailNext = 1 };
+        await using var h = new Harness(factory);
+        await using (var client = await h.ConnectAsync())
+        {
+            await FrameCodec.WriteAsync(client, Hello(), h.Deadline.Token);
+            Assert.NotNull(await FrameCodec.ReadAsync(client, h.Deadline.Token));
+        }
+        Assert.False(h.Run.IsCompleted);
+        await h.AssertHelloWorksAsync();
+        Assert.False(h.Run.IsCompleted);
+        Assert.True(factory.OpenNow() >= 1);
+        Assert.Contains("pipe.instance_failed", h.LogText.ToString());
+    }
+
+    [Fact]
+    public async Task Growth_always_failing_serves_one_client_at_a_time_on_the_recycled_instance()
+    {
+        var factory = new RecordingFactory { FailAfterFirst = true };
+        await using var h = new Harness(factory);
+        for (var i = 0; i < 20; i++) await h.AssertHelloWorksAsync();
+        Assert.Equal(1, factory.Created);
+        Assert.Equal(1, factory.OpenNow());
+        Assert.False(h.Run.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Disconnect_throwing_on_the_last_instance_keeps_it_and_the_server_running()
+    {
+        var factory = new RecordingFactory { FailAfterFirst = true };
+        var throws = 1;
+        await using var h = new Harness(factory, s =>
+        {
+            if (Interlocked.Decrement(ref throws) >= 0) throw new IOException("boom");
+            s.Disconnect();
+        });
+        await using (var client = await h.ConnectAsync())
+        {
+            await FrameCodec.WriteAsync(client, Hello(), h.Deadline.Token);
+            Assert.NotNull(await FrameCodec.ReadAsync(client, h.Deadline.Token));
+        }
+        await h.AssertHelloWorksAsync(); // retried after back-off
+        Assert.False(h.Run.IsCompleted);
+        Assert.Equal(1, factory.OpenNow());
+        Assert.Contains("pipe.instance_reset_failed", h.LogText.ToString());
     }
 
     [Fact]

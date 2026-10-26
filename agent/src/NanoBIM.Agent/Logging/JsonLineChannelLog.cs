@@ -30,6 +30,8 @@ public sealed class JsonLineChannelLog : IChannelLog
 
     public void PipeInstanceFailed(string reason) => Emit("pipe.instance_failed", "server", ("reason", reason));
 
+    public void PipeInstanceResetFailed(string reason) => Emit("pipe.instance_reset_failed", "server", ("reason", reason));
+
     private void Emit(string evt, string connectionId, params (string Key, string? Value)[] fields)
     {
         var line = new JsonObject
