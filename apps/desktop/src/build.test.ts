@@ -61,6 +61,8 @@ describe("built main bundle", () => {
     const handlers = new Map<string, (event: unknown, arg: unknown) => Promise<unknown>>();
     const windows: { webPreferences: { additionalArguments: string[] } }[] = [];
     const mainFrame = { frameTreeNodeId: 3, url: "app://mach-bim/index.html" };
+    // Electron defines process.resourcesPath; plain Node does not.
+    vi.stubGlobal("process", Object.create(process, { resourcesPath: { value: os.tmpdir() } }));
     vi.doMock("electron", () => ({
       app: {
         isPackaged: true,

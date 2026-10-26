@@ -3,7 +3,7 @@ import type { AgentState } from "@mach-bim/bridge-core";
 export type { AgentState };
 
 export interface AgentChild {
-  pid: number | undefined;
+  pid?: number | undefined;
   stdin: { end(): void };
   stdout: { on(event: "data", cb: (chunk: Uint8Array | string) => void): unknown };
   stderr: { on(event: "data", cb: (chunk: Uint8Array | string) => void): unknown };

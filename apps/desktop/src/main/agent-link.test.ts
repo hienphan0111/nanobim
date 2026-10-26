@@ -1,0 +1,396 @@
+import { Duplex, PassThrough } from "node:stream";
+import { FrameDecoder, encodeFrame, type ChannelClock } from "@mach-bim/agent-channel";
+import { describe, expect, it } from "vitest";
+import { createAgentLink, type AgentLinkDeps } from "./agent-link";
+import type { ListeningContext } from "./agent-supervisor";
+
+interface Timer {
+  at: number;
+  fn: () => void;
+}
+
+class FakeClock implements ChannelClock {
+  now = 0;
+  timers = new Set<Timer>();
+  setTimeout(fn: () => void, ms: number): unknown {
+    const t = { at: this.now + ms, fn };
+    this.timers.add(t);
+    return t;
+  }
+  clearTimeout(handle: unknown): void {
+    this.timers.delete(handle as Timer);
+  }
+  async advance(ms: number): Promise<void> {
+    const target = this.now + ms;
+    for (;;) {
+      const next = [...this.timers].filter((t) => t.at <= target).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      this.timers.delete(next);
+      this.now = next.at;
+      next.fn();
+      await tick();
+    }
+    this.now = target;
+    await tick();
+  }
+}
+
+const tick = async () => {
+  for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
+};
+
+interface Msg {
+  method: string;
+  requestId: number;
+  payload: Record<string, unknown>;
+}
+
+const AGENT_HASH = "a".repeat(64);
+const CLIENT_HASH = "b".repeat(64);
+const PIPE = "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32);
+const ctx: ListeningContext = { pipePath: PIPE, expectedAgentBuildHash: AGENT_HASH, childPid: 1 };
+
+function setup(opts: { connectThrows?: boolean; clientBuildHash?: () => Promise<string> } = {}) {
+  const clock = new FakeClock();
+  const toAgent = new PassThrough();
+  const fromAgent = new PassThrough();
+  const stream = Duplex.from({ readable: fromAgent, writable: toAgent });
+  const decoder = new FrameDecoder();
+  const received: Msg[] = [];
+  toAgent.on("data", (c: Buffer) => {
+    for (const m of decoder.push(c)) received.push(m as Msg);
+  });
+  const logs: string[] = [];
+  const calls: string[] = [];
+  const report = {
+    ready: () => calls.push("ready"),
+    offline: (r: string) => calls.push(`offline:${r}`),
+    incompatible: (r: string) => calls.push(`incompatible:${r}`),
+  };
+  const deps: AgentLinkDeps = {
+    connect: () => {
+      if (opts.connectThrows) throw new Error(PIPE);
+      return stream;
+    },
+    clock,
+    clientInstanceId: "11111111-1111-4111-8111-111111111111",
+    clientBuildHash: opts.clientBuildHash ?? (async () => CLIENT_HASH),
+    clientProcessId: 42,
+    log: (l) => logs.push(l),
+  };
+  const handle = createAgentLink(deps)(ctx, report);
+  const send = (o: unknown) => fromAgent.write(encodeFrame(o));
+  const ack = (over: Record<string, unknown> = {}) => ({
+    bridgeVersion: 1,
+    nonce: received[0]?.payload.nonce,
+    agentBuildHash: AGENT_HASH,
+    capabilities: ["agent.ping"],
+    acceptedAt: "2026-10-26T00:00:00Z",
+    ...over,
+  });
+  const errReply = (code: string, retryable = false) => ({
+    requestId: received.at(-1)?.requestId,
+    ok: false,
+    error: { code, message: "x", correlationId: "22222222-2222-4222-8222-222222222222", retryable },
+  });
+  const okReply = (result: unknown, i = received.length - 1) => ({
+    requestId: received[i]?.requestId,
+    ok: true,
+    result,
+  });
+  return { clock, received, logs, calls, handle, send, ack, errReply, okReply, stream, fromAgent };
+}
+
+async function ready() {
+  const t = setup();
+  await tick();
+  t.send(t.okReply(t.ack()));
+  await tick();
+  return t;
+}
+
+describe("createAgentLink", () => {
+  it("reports CLIENT_HASH_FAILED without leaking the hashing error", async () => {
+    const sentinel = "client-image-path-sentinel";
+    const t = setup({ clientBuildHash: async () => { throw new Error(sentinel); } });
+    await tick();
+    expect(t.calls).toEqual(["offline:CLIENT_HASH_FAILED"]);
+    expect(t.received).toEqual([]);
+    expect(t.stream.destroyed).toBe(true);
+    expect(t.logs.join("\n")).not.toContain(sentinel);
+  });
+
+  it("sends channel.hello first with the expected fields", async () => {
+    const t = setup();
+    await tick();
+    const m = t.received[0]!;
+    expect(m.method).toBe("channel.hello");
+    expect(Object.keys(m.payload).sort()).toEqual(
+      [
+        "channelVersion",
+        "clientBuildHash",
+        "clientInstanceId",
+        "clientProcessId",
+        "expectedAgentBuildHash",
+        "nonce",
+        "requestedCapabilities",
+      ].sort(),
+    );
+    expect(m.payload.requestedCapabilities).toEqual(["agent.ping"]);
+    expect(m.payload.clientBuildHash).toBe(CLIENT_HASH);
+    expect(m.payload.expectedAgentBuildHash).toBe(AGENT_HASH);
+    expect(m.payload.clientProcessId).toBe(42);
+  });
+
+  it("reports ready exactly once for a valid ack, ignoring a duplicate", async () => {
+    const t = await ready();
+    t.send(t.okReply(t.ack()));
+    await tick();
+    expect(t.calls).toEqual(["ready"]);
+  });
+
+  it.each([
+    ["wrong nonce", { nonce: "f".repeat(64) }, "NONCE_MISMATCH"],
+    ["wrong build hash", { agentBuildHash: "c".repeat(64) }, "AGENT_BUILD_HASH_MISMATCH"],
+    ["schema-invalid ack", { bridgeVersion: 2 }, "ACK_INVALID"],
+  ])("incompatible on %s", async (_n, over, code) => {
+    const t = setup();
+    await tick();
+    t.send(t.okReply(t.ack(over)));
+    await tick();
+    expect(t.calls).toEqual([`incompatible:${code}`]);
+  });
+
+  it.each([
+    ["AGENT_BUILD_HASH_MISMATCH", "AGENT_BUILD_HASH_MISMATCH"],
+    ["PEER_MISMATCH", "PEER_MISMATCH"],
+    ["HELLO_INVALID", "HELLO_INVALID"],
+    ["CHANNEL_HELLO_REQUIRED", "HELLO_REJECTED"],
+    ["INTERNAL", "HELLO_REJECTED"],
+  ])("error reply %s -> %s", async (code, expected) => {
+    const t = setup();
+    await tick();
+    t.send(t.errReply(code));
+    await tick();
+    expect(t.calls).toEqual([`incompatible:${expected}`]);
+  });
+
+  it("incompatible HELLO_REJECTED on a malformed reply frame", async () => {
+    const t = setup();
+    await tick();
+    t.send({ requestId: t.received[0]!.requestId, ok: "yes" });
+    await tick();
+    expect(t.calls).toEqual(["incompatible:HELLO_REJECTED"]);
+  });
+
+  it("incompatible PROTOCOL_VIOLATION on a hello reply without requestId", async () => {
+    const t = setup();
+    await tick();
+    t.send({ ok: true, result: {} });
+    await tick();
+    expect(t.calls).toEqual(["incompatible:PROTOCOL_VIOLATION"]);
+  });
+
+  it("incompatible PROTOCOL_VIOLATION on garbage during a ping", async () => {
+    const t = await ready();
+    await t.clock.advance(30_000);
+    t.send({ ok: true, result: {} });
+    await tick();
+    expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+    expect(t.clock.timers.size).toBe(0);
+  });
+
+  it.each([
+    ["missing requestId", encodeFrame({ ok: true, result: {} })],
+    ["unknown requestId", encodeFrame({ requestId: 999, ok: true, result: {} })],
+    ["invalid JSON", Buffer.from([1, 0, 0, 0, 0x7b])],
+    ["oversize frame", Buffer.from([1, 0, 16, 0])],
+    ["malformed notification", encodeFrame({ kind: "notification", type: "x" })],
+  ])("incompatible PROTOCOL_VIOLATION for %s between pings", async (_label, frame) => {
+    const t = await ready();
+    t.fromAgent.write(frame);
+    await tick();
+    expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+    expect(t.clock.timers.size).toBe(0);
+    await t.clock.advance(60_000);
+    expect(t.received).toHaveLength(1);
+    expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+  });
+
+  it("offline PIPE_CLOSED on clean EOF between pings", async () => {
+    const t = await ready();
+    t.fromAgent.end();
+    await tick();
+    expect(t.calls).toEqual(["ready", "offline:PIPE_CLOSED"]);
+    expect(t.clock.timers.size).toBe(0);
+  });
+
+  it("preserves a protocol violation while the client hash is still loading", async () => {
+    let resolveHash!: (hash: string) => void;
+    const hash = new Promise<string>((resolve) => {
+      resolveHash = resolve;
+    });
+    const t = setup({ clientBuildHash: () => hash });
+    t.stream.emit("data", encodeFrame({ ok: true, result: {} }));
+    resolveHash(CLIENT_HASH);
+    await tick();
+    expect(t.calls).toEqual(["incompatible:PROTOCOL_VIOLATION"]);
+    expect(t.clock.timers.size).toBe(0);
+    expect(t.received).toHaveLength(0);
+  });
+
+  it("ready() calling close() synchronously schedules nothing", async () => {
+    const t = setup();
+    let handle: { close(): void } | undefined;
+    // re-run with a reentrant report
+    const calls: string[] = [];
+    const clock = new FakeClock();
+    const toAgent = new PassThrough();
+    const fromAgent = new PassThrough();
+    const stream = Duplex.from({ readable: fromAgent, writable: toAgent });
+    const dec = new FrameDecoder();
+    const got: Msg[] = [];
+    toAgent.on("data", (c: Buffer) => {
+      for (const m of dec.push(c)) got.push(m as Msg);
+    });
+    handle = createAgentLink({
+      connect: () => stream,
+      clock,
+      clientInstanceId: "11111111-1111-4111-8111-111111111111",
+      clientBuildHash: async () => CLIENT_HASH,
+      clientProcessId: 42,
+      log: () => {},
+    })(ctx, {
+      ready: () => {
+        calls.push("ready");
+        handle?.close();
+      },
+      offline: (r: string) => calls.push(`offline:${r}`),
+      incompatible: (r: string) => calls.push(`incompatible:${r}`),
+    });
+    await tick();
+    fromAgent.write(
+      encodeFrame({
+        requestId: got[0]!.requestId,
+        ok: true,
+        result: { ...t.ack(), nonce: got[0]!.payload.nonce },
+      }),
+    );
+    await tick();
+    await clock.advance(60_000);
+    expect(calls).toEqual(["ready"]);
+    expect(clock.timers.size).toBe(0);
+    expect(got.length).toBe(1);
+    t.handle.close();
+  });
+
+  it("offline HELLO_TIMEOUT after 10 s", async () => {
+    const t = setup();
+    await tick();
+    await t.clock.advance(9_999);
+    expect(t.calls).toEqual([]);
+    await t.clock.advance(1);
+    expect(t.calls).toEqual(["offline:HELLO_TIMEOUT"]);
+  });
+
+  it("offline PIPE_CLOSED when the stream closes before the reply", async () => {
+    const t = setup();
+    await tick();
+    t.stream.destroy();
+    await tick();
+    expect(t.calls).toEqual(["offline:PIPE_CLOSED"]);
+  });
+
+  it("offline PIPE_CLOSED when connect throws", () => {
+    const t = setup({ connectThrows: true });
+    expect(t.calls).toEqual(["offline:PIPE_CLOSED"]);
+    t.handle.close();
+  });
+
+  it("pings at +30 s and keeps state on success", async () => {
+    const t = await ready();
+    await t.clock.advance(29_999);
+    expect(t.received).toHaveLength(1);
+    await t.clock.advance(1);
+    expect(t.received).toHaveLength(2);
+    expect(t.received[1]).toMatchObject({ method: "agent.ping", payload: {} });
+    t.send(t.okReply({}));
+    await tick();
+    await t.clock.advance(30_000);
+    expect(t.received).toHaveLength(3);
+    expect(t.calls).toEqual(["ready"]);
+  });
+
+  it("never overlaps pings while one is unanswered", async () => {
+    const t = await ready();
+    await t.clock.advance(30_000);
+    await t.clock.advance(4_000);
+    expect(t.received.filter((m) => m.method === "agent.ping")).toHaveLength(1);
+  });
+
+  it("offline PING_FAILED when no ping reply within 5 s", async () => {
+    const t = await ready();
+    await t.clock.advance(30_000);
+    await t.clock.advance(5_000);
+    expect(t.calls).toEqual(["ready", "offline:PING_FAILED"]);
+  });
+
+  it("offline PING_FAILED on a ping error reply, even if retryable", async () => {
+    const t = await ready();
+    await t.clock.advance(30_000);
+    t.send(t.errReply("BACKPRESSURE", true));
+    await tick();
+    expect(t.calls).toEqual(["ready", "offline:PING_FAILED"]);
+  });
+
+  it("offline PIPE_CLOSED when the socket closes while ready", async () => {
+    const t = await ready();
+    t.stream.destroy();
+    await tick();
+    expect(t.calls).toEqual(["ready", "offline:PIPE_CLOSED"]);
+  });
+
+  it("close() during pending hello reports nothing and leaves no timers", async () => {
+    const t = setup();
+    await tick();
+    t.handle.close();
+    t.handle.close();
+    await tick();
+    expect(t.calls).toEqual([]);
+    expect(t.clock.timers.size).toBe(0);
+  });
+
+  it("close() during pending ping reports nothing and leaves no timers", async () => {
+    const t = await ready();
+    await t.clock.advance(30_000);
+    t.handle.close();
+    await tick();
+    expect(t.calls).toEqual(["ready"]);
+    expect(t.clock.timers.size).toBe(0);
+  });
+
+  it("ignores events after the first outcome", async () => {
+    const t = setup();
+    await tick();
+    t.send(t.errReply("PEER_MISMATCH"));
+    await tick();
+    t.send(t.okReply(t.ack()));
+    t.stream.destroy();
+    await tick();
+    expect(t.calls).toEqual(["incompatible:PEER_MISMATCH"]);
+  });
+
+  it("never logs the nonce, hashes or pipe path", async () => {
+    const t = setup();
+    await tick();
+    const nonce = t.received[0]!.payload.nonce as string;
+    t.send(t.okReply(t.ack({ agentBuildHash: "c".repeat(64) })));
+    await tick();
+    const text = t.logs.join("\n");
+    for (const s of [nonce, AGENT_HASH, CLIENT_HASH, "c".repeat(64), PIPE, "mach-bim-agent"]) {
+      expect(text).not.toContain(s);
+    }
+    const c = setup({ connectThrows: true });
+    expect(c.logs.join("\n")).not.toContain("mach-bim-agent");
+  });
+});

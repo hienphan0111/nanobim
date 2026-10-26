@@ -10,7 +10,7 @@ import {
 } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
-import type { BridgeHandler, CapabilityPolicy, Dispatcher, IntentStore, ReleasePhase } from "@mach-bim/bridge-core";
+import type { AgentState, BridgeHandler, CapabilityPolicy, Dispatcher, IntentStore, ReleasePhase } from "@mach-bim/bridge-core";
 import type { AuthSession } from "@mach-bim/desktop-auth";
 import type { BrowserWindow } from "electron";
 import { createBackendForwarder } from "./backend-forwarder.js";
@@ -139,6 +139,8 @@ export interface AppDispatcherDeps {
   log?: (line: string) => void;
   /** With `auth`, forwards the `shared.*` methods once signed in. */
   backend?: { baseUrl: string; fetch: BackendFetch; allowInsecureLoopback?: boolean };
+  /** Live agent state for `desktop.bootstrap`; independent of authState. Defaults to OFFLINE. */
+  agentState?: () => AgentState;
 }
 
 /** Stands in for an intent store that failed to open: every use throws, so mutations answer 500 INTERNAL. */
@@ -209,7 +211,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       rendererSessionId,
       policy: policy(),
       userId: subject !== undefined && UUID.test(subject) ? subject : null,
-      agentState: "OFFLINE",
+      agentState: deps.agentState?.() ?? "OFFLINE",
       ...(settingsScopeIds ? { settingsScopeIds } : {}),
     });
   };

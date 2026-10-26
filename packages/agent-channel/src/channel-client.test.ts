@@ -5,6 +5,7 @@ import {
   AgentChannelError,
   type ChannelClock,
   FrameDecoder,
+  FrameError,
   MAX_REQUEST_TIMEOUT_MS,
   encodeFrame,
 } from "./index.js";
@@ -152,6 +153,22 @@ describe("AgentChannelClient", () => {
     expect(stream.destroyed).toBe(false);
     reply({ requestId: received[0]?.requestId });
     expect((await a).requestId).toBe(1);
+  });
+
+  it("preserves protocol errors on the stream when no request is pending", async () => {
+    const { stream, reply } = makePair();
+    const client = new AgentChannelClient(stream, new FakeClock());
+    const failure = new Promise<Error>((resolve) => stream.once("error", resolve));
+    reply({ ok: true, result: {} });
+    const cause = await failure;
+    expect(cause).toBeInstanceOf(FrameError);
+    expect(cause).toMatchObject({ code: "INVALID_JSON" });
+    expect(stream.destroyed).toBe(true);
+    expect(client.pendingCount).toBe(0);
+    await expect(client.request({}, 1000)).rejects.toMatchObject({
+      code: "CHANNEL_CLOSED",
+      cause,
+    });
   });
 
   it("still closes on an unknown requestId even if kind is notification", async () => {

@@ -1098,3 +1098,28 @@ describe("forwarded mutations", () => {
     return t;
   }
 });
+
+describe("desktop.bootstrap agentState", () => {
+  it.each(["STARTING", "READY", "OFFLINE", "INCOMPATIBLE"] as const)("reports the injected %s signed out and signed in", async (state) => {
+    const t = setup({ extra: { agentState: () => state } });
+    const out = await t.send("desktop.bootstrap", {}, 1);
+    expect(out).toMatchObject({ ok: true, result: { authState: "SIGNED_OUT", agentState: state } });
+    await t.send("auth.signIn", {}, 2);
+    t.returnFromBrowser();
+    await tick();
+    const inn = await t.send("desktop.bootstrap", {}, 3);
+    expect(inn).toMatchObject({ ok: true, result: { authState: "SIGNED_IN", agentState: state } });
+    await t.send("auth.signOut", {}, 4);
+    const afterLogout = await t.send("desktop.bootstrap", {}, 5);
+    expect(afterLogout).toMatchObject({ ok: true, result: { authState: "SIGNED_OUT", agentState: state } });
+    for (const boot of [out, inn, afterLogout]) {
+      if (!boot?.ok) throw new Error("Expected bootstrap success");
+      expect(validate("desktop-bootstrap", boot.result).ok).toBe(true);
+    }
+  });
+
+  it("defaults to OFFLINE without a getter", async () => {
+    const t = setup();
+    expect(await t.send("desktop.bootstrap", {}, 1)).toMatchObject({ result: { agentState: "OFFLINE" } });
+  });
+});
