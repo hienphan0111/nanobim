@@ -116,7 +116,8 @@ export async function loadDeviceCredentialMeta(vault: CredentialVault): Promise<
 
 /** Attempts every delete, then rethrows the first error. */
 async function deleteAll(vault: CredentialVault, keys: string[]): Promise<void> {
-  const results = await Promise.allSettled(keys.map((key) => vault.delete(key)));
+  // async wrapper turns a synchronous throw from a vault adapter into a rejection, so later deletes still run.
+  const results = await Promise.allSettled(keys.map(async (key) => vault.delete(key)));
   const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
   if (failed) throw failed.reason;
 }

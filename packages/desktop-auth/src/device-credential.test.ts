@@ -3,15 +3,15 @@ import {
   DEVICE_CREDENTIAL_KEY,
   DEVICE_CREDENTIAL_META_KEY,
   DEVICE_ID_KEY,
+  DeviceCredentialError,
   clearDeviceCredential,
   clearDeviceEnrollment,
-  loadDeviceCredentialMeta,
-  storeDeviceCredentialMeta,
-  DeviceCredentialError,
   ensureDeviceId,
   getDeviceId,
+  loadDeviceCredentialMeta,
   rotationDecision,
   storeDeviceCredential,
+  storeDeviceCredentialMeta,
   validateDeviceCredential,
 } from "./device-credential.js";
 import { REDACTED, redactAuthSecrets } from "./redact.js";
@@ -117,7 +117,8 @@ describe("device credential meta", () => {
 
   it("round-trips and drops extra keys without leaking the token", async () => {
     const vault = new InMemoryCredentialVault();
-    await storeDeviceCredentialMeta(vault, { ...stored, token: "s3cret-token" } as typeof stored);
+    const withToken = { ...stored, token: "s3cret-token" };
+    await storeDeviceCredentialMeta(vault, withToken);
     expect(await vault.get(DEVICE_CREDENTIAL_META_KEY)).not.toContain("s3cret-token");
     expect(await loadDeviceCredentialMeta(vault)).toEqual(stored);
   });
@@ -163,6 +164,22 @@ describe("device credential meta", () => {
     };
     await expect(clearDeviceEnrollment(vault)).rejects.toBe(failure);
     expect(await inner.get(DEVICE_CREDENTIAL_KEY)).toBeUndefined();
+    expect(await inner.get(DEVICE_CREDENTIAL_META_KEY)).toBeUndefined();
+  });
+
+  it("clearDeviceEnrollment still attempts later deletes when a vault throws synchronously", async () => {
+    const inner = await seeded();
+    const first = new Error("first");
+    const vault: CredentialVault = {
+      get: (k) => inner.get(k),
+      set: (k, v) => inner.set(k, v),
+      delete: (k) => {
+        if (k === DEVICE_ID_KEY) throw first;
+        if (k === DEVICE_CREDENTIAL_KEY) return Promise.reject(new Error("second"));
+        return inner.delete(k);
+      },
+    };
+    await expect(clearDeviceEnrollment(vault)).rejects.toBe(first);
     expect(await inner.get(DEVICE_CREDENTIAL_META_KEY)).toBeUndefined();
   });
 
