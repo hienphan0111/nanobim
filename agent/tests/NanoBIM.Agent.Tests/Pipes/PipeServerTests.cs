@@ -265,7 +265,10 @@ public class PipeServerTests
         for (var i = 0; i < 20; i++) await h.AssertHelloWorksAsync();
         Assert.Equal(1, factory.Created);
         Assert.Equal(1, factory.OpenNow());
+        Assert.Equal(0, factory.Disposed);
         Assert.False(h.Run.IsCompleted);
+        await h.DisposeAsync();
+        Assert.Equal(new[] { 1 }, factory.DisposeCounts());
     }
 
     [Fact]
@@ -289,6 +292,9 @@ public class PipeServerTests
         Assert.Equal(1, factory.OpenNow());
         Assert.False(h.Run.IsCompleted);
         await h.AssertHelloWorksAsync();
+        Assert.True(factory.MinOpenBeforeCreate >= 1);
+        await h.DisposeAsync();
+        Assert.All(factory.DisposeCounts(), n => Assert.Equal(1, n));
     }
 
     [Fact]
@@ -317,16 +323,19 @@ public class PipeServerTests
         var factory = new RecordingFactory();
         var recycled = new SemaphoreSlim(0);
         await using var h = new Harness(factory, s => { s.Disconnect(); recycled.Release(); });
-        await h.AssertHelloWorksAsync();
-        await recycled.WaitAsync(h.Deadline.Token); // one idle instance
         var clients = new List<NamedPipeClientStream>();
-        for (var i = 0; i < 2; i++)
+        for (var i = 0; i < 3; i++)
         {
             var c = await h.ConnectAsync();
             await FrameCodec.WriteAsync(c, Hello(), h.Deadline.Token);
             Assert.NotNull(await FrameCodec.ReadAsync(c, h.Deadline.Token));
             clients.Add(c);
         }
+        // Three served instances plus the eager listener. Recycling the third leaves
+        // two served, one idle and the listener; no later connect consumes the idle one.
+        clients[2].Dispose();
+        await recycled.WaitAsync(h.Deadline.Token);
+        Assert.Equal(4, factory.Created);
         Assert.Equal(0, factory.Disposed);
         await h.DisposeAsync();
         Assert.All(factory.DisposeCounts(), n => Assert.Equal(1, n));
@@ -392,6 +401,7 @@ public class PipeServerTests
     }
 
     [WindowsFact]
+    [Trait("Requires", "Windows")]
     public void Windows_pipe_acl_has_a_single_rule_for_the_current_sid()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -403,6 +413,7 @@ public class PipeServerTests
     }
 
     [WindowsFact]
+    [Trait("Requires", "Windows")]
     public async Task Windows_second_first_instance_fails_while_server_runs()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -420,6 +431,7 @@ public class PipeServerTests
     }
 
     [WindowsFact]
+    [Trait("Requires", "Windows")]
     public async Task Windows_client_process_id_is_this_process()
     {
         if (!OperatingSystem.IsWindows()) return;
