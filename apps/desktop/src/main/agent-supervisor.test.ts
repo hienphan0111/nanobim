@@ -276,6 +276,7 @@ describe("AgentSupervisor", () => {
       expect(s.sup.state()).toBe("OFFLINE");
       expect(s.logs.at(-1)).toContain("READY_LINE_TIMEOUT");
       expect(s.children[0]!.stdinEnded).toBe(true);
+      s.children[0]!.exit(0);
       await s.advance(1000);
       expect(s.spawnCalls).toHaveLength(2);
     });
@@ -374,6 +375,60 @@ describe("AgentSupervisor", () => {
     });
   });
 
+  describe("restart shutdown ordering", () => {
+    it("waits for the old child's kill and handle close before spawning a replacement", async () => {
+      const s = setup();
+      await s.begin();
+      await s.ready();
+      s.listens[0]!.report.offline("PING_FAILED");
+      await s.advance(1000);
+      expect(s.spawnCalls).toHaveLength(1);
+      expect(s.hashFile).toHaveBeenCalledTimes(1);
+      await s.advance(3999);
+      expect(s.spawnCalls).toHaveLength(1);
+      await s.advance(1);
+      expect(s.children[0]!.killed).toBe(1);
+      expect(s.listens[0]!.close).toHaveBeenCalledTimes(1);
+      expect(s.spawnCalls).toHaveLength(2);
+    });
+
+    it("restarts after graceful exit when back-off has already elapsed", async () => {
+      const s = setup();
+      await s.begin();
+      await s.ready();
+      s.listens[0]!.report.offline("PING_FAILED");
+      await s.advance(2000);
+      expect(s.spawnCalls).toHaveLength(1);
+      s.children[0]!.exit(0);
+      await flush();
+      expect(s.spawnCalls).toHaveLength(2);
+      expect(s.children[0]!.killed).toBe(0);
+      expect(s.listens[0]!.close).toHaveBeenCalledTimes(1);
+    });
+
+    it("quit awaits shutdown and cancels a launch waiting for the previous child", async () => {
+      const s = setup();
+      await s.begin();
+      await s.ready();
+      s.listens[0]!.report.offline("PING_FAILED");
+      await s.advance(1000);
+      let done = false;
+      const stopped = s.sup.stop().then(() => {
+        done = true;
+      });
+      await flush();
+      expect(done).toBe(false);
+      await s.advance(3999);
+      expect(done).toBe(false);
+      await s.advance(1);
+      await stopped;
+      expect(s.children[0]!.killed).toBe(1);
+      expect(s.listens[0]!.close).toHaveBeenCalledTimes(1);
+      await s.advance(600_000);
+      expect(s.spawnCalls).toHaveLength(1);
+    });
+  });
+
   describe("reports", () => {
     it("offline() stops the child, closes the handle and retries", async () => {
       const s = setup();
@@ -429,6 +484,24 @@ describe("AgentSupervisor", () => {
       s.children[0]!.write(line());
       s.children[0]!.exit(0);
       await flush();
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it("a synchronous report waits for shutdown before closing the listener handle", async () => {
+      const close = vi.fn();
+      const s = setup({
+        onListening: (_c, report) => {
+          report.incompatible("EARLY");
+          return { close };
+        },
+      });
+      await s.begin();
+      s.children[0]!.write(line());
+      expect(s.children[0]!.stdinEnded).toBe(true);
+      await s.advance(4999);
+      expect(close).not.toHaveBeenCalled();
+      await s.advance(1);
+      expect(s.children[0]!.killed).toBe(1);
       expect(close).toHaveBeenCalledTimes(1);
     });
   });

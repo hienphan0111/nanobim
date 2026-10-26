@@ -151,6 +151,8 @@ export class AgentSupervisor {
 
   private async launch(): Promise<void> {
     const { deps } = this;
+    // The previous child must release its singleton pipe before a replacement starts.
+    if (this.last?.stopping) await this.last.stopping;
     if (this.dead()) return;
     let expectedAgentBuildHash: string;
     try {
@@ -261,8 +263,9 @@ export class AgentSupervisor {
       return;
     }
     rec.handle = handle;
-    // A report made synchronously inside onListening already began stopping the child.
-    if (rec.selfCaused) this.closeHandle(rec);
+    // A synchronous report may finish shutdown before the handle is assigned.
+    // Preserve the exit/kill-before-close order even when shutdown is still pending.
+    if (rec.selfCaused) void Promise.resolve(rec.stopping).then(() => this.closeHandle(rec));
   }
 
   private onExit(rec: Running, code: number | null, signal: string | null): void {
