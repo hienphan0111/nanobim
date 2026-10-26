@@ -7,7 +7,7 @@ namespace NanoBIM.Agent.Handshake;
 
 public sealed class HelloHandler : IHelloHandler
 {
-    public static readonly IReadOnlyList<string> SupportedCapabilities = new[] { "agent.ping" };
+    public static readonly IReadOnlyList<string> SupportedCapabilities = new[] { "agent.ping", "agent.setDeviceCredential", "agent.clearDeviceCredential" };
 
     private readonly IBuildHashProvider _buildHash;
     private readonly IPeerProcessCheck _peer;
@@ -41,7 +41,7 @@ public sealed class HelloHandler : IHelloHandler
         var capabilities = new JsonArray();
         foreach (var cap in SupportedCapabilities)
         {
-            if (hello.RequestedCapabilities.Contains(cap)) capabilities.Add(cap);
+            if (hello.RequestedCapabilities.Contains(cap)) capabilities.Add(JsonValue.Create(cap));
         }
 
         var ack = new JsonObject

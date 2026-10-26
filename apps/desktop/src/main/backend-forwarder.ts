@@ -43,10 +43,10 @@ const internal = (retryable = false) => fail(500, "INTERNAL", "Internal error", 
 const deadline = () => fail(504, "DEADLINE_EXCEEDED", "Request deadline exceeded", true);
 const tooLarge = () => fail(413, "IPC_LIMIT_EXCEEDED", "Frame exceeds the size limit");
 
-type ReadResult = { kind: "ok"; bytes: Uint8Array } | { kind: "too-large" };
+export type ReadResult = { kind: "ok"; bytes: Uint8Array } | { kind: "too-large" };
 
 /** Reads at most `maxFrameBytes`; cancels the stream as soon as the cap is crossed. */
-async function readCapped(response: Response): Promise<ReadResult> {
+export async function readCapped(response: Response): Promise<ReadResult> {
   const max = BRIDGE_LIMITS.maxFrameBytes;
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > max) {

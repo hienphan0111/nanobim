@@ -3,6 +3,7 @@ import type { CredentialVault } from "./session-store.js";
 
 export const DEVICE_ID_KEY = "mach-bim/device-id";
 export const DEVICE_CREDENTIAL_KEY = "mach-bim/device-credential";
+export const DEVICE_CREDENTIAL_META_KEY = "mach-bim/device-credential-meta";
 export const DEVICE_CREDENTIAL_AUDIENCE = "mach-agent";
 
 export interface DeviceCredentialPolicy {
@@ -75,6 +76,60 @@ export function storeDeviceCredential(vault: CredentialVault, value: string): Pr
 
 export function loadDeviceCredential(vault: CredentialVault): Promise<string | undefined> {
   return vault.get(DEVICE_CREDENTIAL_KEY);
+}
+
+/** Non-secret credential state kept next to the token so main can decide enroll/rotate/hand-off. */
+export interface StoredDeviceCredentialMeta {
+  /** uuid */
+  deviceId: string;
+  /** ISO 8601, server-issued. */
+  expiresAt: string;
+  /** ISO 8601, local clock time of the last successful enroll or rotate. */
+  lastRotatedAt: string;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Persists exactly the three meta keys; extra keys (e.g. a token) are dropped. */
+export function storeDeviceCredentialMeta(vault: CredentialVault, meta: StoredDeviceCredentialMeta): Promise<void> {
+  const { deviceId, expiresAt, lastRotatedAt } = meta;
+  return vault.set(DEVICE_CREDENTIAL_META_KEY, JSON.stringify({ deviceId, expiresAt, lastRotatedAt }));
+}
+
+/** Returns undefined for a missing or unusable entry; never throws on bad content. */
+export async function loadDeviceCredentialMeta(vault: CredentialVault): Promise<StoredDeviceCredentialMeta | undefined> {
+  const raw = await vault.get(DEVICE_CREDENTIAL_META_KEY);
+  if (raw === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const { deviceId, expiresAt, lastRotatedAt } = parsed as Record<string, unknown>;
+  if (typeof deviceId !== "string" || !UUID_PATTERN.test(deviceId)) return undefined;
+  if (typeof expiresAt !== "string" || Number.isNaN(Date.parse(expiresAt))) return undefined;
+  if (typeof lastRotatedAt !== "string" || Number.isNaN(Date.parse(lastRotatedAt))) return undefined;
+  return { deviceId, expiresAt, lastRotatedAt };
+}
+
+/** Attempts every delete, then rethrows the first error. */
+async function deleteAll(vault: CredentialVault, keys: string[]): Promise<void> {
+  // async wrapper turns a synchronous throw from a vault adapter into a rejection, so later deletes still run.
+  const results = await Promise.allSettled(keys.map(async (key) => vault.delete(key)));
+  const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+/** Removes device id, credential and meta (revoked / full re-enrollment). */
+export function clearDeviceEnrollment(vault: CredentialVault): Promise<void> {
+  return deleteAll(vault, [DEVICE_ID_KEY, DEVICE_CREDENTIAL_KEY, DEVICE_CREDENTIAL_META_KEY]);
+}
+
+/** Removes credential and meta but keeps the device id (rotate 401 / DEVICE_EXPIRED). */
+export function clearDeviceCredential(vault: CredentialVault): Promise<void> {
+  return deleteAll(vault, [DEVICE_CREDENTIAL_KEY, DEVICE_CREDENTIAL_META_KEY]);
 }
 
 export type RotationDecision = "NONE" | "ROTATE" | "CREDENTIAL_EXPIRED";

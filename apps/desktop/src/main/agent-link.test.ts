@@ -1,7 +1,7 @@
 import { Duplex, PassThrough } from "node:stream";
 import { FrameDecoder, encodeFrame, type ChannelClock } from "@mach-bim/agent-channel";
 import { describe, expect, it } from "vitest";
-import { createAgentLink, type AgentLinkDeps } from "./agent-link";
+import { createAgentLink, type AgentLinkDeps, type DeviceCredentialChannel } from "./agent-link";
 import type { ListeningContext } from "./agent-supervisor";
 
 interface Timer {
@@ -50,7 +50,20 @@ const CLIENT_HASH = "b".repeat(64);
 const PIPE = "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32);
 const ctx: ListeningContext = { pipePath: PIPE, expectedAgentBuildHash: AGENT_HASH, childPid: 1 };
 
-function setup(opts: { connectThrows?: boolean; clientBuildHash?: () => Promise<string> } = {}) {
+const BOTH = ["agent.ping", "agent.setDeviceCredential", "agent.clearDeviceCredential"];
+const CRED = {
+  deviceId: "00000000-0000-4000-8000-0000000000d1",
+  token: "SENTINEL-TOKEN-xyz",
+  expiresAt: "2026-11-25T00:00:00Z",
+};
+
+function setup(opts: {
+  connectThrows?: boolean;
+  clientBuildHash?: () => Promise<string>;
+  onClosed?: () => void;
+} = {}) {
+  const channels: DeviceCredentialChannel[] = [];
+  let closed = 0;
   const clock = new FakeClock();
   const toAgent = new PassThrough();
   const fromAgent = new PassThrough();
@@ -77,6 +90,11 @@ function setup(opts: { connectThrows?: boolean; clientBuildHash?: () => Promise<
     clientBuildHash: opts.clientBuildHash ?? (async () => CLIENT_HASH),
     clientProcessId: 42,
     log: (l) => logs.push(l),
+    onReady: (ch) => channels.push(ch),
+    onClosed: () => {
+      closed++;
+      opts.onClosed?.();
+    },
   };
   const handle = createAgentLink(deps)(ctx, report);
   const send = (o: unknown) => fromAgent.write(encodeFrame(o));
@@ -98,13 +116,13 @@ function setup(opts: { connectThrows?: boolean; clientBuildHash?: () => Promise<
     ok: true,
     result,
   });
-  return { clock, received, logs, calls, handle, send, ack, errReply, okReply, stream, fromAgent };
+  return { channels, closed: () => closed, clock, received, logs, calls, handle, send, ack, errReply, okReply, stream, fromAgent };
 }
 
-async function ready() {
+async function ready(capabilities: string[] = ["agent.ping"]) {
   const t = setup();
   await tick();
-  t.send(t.okReply(t.ack()));
+  t.send(t.okReply(t.ack({ capabilities })));
   await tick();
   return t;
 }
@@ -136,7 +154,7 @@ describe("createAgentLink", () => {
         "requestedCapabilities",
       ].sort(),
     );
-    expect(m.payload.requestedCapabilities).toEqual(["agent.ping"]);
+    expect(m.payload.requestedCapabilities).toEqual(BOTH);
     expect(m.payload.clientBuildHash).toBe(CLIENT_HASH);
     expect(m.payload.expectedAgentBuildHash).toBe(AGENT_HASH);
     expect(m.payload.clientProcessId).toBe(42);
@@ -392,5 +410,142 @@ describe("createAgentLink", () => {
     }
     const c = setup({ connectThrows: true });
     expect(c.logs.join("\n")).not.toContain("mach-bim-agent");
+  });
+
+  describe("device credential channel", () => {
+    it("set sends one request and resolves OK on an ok reply", async () => {
+      const t = await ready(BOTH);
+      expect(t.channels).toHaveLength(1);
+      const p = t.channels[0]!.set(CRED);
+      await tick();
+      expect(t.received).toHaveLength(2);
+      expect(t.received[1]).toMatchObject({ method: "agent.setDeviceCredential", payload: CRED });
+      t.send(t.okReply({}));
+      await expect(p).resolves.toBe("OK");
+      expect(t.logs.join("\n")).not.toContain(CRED.token);
+    });
+
+    it("clear sends an empty payload and resolves OK", async () => {
+      const t = await ready(BOTH);
+      const p = t.channels[0]!.clear();
+      await tick();
+      expect(t.received[1]).toMatchObject({ method: "agent.clearDeviceCredential", payload: {} });
+      t.send(t.okReply({}));
+      await expect(p).resolves.toBe("OK");
+    });
+
+    it("is UNSUPPORTED without sending when the ack lacks the capabilities", async () => {
+      const t = await ready();
+      await expect(t.channels[0]!.set(CRED)).resolves.toBe("UNSUPPORTED");
+      await expect(t.channels[0]!.clear()).resolves.toBe("UNSUPPORTED");
+      expect(t.received).toHaveLength(1);
+      expect(t.logs.filter((l) => l === "agent.link credential UNSUPPORTED")).toHaveLength(2);
+    });
+
+    it("an error reply resolves FAILED, keeps the link ready and the ping going", async () => {
+      const t = await ready(BOTH);
+      const p = t.channels[0]!.set(CRED);
+      await tick();
+      t.send(t.errReply("INTERNAL"));
+      await expect(p).resolves.toBe("FAILED");
+      expect(t.logs).toContain("agent.link credential FAILED INTERNAL");
+      expect(t.calls).toEqual(["ready"]);
+      await t.clock.advance(30_000);
+      expect(t.received.at(-1)?.method).toBe("agent.ping");
+      expect(t.logs.join("\n")).not.toContain(CRED.token);
+    });
+
+    it("a timeout resolves FAILED without tearing down the link", async () => {
+      const t = await ready(BOTH);
+      const p = t.channels[0]!.set(CRED);
+      await tick();
+      await t.clock.advance(5_000);
+      await expect(p).resolves.toBe("FAILED");
+      expect(t.logs).toContain("agent.link credential FAILED DEADLINE_EXCEEDED");
+      expect(t.calls).toEqual(["ready"]);
+      expect(t.logs.join("\n")).not.toContain(CRED.token);
+    });
+
+    it.each([
+      ["malformed envelope", { ok: "yes" }],
+      ["nonempty result", { ok: true, result: { token: CRED.token } }],
+      ["null result", { ok: true, result: null }],
+    ])("ends the link as incompatible for a credential %s", async (_name, reply) => {
+      const t = await ready(BOTH);
+      const pending = t.channels[0]!.set(CRED);
+      await tick();
+      t.send({ requestId: t.received[1]!.requestId, ...reply });
+      await expect(pending).resolves.toBe("FAILED");
+      await tick();
+      expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+      expect(t.closed()).toBe(1);
+      expect(t.clock.timers.size).toBe(0);
+      expect(t.logs.join("\n")).not.toContain(CRED.token);
+    });
+
+    it("does not mistake an error with an empty code for success", async () => {
+      const t = await ready(BOTH);
+      const pending = t.channels[0]!.clear();
+      await tick();
+      t.send(t.errReply(""));
+      await expect(pending).resolves.toBe("FAILED");
+      expect(t.calls).toEqual(["ready"]);
+    });
+
+    it("still reports offline when onClosed throws", async () => {
+      const t = setup({ onClosed: () => { throw new Error(CRED.token); } });
+      await tick();
+      t.send(t.okReply(t.ack({ capabilities: BOTH })));
+      await tick();
+      await t.clock.advance(35_000);
+      expect(t.calls).toEqual(["ready", "offline:PING_FAILED"]);
+      expect(t.closed()).toBe(1);
+      expect(t.clock.timers.size).toBe(0);
+      expect(t.logs.join("\n")).not.toContain(CRED.token);
+    });
+
+    it.each([
+      ["long token", { ...CRED, token: "t".repeat(4097) }],
+      ["bad deviceId", { ...CRED, deviceId: "nope" }],
+    ])("rejects %s without writing", async (_n, cred) => {
+      const t = await ready(BOTH);
+      await expect(t.channels[0]!.set(cred)).resolves.toBe("FAILED");
+      expect(t.received).toHaveLength(1);
+    });
+
+    it("resolves FAILED after close() and ignores a late reply", async () => {
+      const t = await ready(BOTH);
+      const pending = t.channels[0]!.set(CRED);
+      await tick();
+      t.handle.close();
+      t.stream.emit("data", encodeFrame(t.okReply({})));
+      await expect(pending).resolves.toBe("FAILED");
+      const n = t.received.length;
+      await expect(t.channels[0]!.clear()).resolves.toBe("FAILED");
+      expect(t.received).toHaveLength(n);
+    });
+
+    it("onClosed fires once for a ready link, never for one that never got ready", async () => {
+      const t = await ready();
+      t.handle.close();
+      t.handle.close();
+      t.stream.destroy();
+      await tick();
+      expect(t.closed()).toBe(1);
+
+      const o = await ready();
+      o.stream.destroy();
+      await tick();
+      o.handle.close();
+      expect(o.closed()).toBe(1);
+
+      const n = setup();
+      await tick();
+      n.send(n.errReply("PEER_MISMATCH"));
+      await tick();
+      n.handle.close();
+      expect(n.closed()).toBe(0);
+      expect(n.channels).toHaveLength(0);
+    });
   });
 });
