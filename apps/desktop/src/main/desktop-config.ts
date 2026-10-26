@@ -15,6 +15,8 @@ export interface DesktopConfig {
   releaseKeys?: Record<string, string>;
   /** Agent DB schema the installed app is compatible with; absent means updates are skipped. */
   dbSchema?: number;
+  /** Absolute local-drive path of the agent executable; absent means the packaged agent. */
+  agentExecutablePath?: string;
 }
 
 export const CONFIG_ENV = "MACH_BIM_DESKTOP_CONFIG";
@@ -59,8 +61,20 @@ function parseUpdateFields(record: Record<string, unknown>): Pick<DesktopConfig,
   return out;
 }
 
+/** `X:\\...` only: no `/`, NUL, `..` segments, or device prefixes (`\\\\?\\`, `\\\\.\\` never match the drive form anyway). */
+function isValidAgentExecutablePath(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 260) return false;
+  if (!/^[A-Za-z]:\\/.test(value) || value.includes("/") || value.includes("\0")) return false;
+  return !value.split("\\").includes("..");
+}
+
+/** Returns the configured agent path, or the packaged default under `resourcesPath`. */
+export function resolveAgentExecutablePath(config: DesktopConfig | undefined, resourcesPath: string): string {
+  return config?.agentExecutablePath ?? path.win32.join(resourcesPath, "agent", "NanoBIM.Agent.exe");
+}
+
 /** Returns the config, or `undefined` when any field is missing or invalid. Never echoes values. */
-export function parseDesktopConfig(raw: unknown, opts: { allowInsecureLoopback: boolean }): DesktopConfig | undefined {
+export function parseDesktopConfig(raw: unknown, opts: { allowInsecureLoopback: boolean; log?: (line: string) => void }): DesktopConfig | undefined {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const record = raw as Record<string, unknown>;
   const { clientId, scopes } = record;
@@ -74,7 +88,11 @@ export function parseDesktopConfig(raw: unknown, opts: { allowInsecureLoopback: 
   }
   const { issuer, authorizationEndpoint, tokenEndpoint, apiBaseUrl } = urls;
   if (!issuer || !authorizationEndpoint || !tokenEndpoint || !apiBaseUrl) return undefined;
-  return { issuer, authorizationEndpoint, tokenEndpoint, clientId, scopes: [...scopes], apiBaseUrl, ...parseUpdateFields(record) };
+  const config: DesktopConfig = { issuer, authorizationEndpoint, tokenEndpoint, clientId, scopes: [...scopes], apiBaseUrl, ...parseUpdateFields(record) };
+  const agentPath = record.agentExecutablePath;
+  if (isValidAgentExecutablePath(agentPath)) config.agentExecutablePath = agentPath;
+  else if (agentPath !== undefined) opts.log?.("agentExecutablePath is invalid; using the packaged agent");
+  return config;
 }
 
 export interface LoadConfigOptions {
@@ -91,7 +109,7 @@ export async function loadDesktopConfig(opts: LoadConfigOptions): Promise<Deskto
   const read = opts.readFile ?? ((file: string) => readFile(file, "utf8"));
   const file = opts.env[CONFIG_ENV] || path.join(opts.userDataDir, CONFIG_FILE);
   try {
-    const config = parseDesktopConfig(JSON.parse(await read(file)), { allowInsecureLoopback: !opts.isPackaged });
+    const config = parseDesktopConfig(JSON.parse(await read(file)), { allowInsecureLoopback: !opts.isPackaged, log: opts.log });
     if (config) return config;
     opts.log?.("desktop auth config is invalid; sign-in is disabled");
   } catch {
