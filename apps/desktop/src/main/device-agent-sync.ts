@@ -30,6 +30,13 @@ export function createDeviceAgentSync(deps: DeviceAgentSyncDeps): DeviceAgentSyn
   let agentOnlineSince: number | undefined;
   let timer: unknown;
   let running = false;
+  // Logout disposers run before AuthSession.clear(), so its state alone is not a fence.
+  let signedOut = false;
+  let entry = 0;
+  let pendingCheck: Promise<unknown> | undefined;
+  let pendingCheckEntry = 0;
+
+  const isSignedIn = (): boolean => !signedOut && deps.isSignedIn();
 
   const stopTimer = (): void => {
     if (timer !== undefined) clock.clearTimeout(timer);
@@ -40,18 +47,32 @@ export function createDeviceAgentSync(deps: DeviceAgentSyncDeps): DeviceAgentSyn
   const tick = (): void => {
     // Hourly is measured from the check start; the manager is single-flight.
     timer = clock.setTimeout(() => {
-      if (!running || channel === undefined || !deps.isSignedIn()) return;
+      if (!running || channel === undefined || !isSignedIn()) {
+        stopTimer();
+        return;
+      }
       tick();
     }, ENROLLMENT_CHECK_INTERVAL_MS);
-    enrollment.check({ agentOnlineSince }).then(
-      () => undefined,
-      () => log("device.sync CHECK_FAILED"),
+    const check = enrollment.check({ agentOnlineSince });
+    if (pendingCheck === undefined) pendingCheckEntry = entry;
+    pendingCheck = check;
+    const completed = (): void => {
+      if (pendingCheck !== check) return;
+      pendingCheck = undefined;
+      // A READY/sign-in may have joined a check already handing off to the old
+      // agent/session. Recheck once after it settles so that entry is not lost.
+      if (pendingCheckEntry !== entry && running && channel !== undefined && isSignedIn()) start();
+    };
+    check.then(
+      completed,
+      () => { log("device.sync CHECK_FAILED"); completed(); },
     );
   };
 
   const start = (): void => {
+    entry += 1;
     stopTimer();
-    if (channel === undefined || !deps.isSignedIn()) return;
+    if (channel === undefined || !isSignedIn()) return;
     running = true;
     tick();
   };
@@ -68,10 +89,13 @@ export function createDeviceAgentSync(deps: DeviceAgentSyncDeps): DeviceAgentSyn
       stopTimer();
     },
     signedIn() {
+      signedOut = false;
       enrollment.resetSession();
-      if (!running) start();
+      // A successful reauthentication is a new entry even if the old timer has not fired.
+      start();
     },
     async signedOut() {
+      signedOut = true;
       stopTimer();
       await channel?.clear().then(
         () => undefined,
@@ -80,7 +104,7 @@ export function createDeviceAgentSync(deps: DeviceAgentSyncDeps): DeviceAgentSyn
     },
     handOff: {
       async set(cred) {
-        if (!deps.isSignedIn() || channel === undefined) return;
+        if (!isSignedIn() || channel === undefined) return;
         const result = await channel.set(cred);
         if (result !== "OK") log(`device.sync SET_${result}`);
       },
