@@ -57,7 +57,11 @@ const CRED = {
   expiresAt: "2026-11-25T00:00:00Z",
 };
 
-function setup(opts: { connectThrows?: boolean; clientBuildHash?: () => Promise<string> } = {}) {
+function setup(opts: {
+  connectThrows?: boolean;
+  clientBuildHash?: () => Promise<string>;
+  onClosed?: () => void;
+} = {}) {
   const channels: DeviceCredentialChannel[] = [];
   let closed = 0;
   const clock = new FakeClock();
@@ -87,7 +91,10 @@ function setup(opts: { connectThrows?: boolean; clientBuildHash?: () => Promise<
     clientProcessId: 42,
     log: (l) => logs.push(l),
     onReady: (ch) => channels.push(ch),
-    onClosed: () => closed++,
+    onClosed: () => {
+      closed++;
+      opts.onClosed?.();
+    },
   };
   const handle = createAgentLink(deps)(ctx, report);
   const send = (o: unknown) => fromAgent.write(encodeFrame(o));
@@ -460,6 +467,44 @@ describe("createAgentLink", () => {
     });
 
     it.each([
+      ["malformed envelope", { ok: "yes" }],
+      ["nonempty result", { ok: true, result: { token: CRED.token } }],
+      ["null result", { ok: true, result: null }],
+    ])("ends the link as incompatible for a credential %s", async (_name, reply) => {
+      const t = await ready(BOTH);
+      const pending = t.channels[0]!.set(CRED);
+      await tick();
+      t.send({ requestId: t.received[1]!.requestId, ...reply });
+      await expect(pending).resolves.toBe("FAILED");
+      await tick();
+      expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+      expect(t.closed()).toBe(1);
+      expect(t.clock.timers.size).toBe(0);
+      expect(t.logs.join("\n")).not.toContain(CRED.token);
+    });
+
+    it("does not mistake an error with an empty code for success", async () => {
+      const t = await ready(BOTH);
+      const pending = t.channels[0]!.clear();
+      await tick();
+      t.send(t.errReply(""));
+      await expect(pending).resolves.toBe("FAILED");
+      expect(t.calls).toEqual(["ready"]);
+    });
+
+    it("still reports offline when onClosed throws", async () => {
+      const t = setup({ onClosed: () => { throw new Error(CRED.token); } });
+      await tick();
+      t.send(t.okReply(t.ack({ capabilities: BOTH })));
+      await tick();
+      await t.clock.advance(35_000);
+      expect(t.calls).toEqual(["ready", "offline:PING_FAILED"]);
+      expect(t.closed()).toBe(1);
+      expect(t.clock.timers.size).toBe(0);
+      expect(t.logs.join("\n")).not.toContain(CRED.token);
+    });
+
+    it.each([
       ["long token", { ...CRED, token: "t".repeat(4097) }],
       ["bad deviceId", { ...CRED, deviceId: "nope" }],
     ])("rejects %s without writing", async (_n, cred) => {
@@ -473,6 +518,7 @@ describe("createAgentLink", () => {
       const pending = t.channels[0]!.set(CRED);
       await tick();
       t.handle.close();
+      t.stream.emit("data", encodeFrame(t.okReply({})));
       await expect(pending).resolves.toBe("FAILED");
       const n = t.received.length;
       await expect(t.channels[0]!.clear()).resolves.toBe("FAILED");

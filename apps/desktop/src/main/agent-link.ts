@@ -73,7 +73,13 @@ export function createAgentLink(
       phase = "ended";
       clearPing();
       stream?.destroy();
-      if (wasReady) deps.onClosed?.();
+      if (wasReady) {
+        try {
+          deps.onClosed?.();
+        } catch {
+          // A consumer failure must not prevent the terminal report.
+        }
+      }
     };
 
     const fail = (kind: "offline" | "incompatible", reason: string) => {
@@ -106,8 +112,18 @@ export function createAgentLink(
       // A late reply after close() is ignored.
       if (phase !== "ready") return "FAILED";
       const error = replyError(res.reply);
-      if (error === "") return "OK";
-      return failed(error === undefined || error === "" ? "REPLY_INVALID" : error);
+      if (error === undefined) {
+        fail("incompatible", "PROTOCOL_VIOLATION");
+        return failed("REPLY_INVALID");
+      }
+      const reply = res.reply as { ok: boolean; result?: unknown };
+      if (!reply.ok) return failed(error);
+      // Both credential methods require an empty-object success result.
+      if (!validate("agent-device-credential-clear", reply.result).ok) {
+        fail("incompatible", "PROTOCOL_VIOLATION");
+        return failed("REPLY_INVALID");
+      }
+      return "OK";
     };
 
     const credentialChannel = (c: AgentChannelClient): DeviceCredentialChannel => {
