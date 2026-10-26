@@ -12,6 +12,11 @@ public class HelloHandlerTests
         public string BuildHash { get; } = hash;
     }
 
+    private sealed class UnexpectedHash : IBuildHashProvider
+    {
+        public string BuildHash => throw new InvalidOperationException("Validation must run before reading the hash");
+    }
+
     private sealed class FakePeer(bool result) : IPeerProcessCheck
     {
         public int Calls;
@@ -36,14 +41,15 @@ public class HelloHandlerTests
         var peer = new FakePeer(false);
         var bad = Fixtures.HelloExample();
         bad["channelVersion"] = 2;
-        var outcome = await RunAsync(bad, hash: new string('d', 64), fake: peer);
+        var outcome = await new HelloHandler(new UnexpectedHash(), peer).HandleAsync(bad, Ctx, CancellationToken.None);
         Assert.Equal("HELLO_INVALID", outcome.ErrorCode);
         Assert.Equal(0, peer.Calls);
     }
 
     [Fact]
     public async Task Non_object_payload_is_invalid() =>
-        Assert.Equal("HELLO_INVALID", (await RunAsync(new JsonObject(), peer: true)).ErrorCode);
+        Assert.Equal("HELLO_INVALID", (await new HelloHandler(new UnexpectedHash(), new FakePeer(true))
+            .HandleAsync(new JsonArray(), Ctx, CancellationToken.None)).ErrorCode);
 
     [Fact]
     public async Task Build_hash_mismatch_is_rejected_before_peer_check()

@@ -25,7 +25,7 @@ public class HelloEndToEndTests
         public override string ToString() { lock (_gate) return base.ToString(); }
     }
 
-    private static async Task<(NamedPipeClientStream Client, Func<Task> Stop, SyncWriter Log)> StartAsync(CancellationToken ct)
+    private static async Task<(NamedPipeClientStream Client, Func<Task> Stop, SyncWriter Log)> StartAsync(CancellationToken ct, IPeerProcessCheck? peer = null)
     {
         var sid = $"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}";
         var name = PipeNames.PipeShortName(sid);
@@ -33,7 +33,7 @@ public class HelloEndToEndTests
         var log = new JsonLineChannelLog(logText);
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
-        var hello = new HelloHandler(new FixedHash(Fixtures.ExpectedHash), new SkippedPeerProcessCheck());
+        var hello = new HelloHandler(new FixedHash(Fixtures.ExpectedHash), peer ?? new SkippedPeerProcessCheck());
         var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), new ChannelConnection(hello, registry, log), log);
         var cts = new CancellationTokenSource();
         var run = server.RunAsync(name, cts.Token);
@@ -44,6 +44,7 @@ public class HelloEndToEndTests
             client.Dispose();
             cts.Cancel();
             try { await run.WaitAsync(TimeSpan.FromSeconds(10)); } catch (OperationCanceledException) { }
+            finally { cts.Dispose(); }
         }, logText);
     }
 
@@ -88,21 +89,29 @@ public class HelloEndToEndTests
         finally { await stop(); }
     }
 
-    [Fact]
-    public async Task Build_hash_mismatch_replies_and_closes_without_leaking_values_to_the_log()
+    [Theory]
+    [InlineData("HELLO_INVALID")]
+    [InlineData("AGENT_BUILD_HASH_MISMATCH")]
+    [InlineData("PEER_MISMATCH")]
+    public async Task Rejection_replies_and_closes_without_leaking_values_to_the_log(string code)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var (client, stop, logText) = await StartAsync(deadline.Token);
+        var (client, stop, logText) = await StartAsync(deadline.Token,
+            code == "PEER_MISMATCH" ? new WindowsPeerProcessCheck() : null);
         try
         {
             var hello = Fixtures.HelloExample();
-            hello["expectedAgentBuildHash"] = new string('e', 64);
+            if (code == "HELLO_INVALID") hello["clientProcessId"] = JsonNode.Parse("1.00000000000000001");
+            if (code == "AGENT_BUILD_HASH_MISMATCH") hello["expectedAgentBuildHash"] = new string('e', 64);
             await FrameCodec.WriteAsync(client, Request(1, "channel.hello", hello), deadline.Token);
             var reply = (await FrameCodec.ReadAsync(client, deadline.Token))!;
-            Assert.Equal("AGENT_BUILD_HASH_MISMATCH", reply["error"]!["code"]!.GetValue<string>());
+            Assert.Equal(code, reply["error"]!["code"]!.GetValue<string>());
             Assert.Null(await FrameCodec.ReadAsync(client, deadline.Token));
             var logs = logText.ToString();
-            Assert.Contains("AGENT_BUILD_HASH_MISMATCH", logs);
+            Assert.Contains("hello.rejected", logs);
+            Assert.Contains(code, logs);
+            Assert.DoesNotContain(new string('a', 64), logs);
+            Assert.DoesNotContain(Fixtures.ExpectedHash, logs);
             Assert.DoesNotContain(new string('e', 64), logs);
             Assert.DoesNotContain(new string('c', 64), logs);
         }

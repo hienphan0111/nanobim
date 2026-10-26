@@ -22,6 +22,25 @@ public class HelloValidatorTests
     [Fact]
     public void Schema_example_passes() => Assert.True(Valid(Fixtures.HelloExample()));
 
+    [Theory]
+    [InlineData("channelVersion", "1.00000000000000001", false)]
+    [InlineData("clientProcessId", "1.00000000000000001", false)]
+    [InlineData("clientProcessId", "2147483647.0000001", false)]
+    [InlineData("channelVersion", "10e-1", true)]
+    [InlineData("clientProcessId", "21474836470e-1", true)]
+    public void Numeric_tokens_are_validated_without_rounding(string field, string token, bool expected)
+    {
+        Assert.Equal(expected, Valid(With(field, JsonNode.Parse(token))));
+    }
+
+    [Fact]
+    public void Duplicate_property_cannot_replace_a_required_property()
+    {
+        var json = Without("nonce").ToJsonString();
+        using var doc = JsonDocument.Parse(json[..^1] + ",\"channelVersion\":1}");
+        Assert.False(HelloValidator.TryValidate(doc.RootElement, out _));
+    }
+
     [Fact]
     public void Non_object_fails() =>
         Assert.False(HelloValidator.TryValidate(JsonSerializer.SerializeToElement(new[] { 1 }), out _));

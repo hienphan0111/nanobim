@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using NanoBIM.Agent.Channel;
 
 namespace NanoBIM.Agent.Handshake;
 
@@ -32,13 +33,12 @@ public static partial class HelloValidator
         request = null;
         if (payload.ValueKind != JsonValueKind.Object) return false;
 
-        var count = 0;
+        var properties = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in payload.EnumerateObject())
         {
-            if (Array.IndexOf(Properties, p.Name) < 0) return false;
-            count++;
+            if (Array.IndexOf(Properties, p.Name) < 0 || !properties.Add(p.Name)) return false;
         }
-        if (count != Properties.Length) return false;
+        if (properties.Count != Properties.Length) return false;
 
         if (!IsWhole(payload.GetProperty("channelVersion"), out var version) || version != 1) return false;
         if (!TryString(payload, "clientInstanceId", out var instanceId)
@@ -71,8 +71,9 @@ public static partial class HelloValidator
         value = 0;
         if (e.ValueKind != JsonValueKind.Number) return false;
         if (e.TryGetInt64(out value)) return true;
-        if (!e.TryGetDouble(out var d) || double.IsInfinity(d) || d != Math.Floor(d) || Math.Abs(d) > 9e15) return false;
-        value = (long)d;
+        // Preserve exact decimal/exponent values; floating point can round a fraction into an integer.
+        if (ChannelConnection.ParseIntegral(e.GetRawText()) is not { } exact) return false;
+        value = exact;
         return true;
     }
 
