@@ -50,6 +50,11 @@ internal static class Program
             cts.Cancel();
         };
 
+        var stdinTask = StdinWatcher.WatchAsync(Console.OpenStandardInput(), () =>
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        });
+
         var buildHash = new ProcessPathBuildHashProvider();
         try
         {
@@ -84,7 +89,9 @@ internal static class Program
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
-        var server = new PipeServer(factory, peers, connection, log);
+        var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
+        var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
+        var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
         return await AgentHost.RunAsync(
             new AgentHostOptions(),
