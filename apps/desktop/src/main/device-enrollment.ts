@@ -45,6 +45,10 @@ const OS_BUILD_MAX = 128;
 
 const bounded = (value: string, max: number): string => (value.length === 0 ? "unknown" : value.slice(0, max));
 
+// The backend error schema allows arbitrary strings; logs accept code identifiers only.
+const logCode = (code: string | undefined): string =>
+  code !== undefined && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : "UNKNOWN";
+
 function asMetadata(value: unknown): DeviceCredentialMetadata | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const m = value as Record<string, unknown>;
@@ -84,20 +88,33 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
   }
 
   async function revoke(): Promise<EnrollmentResult> {
-    await clearDeviceEnrollment(vault);
-    await handOff.clear();
-    revokedThisSession = true;
+    try {
+      try {
+        await clearDeviceEnrollment(vault);
+      } finally {
+        // A vault failure must not prevent clearing the agent's in-memory credential.
+        await handOff.clear();
+      }
+    } finally {
+      // Cleanup failure must never turn an admin revoke into automatic enrollment.
+      revokedThisSession = true;
+    }
     return { status: "REVOKED" };
   }
 
-  async function enroll(initialId: string): Promise<EnrollmentResult> {
+  async function replaceDeviceId(): Promise<string | undefined> {
+    await vault.delete(DEVICE_ID_KEY);
+    return ensureDeviceId(vault, { firstLoginCompleted: true });
+  }
+
+  async function enroll(initialId: string, conflictRetries = 1): Promise<EnrollmentResult> {
     const accessToken = await deps.getAccessToken();
     if (accessToken === undefined || accessToken === "") {
       log("device.enroll FAILED NO_ACCESS_TOKEN");
       return { status: "FAILED" };
     }
     let deviceId = initialId;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt <= conflictRetries; attempt++) {
       const outcome = await backend.enroll({
         accessToken,
         body: {
@@ -117,13 +134,12 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
           log("device.enroll FAILED UNAUTHORIZED");
           return { status: "FAILED" };
         case "other":
-          log(`device.enroll FAILED ${outcome.code ?? "UNKNOWN"}`);
+          log(`device.enroll FAILED ${logCode(outcome.code)}`);
           return { status: "FAILED" };
         case "conflict":
           if (outcome.code === "DEVICE_REVOKED") return revoke();
-          if (outcome.code === "DEVICE_ID_CONFLICT" && attempt === 0) {
-            await vault.delete(DEVICE_ID_KEY);
-            const fresh = await ensureDeviceId(vault, { firstLoginCompleted: true });
+          if (outcome.code === "DEVICE_ID_CONFLICT" && attempt < conflictRetries) {
+            const fresh = await replaceDeviceId();
             if (fresh === undefined) return { status: "FAILED" };
             deviceId = fresh;
             continue;
@@ -145,11 +161,17 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
       case "unauthorized":
         return expireAndEnroll(deviceId);
       case "other":
-        log(`device.rotate FAILED ${outcome.code ?? "UNKNOWN"}`);
+        log(`device.rotate FAILED ${logCode(outcome.code)}`);
         return { status: "FAILED" };
       case "conflict":
         if (outcome.code === "DEVICE_REVOKED") return revoke();
         if (outcome.code === "DEVICE_EXPIRED") return expireAndEnroll(deviceId);
+        if (outcome.code === "DEVICE_ID_CONFLICT") {
+          const fresh = await replaceDeviceId();
+          if (fresh === undefined) return { status: "FAILED" };
+          // Rotation consumed the initial attempt; a second conflict must stop.
+          return enroll(fresh, 0);
+        }
         log(`device.rotate FAILED ${outcome.code}`);
         return { status: "FAILED" };
     }
@@ -184,7 +206,10 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
   return {
     check({ agentOnlineSince }) {
       if (inFlight !== undefined) return inFlight;
-      const p = run(agentOnlineSince).finally(() => {
+      const p = run(agentOnlineSince).catch(() => {
+        // Port exceptions may echo a bearer or credential. Do not retain their cause.
+        throw new Error("Device enrollment check failed");
+      }).finally(() => {
         inFlight = undefined;
       });
       inFlight = p;

@@ -184,6 +184,32 @@ describe("error table", () => {
     expect(s.backend.enroll).toHaveBeenCalledTimes(2);
   });
 
+  it.each([false, true])("rotate conflict retries enroll once (second conflict: %s)", async (secondConflict) => {
+    const s = setup();
+    await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 30 * H).toISOString() }));
+    s.backend.rotate.mockResolvedValue({ kind: "conflict", code: "DEVICE_ID_CONFLICT" });
+    if (secondConflict) s.backend.enroll.mockResolvedValue({ kind: "conflict", code: "DEVICE_ID_CONFLICT" });
+    expect((await s.e.check({ agentOnlineSince: NOW - 30 * H })).status).toBe(secondConflict ? "FAILED" : "ENROLLED");
+    expect(s.backend.rotate).toHaveBeenCalledTimes(1);
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+    const newId = (s.backend.enroll.mock.calls[0]![0].body as { deviceId: string }).deviceId;
+    expect(newId).not.toBe(ID);
+    expect(await s.vault.get(DEVICE_ID_KEY)).toBe(newId);
+  });
+
+  it.each(["vault", "handoff"])("revocation still blocks checks when %s cleanup fails", async (failure) => {
+    const s = setup();
+    await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 30 * H).toISOString() }));
+    s.backend.rotate.mockResolvedValue({ kind: "conflict", code: "DEVICE_REVOKED" });
+    if (failure === "vault") vi.spyOn(s.vault, "delete").mockRejectedValue(new Error("delete failed"));
+    else s.handOff.clear.mockImplementation(() => { throw new Error("clear failed"); });
+    await expect(s.e.check({ agentOnlineSince: NOW - 30 * H })).rejects.toThrow();
+    expect(s.handOff.clear).toHaveBeenCalledTimes(1);
+    expect(await s.e.check({ agentOnlineSince: NOW })).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).toHaveBeenCalledTimes(1);
+  });
+
   it("DEVICE_REVOKED clears everything, blocks checks until resetSession", async () => {
     const s = setup();
     await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 30 * H).toISOString() }));
@@ -249,9 +275,30 @@ describe("error table", () => {
 });
 
 describe("single flight and secrecy", () => {
+  it.each(["backend", "vault", "handoff"])("does not expose secrets from %s exceptions", async (failure) => {
+    const s = setup();
+    const error = new Error(`${USER} ${STORED} ${NEW_TOKEN}`);
+    if (failure === "backend") s.backend.enroll.mockRejectedValue(error);
+    if (failure === "vault") vi.spyOn(s.vault, "set").mockRejectedValue(error);
+    if (failure === "handoff") s.handOff.set.mockImplementation(() => { throw error; });
+    await expect(s.e.check({ agentOnlineSince: undefined })).rejects.toEqual(new Error("Device enrollment check failed"));
+    expect(s.logs.join("\n")).not.toContain(USER);
+  });
+
+  it.each(["enroll", "rotate"] as const)("does not log arbitrary backend text from %s error codes", async (op) => {
+    const s = setup();
+    if (op === "rotate") await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 30 * H).toISOString() }));
+    s.backend[op].mockResolvedValue({ kind: "other", status: 400, code: `bad request: ${USER} ${STORED} ${NEW_TOKEN}\n` });
+    expect((await s.e.check({ agentOnlineSince: NOW - 30 * H })).status).toBe("FAILED");
+    expect(s.logs).toEqual([`device.${op} FAILED UNKNOWN`]);
+  });
+
   it("shares one in-flight check", async () => {
     const s = setup();
-    const [a, b] = await Promise.all([s.e.check({ agentOnlineSince: undefined }), s.e.check({ agentOnlineSince: undefined })]);
+    const first = s.e.check({ agentOnlineSince: undefined });
+    const second = s.e.check({ agentOnlineSince: undefined });
+    expect(first).toBe(second);
+    const [a, b] = await Promise.all([first, second]);
     expect(a).toBe(b);
     expect(s.backend.enroll).toHaveBeenCalledTimes(1);
     await s.e.check({ agentOnlineSince: undefined });
