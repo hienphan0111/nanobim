@@ -1,5 +1,6 @@
 using NanoBIM.Agent.Hosting;
 using NanoBIM.Agent.Channel;
+using NanoBIM.Agent.Credentials;
 using NanoBIM.Agent.Handshake;
 using NanoBIM.Agent.Identity;
 using NanoBIM.Agent.Logging;
@@ -88,6 +89,7 @@ internal static class Program
         var log = new JsonLineChannelLog(Console.Error);
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
+        DeviceCredentialMethods.Register(registry, new DeviceCredentialStore());
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
