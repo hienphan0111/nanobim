@@ -14,4 +14,7 @@ public interface IChannelLog
     void RequestCancelFailed(string connectionId, string? method);
 
     void ConnectionClosed(string connectionId, string reason);
+
+    /// <summary>The pipe server could not create a replacement instance; open connections keep being served.</summary>
+    void PipeInstanceFailed(string reason) { }
 }

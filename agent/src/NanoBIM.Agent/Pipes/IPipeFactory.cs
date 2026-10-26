@@ -16,7 +16,7 @@ public interface IPipeFactory
 public sealed class DefaultPipeFactory : IPipeFactory
 {
     public NamedPipeServerStream Create(string pipeShortName, bool first) =>
-        new(pipeShortName, PipeDirection.InOut, PipeServer.MaxConnections, PipeTransmissionMode.Byte,
+        new(pipeShortName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
             PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
 }
 
@@ -33,7 +33,7 @@ public sealed class WindowsPipeFactory(IUserIdentity identity) : IPipeFactory
         // (single FullControl entry for the current SID, no Everyone/Authenticated Users/Administrators) is the
         // stricter, testable rule, and .NET does not let both specify the security descriptor.
         var options = PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : PipeOptions.None);
-        return NamedPipeServerStreamAcl.Create(pipeShortName, PipeDirection.InOut, PipeServer.MaxConnections,
+        return NamedPipeServerStreamAcl.Create(pipeShortName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
             PipeTransmissionMode.Byte, options, 0, 0, security);
     }
 }

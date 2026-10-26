@@ -36,6 +36,35 @@ public class PipeServerTests
         }
     }
 
+    private sealed class RecordingFactory : IPipeFactory
+    {
+        private readonly object _gate = new();
+        private readonly List<NamedPipeServerStream> _created = new();
+        public int MinOpenBeforeCreate = int.MaxValue;
+        public int FailNext;
+
+        // A listening Unix instance has no handle yet; CanRead turns false only once the stream is disposed.
+        private static bool IsOpen(NamedPipeServerStream p) => p.CanRead;
+
+        public int OpenNow()
+        {
+            lock (_gate) return _created.Count(p => IsOpen(p));
+        }
+
+        public NamedPipeServerStream Create(string pipeShortName, bool first)
+        {
+            lock (_gate)
+            {
+                // Every replacement must be created while some handle for the name is still open.
+                if (!first) MinOpenBeforeCreate = Math.Min(MinOpenBeforeCreate, _created.Count(p => IsOpen(p)));
+                if (FailNext > 0) { FailNext--; throw new UnauthorizedAccessException("denied"); }
+                var pipe = new DefaultPipeFactory().Create(pipeShortName, first);
+                _created.Add(pipe);
+                return pipe;
+            }
+        }
+    }
+
     private sealed class Harness : IAsyncDisposable
     {
         private readonly CancellationTokenSource _cts = new();
@@ -44,11 +73,12 @@ public class PipeServerTests
         public Task Run { get; }
         public StringWriter LogText { get; } = new();
 
-        public Harness()
+        public Harness(IPipeFactory? factory = null)
         {
             var log = new JsonLineChannelLog(LogText);
             var conn = new ChannelConnection(new AcceptHello(), new MethodRegistry(), log);
-            var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), conn, log);
+            var server = new PipeServer(factory ?? new DefaultPipeFactory(), new NullPeerProcessIdProvider(), conn, log,
+                TimeSpan.FromMilliseconds(20));
             Run = server.RunAsync(Name, _cts.Token);
         }
 
@@ -155,6 +185,36 @@ public class PipeServerTests
     }
 
     [Fact]
+    public async Task Churn_never_leaves_the_pipe_name_without_an_open_handle()
+    {
+        var factory = new RecordingFactory();
+        await using var h = new Harness(factory);
+        for (var round = 0; round < 5; round++)
+        {
+            var clients = new List<NamedPipeClientStream>();
+            for (var i = 0; i < PipeServer.MaxConnections + 1; i++) clients.Add(await h.ConnectAsync());
+            // Close in an order that finishes served connections while one is held.
+            foreach (var c in clients) { c.Dispose(); await Task.Yield(); }
+            await h.AssertHelloWorksAsync();
+        }
+        Assert.True(factory.MinOpenBeforeCreate >= 1, $"open handles dropped to {factory.MinOpenBeforeCreate}");
+        Assert.True(factory.OpenNow() >= 1);
+    }
+
+    [Fact]
+    public async Task Failed_replacement_is_logged_and_retried_while_connections_are_served()
+    {
+        var factory = new RecordingFactory();
+        await using var h = new Harness(factory);
+        factory.FailNext = 2;
+        await using var client = await h.ConnectAsync();
+        await FrameCodec.WriteAsync(client, Hello(), h.Deadline.Token);
+        Assert.NotNull(await FrameCodec.ReadAsync(client, h.Deadline.Token));
+        Assert.Contains("pipe.instance_failed", h.LogText.ToString());
+        await h.AssertHelloWorksAsync(); // listener recreated after back-off
+    }
+
+    [Fact]
     public async Task Cancelling_stops_server_and_disconnects_clients()
     {
         await using var h = new Harness();
@@ -199,6 +259,23 @@ public class PipeServerTests
         var rules = pipe.GetAccessControl().GetAccessRules(true, false, typeof(System.Security.Principal.SecurityIdentifier));
         var rule = Assert.Single(rules.Cast<System.Security.AccessControl.AuthorizationRule>());
         Assert.Equal(identity.GetUserSid(), rule.IdentityReference.Value);
+    }
+
+    [WindowsFact]
+    public async Task Windows_second_first_instance_fails_while_server_runs()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var name = PipeNames.PipeShortName(RandomSid());
+        var log = new JsonLineChannelLog(new StringWriter());
+        var server = new PipeServer(new WindowsPipeFactory(new WindowsUserIdentity()), new WindowsPeerProcessIdProvider(),
+            new ChannelConnection(new AcceptHello(), new MethodRegistry(), log), log);
+        using var cts = new CancellationTokenSource();
+        var run = server.RunAsync(name, cts.Token);
+        await Task.Delay(200);
+        Assert.ThrowsAny<Exception>(() => new NamedPipeServerStream(name, PipeDirection.InOut, 4,
+            PipeTransmissionMode.Byte, PipeOptions.FirstPipeInstance));
+        cts.Cancel();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [WindowsFact]
