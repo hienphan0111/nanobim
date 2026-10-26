@@ -50,7 +50,7 @@ const CLIENT_HASH = "b".repeat(64);
 const PIPE = "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32);
 const ctx: ListeningContext = { pipePath: PIPE, expectedAgentBuildHash: AGENT_HASH, childPid: 1 };
 
-function setup(opts: { connectThrows?: boolean } = {}) {
+function setup(opts: { connectThrows?: boolean; clientBuildHash?: () => Promise<string> } = {}) {
   const clock = new FakeClock();
   const toAgent = new PassThrough();
   const fromAgent = new PassThrough();
@@ -74,7 +74,7 @@ function setup(opts: { connectThrows?: boolean } = {}) {
     },
     clock,
     clientInstanceId: "11111111-1111-4111-8111-111111111111",
-    clientBuildHash: async () => CLIENT_HASH,
+    clientBuildHash: opts.clientBuildHash ?? (async () => CLIENT_HASH),
     clientProcessId: 42,
     log: (l) => logs.push(l),
   };
@@ -98,7 +98,7 @@ function setup(opts: { connectThrows?: boolean } = {}) {
     ok: true,
     result,
   });
-  return { clock, received, logs, calls, handle, send, ack, errReply, okReply, stream };
+  return { clock, received, logs, calls, handle, send, ack, errReply, okReply, stream, fromAgent };
 }
 
 async function ready() {
@@ -188,6 +188,45 @@ describe("createAgentLink", () => {
     await tick();
     expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
     expect(t.clock.timers.size).toBe(0);
+  });
+
+  it.each([
+    ["missing requestId", encodeFrame({ ok: true, result: {} })],
+    ["unknown requestId", encodeFrame({ requestId: 999, ok: true, result: {} })],
+    ["invalid JSON", Buffer.from([1, 0, 0, 0, 0x7b])],
+    ["oversize frame", Buffer.from([1, 0, 16, 0])],
+    ["malformed notification", encodeFrame({ kind: "notification", type: "x" })],
+  ])("incompatible PROTOCOL_VIOLATION for %s between pings", async (_label, frame) => {
+    const t = await ready();
+    t.fromAgent.write(frame);
+    await tick();
+    expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+    expect(t.clock.timers.size).toBe(0);
+    await t.clock.advance(60_000);
+    expect(t.received).toHaveLength(1);
+    expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+  });
+
+  it("offline PIPE_CLOSED on clean EOF between pings", async () => {
+    const t = await ready();
+    t.fromAgent.end();
+    await tick();
+    expect(t.calls).toEqual(["ready", "offline:PIPE_CLOSED"]);
+    expect(t.clock.timers.size).toBe(0);
+  });
+
+  it("preserves a protocol violation while the client hash is still loading", async () => {
+    let resolveHash!: (hash: string) => void;
+    const hash = new Promise<string>((resolve) => {
+      resolveHash = resolve;
+    });
+    const t = setup({ clientBuildHash: () => hash });
+    t.stream.emit("data", encodeFrame({ ok: true, result: {} }));
+    resolveHash(CLIENT_HASH);
+    await tick();
+    expect(t.calls).toEqual(["incompatible:PROTOCOL_VIOLATION"]);
+    expect(t.clock.timers.size).toBe(0);
+    expect(t.received).toHaveLength(0);
   });
 
   it("ready() calling close() synchronously schedules nothing", async () => {

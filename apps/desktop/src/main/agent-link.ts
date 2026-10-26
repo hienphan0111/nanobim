@@ -145,8 +145,11 @@ export function createAgentLink(
     }
     // Deferred so a protocol-violation rejection (which destroys the stream)
     // is classified before the resulting "close" event.
-    const onGone = () => {
-      setImmediate(() => fail("offline", "PIPE_CLOSED"));
+    const onGone = (cause?: Error) => {
+      setImmediate(() => {
+        if (cause instanceof FrameError) fail("incompatible", "PROTOCOL_VIOLATION");
+        else fail("offline", "PIPE_CLOSED");
+      });
     };
     stream.on("close", onGone);
     stream.on("end", onGone);

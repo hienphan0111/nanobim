@@ -63,6 +63,7 @@ export class AgentChannelClient {
   readonly #queue: number[] = [];
   #nextId = 1;
   #closed = false;
+  #closeCause: Error | undefined;
   #waitingForDrain = false;
 
   readonly #onNotification: NotificationHandler | undefined;
@@ -96,7 +97,7 @@ export class AgentChannelClient {
     timeoutMs: number,
   ): Promise<ChannelReply> {
     if (this.#closed) {
-      return Promise.reject(new AgentChannelError("CHANNEL_CLOSED", "channel is closed"));
+      return Promise.reject(new AgentChannelError("CHANNEL_CLOSED", "channel is closed", undefined, this.#closeCause));
     }
     if (typeof timeoutMs !== "number" || Number.isNaN(timeoutMs)) {
       return Promise.reject(new TypeError("timeoutMs must be a number"));
@@ -214,12 +215,14 @@ export class AgentChannelClient {
 
   #destroy(cause?: Error): void {
     this.#fail(cause);
-    this.#stream.destroy();
+    // Preserve protocol failures for observers even when no request is pending.
+    this.#stream.destroy(cause);
   }
 
   #fail(cause?: Error): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#closeCause = cause;
     this.#queue.length = 0;
     const pending = [...this.#pending];
     this.#pending.clear();
