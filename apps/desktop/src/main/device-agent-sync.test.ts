@@ -35,6 +35,7 @@ function setup(isSignedIn?: () => boolean) {
   const enrollment = {
     check: vi.fn(async (_i: { agentOnlineSince: number | undefined }): Promise<EnrollmentResult> => ({ status: "HANDED_OFF" })),
     resetSession: vi.fn(),
+    revokedLocally: vi.fn(),
   };
   const channel = {
     set: vi.fn(async (_c: unknown) => "OK" as const),
@@ -196,6 +197,16 @@ describe("createDeviceAgentSync", () => {
     expect(s.channel.clear).toHaveBeenCalledTimes(1);
     s.advance(3 * H);
     expect(s.enrollment.check).toHaveBeenCalledTimes(1);
+  });
+
+  it("revokedLocally marks the manager, stops the timer and clears the agent once", async () => {
+    const s = setup();
+    s.setSigned(true);
+    s.sync.agentReady(s.channel);
+    await s.sync.revokedLocally();
+    expect(s.enrollment.revokedLocally).toHaveBeenCalledOnce();
+    expect(s.channel.clear).toHaveBeenCalledOnce();
+    expect(s.timers.size).toBe(0);
   });
 
   it("signedOut without a channel is a no-op", async () => {

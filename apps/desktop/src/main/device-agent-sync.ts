@@ -4,7 +4,7 @@ import type { DeviceEnrollment, HandOffCredential } from "./device-enrollment.js
 export const ENROLLMENT_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 export interface DeviceAgentSyncDeps {
-  enrollment: Pick<DeviceEnrollment, "check" | "resetSession">;
+  enrollment: Pick<DeviceEnrollment, "check" | "resetSession" | "revokedLocally">;
   isSignedIn(): boolean;
   clock: {
     setTimeout(fn: () => void, ms: number): unknown;
@@ -19,6 +19,8 @@ export interface DeviceAgentSync {
   agentGone(): void;
   signedIn(): void;
   signedOut(): Promise<void>;
+  /** This device was revoked: stop the hourly check, clear the agent channel and block re-enrollment. */
+  revokedLocally(): Promise<void>;
   /** The enrollment manager's `handOff` port. */
   handOff: { set(cred: HandOffCredential): Promise<void>; clear(): Promise<void> };
 }
@@ -101,6 +103,11 @@ export function createDeviceAgentSync(deps: DeviceAgentSyncDeps): DeviceAgentSyn
         () => undefined,
         () => log("device.sync CLEAR_FAILED"),
       );
+    },
+    async revokedLocally() {
+      enrollment.revokedLocally();
+      stopTimer();
+      await channel?.clear();
     },
     handOff: {
       async set(cred) {

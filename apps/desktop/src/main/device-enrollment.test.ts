@@ -227,6 +227,17 @@ describe("error table", () => {
     expect((s.backend.enroll.mock.calls[0]![0].body as { deviceId: string }).deviceId).not.toBe(ID);
   });
 
+  it("revokedLocally blocks checks without a backend call until resetSession", async () => {
+    const s = setup();
+    s.e.revokedLocally();
+    expect((await s.e.check({ agentOnlineSince: NOW })).status).toBe("SKIPPED");
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).not.toHaveBeenCalled();
+    s.e.resetSession();
+    await s.e.check({ agentOnlineSince: NOW });
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+  });
+
   it.each<[string, DeviceCallOutcome]>([
     ["401", { kind: "unauthorized" }],
     ["DEVICE_EXPIRED", { kind: "conflict", code: "DEVICE_EXPIRED" }],

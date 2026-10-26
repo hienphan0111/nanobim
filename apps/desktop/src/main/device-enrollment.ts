@@ -38,6 +38,8 @@ export type EnrollmentResult =
 export interface DeviceEnrollment {
   check(input: { agentOnlineSince: number | undefined }): Promise<EnrollmentResult>;
   resetSession(): void;
+  /** This device was revoked through the app: skip enrollment until the next explicit sign-in. */
+  revokedLocally(): void;
 }
 
 const HOSTNAME_MAX = 255;
@@ -217,6 +219,9 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
     },
     resetSession() {
       revokedThisSession = false;
+    },
+    revokedLocally() {
+      revokedThisSession = true;
     },
   };
 }

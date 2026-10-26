@@ -11,7 +11,8 @@ import {
 import { validate } from "@mach-bim/contracts";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { AgentState, BridgeHandler, CapabilityPolicy, Dispatcher, IntentStore, ReleasePhase } from "@mach-bim/bridge-core";
-import type { AuthSession } from "@mach-bim/desktop-auth";
+import { getDeviceId } from "@mach-bim/desktop-auth";
+import type { AuthSession, CredentialVault } from "@mach-bim/desktop-auth";
 import type { BrowserWindow } from "electron";
 import { createBackendForwarder } from "./backend-forwarder.js";
 import type { BackendFetch } from "./backend-forwarder.js";
@@ -94,6 +95,8 @@ export const FORWARDED_MUTATIONS = [
 ] as const satisfies readonly BridgeMethod[];
 /** Read forwarded through a dedicated handler that strips the license token. */
 const ENTITLEMENTS_METHOD = "shared.getEntitlements" satisfies BridgeMethod;
+/** Mutation forwarded through a handler that cleans up when the revoked device is this machine. */
+const REVOKE_DEVICE_METHOD = "shared.revokeDevice" satisfies BridgeMethod;
 const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, ENTITLEMENTS_METHOD];
 
 /**
@@ -141,6 +144,8 @@ export interface AppDispatcherDeps {
   backend?: { baseUrl: string; fetch: BackendFetch; allowInsecureLoopback?: boolean };
   /** Live agent state for `desktop.bootstrap`; independent of authState. Defaults to OFFLINE. */
   agentState?: () => AgentState;
+  /** With `auth` and `backend`, enables `shared.revokeDevice` (signed-in only) and cleans up when this device is revoked. */
+  device?: { vault: CredentialVault; onThisDeviceRevoked(): Promise<void> };
 }
 
 /** Stands in for an intent store that failed to open: every use throws, so mutations answer 500 INTERNAL. */
@@ -194,6 +199,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     const authState = auth?.controller.authState() ?? "SIGNED_OUT";
     const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
     if (forwarding && authState === "SIGNED_IN") methods.push(...ALL_FORWARDED);
+    if (forwarding && deps.device && authState === "SIGNED_IN") methods.push(REVOKE_DEVICE_METHOD);
     if (forwarding && deps.events && authState === "SIGNED_IN") methods.push("shared.getEvents");
     if (exportHandler && authState === "SIGNED_IN") methods.push("assets.export");
     if (uploadHandler && authState === "SIGNED_IN") methods.push("assets.upload");
@@ -264,6 +270,24 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
         return outcome;
       }
     : undefined;
+  const { device } = deps;
+  const revokeDevice: BridgeHandler | undefined =
+    forwarder && device
+      ? async (command) => {
+          const outcome = await forwarder(command);
+          if (!outcome.ok) return outcome;
+          // Only a success frame proves the server state is REVOKED; errors never trigger cleanup.
+          try {
+            const path = command.payload["path"] as { deviceId?: unknown } | undefined;
+            const own = await getDeviceId(device.vault);
+            if (own !== undefined && path?.deviceId === own) await device.onThisDeviceRevoked();
+          } catch {
+            // The server already revoked the device; a local cleanup failure must not turn this into an error.
+            deps.log?.("device.revoke CLEANUP_FAILED");
+          }
+          return outcome;
+        }
+      : undefined;
   return createDispatcher({
     policy,
     intentStore: openIntentStore(deps.createIntentStore, deps.log),
@@ -279,6 +303,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       ...(auth ? { "auth.signIn": signIn, "auth.signOut": signOut } : {}),
       ...(forwarder ? Object.fromEntries([...FORWARDED_METHODS, ...FORWARDED_MUTATIONS].map((m) => [m, forwarder])) : {}),
       ...(entitlements ? { [ENTITLEMENTS_METHOD]: entitlements } : {}),
+      ...(revokeDevice ? { [REVOKE_DEVICE_METHOD]: revokeDevice } : {}),
       "links.openExternal": createOpenExternalHandler({
         openExternal: deps.openExternal ?? unavailableOpenExternal,
         allowedHosts: deps.allowedHosts,
