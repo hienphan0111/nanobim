@@ -1,21 +1,27 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createReadStream } from "node:fs";
-import { lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { lstat, access, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { connect as netConnect } from "node:net";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { app, autoUpdater, dialog, ipcMain, net, Notification, protocol, safeStorage, session, shell } from "electron";
 import { BrowserWindow } from "electron";
 import { BRIDGE_VERSION, FileHandleRegistry, FileIntentStore, systemClock } from "@mach-bim/bridge-core";
+import { computeImageBuildHash } from "@mach-bim/agent-channel";
 import { AuthSession } from "@mach-bim/desktop-auth";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
+import { createAgentLink } from "./agent-link.js";
+import { createWillQuitHandler, memoizeSuccess } from "./agent-lifecycle.js";
+import { AgentSupervisor } from "./agent-supervisor.js";
 import { APP_SCHEME, resolveAppFile } from "./app-protocol.js";
 import { createCloseLifecycle } from "./close-lifecycle.js";
 import { createBridgeHandler } from "./bridge-handler.js";
 import { createAuthController } from "./auth.js";
 import { createSafeStorageVault } from "./credential-vault.js";
 import { cspHeadersListener } from "./csp.js";
-import { loadDesktopConfig } from "./desktop-config.js";
+import { loadDesktopConfig, resolveAgentExecutablePath } from "./desktop-config.js";
 import { createAppDispatcher } from "./dispatcher.js";
 import { createEventStreamSource } from "./event-stream.js";
 import { createEventCancelHandler, noopSubscriptionSource } from "./events.js";
@@ -70,6 +76,27 @@ if (!app.requestSingleInstanceLock()) {
       userDataDir: app.getPath("userData"),
       isPackaged: app.isPackaged,
       log: (line) => console.warn(line),
+    });
+    // One supervisor per main process; it is started after the window exists and stopped on quit.
+    const clientInstanceId = randomUUID();
+    const clientBuildHash = memoizeSuccess(() => computeImageBuildHash(process.execPath));
+    const supervisor = new AgentSupervisor({
+      platform: process.platform,
+      agentPath: resolveAgentExecutablePath(config, process.resourcesPath),
+      env: process.env,
+      fileExists: (file) => access(file).then(() => true, () => false),
+      hashFile: (file) => computeImageBuildHash(file),
+      spawn: (file, args, opts) => spawn(file, args, opts),
+      clock: { now: Date.now, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout) },
+      log: (line) => console.warn(line),
+      onListening: createAgentLink({
+        connect: (pipePath) => netConnect(pipePath),
+        clock: { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout) },
+        clientInstanceId,
+        clientBuildHash,
+        clientProcessId: process.pid,
+        log: (line) => console.warn(line),
+      }),
     });
     const authSession = new AuthSession({
       vault: createSafeStorageVault({ dir: path.join(app.getPath("userData"), "vault"), crypto: safeStorage }),
@@ -133,6 +160,7 @@ if (!app.requestSingleInstanceLock()) {
       openExternal: (url) => shell.openExternal(url),
       allowedHosts: parseAllowedHosts(process.env["MACH_BIM_EXTERNAL_HOSTS"]),
       auth: { controller, session: authSession },
+      agentState: () => supervisor.state(),
       ...(eventSource ? { events: eventSource } : {}),
       ...(config
         ? {
@@ -211,13 +239,17 @@ if (!app.requestSingleInstanceLock()) {
     })));
     // Prune once at startup; the store never replays anything.
     void intentStore?.prune(INTENT_RETENTION_MS).catch(() => console.warn("Intent store prune failed"));
-    app.on("will-quit", (event) => {
-      if (!intentStore) return;
-      const closing = intentStore;
-      intentStore = undefined;
-      event.preventDefault();
-      void closing.close().finally(() => app.quit());
-    });
+    app.on("will-quit", createWillQuitHandler({
+      closers: [
+        () => {
+          const closing = intentStore;
+          intentStore = undefined;
+          return closing?.close();
+        },
+        () => supervisor.stop(),
+      ],
+      quit: () => app.quit(),
+    }));
     ipcMain.handle(EVENT_CANCEL_CHANNEL, createEventCancelHandler(issuer.registry, eventSource ?? noopSubscriptionSource));
 
     mainWindow = createMainWindow({
@@ -227,6 +259,7 @@ if (!app.requestSingleInstanceLock()) {
       reserveSessionId: issuer.reserve,
     });
     closeLifecycle.attach(mainWindow.webContents, mainWindow);
+    void supervisor.start().catch(() => console.warn("Agent supervisor failed to start"));
 
     // Packaged builds only; without update config the updater is disabled and makes no network call.
     if (app.isPackaged) {
