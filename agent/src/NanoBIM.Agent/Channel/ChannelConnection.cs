@@ -88,7 +88,7 @@ public sealed partial class ChannelConnection
         public volatile bool ReplyQueued;
     }
 
-    private readonly record struct HandlerOutcome(bool Ok, JsonNode? Result);
+    private readonly record struct HandlerOutcome(bool Ok, JsonNode? Result, string ErrorCode = "INTERNAL");
 
     private sealed class WriteItem(byte[] bytes, Entry? entry)
     {
@@ -432,6 +432,10 @@ public sealed partial class ChannelConnection
                     Fault("handler-start");
                     return new HandlerOutcome(true, await registration.Handler(payload, token).ConfigureAwait(false));
                 }
+                catch (InvalidPayloadException)
+                {
+                    return new HandlerOutcome(false, null, "INVALID_REQUEST");
+                }
                 catch (Exception)
                 {
                     return new HandlerOutcome(false, null);
@@ -468,7 +472,7 @@ public sealed partial class ChannelConnection
                     timerCts.Cancel();
                     var outcome = await handler.ConfigureAwait(false);
                     if (outcome.Ok) await SendResultAsync(request.Id, outcome.Result, request.Method, entry).ConfigureAwait(false);
-                    else await SendErrorAsync(request.Id, request.Method, "INTERNAL", entry: entry).ConfigureAwait(false);
+                    else await SendErrorAsync(request.Id, request.Method, outcome.ErrorCode, entry: entry).ConfigureAwait(false);
                 }
                 else
                 {
