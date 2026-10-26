@@ -73,13 +73,23 @@ public class PipeServerTests
         }
     }
 
+    /// <summary>StringWriter whose reads (ToString) are serialized with writes: tests poll it while the server logs.</summary>
+    private sealed class SyncStringWriter : StringWriter
+    {
+        private readonly object _gate = new();
+        public override void WriteLine(string? value) { lock (_gate) base.WriteLine(value); }
+        public override void Write(string? value) { lock (_gate) base.Write(value); }
+        public override void Flush() { lock (_gate) base.Flush(); }
+        public override string ToString() { lock (_gate) return base.ToString(); }
+    }
+
     private sealed class Harness : IAsyncDisposable
     {
         private readonly CancellationTokenSource _cts = new();
         public CancellationTokenSource Deadline { get; } = new(TimeSpan.FromSeconds(20));
         public string Name { get; } = PipeNames.PipeShortName(RandomSid());
         public Task Run { get; }
-        public StringWriter LogText { get; } = new();
+        public SyncStringWriter LogText { get; } = new();
 
         public Harness(IPipeFactory? factory = null, Action<NamedPipeServerStream>? disconnect = null)
         {
