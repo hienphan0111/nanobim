@@ -61,7 +61,7 @@ function parseUpdateFields(record: Record<string, unknown>): Pick<DesktopConfig,
   return out;
 }
 
-/** `X:\\...` only: no `/`, NUL, `..` segments, or device prefixes (`\\\\?\\`, `\\\\.\\` never match the drive form anyway). */
+/** Drive-letter paths only (`C:` + backslash): no `/`, NUL or `..` segments; UNC and device prefixes never match. */
 function isValidAgentExecutablePath(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 260) return false;
   if (!/^[A-Za-z]:\\/.test(value) || value.includes("/") || value.includes("\0")) return false;
