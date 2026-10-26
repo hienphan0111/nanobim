@@ -17,6 +17,7 @@
     "make": "npm run build && electron-forge make"
   },
   "dependencies": {
+    "@mach-bim/agent-channel": "*",
     "@mach-bim/app-routes": "*",
     "@mach-bim/bridge-core": "*",
     "@mach-bim/contracts": "*",
