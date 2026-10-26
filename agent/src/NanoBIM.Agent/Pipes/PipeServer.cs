@@ -38,11 +38,14 @@ public sealed class PipeServer
     private readonly TimeSpan _initialBackoff;
     private readonly Action<NamedPipeServerStream> _disconnect;
     private readonly Action<NamedPipeServerStream> _dispose;
+    private readonly Func<bool>? _onFirstInstance;
 
     /// <param name="disconnect">Seam for tests (<c>NamedPipeServerStream</c> is sealed); defaults to <c>stream.Disconnect()</c>.</param>
     /// <param name="dispose">Seam for tests to record real disposals; defaults to <c>stream.Dispose()</c>.</param>
+    /// <param name="onFirstInstance">Called once, after the first instance exists; returning false stops the server (run ends normally).</param>
     public PipeServer(IPipeFactory factory, IPeerProcessIdProvider peers, ChannelConnection connection, IChannelLog log,
-        TimeSpan? initialBackoff = null, Action<NamedPipeServerStream>? disconnect = null, Action<NamedPipeServerStream>? dispose = null)
+        TimeSpan? initialBackoff = null, Action<NamedPipeServerStream>? disconnect = null, Action<NamedPipeServerStream>? dispose = null,
+        Func<bool>? onFirstInstance = null)
     {
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _peers = peers ?? throw new ArgumentNullException(nameof(peers));
@@ -51,6 +54,7 @@ public sealed class PipeServer
         _initialBackoff = initialBackoff ?? TimeSpan.FromSeconds(1);
         _disconnect = disconnect ?? (s => s.Disconnect());
         _dispose = dispose ?? (s => s.Dispose());
+        _onFirstInstance = onFirstInstance;
     }
 
     public async Task RunAsync(string pipeShortName, CancellationToken ct)
@@ -151,6 +155,7 @@ public sealed class PipeServer
             }
             idle.Push(firstInstance);
             EnsureListener();
+            if (_onFirstInstance is not null && !_onFirstInstance()) return;
 
             while (!token.IsCancellationRequested)
             {

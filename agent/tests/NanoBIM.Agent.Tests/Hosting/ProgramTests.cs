@@ -1,11 +1,76 @@
 using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
 using NanoBIM.Agent.Hosting;
+using NanoBIM.Agent.Identity;
 using Xunit;
 
 namespace NanoBIM.Agent.Tests.Hosting;
 
 public class ProgramTests
 {
+    public sealed class NonWindowsFactAttribute : FactAttribute
+    {
+        public NonWindowsFactAttribute()
+        {
+            if (OperatingSystem.IsWindows()) Skip = "The isolated --sid process path is only available on non-Windows hosts.";
+        }
+    }
+
+    [NonWindowsFact]
+    public async Task Process_flushes_one_utf8_ready_line_then_exits_0_on_stdin_eof()
+    {
+        var sid = $"S-1-5-21-{Environment.ProcessId}-319";
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.ArgumentList.Add(typeof(AgentHost).Assembly.Location);
+        start.ArgumentList.Add("--sid");
+        start.ArgumentList.Add(sid);
+        using var process = Process.Start(start)!;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var stderr = process.StandardError.ReadToEndAsync(deadline.Token);
+        try
+        {
+            await process.StandardInput.WriteLineAsync("SENTINEL-SECRET");
+            await process.StandardInput.FlushAsync(deadline.Token);
+
+            // Read bytes directly: StreamReader would hide a BOM and normalize the line ending.
+            var expected = Encoding.UTF8.GetBytes(
+                $"{{\"event\":\"listening\",\"pipe\":{JsonSerializer.Serialize(PipeNames.PipePath(sid))}}}\n");
+            var actual = new byte[expected.Length];
+            var output = process.StandardOutput.BaseStream;
+            await output.ReadExactlyAsync(actual, deadline.Token);
+            Assert.Equal(expected, actual);
+            Assert.False(process.HasExited);
+            using (var client = new NamedPipeClientStream(".", PipeNames.PipeShortName(sid), PipeDirection.InOut, PipeOptions.Asynchronous))
+            {
+                await client.ConnectAsync(deadline.Token);
+            }
+
+            process.StandardInput.Close();
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(0, process.ExitCode);
+            Assert.Equal(0, await output.ReadAsync(new byte[1], deadline.Token));
+            Assert.DoesNotContain("SENTINEL", await stderr);
+            using var afterExit = new NamedPipeClientStream(".", PipeNames.PipeShortName(sid));
+            await Assert.ThrowsAsync<TimeoutException>(() => afterExit.ConnectAsync(500));
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+    }
+
     public static IEnumerable<object[]> InvalidArguments()
     {
         yield return new object[] { new[] { "--sid" } };
