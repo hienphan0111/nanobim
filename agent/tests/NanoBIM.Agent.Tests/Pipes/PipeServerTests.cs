@@ -41,21 +41,24 @@ public class PipeServerTests
     {
         private readonly object _gate = new();
         private readonly List<NamedPipeServerStream> _created = new();
-        private readonly HashSet<NamedPipeServerStream> _disposed = new();
+        private readonly Dictionary<NamedPipeServerStream, int> _disposed = new();
         public int MinOpenBeforeCreate = int.MaxValue;
         public volatile int FailNext;
         public volatile bool FailAfterFirst;
         public int Created => _created.Count;
-        public int Disposed { get { lock (_gate) return _disposed.Count; } }
+        public int Disposed { get { lock (_gate) return _disposed.Values.Sum(); } }
+
+        /// <summary>Dispose-call count per created instance (0 when never disposed).</summary>
+        public int[] DisposeCounts() { lock (_gate) return _created.Select(p => _disposed.GetValueOrDefault(p)).ToArray(); }
 
         public int OpenNow()
         {
-            lock (_gate) return _created.Count(p => !_disposed.Contains(p));
+            lock (_gate) return _created.Count(p => !_disposed.ContainsKey(p));
         }
 
         public void Dispose(NamedPipeServerStream s)
         {
-            lock (_gate) _disposed.Add(s);
+            lock (_gate) _disposed[s] = _disposed.GetValueOrDefault(s) + 1;
             s.Dispose();
         }
 
@@ -63,7 +66,7 @@ public class PipeServerTests
         {
             lock (_gate)
             {
-                if (!first) MinOpenBeforeCreate = Math.Min(MinOpenBeforeCreate, _created.Count(p => !_disposed.Contains(p)));
+                if (!first) MinOpenBeforeCreate = Math.Min(MinOpenBeforeCreate, _created.Count(p => !_disposed.ContainsKey(p)));
                 if (!first && FailAfterFirst) throw new UnauthorizedAccessException("denied");
                 if (FailNext > 0 && !first) { FailNext--; throw new UnauthorizedAccessException("denied"); }
                 var pipe = new DefaultPipeFactory().Create(pipeShortName, first);
@@ -289,22 +292,45 @@ public class PipeServerTests
     }
 
     [Fact]
-    public async Task Healthy_turnover_recycles_instances_without_disposing()
+    public async Task Healthy_turnover_creates_two_instances_and_disposes_each_once_at_shutdown()
     {
         var factory = new RecordingFactory();
-        await using var h = new Harness(factory);
+        var recycled = new SemaphoreSlim(0);
+        await using var h = new Harness(factory, s => { s.Disconnect(); recycled.Release(); });
         for (var i = 0; i < 20; i++)
         {
             await h.AssertHelloWorksAsync();
+            await recycled.WaitAsync(h.Deadline.Token); // the next client starts after the server recycled this instance
             Assert.Equal(0, factory.Disposed);
             Assert.True(factory.OpenNow() >= 1);
         }
-        // Created counts only pool growth (a client can race ahead of the previous recycle); never more than 5.
-        Assert.True(factory.Created <= PipeServer.MaxConnections + 1, $"created {factory.Created}");
+        // The first listener, plus the eager listener created when client 1 was accepted.
+        Assert.Equal(2, factory.Created);
         Assert.Equal(0, factory.Disposed);
-        var created = factory.Created;
         await h.DisposeAsync();
-        Assert.Equal(created, factory.Disposed);
+        Assert.Equal(new[] { 1, 1 }, factory.DisposeCounts());
+    }
+
+    [Fact]
+    public async Task Cancelling_with_two_served_and_one_idle_disposes_each_instance_once()
+    {
+        var factory = new RecordingFactory();
+        var recycled = new SemaphoreSlim(0);
+        await using var h = new Harness(factory, s => { s.Disconnect(); recycled.Release(); });
+        await h.AssertHelloWorksAsync();
+        await recycled.WaitAsync(h.Deadline.Token); // one idle instance
+        var clients = new List<NamedPipeClientStream>();
+        for (var i = 0; i < 2; i++)
+        {
+            var c = await h.ConnectAsync();
+            await FrameCodec.WriteAsync(c, Hello(), h.Deadline.Token);
+            Assert.NotNull(await FrameCodec.ReadAsync(c, h.Deadline.Token));
+            clients.Add(c);
+        }
+        Assert.Equal(0, factory.Disposed);
+        await h.DisposeAsync();
+        Assert.All(factory.DisposeCounts(), n => Assert.Equal(1, n));
+        foreach (var c in clients) c.Dispose();
     }
 
     [Fact]
@@ -325,6 +351,8 @@ public class PipeServerTests
         Assert.True(factory.Created <= PipeServer.MaxConnections + 1, $"created {factory.Created}");
         Assert.Equal(0, factory.Disposed);
         Assert.True(factory.OpenNow() >= 1);
+        await h.DisposeAsync();
+        Assert.All(factory.DisposeCounts(), n => Assert.Equal(1, n));
     }
 
     [Fact]

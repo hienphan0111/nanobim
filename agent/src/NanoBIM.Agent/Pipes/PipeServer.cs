@@ -69,6 +69,17 @@ public sealed class PipeServer
         var growDelay = _initialBackoff;
         var readWait = finished.Reader.WaitToReadAsync(CancellationToken.None).AsTask();
 
+        void AssertDisjoint()
+        {
+#if DEBUG
+            var every = idle.Concat(served).Concat(broken).ToList();
+            if (listening is not null) every.Add(listening);
+            if (held is not null) every.Add(held);
+            System.Diagnostics.Debug.Assert(every.Distinct(ReferenceEqualityComparer.Instance).Count() == every.Count,
+                "pipe instance is in two collections");
+#endif
+        }
+
         int Total() => idle.Count + served.Count + broken.Count + (listening is null ? 0 : 1) + (held is null ? 0 : 1);
 
         void Listen(NamedPipeServerStream stream)
@@ -179,19 +190,23 @@ public sealed class PipeServer
                 }
 
                 EnsureListener();
+                AssertDisjoint();
             }
         }
         finally
         {
             linked.Cancel();
             try { await Task.WhenAll(running.Keys).ConfigureAwait(false); } catch (Exception) { }
-            while (finished.Reader.TryRead(out var done)) idle.Push(done);
+            // Finished instances are still in `served`; one instance, one collection: de-duplicate by reference.
             all.AddRange(idle);
             all.AddRange(served);
             all.AddRange(broken);
             if (listening is not null) all.Add(listening);
             if (held is not null) all.Add(held);
-            foreach (var stream in all) { try { _dispose(stream); } catch (Exception) { } }
+            foreach (var stream in all.Distinct(ReferenceEqualityComparer.Instance).Cast<NamedPipeServerStream>())
+            {
+                try { _dispose(stream); } catch (Exception) { }
+            }
         }
     }
 
