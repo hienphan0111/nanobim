@@ -247,6 +247,18 @@ describe("app dispatcher auth flow", () => {
     expect(FORWARDED_MUTATIONS).not.toContain("shared.createUploadIntent");
   });
 
+  it("shared.enrollDevice and shared.rotateDeviceCredential are never renderer-callable", async () => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    for (const [i, method] of ["shared.enrollDevice", "shared.rotateDeviceCredential"].entries()) {
+      expect(FORWARDED_METHODS).not.toContain(method);
+      expect(FORWARDED_MUTATIONS).not.toContain(method);
+      expect(await t.send(method, {}, 10 + i)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    }
+  });
+
   it("assets.export stays CAPABILITY_NOT_ENABLED without the exporter wiring", async () => {
     const t = setup();
     await t.send("auth.signIn", {}, 1);

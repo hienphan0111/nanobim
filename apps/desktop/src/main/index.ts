@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createReadStream } from "node:fs";
@@ -16,6 +17,10 @@ import { createAgentLink } from "./agent-link.js";
 import { createWillQuitHandler, memoizeSuccess } from "./agent-lifecycle.js";
 import { AgentSupervisor } from "./agent-supervisor.js";
 import { APP_SCHEME, resolveAppFile } from "./app-protocol.js";
+import { createDeviceBackend } from "./device-backend.js";
+import { createDeviceAgentSync } from "./device-agent-sync.js";
+import type { DeviceAgentSync } from "./device-agent-sync.js";
+import { createDeviceEnrollment } from "./device-enrollment.js";
 import { createCloseLifecycle } from "./close-lifecycle.js";
 import { createBridgeHandler } from "./bridge-handler.js";
 import { createAuthController } from "./auth.js";
@@ -80,6 +85,21 @@ if (!app.requestSingleInstanceLock()) {
     // One supervisor per main process; it is started after the window exists and stopped on quit.
     const clientInstanceId = randomUUID();
     const clientBuildHash = memoizeSuccess(() => computeImageBuildHash(process.execPath));
+    // The single vault instance, shared by AuthSession and device enrollment.
+    const vault = createSafeStorageVault({ dir: path.join(app.getPath("userData"), "vault"), crypto: safeStorage });
+    // Both are bound below, once AuthSession exists; agent callbacks can only fire after start().
+    let deviceSync: DeviceAgentSync | undefined;
+    let verifiedAgentBuildHash = "";
+    const agentLink = createAgentLink({
+      connect: (pipePath) => netConnect(pipePath),
+      clock: systemClock,
+      clientInstanceId,
+      clientBuildHash,
+      clientProcessId: process.pid,
+      log: (line) => console.warn(line),
+      onReady: (channel) => deviceSync?.agentReady(channel),
+      onClosed: () => deviceSync?.agentGone(),
+    });
     const supervisor = new AgentSupervisor({
       platform: process.platform,
       agentPath: resolveAgentExecutablePath(config, process.resourcesPath),
@@ -89,19 +109,47 @@ if (!app.requestSingleInstanceLock()) {
       spawn: (file, args, opts) => spawn(file, args, opts),
       clock: { ...systemClock, now: Date.now },
       log: (line) => console.warn(line),
-      onListening: createAgentLink({
-        connect: (pipePath) => netConnect(pipePath),
-        clock: systemClock,
-        clientInstanceId,
-        clientBuildHash,
-        clientProcessId: process.pid,
-        log: (line) => console.warn(line),
-      }),
+      onListening: (ctx, report) => {
+        verifiedAgentBuildHash = ctx.expectedAgentBuildHash;
+        return agentLink(ctx, report);
+      },
     });
     const authSession = new AuthSession({
-      vault: createSafeStorageVault({ dir: path.join(app.getPath("userData"), "vault"), crypto: safeStorage }),
+      vault,
       now: Date.now,
     });
+    if (config) {
+      const enrollment = createDeviceEnrollment({
+        vault,
+        backend: createDeviceBackend({
+          baseUrl: config.apiBaseUrl,
+          fetch: (url, init) => net.fetch(url, init),
+          allowInsecureLoopback: !app.isPackaged,
+        }),
+        getAccessToken: () => authSession.getAccessToken(),
+        clock: { now: Date.now },
+        os: { hostname: () => os.hostname(), release: () => os.release() },
+        agentBuildHash: () => verifiedAgentBuildHash,
+        handOff: {
+          set: (cred) => deviceSync?.handOff.set(cred),
+          clear: () => deviceSync?.handOff.clear(),
+        },
+        log: (line) => console.warn(line),
+      });
+      const sync = createDeviceAgentSync({
+        enrollment,
+        isSignedIn: () => authSession.state() === "SIGNED_IN",
+        clock: { ...systemClock, now: Date.now },
+        log: (line) => console.warn(line),
+      });
+      deviceSync = sync;
+      // The auth flow ends in AuthSession.signIn; enrollment starts only once it succeeds.
+      const signInSession = authSession.signIn.bind(authSession);
+      authSession.signIn = async (...args) => {
+        await signInSession(...args);
+        sync.signedIn();
+      };
+    }
     // Session registry and event source exist before the controller so sign-out can close every stream.
     const issuer = createSessionIssuer();
     const eventSource = config
@@ -138,7 +186,7 @@ if (!app.requestSingleInstanceLock()) {
       drainOnQuit(event);
     });
     const controller = createAuthController({
-      disposers: [...(eventSource ? [() => eventSource.closeAll()] : []), abortExports, () => abortUploads()],
+      disposers: [...(deviceSync ? [() => deviceSync?.signedOut()] : []), ...(eventSource ? [() => eventSource.closeAll()] : []), abortExports, () => abortUploads()],
       config,
       session: authSession,
       openBrowser: (url) => shell.openExternal(url),
