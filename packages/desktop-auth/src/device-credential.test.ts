@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   DEVICE_CREDENTIAL_KEY,
+  DEVICE_CREDENTIAL_META_KEY,
+  DEVICE_ID_KEY,
+  clearDeviceCredential,
+  clearDeviceEnrollment,
+  loadDeviceCredentialMeta,
+  storeDeviceCredentialMeta,
   DeviceCredentialError,
   ensureDeviceId,
   getDeviceId,
@@ -9,7 +15,7 @@ import {
   validateDeviceCredential,
 } from "./device-credential.js";
 import { REDACTED, redactAuthSecrets } from "./redact.js";
-import { InMemoryCredentialVault } from "./session-store.js";
+import { InMemoryCredentialVault, type CredentialVault } from "./session-store.js";
 
 const H = 60 * 60 * 1000;
 const ID = "00000000-0000-4000-8000-0000000000d1";
@@ -103,5 +109,68 @@ describe("credential secrecy", () => {
     expect(() => validateDeviceCredential({ ...meta, audience: "s3cret-value" }, ID)).toThrow(
       expect.objectContaining({ message: expect.not.stringContaining("s3cret-value") }),
     );
+  });
+});
+
+describe("device credential meta", () => {
+  const stored = { deviceId: ID, expiresAt: "2026-02-01T00:00:00Z", lastRotatedAt: "2026-01-01T00:00:00Z" };
+
+  it("round-trips and drops extra keys without leaking the token", async () => {
+    const vault = new InMemoryCredentialVault();
+    await storeDeviceCredentialMeta(vault, { ...stored, token: "s3cret-token" } as typeof stored);
+    expect(await vault.get(DEVICE_CREDENTIAL_META_KEY)).not.toContain("s3cret-token");
+    expect(await loadDeviceCredentialMeta(vault)).toEqual(stored);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["not json", "not json"],
+    ["null", "null"],
+    ["array", "[]"],
+    ["missing lastRotatedAt", JSON.stringify({ deviceId: ID, expiresAt: stored.expiresAt })],
+    ["non-uuid deviceId", JSON.stringify({ ...stored, deviceId: "abc" })],
+    ["bad expiresAt", JSON.stringify({ ...stored, expiresAt: "yesterday" })],
+    ["bad lastRotatedAt", JSON.stringify({ ...stored, lastRotatedAt: "yesterday" })],
+  ])("loads undefined for %s", async (_name, raw) => {
+    const vault = new InMemoryCredentialVault();
+    if (raw !== undefined) await vault.set(DEVICE_CREDENTIAL_META_KEY, raw);
+    expect(await loadDeviceCredentialMeta(vault)).toBeUndefined();
+  });
+
+  async function seeded(): Promise<InMemoryCredentialVault> {
+    const vault = new InMemoryCredentialVault();
+    await vault.set(DEVICE_ID_KEY, ID);
+    await storeDeviceCredential(vault, "tok");
+    await storeDeviceCredentialMeta(vault, stored);
+    return vault;
+  }
+
+  it("clearDeviceEnrollment removes all three keys", async () => {
+    const vault = await seeded();
+    await clearDeviceEnrollment(vault);
+    for (const k of [DEVICE_ID_KEY, DEVICE_CREDENTIAL_KEY, DEVICE_CREDENTIAL_META_KEY]) {
+      expect(await vault.get(k)).toBeUndefined();
+    }
+  });
+
+  it("clearDeviceEnrollment attempts every delete and rethrows the first error", async () => {
+    const inner = await seeded();
+    const failure = new Error("boom");
+    const vault: CredentialVault = {
+      get: (k) => inner.get(k),
+      set: (k, v) => inner.set(k, v),
+      delete: (k) => (k === DEVICE_ID_KEY ? Promise.reject(failure) : inner.delete(k)),
+    };
+    await expect(clearDeviceEnrollment(vault)).rejects.toBe(failure);
+    expect(await inner.get(DEVICE_CREDENTIAL_KEY)).toBeUndefined();
+    expect(await inner.get(DEVICE_CREDENTIAL_META_KEY)).toBeUndefined();
+  });
+
+  it("clearDeviceCredential keeps the device id", async () => {
+    const vault = await seeded();
+    await clearDeviceCredential(vault);
+    expect(await vault.get(DEVICE_ID_KEY)).toBe(ID);
+    expect(await vault.get(DEVICE_CREDENTIAL_KEY)).toBeUndefined();
+    expect(await vault.get(DEVICE_CREDENTIAL_META_KEY)).toBeUndefined();
   });
 });
