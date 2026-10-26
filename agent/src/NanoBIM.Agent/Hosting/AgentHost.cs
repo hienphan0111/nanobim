@@ -9,6 +9,7 @@ public static class AgentHost
 {
     public const int ExitAlreadyRunning = 3;
     public const int ExitSessionZero = 4;
+    public const int ExitBuildHash = 5;
 
     /// <param name="lockFactory">Creates the singleton lock from the mutex name.</param>
     /// <param name="serve">Receives the pipe short name; runs until cancelled.</param>
