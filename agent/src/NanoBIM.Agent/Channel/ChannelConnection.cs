@@ -13,6 +13,14 @@ public sealed class ChannelConnectionOptions
     public TimeSpan HelloTimeout { get; init; } = TimeSpan.FromSeconds(30);
     /// <summary>Test hook: called with the number of frames waiting to be written.</summary>
     internal Action<int>? QueueDepthObserver { get; init; }
+    /// <summary>Test hook: may throw at the named points of the connection.</summary>
+    internal IChannelFaults? Faults { get; init; }
+}
+
+/// <summary>Fault-injection points: parse, dispatch, handler-start, monitor, encode, write.</summary>
+internal interface IChannelFaults
+{
+    void Hit(string point);
 }
 
 /// <summary>
@@ -66,6 +74,10 @@ public sealed partial class ChannelConnection
         return new Session(this, stream, ctx, ct).RunAsync();
     }
 
+    internal static long? ParseIntegral(string raw) => Session.ParseIntegral(raw);
+
+    private sealed class ClientInputException : Exception;
+
     private sealed record Request(long Id, string Method, JsonNode? Payload);
 
     private sealed class Entry(long id)
@@ -73,6 +85,7 @@ public sealed partial class ChannelConnection
         public long Id { get; } = id;
         public int Pending = 2; // reply taken by the writer + handler finished
         public int ReplyReleased;
+        public volatile bool ReplyQueued;
     }
 
     private readonly record struct HandlerOutcome(bool Ok, JsonNode? Result);
@@ -114,38 +127,84 @@ public sealed partial class ChannelConnection
 
         public async Task<CloseReason> RunAsync()
         {
-            _owner._log.ConnectionAccepted(Id);
-            var writer = Task.Run(WriterLoopAsync);
+            var writer = Task.CompletedTask;
             try
             {
+                _owner._log.ConnectionAccepted(Id);
+                writer = Task.Run(WriterLoopAsync);
                 await ReadLoopAsync().ConfigureAwait(false);
             }
             catch (FrameException ex)
             {
                 SetReason(CloseReason.FrameError(ex.Code));
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            catch (ClientInputException)
             {
-                SetReason(CloseReason.IoError);
+                SetReason(CloseReason.ProtocolViolation("INVALID_REQUEST"));
             }
             catch (OperationCanceledException)
             {
                 SetReason(CloseReason.Cancelled);
             }
-
-            var reason = SetReason(CloseReason.Cancelled);
-            await _conn.CancelAsync().ConfigureAwait(false);
-            // Handlers must observe cancellation; there is no abandonment, so wait for every one.
-            while (!_tracked.IsEmpty)
+            catch (Exception)
             {
-                await Task.WhenAll(_tracked.Values).ConfigureAwait(false);
+                SetReason(CloseReason.IoError);
             }
-            _queue.Writer.TryComplete();
-            await writer.ConfigureAwait(false);
-            _owner._log.ConnectionClosed(Id, reason.ToString());
-            _conn.Dispose();
-            return reason;
+            finally
+            {
+                await ShutdownAsync(writer).ConfigureAwait(false);
+            }
+            return SetReason(CloseReason.Cancelled);
         }
+
+        private int _shutdown;
+
+        // The single owner of shutdown: idempotent and never throws.
+        private async Task ShutdownAsync(Task writer)
+        {
+            if (Interlocked.Exchange(ref _shutdown, 1) != 0) return;
+            var reason = SetReason(CloseReason.Cancelled);
+            SafeCancel(_conn, null);
+            try
+            {
+                // Handlers must observe cancellation; there is no abandonment, so wait for every one.
+                while (!_tracked.IsEmpty)
+                {
+                    await Task.WhenAll(_tracked.Values).ConfigureAwait(false);
+                }
+            }
+            catch (Exception)
+            {
+                // tracked tasks never fault; keep draining below regardless
+                foreach (var t in _tracked.Values) await Task.WhenAny(t).ConfigureAwait(false);
+            }
+            try
+            {
+                _queue.Writer.TryComplete();
+                await writer.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // writer failure: nothing more to do, connection is over
+            }
+            try { _owner._log.ConnectionClosed(Id, reason.ToString()); } catch (Exception) { }
+            try { _conn.Dispose(); } catch (Exception) { }
+        }
+
+        // A handler's registered cancellation callback may throw; that never changes anything else.
+        private void SafeCancel(CancellationTokenSource cts, string? method)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (Exception)
+            {
+                try { _owner._log.RequestCancelFailed(Id, method); } catch (Exception) { }
+            }
+        }
+
+        private void Fault(string point) => _owner._options.Faults?.Hit(point);
 
         private CloseReason SetReason(CloseReason reason)
         {
@@ -159,7 +218,7 @@ public sealed partial class ChannelConnection
         private void Close(CloseReason reason)
         {
             SetReason(reason);
-            _conn.Cancel();
+            SafeCancel(_conn, null);
         }
 
         private async Task ReadLoopAsync()
@@ -283,6 +342,7 @@ public sealed partial class ChannelConnection
                 await SendErrorAsync(request.Id, request.Method, rejection!).ConfigureAwait(false);
                 return;
             }
+            Fault("dispatch");
             var reqCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token);
             var handler = RunHandlerAsync(entry, registration, request.Payload, reqCts.Token);
             Track(MonitorAsync(entry, request, registration, handler, reqCts));
@@ -303,6 +363,7 @@ public sealed partial class ChannelConnection
             {
                 try
                 {
+                    Fault("handler-start");
                     return new HandlerOutcome(true, await registration.Handler(payload, token).ConfigureAwait(false));
                 }
                 catch (Exception)
@@ -329,6 +390,7 @@ public sealed partial class ChannelConnection
         {
             try
             {
+                Fault("monitor");
                 using var timerCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token);
                 var timer = Task.Delay(registration.Deadline, timerCts.Token);
                 var winner = await Task.WhenAny(handler, timer).ConfigureAwait(false);
@@ -343,13 +405,29 @@ public sealed partial class ChannelConnection
                 }
                 else
                 {
-                    await reqCts.CancelAsync().ConfigureAwait(false);
+                    SafeCancel(reqCts, request.Method);
                     await SendErrorAsync(request.Id, request.Method, "DEADLINE_EXCEEDED", entry: entry).ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (_conn.IsCancellationRequested)
             {
                 // connection closing
+            }
+            catch (Exception)
+            {
+                // Supervised: a fault becomes the INTERNAL reply if none was handed to the writer, else a close.
+                try
+                {
+                    if (!entry.ReplyQueued)
+                    {
+                        SafeCancel(reqCts, request.Method);
+                        await SendErrorAsync(request.Id, request.Method, "INTERNAL", entry: entry).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception)
+                {
+                    Close(CloseReason.IoError);
+                }
             }
             finally
             {
@@ -375,17 +453,41 @@ public sealed partial class ChannelConnection
 
         private Request? Parse(JsonObject frame, out long? readableId)
         {
-            readableId = ReadRequestId(frame);
-            if (readableId is null || frame.Count != 3) return null;
-            if (!frame.TryGetPropertyValue("method", out var m) || m is not JsonValue mv
-                || !mv.TryGetValue<string>(out var method)
-                || method.Length > MaxMethodLength || !MethodPattern().IsMatch(method))
+            readableId = null;
+            try
             {
-                return null;
+                Fault("parse");
+                readableId = ReadRequestId(frame);
+                if (readableId is null || frame.Count != 3) return null;
+                if (!frame.TryGetPropertyValue("method", out var m) || !TryGetString(m, out var method)
+                    || method.Length > MaxMethodLength || !MethodPattern().IsMatch(method))
+                {
+                    return null;
+                }
+                if (!frame.TryGetPropertyValue("payload", out var payload)) return null;
+                // A JSON null payload is schema-valid and reaches the handler as null.
+                return new Request(readableId.Value, method, payload);
             }
-            if (!frame.TryGetPropertyValue("payload", out var payload)) return null;
-            // A JSON null payload is schema-valid and reaches the handler as null.
-            return new Request(readableId.Value, method, payload);
+            catch (Exception)
+            {
+                throw new ClientInputException();
+            }
+        }
+
+        // Lone-surrogate escapes (\uD800) make string decoding throw: such a value is simply not a valid string.
+        private static bool TryGetString(JsonNode? node, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value)
+        {
+            value = null;
+            if (node is not JsonValue v) return false;
+            try
+            {
+                return v.TryGetValue<string>(out value) && value is not null;
+            }
+            catch (InvalidOperationException)
+            {
+                value = null;
+                return false;
+            }
         }
 
         private static long? ReadRequestId(JsonObject frame)
@@ -398,18 +500,47 @@ public sealed partial class ChannelConnection
             }
             if (el.ValueKind != JsonValueKind.Number) return null;
             if (el.TryGetInt64(out var id)) return id is >= 1 and <= MaxRequestId ? id : null;
+            return ParseIntegral(el.GetRawText());
+        }
 
-            // Integral by value (7.0, 7e0, 70e-1), parsed exactly. Text beyond decimal's 28 digits could be
-            // silently rounded by the parser, so it is treated as not readable instead.
-            var raw = el.GetRawText();
-            if (raw.Length > 28
-                || !decimal.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
-                || d != decimal.Truncate(d)
-                || d < 1 || d > MaxRequestId)
+        /// <summary>
+        /// Exact value of a JSON number token (7.0, 7e0, 70e-1) when it is an integer in [1, MaxRequestId];
+        /// otherwise null. Nothing is rounded and no token-length limit applies.
+        /// </summary>
+        internal static long? ParseIntegral(string raw)
+        {
+            if (raw.Length == 0 || raw[0] == '-') return null;
+            var ePos = raw.IndexOfAny(['e', 'E']);
+            var mantissa = ePos < 0 ? raw : raw[..ePos];
+            var exponent = System.Numerics.BigInteger.Zero;
+            if (ePos >= 0
+                && !System.Numerics.BigInteger.TryParse(raw.AsSpan(ePos + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent))
             {
                 return null;
             }
-            return (long)d;
+            var dot = mantissa.IndexOf('.');
+            var intDigits = dot < 0 ? mantissa : mantissa[..dot];
+            var fracDigits = dot < 0 ? "" : mantissa[(dot + 1)..];
+            var digits = (intDigits + fracDigits).TrimStart('0');
+            if (digits.Length == 0) return null; // zero
+            var scale = exponent - fracDigits.Length;
+            if (scale.Sign < 0)
+            {
+                var drop = -scale;
+                if (drop > digits.Length) return null; // below 1
+                var k = (int)drop;
+                for (var i = digits.Length - k; i < digits.Length; i++)
+                {
+                    if (digits[i] != '0') return null; // fractional part
+                }
+                digits = digits[..^k];
+                scale = System.Numerics.BigInteger.Zero;
+                if (digits.Length == 0) return null;
+            }
+            if (digits.Length + scale > 16) return null;
+            var value = long.Parse(digits, CultureInfo.InvariantCulture);
+            for (var i = 0; i < (int)scale; i++) value *= 10;
+            return value is >= 1 and <= MaxRequestId ? value : null;
         }
 
         private async Task SendResultAsync(long requestId, JsonNode? result, string? method = null, Entry? entry = null)
@@ -417,6 +548,7 @@ public sealed partial class ChannelConnection
             byte[]? bytes = null;
             try
             {
+                Fault("encode");
                 var reply = new JsonObject
                 {
                     ["requestId"] = requestId,
@@ -444,6 +576,7 @@ public sealed partial class ChannelConnection
             byte[] bytes;
             try
             {
+                Fault("encode");
                 bytes = FrameCodec.Encode(new JsonObject
                 {
                     ["requestId"] = requestId,
@@ -480,6 +613,7 @@ public sealed partial class ChannelConnection
                 if (entry is not null) ReleaseReply(entry);
                 return;
             }
+            if (entry is not null) entry.ReplyQueued = true;
             var item = new WriteItem(bytes, entry);
             var depth = Interlocked.Increment(ref _queued);
             _owner._options.QueueDepthObserver?.Invoke(depth);
@@ -514,6 +648,7 @@ public sealed partial class ChannelConnection
         {
             try
             {
+                Fault("write");
                 await WriteFrameAsync(bytes).WaitAsync(_owner._options.WriteTimeout, _conn.Token).ConfigureAwait(false);
             }
             catch (TimeoutException)
@@ -524,7 +659,7 @@ public sealed partial class ChannelConnection
             {
                 // connection closing
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            catch (Exception)
             {
                 Close(CloseReason.IoError);
             }

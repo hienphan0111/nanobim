@@ -891,4 +891,182 @@ public class ChannelConnectionTests
             "{\"requestId\":" + raw + ",\"method\":\"agent.ping\",\"payload\":{}}")));
         Assert.Equal(CloseReason.ProtocolViolation("INVALID_REQUEST"), await h.Closed());
     }
+
+    // ---- structural guarantees: one exception boundary ----
+
+    private sealed class ThrowAt(string point) : IChannelFaults
+    {
+        public void Hit(string p)
+        {
+            if (p == point) throw new InvalidOperationException("injected " + point);
+        }
+    }
+
+    private static byte[] RawJson(string json) => RawFrame(System.Text.Encoding.UTF8.GetBytes(json));
+
+    [Fact]
+    public async Task Lone_surrogate_in_method_before_hello_gets_invalid_request_then_closes()
+    {
+        await using var h = new Harness();
+        await h.SendRaw(RawJson("{\"requestId\":3,\"method\":\"agent.\\uD800\",\"payload\":{}}"));
+        Assert.Equal("INVALID_REQUEST", ErrorCode(await h.Reply()));
+        Assert.Equal(CloseReason.ProtocolViolation("INVALID_REQUEST"), await h.Closed());
+    }
+
+    [Fact]
+    public async Task Lone_surrogate_in_method_after_hello_gets_invalid_request_and_stays_open()
+    {
+        await using var h = new Harness();
+        h.Registry.Register("agent.ping", Ok);
+        await h.HandshakeAsync();
+        await h.SendRaw(RawJson("{\"requestId\":3,\"method\":\"agent.\\uD800\",\"payload\":{}}"));
+        var reply = await h.Reply();
+        Assert.Equal("INVALID_REQUEST", ErrorCode(reply));
+        Assert.Equal(3, reply["requestId"]!.GetValue<long>());
+        await h.Send(Request(4, "agent.ping", new JsonObject()));
+        Assert.True((await h.Reply())["ok"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData("parse")]
+    [InlineData("dispatch")]
+    [InlineData("handler-start")]
+    [InlineData("monitor")]
+    [InlineData("encode")]
+    [InlineData("write")]
+    public async Task Injected_fault_never_throws_and_every_request_gets_one_reply_or_a_close(string point)
+    {
+        await using var h = new Harness(new ChannelConnectionOptions { Faults = new ThrowAt(point) });
+        var started = 0;
+        var finished = 0;
+        h.Registry.Register("agent.ping", async (_, _) =>
+        {
+            Interlocked.Increment(ref started);
+            await Task.Yield();
+            Interlocked.Increment(ref finished);
+            return new JsonObject();
+        });
+        // Hello (the fault may hit before hello) and then a request (the fault may hit after hello).
+        await h.Send(Request(1, "channel.hello", new JsonObject()));
+        await h.Send(Request(2, "agent.ping", new JsonObject()));
+        var frames = new List<JsonObject>();
+        while (frames.Count < 2 && await h.Read() is { } f) frames.Add(f);
+        h.Eof();
+        var reason = await h.Closed(); // returns, does not throw
+        Assert.NotNull(reason.ToString());
+        Assert.Equal(started, finished);
+        while (await h.Read() is { } rest) frames.Add(rest);
+        Assert.All(frames.GroupBy(f => f["requestId"]!.ToJsonString()), g => Assert.Single(g));
+        foreach (var f in frames.Where(f => !f["ok"]!.GetValue<bool>()))
+        {
+            Assert.DoesNotContain("injected", f.ToJsonString());
+        }
+    }
+
+    [Fact]
+    public async Task Post_hello_faults_reply_internal_for_the_request_and_keep_the_connection_open()
+    {
+        foreach (var point in new[] { "handler-start", "monitor" })
+        {
+            var armed = false;
+            await using var h = new Harness(new ChannelConnectionOptions { Faults = new ArmedFault(point, () => Volatile.Read(ref armed)) });
+            h.Registry.Register("agent.ping", Ok);
+            await h.HandshakeAsync();
+            Volatile.Write(ref armed, true);
+            await h.Send(Request(2, "agent.ping", new JsonObject()));
+            Assert.Equal("INTERNAL", ErrorCode(await h.Reply()));
+            Volatile.Write(ref armed, false);
+            await h.Send(Request(3, "agent.ping", new JsonObject()));
+            Assert.True((await h.Reply())["ok"]!.GetValue<bool>());
+        }
+    }
+
+    private sealed class ArmedFault(string point, Func<bool> armed) : IChannelFaults
+    {
+        public void Hit(string p)
+        {
+            if (p == point && armed()) throw new InvalidOperationException("injected " + p);
+        }
+    }
+
+    [Fact]
+    public async Task Throwing_cancellation_callback_at_deadline_still_sends_one_deadline_exceeded()
+    {
+        await using var h = new Harness();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Registry.Register("agent.stuck", async (_, c) =>
+        {
+            c.Register(() => throw new InvalidOperationException("callback boom"));
+            await release.Task;
+            return new JsonObject();
+        }, TimeSpan.FromMilliseconds(100));
+        await h.HandshakeAsync();
+        await h.Send(Request(2, "agent.stuck", new JsonObject()));
+        var reply = await h.Reply();
+        Assert.Equal("DEADLINE_EXCEEDED", ErrorCode(reply));
+        Assert.Equal(2, reply["requestId"]!.GetValue<long>());
+        release.SetResult();
+        h.Eof();
+        Assert.Equal(CloseReason.ClientEof, await h.Closed());
+        Assert.Contains("request.cancel_failed", h.LogText.ToString());
+        Assert.Null(await h.Read());
+    }
+
+    [Fact]
+    public async Task Throwing_cancellation_callback_at_client_eof_still_awaits_the_handler()
+    {
+        await using var h = new Harness();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = 0;
+        h.Registry.Register("agent.stuck", async (_, c) =>
+        {
+            c.Register(() => throw new InvalidOperationException("callback boom"));
+            started.SetResult();
+            await release.Task;
+            Volatile.Write(ref finished, 1);
+            return new JsonObject();
+        });
+        await h.HandshakeAsync();
+        await h.Send(Request(2, "agent.stuck", new JsonObject()));
+        await started.Task;
+        h.Eof();
+        var run = h.Run;
+        await Task.Delay(100);
+        Assert.False(run.IsCompleted); // still waiting for the running handler
+        release.SetResult();
+        Assert.Equal(CloseReason.ClientEof, await h.Closed());
+        Assert.Equal(1, Volatile.Read(ref finished));
+    }
+
+    [Theory]
+    [InlineData("7", 7L)]
+    [InlineData("7.0000000000000000000000000000", 7L)]
+    [InlineData("700000000000000000000e-20", 7L)]
+    [InlineData("7e0", 7L)]
+    [InlineData("70e-1", 7L)]
+    [InlineData("9007199254740991.000", 9007199254740991L)]
+    [InlineData("9007199254740992", null)]
+    [InlineData("7.5", null)]
+    [InlineData("7.0000000000000000000000000001", null)]
+    [InlineData("1e999999999999", null)]
+    [InlineData("1e-999999999999", null)]
+    [InlineData("0.0", null)]
+    [InlineData("-7", null)]
+    public void ParseIntegral_is_exact_without_token_length_limits(string raw, long? expected)
+    {
+        Assert.Equal(expected, ChannelConnection.ParseIntegral(raw));
+    }
+
+    [Fact]
+    public async Task Long_trailing_zero_request_id_is_accepted_over_the_wire()
+    {
+        await using var h = new Harness();
+        h.Registry.Register("agent.ping", Ok);
+        await h.HandshakeAsync();
+        await h.SendRaw(RawJson("{\"requestId\":7.0000000000000000000000000000,\"method\":\"agent.ping\",\"payload\":{}}"));
+        var reply = await h.Reply();
+        Assert.True(reply["ok"]!.GetValue<bool>());
+        Assert.Equal("7", reply["requestId"]!.ToJsonString());
+    }
 }

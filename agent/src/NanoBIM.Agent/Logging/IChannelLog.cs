@@ -10,5 +10,8 @@ public interface IChannelLog
     /// <param name="method">Only passed when it matches the method pattern; otherwise null.</param>
     void RequestError(string connectionId, string? method, string code);
 
+    /// <summary>A cancellation callback threw while cancelling a request; nothing else changes.</summary>
+    void RequestCancelFailed(string connectionId, string? method);
+
     void ConnectionClosed(string connectionId, string reason);
 }

@@ -22,6 +22,9 @@ public sealed class JsonLineChannelLog : IChannelLog
     public void RequestError(string connectionId, string? method, string code) =>
         Emit("request.error", connectionId, ("method", method), ("code", code));
 
+    public void RequestCancelFailed(string connectionId, string? method) =>
+        Emit("request.cancel_failed", connectionId, ("method", method));
+
     public void ConnectionClosed(string connectionId, string reason) =>
         Emit("connection.closed", connectionId, ("reason", reason));
 
