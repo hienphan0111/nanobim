@@ -110,6 +110,16 @@ async function ready() {
 }
 
 describe("createAgentLink", () => {
+  it("reports CLIENT_HASH_FAILED without leaking the hashing error", async () => {
+    const sentinel = "client-image-path-sentinel";
+    const t = setup({ clientBuildHash: async () => { throw new Error(sentinel); } });
+    await tick();
+    expect(t.calls).toEqual(["offline:CLIENT_HASH_FAILED"]);
+    expect(t.received).toEqual([]);
+    expect(t.stream.destroyed).toBe(true);
+    expect(t.logs.join("\n")).not.toContain(sentinel);
+  });
+
   it("sends channel.hello first with the expected fields", async () => {
     const t = setup();
     await tick();

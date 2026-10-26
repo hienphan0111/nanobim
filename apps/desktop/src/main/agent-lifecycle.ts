@@ -25,11 +25,12 @@ export function createWillQuitHandler(deps: {
   closers: ReadonlyArray<() => Promise<void> | undefined>;
   quit: () => void;
 }): (event: QuitEvent) => void {
-  let closing = false;
+  let state: "idle" | "closing" | "closed" = "idle";
   return (event) => {
-    if (closing) return;
-    closing = true;
+    if (state === "closed") return;
     event.preventDefault();
+    if (state === "closing") return;
+    state = "closing";
     const pending = deps.closers.map((close) => {
       try {
         return Promise.resolve(close());
@@ -37,6 +38,9 @@ export function createWillQuitHandler(deps: {
         return Promise.reject(err);
       }
     });
-    void Promise.allSettled(pending).then(() => deps.quit());
+    void Promise.allSettled(pending).then(() => {
+      state = "closed";
+      deps.quit();
+    });
   };
 }

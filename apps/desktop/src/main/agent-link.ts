@@ -98,7 +98,7 @@ export function createAgentLink(
       try {
         hash = await deps.clientBuildHash();
       } catch {
-        fail("offline", "PIPE_CLOSED");
+        fail("offline", "CLIENT_HASH_FAILED");
         return;
       }
       if (phase !== "hello") return;

@@ -14,6 +14,10 @@ describe("createWillQuitHandler", () => {
     expect(first.preventDefault).toHaveBeenCalledOnce();
     await Promise.resolve();
     expect(quit).not.toHaveBeenCalled();
+    const concurrent = { preventDefault: vi.fn() };
+    handler(concurrent);
+    expect(concurrent.preventDefault).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
     release();
     await vi.waitFor(() => expect(quit).toHaveBeenCalledOnce());
     expect(order).toEqual(["stopped", "quit"]);
@@ -39,8 +43,11 @@ describe("memoizeSuccess", () => {
   it("computes once on success and retries after a failure", async () => {
     const compute = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error("no")).mockResolvedValue("h");
     const get = memoizeSuccess(compute);
+    expect(compute).not.toHaveBeenCalled();
     await expect(get()).rejects.toThrow("no");
-    await expect(get()).resolves.toBe("h");
+    const pending = get();
+    expect(get()).toBe(pending);
+    await expect(pending).resolves.toBe("h");
     await expect(get()).resolves.toBe("h");
     expect(compute).toHaveBeenCalledTimes(2);
   });
@@ -59,13 +66,11 @@ describe("agent supervisor wiring", () => {
     onListening: () => ({ close: () => undefined }),
   }) satisfies AgentSupervisorDeps;
 
-  it("never spawns on a non-win32 platform, and sign-out has no path to stop()", async () => {
+  it("never spawns on a non-win32 platform", async () => {
     const d = deps("linux");
     const supervisor = new AgentSupervisor(d);
-    const stop = vi.spyOn(supervisor, "stop");
     await supervisor.start();
     expect(d.spawn).not.toHaveBeenCalled();
     expect(supervisor.state()).toBe("OFFLINE");
-    expect(stop).not.toHaveBeenCalled();
   });
 });

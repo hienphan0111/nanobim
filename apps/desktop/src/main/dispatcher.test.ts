@@ -1109,7 +1109,10 @@ describe("desktop.bootstrap agentState", () => {
     await tick();
     const inn = await t.send("desktop.bootstrap", {}, 3);
     expect(inn).toMatchObject({ ok: true, result: { authState: "SIGNED_IN", agentState: state } });
-    for (const boot of [out, inn]) {
+    await t.send("auth.signOut", {}, 4);
+    const afterLogout = await t.send("desktop.bootstrap", {}, 5);
+    expect(afterLogout).toMatchObject({ ok: true, result: { authState: "SIGNED_OUT", agentState: state } });
+    for (const boot of [out, inn, afterLogout]) {
       if (!boot?.ok) throw new Error("Expected bootstrap success");
       expect(validate("desktop-bootstrap", boot.result).ok).toBe(true);
     }
