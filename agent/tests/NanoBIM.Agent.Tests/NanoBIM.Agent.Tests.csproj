@@ -2,6 +2,9 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Own entry point: subprocess probes re-invoke this assembly (see Channel/CrashProbeTests). -->
+    <OutputType>Exe</OutputType>
+    <GenerateProgramFile>false</GenerateProgramFile>
     <RootNamespace>NanoBIM.Agent.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

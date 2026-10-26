@@ -102,7 +102,12 @@ public sealed partial class ChannelConnection
         private readonly ChannelConnection _owner;
         private readonly Stream _stream;
         private readonly ConnectionContext _ctx;
-        private readonly CancellationTokenSource _conn;
+        // cancel-owned: infrastructure (reader/writer/monitor tokens only; never linked to a handler token)
+        private readonly CancellationTokenSource _conn = new();
+        private readonly CancellationToken _outer;
+        private CancellationTokenRegistration _outerReg;
+        // Every CTS whose token a handler can observe; cancelled only by us through SafeCancel.
+        private readonly ConcurrentDictionary<CancellationTokenSource, string?> _active = new();
         private readonly ConcurrentDictionary<long, Entry> _inFlight = new();
         private readonly ConcurrentDictionary<long, Task> _tracked = new();
         private readonly System.Threading.Channels.Channel<WriteItem> _queue =
@@ -120,7 +125,7 @@ public sealed partial class ChannelConnection
             _owner = owner;
             _stream = stream;
             _ctx = ctx;
-            _conn = CancellationTokenSource.CreateLinkedTokenSource(outer);
+            _outer = outer;
         }
 
         private string Id => _ctx.ConnectionId;
@@ -131,6 +136,8 @@ public sealed partial class ChannelConnection
             try
             {
                 _owner._log.ConnectionAccepted(Id);
+                // The caller's Cancel() only signals; handler tokens are cancelled by ShutdownAsync.
+                _outerReg = _outer.Register(static s => ((Session)s!).RequestShutdown(), this);
                 writer = Task.Run(WriterLoopAsync);
                 await ReadLoopAsync().ConfigureAwait(false);
             }
@@ -159,18 +166,35 @@ public sealed partial class ChannelConnection
 
         private int _shutdown;
 
+        // Runs inside the caller's Cancel(): only record the reason and hand the cancellation to the pool.
+        private void RequestShutdown()
+        {
+            SetReason(CloseReason.Cancelled);
+            try
+            {
+                _ = Task.Run(() => SafeCancel(_conn, null));
+            }
+            catch (Exception)
+            {
+                // pool unavailable: shutdown will still cancel on the reader's next wake-up
+            }
+        }
+
         // The single owner of shutdown: idempotent and never throws.
         private async Task ShutdownAsync(Task writer)
         {
             if (Interlocked.Exchange(ref _shutdown, 1) != 0) return;
             var reason = SetReason(CloseReason.Cancelled);
             SafeCancel(_conn, null);
+            try { _outerReg.Dispose(); } catch (Exception) { }
+            CancelActive();
             try
             {
                 // Handlers must observe cancellation; there is no abandonment, so wait for every one.
                 while (!_tracked.IsEmpty)
                 {
                     await Task.WhenAll(_tracked.Values).ConfigureAwait(false);
+                    CancelActive();
                 }
             }
             catch (Exception)
@@ -189,6 +213,27 @@ public sealed partial class ChannelConnection
             }
             try { _owner._log.ConnectionClosed(Id, reason.ToString()); } catch (Exception) { }
             try { _conn.Dispose(); } catch (Exception) { }
+        }
+
+        private void CancelActive()
+        {
+            foreach (var (cts, method) in _active) SafeCancel(cts, method);
+        }
+
+        // A handler-observable CTS: tracked so shutdown cancels it, never linked to another token.
+        private CancellationTokenSource NewHandlerCts(string? method)
+        {
+            var cts = new CancellationTokenSource();
+            _active[cts] = method;
+            // Shutdown may have started before registration; it would not have seen this one.
+            if (_conn.IsCancellationRequested || Volatile.Read(ref _shutdown) != 0) SafeCancel(cts, method);
+            return cts;
+        }
+
+        private void DisposeHandlerCts(CancellationTokenSource cts)
+        {
+            _active.TryRemove(cts, out _);
+            try { cts.Dispose(); } catch (Exception) { }
         }
 
         // A handler's registered cancellation callback may throw; that never changes anything else.
@@ -286,22 +331,44 @@ public sealed partial class ChannelConnection
                 return false;
             }
 
-            HelloOutcome outcome;
-            using (var helloCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token))
+            var helloCts = NewHandlerCts(HelloMethod);
+            var helloTask = Task.Run(async () =>
             {
-                helloCts.CancelAfter(_owner._options.HelloTimeout);
                 try
                 {
-                    outcome = await _owner._hello.HandleAsync(request.Payload ?? new JsonObject(), _ctx, helloCts.Token).ConfigureAwait(false);
+                    return await _owner._hello.HandleAsync(request.Payload ?? new JsonObject(), _ctx, helloCts.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (!_conn.IsCancellationRequested)
+                catch (Exception)
                 {
+                    return HelloOutcome.Reject("INTERNAL");
+                }
+            });
+            Track(helloTask);
+            HelloOutcome outcome;
+            try
+            {
+                // cancel-owned: infrastructure (Task.Delay only; the hello handler's own token is cancelled by SafeCancel)
+                using var timerCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token);
+                var timer = Task.Delay(_owner._options.HelloTimeout, timerCts.Token);
+                var winner = await Task.WhenAny(helloTask, timer).ConfigureAwait(false);
+                timerCts.Cancel();
+                if (winner == helloTask)
+                {
+                    outcome = await helloTask.ConfigureAwait(false);
+                }
+                else
+                {
+                    SafeCancel(helloCts, HelloMethod);
+                    // The handler is always awaited, even when it ignores cancellation.
+                    await helloTask.ConfigureAwait(false);
+                    _conn.Token.ThrowIfCancellationRequested();
                     outcome = HelloOutcome.Reject("DEADLINE_EXCEEDED");
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    outcome = HelloOutcome.Reject("INTERNAL");
-                }
+            }
+            finally
+            {
+                _ = helloTask.ContinueWith(
+                    _ => DisposeHandlerCts(helloCts), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
 
             if (outcome.Ack is { } ack)
@@ -343,7 +410,7 @@ public sealed partial class ChannelConnection
                 return;
             }
             Fault("dispatch");
-            var reqCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token);
+            var reqCts = NewHandlerCts(request.Method);
             var handler = RunHandlerAsync(entry, registration, request.Payload, reqCts.Token);
             Track(MonitorAsync(entry, request, registration, handler, reqCts));
         }
@@ -391,6 +458,7 @@ public sealed partial class ChannelConnection
             try
             {
                 Fault("monitor");
+                // cancel-owned: infrastructure (Task.Delay only; the handler's token is cancelled by SafeCancel)
                 using var timerCts = CancellationTokenSource.CreateLinkedTokenSource(_conn.Token);
                 var timer = Task.Delay(registration.Deadline, timerCts.Token);
                 var winner = await Task.WhenAny(handler, timer).ConfigureAwait(false);
@@ -435,7 +503,7 @@ public sealed partial class ChannelConnection
                 ReleaseReply(entry);
                 // The handler may still be draining; its token source is disposed once it ends.
                 _ = handler.ContinueWith(
-                    _ => reqCts.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    _ => DisposeHandlerCts(reqCts), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
         }
 
