@@ -2,6 +2,7 @@ import type { Duplex } from "node:stream";
 import {
   AgentChannelClient,
   AgentChannelError,
+  FrameError,
   createHello,
   verifyHelloAck,
   type ChannelClock,
@@ -29,6 +30,11 @@ function replyError(reply: unknown): string | undefined {
   const r = reply as { ok: boolean; error?: { code?: unknown } };
   if (r.ok) return "";
   return typeof r.error?.code === "string" ? r.error.code : undefined;
+}
+
+/** The client destroys the channel with a FrameError cause on protocol violations. */
+function isViolation(err: unknown): boolean {
+  return err instanceof AgentChannelError && err.cause instanceof FrameError;
 }
 
 export function createAgentLink(
@@ -77,6 +83,10 @@ export function createAgentLink(
         },
         (err: unknown) => {
           if (phase !== "ready") return;
+          if (isViolation(err)) {
+            fail("incompatible", "PROTOCOL_VIOLATION");
+            return;
+          }
           const closedByPeer = err instanceof AgentChannelError && err.code === "CHANNEL_CLOSED";
           fail("offline", closedByPeer ? "PIPE_CLOSED" : "PING_FAILED");
         },
@@ -104,7 +114,8 @@ export function createAgentLink(
         res = await c.request({ method: "channel.hello", payload: msg }, HELLO_DEADLINE_MS);
       } catch (err) {
         const code = err instanceof AgentChannelError ? err.code : undefined;
-        fail("offline", code === "DEADLINE_EXCEEDED" ? "HELLO_TIMEOUT" : "PIPE_CLOSED");
+        if (isViolation(err)) fail("incompatible", "PROTOCOL_VIOLATION");
+        else fail("offline", code === "DEADLINE_EXCEEDED" ? "HELLO_TIMEOUT" : "PIPE_CLOSED");
         return;
       }
       if (phase !== "hello") return;
@@ -121,7 +132,8 @@ export function createAgentLink(
         }
         phase = "ready";
         report.ready();
-        schedulePing(c);
+        // report.ready() may have re-entered close().
+        if (phase === "ready") schedulePing(c);
       }
     };
 
@@ -131,7 +143,11 @@ export function createAgentLink(
       fail("offline", "PIPE_CLOSED");
       return { close };
     }
-    const onGone = () => fail("offline", "PIPE_CLOSED");
+    // Deferred so a protocol-violation rejection (which destroys the stream)
+    // is classified before the resulting "close" event.
+    const onGone = () => {
+      setImmediate(() => fail("offline", "PIPE_CLOSED"));
+    };
     stream.on("close", onGone);
     stream.on("end", onGone);
     stream.on("error", onGone);

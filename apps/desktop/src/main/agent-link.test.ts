@@ -173,6 +173,68 @@ describe("createAgentLink", () => {
     expect(t.calls).toEqual(["incompatible:HELLO_REJECTED"]);
   });
 
+  it("incompatible PROTOCOL_VIOLATION on a hello reply without requestId", async () => {
+    const t = setup();
+    await tick();
+    t.send({ ok: true, result: {} });
+    await tick();
+    expect(t.calls).toEqual(["incompatible:PROTOCOL_VIOLATION"]);
+  });
+
+  it("incompatible PROTOCOL_VIOLATION on garbage during a ping", async () => {
+    const t = await ready();
+    await t.clock.advance(30_000);
+    t.send({ ok: true, result: {} });
+    await tick();
+    expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+    expect(t.clock.timers.size).toBe(0);
+  });
+
+  it("ready() calling close() synchronously schedules nothing", async () => {
+    const t = setup();
+    let handle: { close(): void } | undefined;
+    // re-run with a reentrant report
+    const calls: string[] = [];
+    const clock = new FakeClock();
+    const toAgent = new PassThrough();
+    const fromAgent = new PassThrough();
+    const stream = Duplex.from({ readable: fromAgent, writable: toAgent });
+    const dec = new FrameDecoder();
+    const got: Msg[] = [];
+    toAgent.on("data", (c: Buffer) => {
+      for (const m of dec.push(c)) got.push(m as Msg);
+    });
+    handle = createAgentLink({
+      connect: () => stream,
+      clock,
+      clientInstanceId: "11111111-1111-4111-8111-111111111111",
+      clientBuildHash: async () => CLIENT_HASH,
+      clientProcessId: 42,
+      log: () => {},
+    })(ctx, {
+      ready: () => {
+        calls.push("ready");
+        handle?.close();
+      },
+      offline: (r: string) => calls.push(`offline:${r}`),
+      incompatible: (r: string) => calls.push(`incompatible:${r}`),
+    });
+    await tick();
+    fromAgent.write(
+      encodeFrame({
+        requestId: got[0]!.requestId,
+        ok: true,
+        result: { ...t.ack(), nonce: got[0]!.payload.nonce },
+      }),
+    );
+    await tick();
+    await clock.advance(60_000);
+    expect(calls).toEqual(["ready"]);
+    expect(clock.timers.size).toBe(0);
+    expect(got.length).toBe(1);
+    t.handle.close();
+  });
+
   it("offline HELLO_TIMEOUT after 10 s", async () => {
     const t = setup();
     await tick();
