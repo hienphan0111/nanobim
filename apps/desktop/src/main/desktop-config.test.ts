@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CONFIG_ENV, loadDesktopConfig, parseDesktopConfig } from "./desktop-config.js";
+import { CONFIG_ENV, loadDesktopConfig, parseDesktopConfig, resolveAgentExecutablePath } from "./desktop-config.js";
 
 const good = {
   issuer: "https://idp.example",
@@ -99,5 +99,46 @@ describe("parseDesktopConfig update fields", () => {
     expect(config).toMatchObject(good);
     expect(config?.updateManifestUrl).toBeUndefined();
     expect(config?.releaseKeys).toBeUndefined();
+  });
+});
+
+describe("agentExecutablePath", () => {
+  const res = "C:\\App\\resources";
+  const dflt = "C:\\App\\resources\\agent\\NanoBIM.Agent.exe";
+  const sentinel = "C:\\Sentinel\\Secret.exe";
+
+  it("accepts a local-drive path", () => {
+    const config = parseDesktopConfig({ ...good, agentExecutablePath: "C:\\Tools\\NanoBIM.Agent.exe" }, prod);
+    expect(resolveAgentExecutablePath(config, res)).toBe("C:\\Tools\\NanoBIM.Agent.exe");
+  });
+
+  it.each([
+    "\\\\server\\share\\a.exe",
+    "agent\\a.exe",
+    "/usr/bin/agent",
+    "C:/x/a.exe",
+    "C:\\x\\..\\a.exe",
+    "\\\\?\\C:\\a.exe",
+    "\\\\.\\pipe\\x",
+    "",
+    "C:\\x\\a\0.exe",
+    42,
+    `C:\\${"a".repeat(258)}`,
+  ])("drops %j and keeps the other fields", (value) => {
+    const config = parseDesktopConfig({ ...good, ...{ dbSchema: 3 }, agentExecutablePath: value }, prod);
+    expect(config).toEqual({ ...good, dbSchema: 3 });
+    expect(resolveAgentExecutablePath(config, res)).toBe(dflt);
+  });
+
+  it("returns the default without a config", () => {
+    expect(resolveAgentExecutablePath(undefined, res)).toBe(dflt);
+  });
+
+  it("logs one fixed line that never contains the path", async () => {
+    const log = vi.fn();
+    const raw = JSON.stringify({ ...good, agentExecutablePath: `${sentinel}/..` });
+    await loadDesktopConfig({ env: {}, userDataDir: "u", isPackaged: true, readFile: async () => raw, log });
+    expect(log.mock.calls).toEqual([["agentExecutablePath is invalid; using the packaged agent"]]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Sentinel");
   });
 });
