@@ -1,5 +1,8 @@
 using NanoBIM.Agent.Hosting;
+using NanoBIM.Agent.Channel;
 using NanoBIM.Agent.Identity;
+using NanoBIM.Agent.Logging;
+using NanoBIM.Agent.Pipes;
 
 namespace NanoBIM.Agent;
 
@@ -45,23 +48,33 @@ internal static class Program
             cts.Cancel();
         };
 
+        IPipeFactory factory;
+        IPeerProcessIdProvider peers;
+        ISessionGuard guard;
+        if (OperatingSystem.IsWindows())
+        {
+            factory = new WindowsPipeFactory(identity);
+            peers = new WindowsPeerProcessIdProvider();
+            guard = new WindowsSessionGuard();
+        }
+        else
+        {
+            factory = new DefaultPipeFactory();
+            peers = new NullPeerProcessIdProvider();
+            guard = new AlwaysAllowSessionGuard();
+        }
+
+        var log = new JsonLineChannelLog(Console.Error);
+        var connection = new ChannelConnection(new RejectAllHelloHandler(), new MethodRegistry(), log);
+        var server = new PipeServer(factory, peers, connection, log);
+
         return await AgentHost.RunAsync(
             new AgentHostOptions(),
             identity,
             name => new NamedMutexSingletonLock(name),
-            WaitForCancellation, // placeholder until the pipe server issue wires in
+            server.RunAsync,
             Console.Error,
-            cts.Token);
-    }
-
-    private static async Task WaitForCancellation(string pipeShortName, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(Timeout.Infinite, ct);
-        }
-        catch (OperationCanceledException)
-        {
-        }
+            cts.Token,
+            guard);
     }
 }
