@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createReadStream } from "node:fs";
-import { lstat, access, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { connect as netConnect } from "node:net";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -87,11 +87,11 @@ if (!app.requestSingleInstanceLock()) {
       fileExists: (file) => access(file).then(() => true, () => false),
       hashFile: (file) => computeImageBuildHash(file),
       spawn: (file, args, opts) => spawn(file, args, opts),
-      clock: { now: Date.now, setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout) },
+      clock: { ...systemClock, now: Date.now },
       log: (line) => console.warn(line),
       onListening: createAgentLink({
         connect: (pipePath) => netConnect(pipePath),
-        clock: { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout) },
+        clock: systemClock,
         clientInstanceId,
         clientBuildHash,
         clientProcessId: process.pid,
