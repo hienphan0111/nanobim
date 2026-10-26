@@ -139,13 +139,14 @@ describe("device credential schemas and frames", () => {
     expect(set.token).toBe("PLACEHOLDER-DEVICE-TOKEN");
   });
 
-  it.each([
+  const badPatches: Array<[string, Record<string, unknown>]> = [
     ["empty token", { token: "" }],
     ["4097-char token", { token: "t".repeat(4097) }],
     ["non-uuid deviceId", { deviceId: "not-a-uuid" }],
     ["missing expiresAt", { expiresAt: undefined }],
     ["extra property", { extra: 1 }],
-  ])("set rejects %s", (_label, patch) => {
+  ];
+  it.each(badPatches)("set rejects %s", (_label, patch) => {
     const bad = { ...set, ...patch };
     if ("expiresAt" in patch) delete bad.expiresAt;
     expect(validate("agent-device-credential-set", bad).ok).toBe(false);
