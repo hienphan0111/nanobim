@@ -25,6 +25,8 @@ const names = [
   "error-reply",
   "notification",
   "oversize-header",
+  "set-device-credential-request",
+  "set-device-credential-reply",
 ] as const;
 
 function fixture(name: (typeof names)[number]): Fixture {
@@ -116,5 +118,44 @@ describe("agent-channel request/reply schemas", () => {
     expect(validate("agent-channel-reply", { ...reply, error }).ok).toBe(false);
     expect(validate("agent-channel-reply", { ...errorReply, result: {} }).ok).toBe(false);
     expect(validate("agent-channel-reply", { ...errorReply, error: noCorrelation }).ok).toBe(false);
+  });
+});
+
+describe("device credential schemas and frames", () => {
+  const set = readJson("examples/agent-device-credential-set.json") as Record<string, unknown>;
+  const setFrame = fixture("set-device-credential-request").json as { payload: unknown };
+  const replyFrame = fixture("set-device-credential-reply").json as { result: unknown };
+
+  it("accepts the examples and the golden frame payloads", () => {
+    expect(validate("agent-device-credential-set", set).ok).toBe(true);
+    expect(validate("agent-device-credential-set", setFrame.payload).ok).toBe(true);
+    expect(validate("agent-device-credential-clear", {}).ok).toBe(true);
+    expect(validate("agent-device-credential-clear", replyFrame.result).ok).toBe(true);
+    expect(validate("agent-channel-request", setFrame).ok).toBe(true);
+    expect(validate("agent-channel-reply", fixture("set-device-credential-reply").json).ok).toBe(true);
+  });
+
+  it("uses a placeholder token", () => {
+    expect(set.token).toBe("PLACEHOLDER-DEVICE-TOKEN");
+  });
+
+  it.each([
+    ["empty token", { token: "" }],
+    ["4097-char token", { token: "t".repeat(4097) }],
+    ["non-uuid deviceId", { deviceId: "not-a-uuid" }],
+    ["missing expiresAt", { expiresAt: undefined }],
+    ["extra property", { extra: 1 }],
+  ])("set rejects %s", (_label, patch) => {
+    const bad = { ...set, ...patch };
+    if ("expiresAt" in patch) delete bad.expiresAt;
+    expect(validate("agent-device-credential-set", bad).ok).toBe(false);
+  });
+
+  it("set accepts a 4096-char token", () => {
+    expect(validate("agent-device-credential-set", { ...set, token: "t".repeat(4096) }).ok).toBe(true);
+  });
+
+  it("clear rejects extra properties", () => {
+    expect(validate("agent-device-credential-clear", { x: 1 }).ok).toBe(false);
   });
 });

@@ -10,6 +10,8 @@ for (const [name, outName] of [
   ["agent-channel-hello-ack", "hello-ack"],
   ["agent-channel-request", "request"],
   ["agent-channel-reply", "reply"],
+  ["agent-device-credential-set", "device-credential-set"],
+  ["agent-device-credential-clear", "device-credential-clear"],
 ]) {
   const schema = join(here, `../../../docs/prd/contracts/schemas/${name}.json`);
   const out = join(here, `../src/generated/${outName}.ts`);
