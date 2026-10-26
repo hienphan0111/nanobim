@@ -1,6 +1,5 @@
 using System.IO.Pipes;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using NanoBIM.Agent.Channel;
 using NanoBIM.Agent.Hosting;
 using NanoBIM.Agent.Identity;
@@ -43,14 +42,14 @@ public class ReadyLineTests
     {
         public readonly CancellationTokenSource Cts = new();
 
-        public Task<int> Run()
+        public Task<int> Run(ISessionGuard? sessionGuard = null)
         {
             var log = new JsonLineChannelLog(stderr);
             var ready = new ReadySignal(stdout, stderr, PipeNames.PipePath(sid));
             var server = new PipeServer(factory, new NullPeerProcessIdProvider(),
                 new ChannelConnection(new AcceptHello(), new MethodRegistry(), log), log, onFirstInstance: ready.Signal);
             return AgentHost.RunAsync(new AgentHostOptions(), new FixedUserIdentity(sid),
-                n => new NamedMutexSingletonLock(n), server.RunAsync, stderr, Cts.Token);
+                n => new NamedMutexSingletonLock(n), server.RunAsync, stderr, Cts.Token, sessionGuard);
         }
     }
 
@@ -129,9 +128,8 @@ public class ReadyLineTests
     {
         var stdout = new StringWriter();
         var err = new StringWriter();
-        var code = await AgentHost.RunAsync(new AgentHostOptions(), new FixedUserIdentity(RandomSid()),
-            n => new NamedMutexSingletonLock(n), (_, _) => Task.CompletedTask, err, CancellationToken.None, new Deny());
-        Assert.Equal(AgentHost.ExitSessionZero, code);
+        var h = new Harness(new DefaultPipeFactory(), RandomSid(), stdout, err);
+        Assert.Equal(AgentHost.ExitSessionZero, await h.Run(new Deny()).WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal("", stdout.ToString());
     }
 
@@ -140,6 +138,20 @@ public class ReadyLineTests
     private sealed class ClosedWriter : StringWriter
     {
         public override void Write(string? value) => throw new IOException("broken pipe");
+    }
+
+    private sealed class FlushFailingWriter : StringWriter
+    {
+        public override void Flush() => throw new IOException("broken pipe");
+    }
+
+    [Fact]
+    public async Task Failed_ready_flush_shuts_down_with_0_and_logs()
+    {
+        var err = new StringWriter();
+        var h = new Harness(new DefaultPipeFactory(), RandomSid(), new FlushFailingWriter(), err);
+        Assert.Equal(0, await h.Run().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Contains("ready_line_failed", err.ToString());
     }
 
     [Fact]
