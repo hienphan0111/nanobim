@@ -171,6 +171,41 @@ public class DeviceCredentialMethodsTests
         Assert.True(h.Store.TryGet(out _));
     }
 
+    [Theory]
+    [InlineData("a")]
+    [InlineData("\U0001F512")]
+    public async Task Token_at_4096_unicode_characters_is_accepted(string character)
+    {
+        using var d = Deadline();
+        await using var h = await Harness.StartAsync(d.Token);
+        await h.HelloAsync(d.Token, DeviceCredentialMethods.SetName);
+        var token = string.Concat(Enumerable.Repeat(character, 4096));
+        var reply = await h.CallAsync(Request(2, DeviceCredentialMethods.SetName, Valid(token)), d.Token);
+        Assert.True(reply["ok"]!.GetValue<bool>());
+        Assert.True(h.Store.TryGet(out var credential));
+        Assert.Equal(token, credential.Token);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("\"invalid\"")]
+    [InlineData("1")]
+    [InlineData("{\"extra\":true}")]
+    public async Task Invalid_clear_payload_is_rejected_without_removing_credential(string json)
+    {
+        using var d = Deadline();
+        await using var h = await Harness.StartAsync(d.Token);
+        await h.HelloAsync(d.Token, DeviceCredentialMethods.SetName, DeviceCredentialMethods.ClearName);
+        await h.CallAsync(Request(2, DeviceCredentialMethods.SetName, Valid()), d.Token);
+        Assert.True(h.Store.TryGet(out var original));
+        var reply = await h.CallAsync(Request(3, DeviceCredentialMethods.ClearName, JsonNode.Parse(json)), d.Token);
+        Assert.False(reply["ok"]!.GetValue<bool>());
+        Assert.Equal("INVALID_REQUEST", reply["error"]!["code"]!.GetValue<string>());
+        Assert.True(h.Store.TryGet(out var current));
+        Assert.Same(original, current);
+    }
+
     [Fact]
     public async Task Clear_on_empty_store_returns_empty_result_and_clear_removes_value()
     {
@@ -218,6 +253,7 @@ public class DeviceCredentialMethodsTests
     {
         yield return new object?[] { "empty token", Valid("") };
         yield return new object?[] { "4097 token", Valid(new string('a', 4097)) };
+        yield return new object?[] { "4097 unicode token", Valid(string.Concat(Enumerable.Repeat("\U0001F512", 4097))) };
         yield return new object?[] { "bad deviceId", Valid("tok", "x") };
         yield return new object?[] { "braced deviceId", Valid("tok", "{" + DeviceId + "}") };
         var extra = Valid(); extra["extra"] = 1;
@@ -226,6 +262,8 @@ public class DeviceCredentialMethodsTests
         yield return new object?[] { "missing expiresAt", noExp };
         var badExp = Valid(); badExp["expiresAt"] = "tomorrow";
         yield return new object?[] { "bad expiresAt", badExp };
+        var trailingNewline = Valid(); trailingNewline["expiresAt"] = "2026-11-25T00:00:00Z\n";
+        yield return new object?[] { "expiresAt trailing newline", trailingNewline };
         var numToken = Valid(); numToken["token"] = 5;
         yield return new object?[] { "numeric token", numToken };
         yield return new object?[] { "null payload", null };
