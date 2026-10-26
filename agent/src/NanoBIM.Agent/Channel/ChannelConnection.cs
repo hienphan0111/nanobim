@@ -359,8 +359,7 @@ public sealed partial class ChannelConnection
                 else
                 {
                     SafeCancel(helloCts, HelloMethod);
-                    // The handler is always awaited, even when it ignores cancellation.
-                    await helloTask.ConfigureAwait(false);
+                    // Send the deadline reply promptly; ShutdownAsync awaits the tracked hello task.
                     _conn.Token.ThrowIfCancellationRequested();
                     outcome = HelloOutcome.Reject("DEADLINE_EXCEEDED");
                 }

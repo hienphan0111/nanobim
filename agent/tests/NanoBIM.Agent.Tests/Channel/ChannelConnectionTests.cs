@@ -524,6 +524,40 @@ public class ChannelConnectionTests
     // ---- deadlines ----
 
     [Fact]
+    public async Task Hello_deadline_replies_before_the_cancelled_handler_finishes_and_shutdown_awaits_it()
+    {
+        await using var h = new Harness(new ChannelConnectionOptions { HelloTimeout = TimeSpan.FromMilliseconds(100) });
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = false;
+        h.Hello.Impl = async (_, ct) =>
+        {
+            using var registration = ct.Register(() => cancelled.TrySetResult());
+            await release.Task;
+            finished = true;
+            return HelloOutcome.Accept(new JsonObject());
+        };
+
+        try
+        {
+            await h.Send(Request(1, "channel.hello", new JsonObject()));
+            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var reply = await h.Reply().WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal("DEADLINE_EXCEEDED", ErrorCode(reply));
+            Assert.True(reply["error"]!["retryable"]!.GetValue<bool>());
+            Assert.False(h.Run.IsCompleted);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.Equal(CloseReason.HelloRejected("DEADLINE_EXCEEDED"), await h.Closed());
+        Assert.True(finished);
+        Assert.Null(await h.Read());
+    }
+
+    [Fact]
     public async Task Deadline_exceeded_replies_cancels_handler_and_drops_late_result()
     {
         await using var h = new Harness();
