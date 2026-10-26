@@ -13,6 +13,17 @@ import type { ListeningContext, ListeningReport } from "./agent-supervisor";
 export const HELLO_DEADLINE_MS = 10_000;
 export const PING_INTERVAL_MS = 30_000;
 export const PING_DEADLINE_MS = 5_000;
+export const CREDENTIAL_DEADLINE_MS = 5_000;
+
+const SET_CAPABILITY = "agent.setDeviceCredential";
+const CLEAR_CAPABILITY = "agent.clearDeviceCredential";
+
+export type DeviceCredentialResult = "OK" | "UNSUPPORTED" | "FAILED";
+
+export interface DeviceCredentialChannel {
+  set(credential: { deviceId: string; token: string; expiresAt: string }): Promise<DeviceCredentialResult>;
+  clear(): Promise<DeviceCredentialResult>;
+}
 
 export interface AgentLinkDeps {
   connect(pipePath: string): Duplex;
@@ -21,6 +32,10 @@ export interface AgentLinkDeps {
   clientBuildHash(): Promise<string>;
   clientProcessId: number;
   log(line: string): void;
+  /** Called right after report.ready() on each new verified hello, while the link is ready. */
+  onReady?(channel: DeviceCredentialChannel): void;
+  /** Called once when a ready link ends (offline, incompatible or close()). */
+  onClosed?(): void;
 }
 
 const HELLO_ERROR_CODES = new Set(["AGENT_BUILD_HASH_MISMATCH", "PEER_MISMATCH", "HELLO_INVALID"]);
@@ -46,6 +61,7 @@ export function createAgentLink(
     let phase: "hello" | "ready" | "ended" = "hello";
     let pingTimer: unknown;
     let stream: Duplex | undefined;
+    let granted = { set: false, clear: false };
 
     const clearPing = () => {
       if (pingTimer !== undefined) deps.clock.clearTimeout(pingTimer);
@@ -53,9 +69,11 @@ export function createAgentLink(
     };
 
     const end = () => {
+      const wasReady = phase === "ready";
       phase = "ended";
       clearPing();
       stream?.destroy();
+      if (wasReady) deps.onClosed?.();
     };
 
     const fail = (kind: "offline" | "incompatible", reason: string) => {
@@ -67,6 +85,54 @@ export function createAgentLink(
 
     const close = () => {
       if (phase !== "ended") end();
+    };
+
+    const credentialRequest = async (
+      c: AgentChannelClient,
+      method: string,
+      payload: object,
+    ): Promise<DeviceCredentialResult> => {
+      const failed = (code: string): DeviceCredentialResult => {
+        deps.log(`agent.link credential FAILED ${code}`);
+        return "FAILED";
+      };
+      let res;
+      try {
+        res = await c.request({ method, payload }, CREDENTIAL_DEADLINE_MS);
+      } catch (err) {
+        if (phase === "ready" && isViolation(err)) fail("incompatible", "PROTOCOL_VIOLATION");
+        return failed(err instanceof AgentChannelError ? err.code : "REQUEST_FAILED");
+      }
+      // A late reply after close() is ignored.
+      if (phase !== "ready") return "FAILED";
+      const error = replyError(res.reply);
+      if (error === "") return "OK";
+      return failed(error === undefined || error === "" ? "REPLY_INVALID" : error);
+    };
+
+    const credentialChannel = (c: AgentChannelClient): DeviceCredentialChannel => {
+      const run = (
+        allowed: boolean,
+        method: string,
+        payload: object,
+        schema: string,
+      ): Promise<DeviceCredentialResult> => {
+        if (phase !== "ready") return Promise.resolve("FAILED");
+        if (!allowed) {
+          deps.log("agent.link credential UNSUPPORTED");
+          return Promise.resolve("UNSUPPORTED");
+        }
+        if (!validate(schema, payload).ok) {
+          deps.log("agent.link credential FAILED PAYLOAD_INVALID");
+          return Promise.resolve("FAILED");
+        }
+        return credentialRequest(c, method, payload);
+      };
+      return {
+        set: ({ deviceId, token, expiresAt }) =>
+          run(granted.set, SET_CAPABILITY, { deviceId, token, expiresAt }, "agent-device-credential-set"),
+        clear: () => run(granted.clear, CLEAR_CAPABILITY, {}, "agent-device-credential-clear"),
+      };
     };
 
     const schedulePing = (c: AgentChannelClient) => {
@@ -107,7 +173,7 @@ export function createAgentLink(
         clientBuildHash: hash,
         expectedAgentBuildHash: ctx.expectedAgentBuildHash,
         clientProcessId: deps.clientProcessId,
-        requestedCapabilities: ["agent.ping"],
+        requestedCapabilities: ["agent.ping", SET_CAPABILITY, CLEAR_CAPABILITY],
       });
       let res;
       try {
@@ -131,8 +197,20 @@ export function createAgentLink(
           return;
         }
         phase = "ready";
+        granted = {
+          set: verdict.ack.capabilities.includes(SET_CAPABILITY),
+          clear: verdict.ack.capabilities.includes(CLEAR_CAPABILITY),
+        };
         report.ready();
         // report.ready() may have re-entered close().
+        if (phase === "ready") {
+          try {
+            deps.onReady?.(credentialChannel(c));
+          } catch {
+            // A consumer failure must not tear down the link.
+          }
+        }
+        // onReady may also have re-entered close().
         if (phase === "ready") schedulePing(c);
       }
     };
