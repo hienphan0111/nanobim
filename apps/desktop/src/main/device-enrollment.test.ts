@@ -1,0 +1,270 @@
+import { InMemoryCredentialVault } from "@mach-bim/desktop-auth";
+import {
+  DEVICE_CREDENTIAL_KEY,
+  DEVICE_CREDENTIAL_META_KEY,
+  DEVICE_ID_KEY,
+} from "@mach-bim/desktop-auth";
+import { describe, expect, it, vi } from "vitest";
+import type { DeviceBackend, DeviceCallOutcome } from "./device-backend.js";
+import { createDeviceEnrollment } from "./device-enrollment.js";
+
+const USER = "sentinel-user-token";
+const STORED = "sentinel-stored-credential";
+const NEW_TOKEN = "sentinel-new-credential";
+const ID = "11111111-1111-4111-8111-111111111111";
+const NOW = Date.parse("2026-10-26T12:00:00Z");
+const H = 3_600_000;
+
+const okOutcome = (deviceId: string, over: Record<string, unknown> = {}): DeviceCallOutcome => ({
+  kind: "ok",
+  credential: {
+    token: NEW_TOKEN,
+    device: {},
+    metadata: {
+      audience: "mach-agent",
+      scope: `device:${deviceId}`,
+      capabilities: [],
+      expiresAt: "2026-11-25T12:00:00Z",
+      ...over,
+    },
+  },
+});
+
+function setup(opts: { seed?: { meta?: string; token?: boolean; id?: string } | false } = {}) {
+  const vault = new InMemoryCredentialVault();
+  const ops: string[] = [];
+  const origSet = vault.set.bind(vault);
+  vault.set = async (k, v) => {
+    ops.push(`vault:${k}`);
+    return origSet(k, v);
+  };
+  const logs: string[] = [];
+  const backend = {
+    enroll: vi.fn<DeviceBackend["enroll"]>(async (i) => okOutcome((i.body as { deviceId: string }).deviceId)),
+    rotate: vi.fn<DeviceBackend["rotate"]>(async (i) => okOutcome(i.deviceId)),
+  };
+  const handOff = {
+    set: vi.fn((_c: unknown) => void ops.push("handoff.set")),
+    clear: vi.fn(() => void ops.push("handoff.clear")),
+  };
+  let now = NOW;
+  const osInfo = { host: "host", rel: "10.0" };
+  const e = createDeviceEnrollment({
+    vault,
+    backend,
+    getAccessToken: () => USER,
+    clock: { now: () => now },
+    os: { hostname: () => osInfo.host, release: () => osInfo.rel },
+    agentBuildHash: () => "a".repeat(64),
+    handOff,
+    log: (l) => logs.push(l),
+  });
+  const seed = async (meta?: unknown, token = true, id = ID) => {
+    await origSet(DEVICE_ID_KEY, id);
+    if (token) await origSet(DEVICE_CREDENTIAL_KEY, STORED);
+    if (meta !== undefined) await origSet(DEVICE_CREDENTIAL_META_KEY, typeof meta === "string" ? meta : JSON.stringify(meta));
+    ops.length = 0;
+  };
+  const freshMeta = (over: Record<string, string> = {}) => ({
+    deviceId: ID,
+    expiresAt: "2026-11-20T00:00:00Z",
+    lastRotatedAt: new Date(NOW - 2 * H).toISOString(),
+    ...over,
+  });
+  return { vault, ops, logs, backend, handOff, e, seed, freshMeta, osInfo, setNow: (n: number) => (now = n) };
+}
+
+const keys = async (v: InMemoryCredentialVault) =>
+  (await Promise.all([DEVICE_ID_KEY, DEVICE_CREDENTIAL_KEY, DEVICE_CREDENTIAL_META_KEY].map((k) => v.get(k)))).map((x) => x !== undefined);
+
+describe("device enrollment decision", () => {
+  it("enrolls without a token", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta(), false);
+    expect((await s.e.check({ agentOnlineSince: NOW })).status).toBe("ENROLLED");
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("enrolls on garbage meta", async () => {
+    const s = setup();
+    await s.seed("garbage");
+    await s.e.check({ agentOnlineSince: NOW });
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("enrolls when meta deviceId differs", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta({ deviceId: "22222222-2222-4222-8222-222222222222" }));
+    await s.e.check({ agentOnlineSince: NOW });
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("rotates after 25h online using the stored credential only", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 26 * H).toISOString() }));
+    expect((await s.e.check({ agentOnlineSince: NOW - 25 * H })).status).toBe("ROTATED");
+    expect(s.backend.rotate).toHaveBeenCalledWith({ deviceId: ID, deviceCredential: STORED });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(JSON.stringify(s.backend.rotate.mock.calls)).not.toContain(USER);
+  });
+
+  it("hands off the stored token after 1h online with no backend call", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    expect((await s.e.check({ agentOnlineSince: NOW - H })).status).toBe("HANDED_OFF");
+    expect(s.handOff.set).toHaveBeenCalledWith({ deviceId: ID, token: STORED, expiresAt: "2026-11-20T00:00:00Z" });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).not.toHaveBeenCalled();
+  });
+
+  it("enrolls when expiresAt is in the past", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta({ expiresAt: "2026-10-26T11:00:00Z" }));
+    await s.e.check({ agentOnlineSince: NOW });
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("enroll body and ok path", () => {
+  it("truncates hostname/release and sends empty lanes", async () => {
+    const s = setup();
+    s.osInfo.host = "h".repeat(300);
+    s.osInfo.rel = "r".repeat(200);
+    await s.e.check({ agentOnlineSince: undefined });
+    const call = s.backend.enroll.mock.calls[0]![0];
+    expect(call.accessToken).toBe(USER);
+    const body = call.body as Record<string, unknown>;
+    expect((body["hostname"] as string).length).toBe(255);
+    expect((body["osBuild"] as string).length).toBe(128);
+    expect(body["adapterLanes"]).toEqual([]);
+    expect(body["agentBuildHash"]).toBe("a".repeat(64));
+  });
+
+  it("falls back to unknown for empty hostname/release", async () => {
+    const s = setup();
+    s.osInfo.host = "";
+    s.osInfo.rel = "";
+    await s.e.check({ agentOnlineSince: undefined });
+    expect(s.backend.enroll.mock.calls[0]![0].body).toMatchObject({ hostname: "unknown", osBuild: "unknown" });
+  });
+
+  it("stores token, then meta, then hands off", async () => {
+    const s = setup();
+    await s.e.check({ agentOnlineSince: undefined });
+    expect(s.ops.slice(-3)).toEqual([`vault:${DEVICE_CREDENTIAL_KEY}`, `vault:${DEVICE_CREDENTIAL_META_KEY}`, "handoff.set"]);
+    const meta = JSON.parse((await s.vault.get(DEVICE_CREDENTIAL_META_KEY))!);
+    expect(meta).toEqual({ deviceId: expect.any(String), expiresAt: "2026-11-25T12:00:00Z", lastRotatedAt: new Date(NOW).toISOString() });
+  });
+
+  it("writes nothing and does not hand off on scope mismatch", async () => {
+    const s = setup();
+    s.backend.enroll.mockResolvedValue(okOutcome("other", { scope: "device:other" }));
+    expect((await s.e.check({ agentOnlineSince: undefined })).status).toBe("FAILED");
+    expect(await s.vault.get(DEVICE_CREDENTIAL_KEY)).toBeUndefined();
+    expect(await s.vault.get(DEVICE_CREDENTIAL_META_KEY)).toBeUndefined();
+    expect(s.handOff.set).not.toHaveBeenCalled();
+    expect(s.logs).toContain("device.enroll INVALID_CREDENTIAL SCOPE_MISMATCH");
+  });
+});
+
+describe("error table", () => {
+  it("retries a DEVICE_ID_CONFLICT once with a new uuid", async () => {
+    const s = setup();
+    s.backend.enroll.mockResolvedValueOnce({ kind: "conflict", code: "DEVICE_ID_CONFLICT" });
+    expect((await s.e.check({ agentOnlineSince: undefined })).status).toBe("ENROLLED");
+    const [a, b] = s.backend.enroll.mock.calls.map((c) => (c[0].body as { deviceId: string }).deviceId);
+    expect(a).not.toBe(b);
+    expect(await s.vault.get(DEVICE_ID_KEY)).toBe(b);
+  });
+
+  it("stops after a second conflict with two calls", async () => {
+    const s = setup();
+    s.backend.enroll.mockResolvedValue({ kind: "conflict", code: "DEVICE_ID_CONFLICT" });
+    expect((await s.e.check({ agentOnlineSince: undefined })).status).toBe("FAILED");
+    expect(s.backend.enroll).toHaveBeenCalledTimes(2);
+  });
+
+  it("DEVICE_REVOKED clears everything, blocks checks until resetSession", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 30 * H).toISOString() }));
+    s.backend.rotate.mockResolvedValue({ kind: "conflict", code: "DEVICE_REVOKED" });
+    expect((await s.e.check({ agentOnlineSince: NOW - 30 * H })).status).toBe("REVOKED");
+    expect(await keys(s.vault)).toEqual([false, false, false]);
+    expect(s.handOff.clear).toHaveBeenCalledTimes(1);
+    s.backend.rotate.mockClear();
+    expect((await s.e.check({ agentOnlineSince: NOW })).status).toBe("SKIPPED");
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).not.toHaveBeenCalled();
+    s.e.resetSession();
+    await s.e.check({ agentOnlineSince: NOW });
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+    expect((s.backend.enroll.mock.calls[0]![0].body as { deviceId: string }).deviceId).not.toBe(ID);
+  });
+
+  it.each<[string, DeviceCallOutcome]>([
+    ["401", { kind: "unauthorized" }],
+    ["DEVICE_EXPIRED", { kind: "conflict", code: "DEVICE_EXPIRED" }],
+  ])("rotate %s clears credential and enrolls in the same check", async (_n, outcome) => {
+    const s = setup();
+    await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 30 * H).toISOString() }));
+    s.backend.rotate.mockResolvedValue(outcome);
+    s.backend.enroll.mockImplementation(async () => {
+      expect(await s.vault.get(DEVICE_CREDENTIAL_KEY)).toBeUndefined();
+      expect(await s.vault.get(DEVICE_CREDENTIAL_META_KEY)).toBeUndefined();
+      expect(await s.vault.get(DEVICE_ID_KEY)).toBe(ID);
+      return okOutcome(ID);
+    });
+    expect((await s.e.check({ agentOnlineSince: NOW - 30 * H })).status).toBe("ENROLLED");
+    expect(s.backend.enroll.mock.calls[0]![0]).toMatchObject({ accessToken: USER, body: { deviceId: ID } });
+  });
+
+  it("DEVICE_REVOKED from the follow-up enroll revokes", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 30 * H).toISOString() }));
+    s.backend.rotate.mockResolvedValue({ kind: "unauthorized" });
+    s.backend.enroll.mockResolvedValue({ kind: "conflict", code: "DEVICE_REVOKED" });
+    expect((await s.e.check({ agentOnlineSince: NOW - 30 * H })).status).toBe("REVOKED");
+    expect(await keys(s.vault)).toEqual([false, false, false]);
+  });
+
+  it("transient leaves the vault alone and does not retry", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 30 * H).toISOString() }));
+    const before = await keys(s.vault);
+    s.backend.rotate.mockResolvedValue({ kind: "transient" });
+    expect((await s.e.check({ agentOnlineSince: NOW - 30 * H })).status).toBe("RETRY_LATER");
+    expect(await keys(s.vault)).toEqual(before);
+    expect(s.backend.rotate).toHaveBeenCalledTimes(1);
+    expect(s.handOff.set).not.toHaveBeenCalled();
+    expect(s.ops).toEqual([]);
+  });
+
+  it("other logs the code only", async () => {
+    const s = setup();
+    s.backend.enroll.mockResolvedValue({ kind: "other", status: 403, code: "FORBIDDEN" });
+    expect((await s.e.check({ agentOnlineSince: undefined })).status).toBe("FAILED");
+    expect(s.logs).toEqual(["device.enroll FAILED FORBIDDEN"]);
+    expect(await keys(s.vault)).toEqual([true, false, false]);
+  });
+});
+
+describe("single flight and secrecy", () => {
+  it("shares one in-flight check", async () => {
+    const s = setup();
+    const [a, b] = await Promise.all([s.e.check({ agentOnlineSince: undefined }), s.e.check({ agentOnlineSince: undefined })]);
+    expect(a).toBe(b);
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+    await s.e.check({ agentOnlineSince: undefined });
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("never logs a token", async () => {
+    const s = setup();
+    s.backend.enroll.mockResolvedValueOnce(okOutcome("x", { scope: "device:x" }));
+    await s.e.check({ agentOnlineSince: undefined });
+    s.backend.enroll.mockResolvedValue({ kind: "other", status: 500, code: "X" });
+    await s.e.check({ agentOnlineSince: undefined });
+    const text = s.logs.join("\n");
+    for (const t of [USER, STORED, NEW_TOKEN]) expect(text).not.toContain(t);
+  });
+});
