@@ -1,5 +1,10 @@
 using NanoBIM.Agent.Hosting;
+using NanoBIM.Agent.Channel;
+using NanoBIM.Agent.Handshake;
 using NanoBIM.Agent.Identity;
+using NanoBIM.Agent.Logging;
+using NanoBIM.Agent.Methods;
+using NanoBIM.Agent.Pipes;
 
 namespace NanoBIM.Agent;
 
@@ -45,23 +50,49 @@ internal static class Program
             cts.Cancel();
         };
 
+        var buildHash = new ProcessPathBuildHashProvider();
+        try
+        {
+            buildHash.Resolve();
+        }
+        catch (BuildHashUnavailableException ex)
+        {
+            Console.Error.WriteLine($"mach-bim-agent: cannot compute build hash: {ex.Message}");
+            return AgentHost.ExitBuildHash;
+        }
+
+        IPipeFactory factory;
+        IPeerProcessCheck peerCheck;
+        IPeerProcessIdProvider peers;
+        ISessionGuard guard;
+        if (OperatingSystem.IsWindows())
+        {
+            factory = new WindowsPipeFactory(identity);
+            peers = new WindowsPeerProcessIdProvider();
+            peerCheck = new WindowsPeerProcessCheck();
+            guard = new WindowsSessionGuard();
+        }
+        else
+        {
+            factory = new DefaultPipeFactory();
+            peers = new NullPeerProcessIdProvider();
+            peerCheck = new SkippedPeerProcessCheck();
+            guard = new AlwaysAllowSessionGuard();
+        }
+
+        var log = new JsonLineChannelLog(Console.Error);
+        var registry = new MethodRegistry();
+        PingMethod.Register(registry);
+        var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
+        var server = new PipeServer(factory, peers, connection, log);
+
         return await AgentHost.RunAsync(
             new AgentHostOptions(),
             identity,
             name => new NamedMutexSingletonLock(name),
-            WaitForCancellation, // placeholder until the pipe server issue wires in
+            server.RunAsync,
             Console.Error,
-            cts.Token);
-    }
-
-    private static async Task WaitForCancellation(string pipeShortName, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(Timeout.Infinite, ct);
-        }
-        catch (OperationCanceledException)
-        {
-        }
+            cts.Token,
+            guard);
     }
 }

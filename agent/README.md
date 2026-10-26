@@ -17,3 +17,11 @@ net8.0 (user decision, see `docs/intake/2026-10-25-agent-channel.md`). Moving to
 ## Rule: never reference Revit
 
 The agent never references `RevitAPI*` or `Autodesk.*` assemblies or packages. An architecture test enforces this.
+
+## Pipe server semantics
+
+`PipeServer` listens on `\\.\pipe\mach-bim-agent-<hash>` (current user only; refuses Session 0 with exit code 4; exit code 3 when the name is already taken).
+
+- At most 4 connections are **served** at once. A 5th client's connect may still complete (Linux socket backlog, Windows listener instance), but the server does not read its frames until a served connection closes, then promotes it. Only one connection is held; no new listener is created while it is held. The client's own hello deadline applies.
+- Pipe ownership never lapses: the server keeps a pool of at most 5 instances (4 served, 1 listening or held), created lazily; the first one (`FirstPipeInstance` on Windows) is created at startup and, if that fails, the agent exits with code 3. A finished connection's instance is `Disconnect()`ed and reused as the listener; healthy instances go to an idle pool and are reused before any new one is created; they are disposed only at shutdown. A broken instance (`Disconnect()` threw) is disposed only once another instance is open, never the last open handle.
+- If the pool cannot grow, `pipe.instance_failed` is logged, existing instances keep serving and growth is retried with 1 s, 2 s, 4 s ... (max 30 s) back-off; this never ends the run. If `Disconnect()` throws, the instance is kept (`pipe.instance_reset_failed`) while growth is retried, then retired once a new instance exists.
