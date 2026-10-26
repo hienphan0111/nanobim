@@ -29,6 +29,26 @@ public class ArchitectureTests
         Assert.Empty(offenders);
     }
 
+    [Fact]
+    public void Runtime_triggered_cancellation_is_marked_as_infrastructure_in_Channel()
+    {
+        var channel = Path.Combine(FindSrcDirectory(), "NanoBIM.Agent", "Channel");
+        var offenders = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(channel, "*.cs", SearchOption.AllDirectories))
+        {
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                var code = lines[i].Split("//")[0];
+                if (!code.Contains("CancelAfter(") && !code.Contains("CreateLinkedTokenSource(")) continue;
+                var marked = lines[i].Contains("// cancel-owned: infrastructure")
+                    || (i > 0 && lines[i - 1].Contains("// cancel-owned: infrastructure"));
+                if (!marked) offenders.Add($"{Path.GetFileName(file)}:{i + 1}");
+            }
+        }
+        Assert.Empty(offenders);
+    }
+
     private static string FindSrcDirectory()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
