@@ -17,14 +17,16 @@ from nanobim_backend.app.messages import (
     DEPENDENCY_UNAVAILABLE,
     NOT_FOUND,
     PROFILE_NOT_FOUND,
+    PROJECT_ARCHIVED,
 )
 from nanobim_backend.app.ports import (
     CredentialVaultUnavailable,
     ProbeOutcome,
+    ProviderCredentialRow,
     ProviderProbe,
     UnitOfWork,
 )
-from nanobim_backend.app.settings import TENANT, _check_access
+from nanobim_backend.app.settings import PROJECT, TENANT, _check_access
 from nanobim_backend.domain.provider_credentials import format_ref
 from nanobim_backend.domain.settings import effective_hash, public_values
 
@@ -65,12 +67,38 @@ def test_connection(
     """Run one test inside ``run_idempotent``'s transaction (PY-9: lock, then decide)."""
     user = resolve_caller(uow, principal)
     tenant_id = user.tenant_id
-    row = uow.settings_scopes.lock_shared(tenant_id, scope_id)
-    if row is None:
-        raise _not_found("settings scope not found")
-    _check_access(uow, tenant_id, user.user_id, principal, row, write=True)
-    config_hash: str = body["configHash"]
+    # Canonical lock order, as in ``save_settings`` (app/settings.py), taken FOR SHARE because a
+    # test changes nothing: project (PROJECT scopes only), scope row, attached credentials
+    # (TENANT + PROVIDER), caller membership, caller user. Keep the two in step. Nothing is
+    # decided before every lock is held, except the 404s the locks themselves raise.
     kind: str = body["kind"]
+    peek = uow.settings_scopes.get(tenant_id, scope_id)
+    if peek is None:
+        raise _not_found("settings scope not found")
+    project_id = peek.owner_id if peek.kind == PROJECT else None
+    project = None
+    if project_id is not None:
+        project = uow.projects.lock_shared(tenant_id, project_id)
+        if project is None:
+            raise _not_found("settings scope not found")
+    row = uow.settings_scopes.lock_shared(tenant_id, scope_id)
+    if row is None or row.kind != peek.kind or row.owner_id != peek.owner_id:
+        raise _not_found("settings scope not found")
+    live: list[ProviderCredentialRow] = []
+    if row.kind == TENANT and kind == "PROVIDER":
+        attached = uow.provider_credentials.attached(tenant_id, scope_id)
+        locked = uow.provider_credentials.lock_many_shared(tenant_id, [c.id for c in attached])
+        live = [c for c in locked if c.deleted_at is None and c.settings_scope_id == scope_id]
+    if project_id is not None:
+        membership = uow.scopes.lock_membership(tenant_id, project_id, user.user_id)
+        if membership is None or not membership.active:
+            raise _not_found("settings scope not found")
+    if not uow.scopes.lock_active_user(tenant_id, user.user_id):
+        raise _not_found("user not found")
+    _check_access(uow, tenant_id, user.user_id, principal, row, write=True)
+    if project is not None and project.archived_at is not None:
+        raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
+    config_hash: str = body["configHash"]
 
     def finish(result: dict[str, Any]) -> dict[str, Any]:
         error = result.get("error")
@@ -124,8 +152,6 @@ def test_connection(
         return result(FAILED, [], error)
 
     if kind != "PROVIDER":
-        if not uow.scopes.lock_active_user(tenant_id, user.user_id):
-            raise _not_found("user not found")
         return finish(result(CAPABILITY_NOT_ENABLED, []))
 
     values = public_values(row.kind, row.values)
@@ -133,12 +159,6 @@ def test_connection(
         raise AppError(409, CONFIG_HASH_MISMATCH, "configHash is stale", False)
     if body["profileId"] != str(scope_id) or row.kind != TENANT:
         raise AppError(422, PROFILE_NOT_FOUND, "profile not found", False)
-
-    attached = uow.provider_credentials.attached(tenant_id, scope_id)
-    locked = uow.provider_credentials.lock_many_shared(tenant_id, [c.id for c in attached])
-    live = [c for c in locked if c.deleted_at is None and c.settings_scope_id == scope_id]
-    if not uow.scopes.lock_active_user(tenant_id, user.user_id):
-        raise _not_found("user not found")
 
     saved = row.values
     provider_kind = _text(saved.get("provider.kind"))

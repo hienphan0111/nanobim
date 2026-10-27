@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import logging
 import threading
+import time
 import uuid
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -12,7 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, create_engine, text
 
 from nanobim_backend.api.main import create_app
 from nanobim_backend.app import connection_tests
@@ -221,41 +222,168 @@ def test_other_kinds_are_not_enabled(
     assert len(audits(db_engine, sid)) == 1
 
 
-@pytest.mark.parametrize("kind", ["PROVIDER", "MCP"])
-def test_caller_deactivated_while_waiting_is_404(
-    db_engine: Engine, probe: FakeProbe, kind: str
-) -> None:
-    _, sid, sub = setup(db_engine)
-    caller = Principal(ISSUER, sub, None, NOW, realm_roles=frozenset({"nanobim-org-admin"}))
-    outcome: list[int] = []
+DEADLINE = 10.0
 
-    def run() -> None:
+
+def lock_timeout_engine(engine: Engine) -> Engine:
+    """Engine whose sessions give up on a lock after DEADLINE seconds (the blocked side)."""
+    return create_engine(engine.url, connect_args={"options": "-c lock_timeout=10000"})
+
+
+class ConnectionRunner:
+    """Runs ``test_connection`` on its own connection so the test can watch it block."""
+
+    def __init__(
+        self, engine: Engine, sub: str, sid: uuid.UUID, probe: FakeProbe, kind: str, roles: bool
+    ) -> None:
+        self.engine = lock_timeout_engine(engine)
+        self.pid: int = 0
+        self.started = threading.Event()
+        self.outcome: list[Any] = []
+        roles_set = frozenset({"nanobim-org-admin"}) if roles else frozenset()
+        self._caller = Principal(ISSUER, sub, None, NOW, realm_roles=roles_set)
+        self._args = (sid, body(sid, kind=kind), probe)
+        self.thread = threading.Thread(target=self._run)
+
+    def _run(self) -> None:
         try:
-            with SqlUnitOfWork(db_engine, CIPHER) as uow:
-                connection_tests.test_connection(
-                    uow, caller, sid, body(sid, kind=kind), probe, lambda: NOW, uuid.uuid4()
+            with SqlUnitOfWork(self.engine, CIPHER) as uow:
+                self.pid = uow.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+                self.started.set()
+                sid, payload, probe = self._args
+                self.outcome.append(
+                    connection_tests.test_connection(
+                        uow, self._caller, sid, payload, probe, lambda: NOW, uuid.uuid4()
+                    )
                 )
-            outcome.append(200)
         except AppError as err:
-            outcome.append(err.status)
+            self.outcome.append(err)
+        finally:
+            self.started.set()
 
-    tester = threading.Thread(target=run)
-    with db_engine.connect() as holder:
-        holder.execute(text("UPDATE users SET active = false WHERE oidc_subject = :s"), {"s": sub})
-        tester.start()
-        with db_engine.connect() as watcher:
-            waiting = 0
-            for _ in range(500):
-                waiting = watcher.execute(
-                    text("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'")
-                ).scalar_one()
-                if waiting:
-                    break
-                tester.join(0.01)
-            assert waiting
-        holder.commit()
-    tester.join(10)
-    assert outcome == [404]
+    def start(self) -> None:
+        self.thread.start()
+        assert self.started.wait(DEADLINE)
+
+    def finish(self) -> Any:
+        self.thread.join(DEADLINE)
+        assert not self.thread.is_alive()
+        self.engine.dispose()
+        return self.outcome[0]
+
+
+def wait_blocked_by(engine: Engine, holder_pid: int, blocked_pid: int | None = None) -> list[int]:
+    """Poll from an autocommit observer until a backend is blocked by ``holder_pid``."""
+    query = "SELECT pid FROM pg_stat_activity WHERE :h = ANY(pg_blocking_pids(pid))"
+    deadline = time.monotonic() + DEADLINE
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as observer:
+        while time.monotonic() < deadline:
+            pids = [r.pid for r in observer.execute(text(query), {"h": holder_pid})]
+            if pids and (blocked_pid is None or blocked_pid in pids):
+                return pids
+    raise AssertionError("no backend became blocked by the holder")
+
+
+def blocked_run(
+    engine: Engine,
+    probe: FakeProbe,
+    sub: str,
+    sid: uuid.UUID,
+    kind: str,
+    holder_sql: str,
+    params: dict[str, Any],
+    commit: bool,
+    roles: bool = False,
+) -> Any:
+    """B takes a conflicting lock and holds it; the test must block on B, then B ends."""
+    tester = ConnectionRunner(engine, sub, sid, probe, kind, roles)
+    with engine.connect() as holder:
+        holder_pid: int = holder.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        holder.execute(text(holder_sql), params)
+        try:
+            tester.start()
+            assert wait_blocked_by(engine, holder_pid, tester.pid) == [tester.pid]
+        finally:
+            holder.commit() if commit else holder.rollback()
+    return tester.finish()
+
+
+def project_member(engine: Engine) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str]:
+    t = tenant(engine)
+    uid, sub = user(engine, t)
+    pid = make_project(engine, t, "P1")
+    member(engine, t, pid, uid, "PROJECT_MANAGER")
+    with engine.connect() as conn:
+        sid: uuid.UUID = conn.execute(
+            text("SELECT id FROM settings_scopes WHERE kind = 'PROJECT' AND owner_id = :p"),
+            {"p": pid},
+        ).scalar_one()
+    return pid, sid, uid, sub
+
+
+def test_membership_revoked_while_waiting_is_404(db_engine: Engine, probe: FakeProbe) -> None:
+    pid, sid, uid, sub = project_member(db_engine)
+    out = blocked_run(
+        db_engine,
+        probe,
+        sub,
+        sid,
+        "MCP",
+        "UPDATE project_memberships SET active = false WHERE project_id = :p AND user_id = :u",
+        {"p": pid, "u": uid},
+        commit=True,
+    )
+    assert isinstance(out, AppError) and out.status == 404
+    assert probe.calls == [] and audits(db_engine, sid) == []
+
+
+def test_membership_rollback_control_is_200(db_engine: Engine, probe: FakeProbe) -> None:
+    pid, sid, uid, sub = project_member(db_engine)
+    out = blocked_run(
+        db_engine,
+        probe,
+        sub,
+        sid,
+        "MCP",
+        "UPDATE project_memberships SET active = false WHERE project_id = :p AND user_id = :u",
+        {"p": pid, "u": uid},
+        commit=False,
+    )
+    assert out["state"] == "CAPABILITY_NOT_ENABLED"
+    assert len(audits(db_engine, sid)) == 1
+
+
+def test_caller_deactivated_while_waiting_is_404(db_engine: Engine, probe: FakeProbe) -> None:
+    _, sid, sub = setup(db_engine)
+    out = blocked_run(
+        db_engine,
+        probe,
+        sub,
+        sid,
+        "PROVIDER",
+        "UPDATE users SET active = false WHERE oidc_subject = :s",
+        {"s": sub},
+        commit=True,
+        roles=True,
+    )
+    assert isinstance(out, AppError) and out.status == 404
+    assert probe.calls == [] and audits(db_engine, sid) == []
+
+
+def test_project_archived_while_waiting_is_409(db_engine: Engine, probe: FakeProbe) -> None:
+    pid, sid, _, sub = project_member(db_engine)
+    out = blocked_run(
+        db_engine,
+        probe,
+        sub,
+        sid,
+        "MCP",
+        "UPDATE projects SET archived_at = now() WHERE id = :p",
+        {"p": pid},
+        commit=True,
+    )
+    assert isinstance(out, AppError) and out.status == 409
+    assert out.code == "PROJECT_ARCHIVED"
     assert probe.calls == [] and audits(db_engine, sid) == []
 
 
@@ -387,7 +515,7 @@ def test_probe_exception_never_leaks_key(
 
 
 def test_save_waits_for_test_and_late_test_sees_new_hash(
-    client: TestClient, db_engine: Engine, probe: FakeProbe
+    env: dict[str, str], db_engine: Engine, probe: FakeProbe
 ) -> None:
     t, sid, sub = setup(db_engine)
     release = threading.Event()
@@ -395,38 +523,42 @@ def test_save_waits_for_test_and_late_test_sees_new_hash(
 
     def hold() -> None:
         entered.set()
-        release.wait(10)
+        release.wait(DEADLINE)
 
     probe.hook = hold
-    results: dict[str, Response] = {}
-
-    def run_test() -> None:
-        results["test"] = post(client, sub, sid, body(sid))
+    tester = ConnectionRunner(db_engine, sub, sid, probe, "PROVIDER", roles=True)
+    saver_engine = lock_timeout_engine(db_engine)
+    saver_client = make_client(env, saver_engine, probe)
+    saved: list[Response] = []
 
     def run_save() -> None:
-        results["save"] = save(
-            client,
-            sub,
-            sid,
-            "TENANT",
-            [{"key": "provider.model.default", "value": "claude-y"}],
-            revision=2,
-            claims=ADMIN,
+        saved.append(
+            save(
+                saver_client,
+                sub,
+                sid,
+                "TENANT",
+                [{"key": "provider.model.default", "value": "claude-y"}],
+                revision=2,
+                claims=ADMIN,
+            )
         )
 
-    tester = threading.Thread(target=run_test)
-    tester.start()
-    assert entered.wait(10)
     saver = threading.Thread(target=run_save)
-    saver.start()
-    saver.join(0.5)
-    assert saver.is_alive()  # blocked behind the test's scope lock
-    release.set()
-    tester.join()
-    saver.join()
-    assert results["test"].status_code == 200
-    assert results["test"].json()["testedConfigHash"] == chash(VALUES)
-    assert results["save"].status_code == 200, results["save"].text
-    late = post(client, sub, sid, body(sid))
+    tester.start()
+    try:
+        saver.start()
+        assert entered.wait(DEADLINE)
+        # The test holds the scope FOR SHARE inside its probe; the save must queue behind it.
+        assert wait_blocked_by(db_engine, tester.pid) is not None
+    finally:
+        release.set()
+    result = tester.finish()
+    saver.join(DEADLINE)
+    assert not saver.is_alive()
+    saver_engine.dispose()
+    assert result["testedConfigHash"] == chash(VALUES)
+    assert saved[0].status_code == 200, saved[0].text
+    late = post(make_client(env, db_engine, probe), sub, sid, body(sid))
     assert late.status_code == 409 and late.json()["code"] == "CONFIG_HASH_MISMATCH"
     assert count(db_engine, "SELECT count(*) FROM provider_credentials WHERE tenant_id = :t", t=t)
