@@ -35,6 +35,7 @@ function setup(isSignedIn?: () => boolean) {
   const enrollment = {
     check: vi.fn(async (_i: { agentOnlineSince: number | undefined }): Promise<EnrollmentResult> => ({ status: "HANDED_OFF" })),
     resetSession: vi.fn(),
+    revokeLocal: vi.fn(async (): Promise<"OK" | "CLEANUP_FAILED"> => "OK"),
   };
   const channel = {
     set: vi.fn(async (_c: unknown) => "OK" as const),
@@ -196,6 +197,43 @@ describe("createDeviceAgentSync", () => {
     expect(s.channel.clear).toHaveBeenCalledTimes(1);
     s.advance(3 * H);
     expect(s.enrollment.check).toHaveBeenCalledTimes(1);
+  });
+
+  it("revokedLocally stops the timer and returns the manager's revokeLocal result without clearing itself", async () => {
+    const s = setup();
+    s.setSigned(true);
+    s.sync.agentReady(s.channel);
+    await expect(s.sync.revokedLocally()).resolves.toBe("OK");
+    expect(s.enrollment.revokeLocal).toHaveBeenCalledOnce();
+    expect(s.channel.clear).not.toHaveBeenCalled();
+    expect(s.timers.size).toBe(0);
+    s.enrollment.revokeLocal.mockResolvedValueOnce("CLEANUP_FAILED");
+    await expect(s.sync.revokedLocally()).resolves.toBe("CLEANUP_FAILED");
+  });
+
+  it.each([
+    ["OK", "OK", []],
+    ["UNSUPPORTED", "OK", []],
+    ["FAILED", "FAILED", ["device.sync CLEAR_FAILED"]],
+  ] as const)("channel.clear %s maps to handOff.clear %s", async (raw, mapped, logged) => {
+    const s = setup();
+    s.setSigned(true);
+    s.sync.agentReady(s.channel);
+    s.channel.clear.mockResolvedValueOnce(raw as never);
+    await expect(s.sync.handOff.clear()).resolves.toBe(mapped);
+    s.channel.clear.mockResolvedValueOnce(raw as never);
+    s.logs.length = 0;
+    await s.sync.signedOut();
+    expect(s.logs).toEqual(logged);
+  });
+
+  it("handOff.clear maps a rejection to FAILED and no channel to OK", async () => {
+    const s = setup();
+    await expect(s.sync.handOff.clear()).resolves.toBe("OK");
+    s.setSigned(true);
+    s.sync.agentReady(s.channel);
+    s.channel.clear.mockRejectedValueOnce(new Error("x"));
+    await expect(s.sync.handOff.clear()).resolves.toBe("FAILED");
   });
 
   it("signedOut without a channel is a no-op", async () => {

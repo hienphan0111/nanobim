@@ -45,7 +45,10 @@ function setup(opts: { seed?: { meta?: string; token?: boolean; id?: string } | 
   };
   const handOff = {
     set: vi.fn((_c: unknown) => void ops.push("handoff.set")),
-    clear: vi.fn(() => void ops.push("handoff.clear")),
+    clear: vi.fn(async (): Promise<"OK" | "FAILED"> => {
+      ops.push("handoff.clear");
+      return "OK";
+    }),
   };
   let now = NOW;
   const osInfo = { host: "host", rel: "10.0" };
@@ -225,6 +228,180 @@ describe("error table", () => {
     await s.e.check({ agentOnlineSince: NOW });
     expect(s.backend.enroll).toHaveBeenCalledTimes(1);
     expect((s.backend.enroll.mock.calls[0]![0].body as { deviceId: string }).deviceId).not.toBe(ID);
+  });
+
+  it("revokeLocal with no check in flight cleans up at once and blocks checks until resetSession", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    await expect(s.e.revokeLocal()).resolves.toBe("OK");
+    expect(await keys(s.vault)).toEqual([false, false, false]);
+    expect(s.handOff.clear).toHaveBeenCalledOnce();
+    expect(await s.e.check({ agentOnlineSince: NOW })).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).not.toHaveBeenCalled();
+    s.e.resetSession();
+    await s.e.check({ agentOnlineSince: NOW });
+    expect(s.backend.enroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("revokeLocal reports CLEANUP_FAILED but still clears the agent", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    s.vault.delete = async () => {
+      throw new Error("boom");
+    };
+    await expect(s.e.revokeLocal()).resolves.toBe("CLEANUP_FAILED");
+    expect(s.handOff.clear).toHaveBeenCalledOnce();
+    s.handOff.clear.mockResolvedValueOnce("FAILED");
+    await expect(s.e.revokeLocal()).resolves.toBe("CLEANUP_FAILED");
+  });
+
+  const deferred = <T>() => {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+  const flush = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+
+  it.each(["rotate", "enroll"] as const)("a held %s response released after revokeLocal writes nothing", async (kind) => {
+    const s = setup();
+    if (kind === "rotate") await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 26 * H).toISOString() }));
+    else await s.seed(s.freshMeta(), false);
+    const held = deferred<DeviceCallOutcome>();
+    s.backend[kind].mockImplementationOnce(() => held.promise);
+    const check = s.e.check({ agentOnlineSince: NOW - 25 * H });
+    await flush();
+    expect(s.backend[kind]).toHaveBeenCalledOnce();
+    s.ops.length = 0;
+    let revoked = false;
+    const revoke = s.e.revokeLocal().then((r) => ((revoked = true), r));
+    await flush();
+    expect(revoked).toBe(false);
+    held.resolve(okOutcome(ID));
+    expect(await check).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    await expect(revoke).resolves.toBe("OK");
+    expect(s.ops).toEqual(["handoff.clear"]);
+    expect(await keys(s.vault)).toEqual([false, false, false]);
+    expect(s.handOff.set).not.toHaveBeenCalled();
+  });
+
+  it("a held meta read before hand-off does not hand off after revokeLocal", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    const held = deferred<void>();
+    const origGet = s.vault.get.bind(s.vault);
+    s.vault.get = async (k) => {
+      const v = await origGet(k);
+      if (k === DEVICE_CREDENTIAL_META_KEY) await held.promise;
+      return v;
+    };
+    const check = s.e.check({ agentOnlineSince: NOW });
+    await flush();
+    const revoke = s.e.revokeLocal();
+    held.resolve();
+    expect(await check).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    await revoke;
+    expect(s.handOff.set).not.toHaveBeenCalled();
+  });
+
+  const holdFirstDelete = (s: ReturnType<typeof setup>) => {
+    const held = deferred<void>();
+    const origDelete = s.vault.delete.bind(s.vault);
+    let first = true;
+    s.vault.delete = async (k) => {
+      s.ops.push(`delete:${k}`);
+      if (first) {
+        first = false;
+        await held.promise;
+      }
+      return origDelete(k);
+    };
+    return held;
+  };
+
+  it("an explicit sign-in during pending cleanup enrolls a new device id only after the cleanup", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 26 * H).toISOString() }));
+    const heldRotate = deferred<DeviceCallOutcome>();
+    s.backend.rotate.mockImplementationOnce(() => heldRotate.promise);
+    const oldCheck = s.e.check({ agentOnlineSince: NOW - 25 * H });
+    await flush();
+    const heldDelete = holdFirstDelete(s);
+    const revoke = s.e.revokeLocal();
+    heldRotate.resolve(okOutcome(ID));
+    expect(await oldCheck).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    await flush();
+    s.e.resetSession();
+    s.ops.length = 0;
+    const newCheck = s.e.check({ agentOnlineSince: NOW });
+    await flush();
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).toHaveBeenCalledOnce();
+    heldDelete.resolve();
+    await expect(revoke).resolves.toBe("OK");
+    expect(await newCheck).toEqual({ status: "ENROLLED" });
+    expect(s.backend.enroll).toHaveBeenCalledOnce();
+    const sent = (s.backend.enroll.mock.calls[0]![0].body as { deviceId: string }).deviceId;
+    expect(sent).not.toBe(ID);
+    expect(await s.vault.get(DEVICE_ID_KEY)).toBe(sent);
+    expect(await keys(s.vault)).toEqual([true, true, true]);
+    expect(s.ops.indexOf("handoff.clear")).toBeLessThan(s.ops.indexOf("handoff.set"));
+    expect(s.logs.some((l) => l.includes("DEVICE_REVOKED"))).toBe(false);
+  });
+
+  it("a check during pending cleanup without sign-in is skipped after it and calls no backend", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    const heldDelete = holdFirstDelete(s);
+    const revoke = s.e.revokeLocal();
+    const check = s.e.check({ agentOnlineSince: NOW });
+    await flush();
+    heldDelete.resolve();
+    await revoke;
+    expect(await check).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).not.toHaveBeenCalled();
+    expect(s.handOff.set).not.toHaveBeenCalled();
+  });
+
+  it("overlapping revokeLocal calls run their cleanups in order with no check between", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    const heldDelete = holdFirstDelete(s);
+    const first = s.e.revokeLocal();
+    const second = s.e.revokeLocal();
+    const check = s.e.check({ agentOnlineSince: NOW });
+    await flush();
+    expect(s.handOff.clear).not.toHaveBeenCalled();
+    heldDelete.resolve();
+    await expect(Promise.all([first, second])).resolves.toEqual(["OK", "OK"]);
+    expect(s.handOff.clear).toHaveBeenCalledTimes(2);
+    expect(await check).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+  });
+
+  it("a check queued between overlapping revokes does not deadlock either cleanup", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    const heldDelete = holdFirstDelete(s);
+    const first = s.e.revokeLocal();
+    const check = s.e.check({ agentOnlineSince: NOW });
+    const second = s.e.revokeLocal();
+    let secondSettled = false;
+    void second.then(() => { secondSettled = true; });
+    heldDelete.resolve();
+    await expect(first).resolves.toBe("OK");
+    // All ports are released; drain promise jobs without waiting for a test timeout.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(secondSettled).toBe(true);
+    await expect(second).resolves.toBe("OK");
+    expect(s.handOff.clear).toHaveBeenCalledTimes(2);
+    expect(await check).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).not.toHaveBeenCalled();
+    expect(await keys(s.vault)).toEqual([false, false, false]);
   });
 
   it.each<[string, DeviceCallOutcome]>([
