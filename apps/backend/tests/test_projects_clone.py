@@ -324,3 +324,25 @@ def test_clone_and_save_settings_do_not_deadlock(client: TestClient, db_engine: 
             holder.commit()
             assert cloning.result(timeout=30).status_code == 201
             assert saving.result(timeout=30).status_code == 200
+
+
+def test_clone_never_carries_model_bindings(client: TestClient, db_engine: Engine) -> None:
+    from tests.test_models_bind import World, bind
+    from tests.test_models_list import conforms as list_conforms
+
+    w = World(db_engine)
+    bound = bind(client, w.sub, w.project, w.body())
+    assert bound.status_code == 201, bound.text
+    s = Src(client, db_engine)
+    s.tenant, s.uid, s.pid = w.tenant, w.user, w.project
+    s.headers = token(w.sub, claims=ADMIN_CLAIMS)
+    resp = s.clone(copyConfig=True)
+    assert resp.status_code == 201, resp.text
+    cid = resp.json()["id"]
+    listed = client.get(f"/v2/projects/{cid}/models", headers=s.headers)
+    assert listed.status_code == 200
+    list_conforms(client, listed)
+    assert listed.json() == {"items": [], "nextCursor": None}
+    source = client.get(f"/v2/projects/{w.project}/models", headers=s.headers)
+    assert [i["id"] for i in source.json()["items"]] == [bound.json()["id"]]
+    assert s.q("SELECT count(*) FROM model_bindings WHERE project_id = :p", p=cid)[0][0] == 0
