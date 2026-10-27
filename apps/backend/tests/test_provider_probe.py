@@ -1,0 +1,202 @@
+"""HttpxProviderProbe against httpx.MockTransport only; no real network."""
+
+import json
+import ssl
+import time
+from collections.abc import Iterator
+
+import httpx
+import pytest
+
+from nanobim_backend.app.ports import SYNTHETIC_PROMPT, ProbeOutcome
+from nanobim_backend.infra.provider_probe import HttpxProviderProbe
+
+KEY = "sk-secret-key-123"
+
+
+def probe_with(
+    handler: httpx.MockTransport | object,
+    kind: str = "openai",
+    base: str | None = None,
+    timeout_s: float = 10.0,
+) -> tuple[ProbeOutcome, list[httpx.Request]]:
+    calls: list[httpx.Request] = []
+
+    def wrapped(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        assert callable(handler)
+        response = handler(request)
+        assert isinstance(response, httpx.Response)
+        return response
+
+    probe = HttpxProviderProbe(httpx.MockTransport(wrapped), timeout_s=timeout_s)
+    return probe.probe(kind, base, "m-1", KEY), calls
+
+
+def ok(_: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"x": 1})
+
+
+@pytest.mark.parametrize(
+    ("kind", "base", "url", "header", "limit_key"),
+    [
+        (
+            "anthropic",
+            None,
+            "https://api.anthropic.com/v1/messages",
+            ("x-api-key", KEY),
+            "max_tokens",
+        ),
+        (
+            "anthropic",
+            "https://gw.example.com/",
+            "https://gw.example.com/v1/messages",
+            ("x-api-key", KEY),
+            "max_tokens",
+        ),
+        (
+            "openai",
+            None,
+            "https://api.openai.com/v1/chat/completions",
+            ("authorization", f"Bearer {KEY}"),
+            "max_completion_tokens",
+        ),
+        (
+            "openai",
+            "https://gw.example.com/v1",
+            "https://gw.example.com/v1/chat/completions",
+            ("authorization", f"Bearer {KEY}"),
+            "max_completion_tokens",
+        ),
+        (
+            "openai_compatible",
+            "https://llm.example.com/v1/",
+            "https://llm.example.com/v1/chat/completions",
+            ("authorization", f"Bearer {KEY}"),
+            "max_tokens",
+        ),
+    ],
+)
+def test_request_shape(
+    kind: str, base: str | None, url: str, header: tuple[str, str], limit_key: str
+) -> None:
+    outcome, calls = probe_with(ok, kind, base)
+    assert outcome == ProbeOutcome("READY")
+    assert len(calls) == 1
+    request = calls[0]
+    assert request.method == "POST"
+    assert str(request.url) == url
+    assert request.headers[header[0]] == header[1]
+    if kind == "anthropic":
+        assert request.headers["anthropic-version"] == "2023-06-01"
+    assert json.loads(request.content) == {
+        "model": "m-1",
+        limit_key: 16,
+        "messages": [{"role": "user", "content": SYNTHETIC_PROMPT}],
+    }
+
+
+def test_unknown_kind_raises_without_key() -> None:
+    with pytest.raises(ValueError) as info:
+        HttpxProviderProbe(httpx.MockTransport(ok)).probe("nope", None, "m", KEY)
+    assert KEY not in str(info.value)
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "retryable", "http_status"),
+    [
+        (401, "PROVIDER_AUTH_FAILED", False, None),
+        (403, "PROVIDER_AUTH_FAILED", False, None),
+        (404, "PROVIDER_MODEL_NOT_FOUND", False, None),
+        (429, "PROVIDER_RATE_LIMITED", True, None),
+        (301, "PROVIDER_REJECTED", False, 301),
+        (400, "PROVIDER_REJECTED", False, 400),
+        (418, "PROVIDER_REJECTED", False, 418),
+        (500, "PROVIDER_UNREACHABLE", True, None),
+        (503, "PROVIDER_UNREACHABLE", True, None),
+    ],
+)
+def test_status_mapping(status: int, code: str, retryable: bool, http_status: int | None) -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status, headers={"Location": "https://other.example.com/"}, text="provider text"
+        )
+
+    outcome, calls = probe_with(handler)
+    assert outcome == ProbeOutcome("FAILED", code, retryable, http_status)
+    assert len(calls) == 1
+    assert KEY not in repr(outcome)
+    assert "provider text" not in repr(outcome)
+
+
+@pytest.mark.parametrize("status", [200, 204])
+def test_success_statuses(status: int) -> None:
+    outcome, _ = probe_with(lambda _: httpx.Response(status))
+    assert outcome == ProbeOutcome("READY")
+    assert KEY not in repr(outcome)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectTimeout("t https://x"),
+        httpx.ReadTimeout("t"),
+        httpx.ConnectError("c"),
+        httpx.ConnectError(str(ssl.SSLError("CERTIFICATE_VERIFY_FAILED"))),
+        RuntimeError("boom https://x?key=" + KEY),
+    ],
+)
+def test_transport_errors_are_unreachable(error: Exception) -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        raise error
+
+    outcome, _ = probe_with(handler)
+    assert outcome == ProbeOutcome("FAILED", "PROVIDER_UNREACHABLE", True)
+    assert KEY not in repr(outcome)
+
+
+@pytest.mark.parametrize(
+    ("kind", "base"),
+    [
+        ("openai_compatible", "http://llm.example.com/v1"),
+        ("openai", "https://169.254.169.254/latest"),
+        ("openai_compatible", "https://[fe80::1]/v1"),
+    ],
+)
+def test_refused_before_connecting(kind: str, base: str) -> None:
+    outcome, calls = probe_with(ok, kind, base)
+    assert outcome == ProbeOutcome("FAILED", "PROVIDER_UNREACHABLE", True)
+    assert calls == []
+
+
+class CountingStream(httpx.SyncByteStream):
+    def __init__(self) -> None:
+        self.yielded = 0
+        self.closed = False
+
+    def __iter__(self) -> Iterator[bytes]:
+        for _ in range(10 * 1024):
+            self.yielded += 1024
+            yield b"x" * 1024
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_large_body_is_read_only_up_to_cap() -> None:
+    stream = CountingStream()
+    outcome, _ = probe_with(lambda _: httpx.Response(429, stream=stream))
+    assert outcome.error_code == "PROVIDER_RATE_LIMITED"
+    assert stream.yielded <= 64 * 1024 + 1024
+    assert stream.closed
+
+
+def test_overall_deadline_enforced() -> None:
+    def stall(_: httpx.Request) -> httpx.Response:
+        time.sleep(2)
+        return httpx.Response(200)
+
+    start = time.monotonic()
+    outcome, _ = probe_with(stall, timeout_s=0.1)
+    assert time.monotonic() - start < 1.5
+    assert outcome == ProbeOutcome("FAILED", "PROVIDER_UNREACHABLE", True)

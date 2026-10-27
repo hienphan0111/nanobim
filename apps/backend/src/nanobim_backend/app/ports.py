@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from types import TracebackType
-from typing import BinaryIO, Protocol, Self
+from typing import BinaryIO, Literal, Protocol, Self
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -1505,3 +1505,26 @@ class CredentialCipher(Protocol):
 
 class CredentialVaultUnavailable(Exception):
     """No key-encryption key is configured, so credentials can be neither stored nor revealed."""
+
+
+SYNTHETIC_PROMPT = "Reply with the single word OK."
+
+
+@dataclass(frozen=True)
+class ProbeOutcome:
+    """Result of one provider probe; carries no provider text, only status-derived fields."""
+
+    state: Literal["READY", "FAILED"]
+    error_code: str | None = None
+    retryable: bool | None = None
+    http_status: int | None = None  # only for PROVIDER_REJECTED
+
+
+class ProviderProbe(Protocol):
+    """Sends one synthetic request to the tenant's AI provider and maps the status code."""
+
+    def probe(
+        self, provider_kind: str, base_url: str | None, model: str, api_key: str
+    ) -> ProbeOutcome:
+        """Never raises for provider outcomes; unknown ``provider_kind`` raises ``ValueError``."""
+        ...
