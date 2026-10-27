@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { DeviceListController, type DeviceListApi } from "./device-list-controller.js";
+import { DeviceListController } from "./device-list-controller.js";
 
 const dev = (id: string, extra: Record<string, unknown> = {}) => ({
   deviceId: id,
@@ -23,14 +23,19 @@ function setup(revoke: unknown = { result: dev("d1", { status: "REVOKED" }) }) {
   const listDevices = vi.fn().mockResolvedValue(page(dev("d1"), dev("d2")));
   const revokeDevice = vi.fn().mockResolvedValue(revoke);
   let n = 0;
-  const controller = new DeviceListController({ listDevices, revokeDevice } as unknown as DeviceListApi, () => `intent-${++n}`);
+  const controller = new DeviceListController({ listDevices, revokeDevice }, () => `intent-${++n}`);
   return { controller, listDevices, revokeDevice };
 }
 
 describe("DeviceListController revoke", () => {
-  it("never exposes userId on list items", async () => {
-    const { controller } = setup();
+  it("never reads or exposes userId on list items", async () => {
+    const { controller, listDevices } = setup();
+    const readUserId = vi.fn(() => "SECRET-USER");
+    const rows = [dev("d1"), dev("d2")];
+    for (const row of rows) Object.defineProperty(row, "userId", { enumerable: true, get: readUserId });
+    listDevices.mockResolvedValue(page(...rows));
     await controller.load();
+    expect(readUserId).not.toHaveBeenCalled();
     const items = controller.getState().list.items;
     expect(items).toHaveLength(2);
     expect(JSON.stringify(items)).not.toContain("SECRET-USER");
