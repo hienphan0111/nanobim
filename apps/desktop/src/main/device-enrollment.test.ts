@@ -306,6 +306,82 @@ describe("error table", () => {
     expect(s.handOff.set).not.toHaveBeenCalled();
   });
 
+  const holdFirstDelete = (s: ReturnType<typeof setup>) => {
+    const held = deferred<void>();
+    const origDelete = s.vault.delete.bind(s.vault);
+    let first = true;
+    s.vault.delete = async (k) => {
+      s.ops.push(`delete:${k}`);
+      if (first) {
+        first = false;
+        await held.promise;
+      }
+      return origDelete(k);
+    };
+    return held;
+  };
+
+  it("an explicit sign-in during pending cleanup enrolls a new device id only after the cleanup", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta({ lastRotatedAt: new Date(NOW - 26 * H).toISOString() }));
+    const heldRotate = deferred<DeviceCallOutcome>();
+    s.backend.rotate.mockImplementationOnce(() => heldRotate.promise);
+    const oldCheck = s.e.check({ agentOnlineSince: NOW - 25 * H });
+    await flush();
+    const heldDelete = holdFirstDelete(s);
+    const revoke = s.e.revokeLocal();
+    heldRotate.resolve(okOutcome(ID));
+    expect(await oldCheck).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    await flush();
+    s.e.resetSession();
+    s.ops.length = 0;
+    const newCheck = s.e.check({ agentOnlineSince: NOW });
+    await flush();
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).toHaveBeenCalledOnce();
+    heldDelete.resolve();
+    await expect(revoke).resolves.toBe("OK");
+    expect(await newCheck).toEqual({ status: "ENROLLED" });
+    expect(s.backend.enroll).toHaveBeenCalledOnce();
+    const sent = (s.backend.enroll.mock.calls[0]![0].body as { deviceId: string }).deviceId;
+    expect(sent).not.toBe(ID);
+    expect(await s.vault.get(DEVICE_ID_KEY)).toBe(sent);
+    expect(await keys(s.vault)).toEqual([true, true, true]);
+    expect(s.ops.indexOf("handoff.clear")).toBeLessThan(s.ops.indexOf("handoff.set"));
+    expect(s.logs.some((l) => l.includes("DEVICE_REVOKED"))).toBe(false);
+  });
+
+  it("a check during pending cleanup without sign-in is skipped after it and calls no backend", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    const heldDelete = holdFirstDelete(s);
+    const revoke = s.e.revokeLocal();
+    const check = s.e.check({ agentOnlineSince: NOW });
+    await flush();
+    heldDelete.resolve();
+    await revoke;
+    expect(await check).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).not.toHaveBeenCalled();
+    expect(s.handOff.set).not.toHaveBeenCalled();
+  });
+
+  it("overlapping revokeLocal calls run their cleanups in order with no check between", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    const heldDelete = holdFirstDelete(s);
+    const first = s.e.revokeLocal();
+    const second = s.e.revokeLocal();
+    const check = s.e.check({ agentOnlineSince: NOW });
+    await flush();
+    expect(s.handOff.clear).not.toHaveBeenCalled();
+    heldDelete.resolve();
+    await expect(Promise.all([first, second])).resolves.toEqual(["OK", "OK"]);
+    expect(s.handOff.clear).toHaveBeenCalledTimes(2);
+    expect(await check).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+  });
+
   it.each<[string, DeviceCallOutcome]>([
     ["401", { kind: "unauthorized" }],
     ["DEVICE_EXPIRED", { kind: "conflict", code: "DEVICE_EXPIRED" }],

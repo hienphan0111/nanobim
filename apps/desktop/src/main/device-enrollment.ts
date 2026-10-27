@@ -71,6 +71,8 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
   let inFlight: Promise<EnrollmentResult> | undefined;
   // Bumped by revokeLocal; a check that started under an older epoch must not write or hand off.
   let epoch = 0;
+  // Pending this-device cleanup; every check waits for it before reading the vault.
+  let cleanup: Promise<"OK" | "CLEANUP_FAILED"> | undefined;
   const skipped: EnrollmentResult = { status: "SKIPPED", reason: "REVOKED_THIS_SESSION" };
   const stale = (ep: number): boolean => ep !== epoch;
 
@@ -113,6 +115,23 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
       revokedThisSession = true;
     }
     return { status: "REVOKED" };
+  }
+
+  async function cleanLocal(): Promise<"OK" | "CLEANUP_FAILED"> {
+    let result: "OK" | "CLEANUP_FAILED" = "OK";
+    try {
+      await clearDeviceEnrollment(vault);
+    } catch {
+      result = "CLEANUP_FAILED";
+    } finally {
+      // A vault failure must not prevent clearing the agent's in-memory credential.
+      try {
+        if ((await handOff.clear()) !== "OK") result = "CLEANUP_FAILED";
+      } catch {
+        result = "CLEANUP_FAILED";
+      }
+    }
+    return result;
   }
 
   async function replaceDeviceId(ep: number): Promise<string | undefined> {
@@ -235,7 +254,11 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
   return {
     check({ agentOnlineSince }) {
       if (inFlight !== undefined) return inFlight;
-      const p = run(agentOnlineSince).catch(() => {
+      const p = (async () => {
+        // Serialize behind any pending this-device cleanup; run reads session state only afterwards.
+        while (cleanup !== undefined) await cleanup.catch(() => {});
+        return run(agentOnlineSince);
+      })().catch(() => {
         // Port exceptions may echo a bearer or credential. Do not retain their cause.
         throw new Error("Device enrollment check failed");
       }).finally(() => {
@@ -247,24 +270,21 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
     resetSession() {
       revokedThisSession = false;
     },
-    async revokeLocal() {
+    revokeLocal() {
       revokedThisSession = true;
       epoch += 1;
-      if (inFlight !== undefined) await inFlight.catch(() => {});
-      let result: "OK" | "CLEANUP_FAILED" = "OK";
-      try {
-        await clearDeviceEnrollment(vault);
-      } catch {
-        result = "CLEANUP_FAILED";
-      } finally {
-        // A vault failure must not prevent clearing the agent's in-memory credential.
-        try {
-          if ((await handOff.clear()) !== "OK") result = "CLEANUP_FAILED";
-        } catch {
-          result = "CLEANUP_FAILED";
-        }
-      }
-      return result;
+      const earlierCheck = inFlight;
+      const earlierCleanup = cleanup;
+      const p = (async () => {
+        if (earlierCleanup !== undefined) await earlierCleanup.catch(() => {});
+        if (earlierCheck !== undefined) await earlierCheck.catch(() => {});
+        return cleanLocal();
+      })();
+      cleanup = p;
+      void p.then(() => {
+        if (cleanup === p) cleanup = undefined;
+      });
+      return p;
     },
   };
 }
