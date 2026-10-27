@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -16,7 +17,7 @@ from nanobim_backend.api.main import create_app
 from nanobim_backend.app.ports import ModelBindingRepository, ModelBindingRow
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
-from tests.test_authorization import ISSUER, NOW, Keys, member, project
+from tests.test_authorization import ISSUER, NOW, Keys, member, project, token
 from tests.test_models_bind import World, bind, rows
 
 
@@ -88,3 +89,123 @@ def test_race_has_one_winner(env: dict[str, str], db_engine: Engine, cross_proje
         assert loser.json()["details"] == {"modelId": winner.json()["id"]}
     assert rows(db_engine) == 1
     assert rows(db_engine, "audit_records", "action='model.bind'") == 1
+
+
+def _blocked(engine: Engine) -> int:
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        n: Any = conn.execute(
+            text(
+                "SELECT count(*) FROM pg_stat_activity "
+                "WHERE cardinality(pg_blocking_pids(pid)) > 0 AND pid <> pg_backend_pid()"
+            )
+        ).scalar_one()
+    return int(n)
+
+
+def _locked_bind(
+    client: TestClient,
+    engine: Engine,
+    w: World,
+    statement: str,
+    params: dict[str, Any],
+    commit: bool,
+) -> httpx.Response:
+    """Connection B takes the lock first and holds it; bind blocks; then B commits or rolls back."""
+    assert client.get(f"/v2/projects/{w.project}", headers=token(w.sub)).status_code == 200
+    # ^ settles the profile refresh, so the only user-row lock bind takes is bind_model's own
+    with engine.connect() as holder:
+        holder.execute(text(statement), params)
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(bind, client, w.sub, w.project, w.body(), str(uuid.uuid4()))
+            deadline = time.monotonic() + 15
+            try:
+                while _blocked(engine) < 1:
+                    assert time.monotonic() < deadline, "bind never blocked on the lock"
+            finally:
+                holder.commit() if commit else holder.rollback()
+            return future.result(timeout=30)
+
+
+def _nothing_written(engine: Engine, w: World) -> None:
+    assert rows(engine, "model_bindings", f"project_id = '{w.project}'") == 0
+    assert (
+        rows(engine, "audit_records", f"action = 'model.bind' AND project_id = '{w.project}'") == 0
+    )
+    assert rows(engine, "idempotency_records", f"actor_id = '{w.user}'") == 0
+
+
+def _plain_client(env: dict[str, str], engine: Engine) -> TestClient:
+    class TimedUnitOfWork(SqlUnitOfWork):
+        def __enter__(self) -> Self:
+            super().__enter__()
+            self.session.execute(text("SET LOCAL lock_timeout = '20s'"))
+            return self
+
+    settings = Settings.from_env({**env, "NANOBIM_OIDC_ISSUER": ISSUER})
+    app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: TimedUnitOfWork(engine))
+    app.state.clock = lambda: NOW
+    return TestClient(app)
+
+
+LOCKS: list[tuple[str, str, str, int, str | None]] = [
+    ("user", "UPDATE users SET active = false WHERE id = :user", "user", 404, "NOT_FOUND"),
+    (
+        "membership-inactive",
+        "UPDATE project_memberships SET active = false "
+        "WHERE project_id = :project AND user_id = :user",
+        "membership",
+        404,
+        "NOT_FOUND",
+    ),
+    (
+        "membership-removed",
+        "DELETE FROM project_memberships WHERE project_id = :project AND user_id = :user",
+        "membership",
+        404,
+        "NOT_FOUND",
+    ),
+    (
+        "project-archived",
+        "UPDATE projects SET archived_at = now() WHERE id = :project",
+        "project",
+        409,
+        "PROJECT_ARCHIVED",
+    ),
+    (
+        "device-revoked",
+        "UPDATE devices SET status = 'REVOKED', credential_hash = NULL, "
+        "credential_expires_at = NULL, revoked_at = now() WHERE device_id = :device",
+        "device",
+        422,
+        "DEVICE_SESSION_INVALID",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("statement", "status", "code"), [c[1:2] + c[3:] for c in LOCKS], ids=[c[0] for c in LOCKS]
+)
+def test_state_change_committed_while_blocked_refuses(
+    env: dict[str, str], db_engine: Engine, statement: str, status: int, code: str
+) -> None:
+    w = World(db_engine)
+    client = _plain_client(env, db_engine)
+    params = {"user": w.user, "project": w.project, "device": w.device}
+    resp = _locked_bind(client, db_engine, w, statement, params, commit=True)
+    assert (resp.status_code, resp.json()["code"]) == (status, code)
+    _nothing_written(db_engine, w)
+
+
+def test_rolled_back_lock_holder_lets_bind_succeed(env: dict[str, str], db_engine: Engine) -> None:
+    w = World(db_engine)
+    client = _plain_client(env, db_engine)
+    resp = _locked_bind(
+        client,
+        db_engine,
+        w,
+        "UPDATE users SET active = false WHERE id = :user",
+        {"user": w.user},
+        commit=False,
+    )
+    assert resp.status_code == 201, resp.text
+    assert rows(db_engine) == 1

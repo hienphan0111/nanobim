@@ -103,9 +103,13 @@ def bind_model(
 ) -> ModelBindingRow:
     """Bind a document identity to the project; call inside the caller's ``with uow:``.
 
-    ``body`` is already schema-valid. Body rules run first (422), then lock order (PY-9):
-    project and membership, device row, insert. Any exception rolls everything back. The
-    document key is never written to audit, events or error text.
+    ``body`` is already schema-valid. Body rules run first (422), then lock order (PY-9), every
+    decision taken from rows already locked: project then caller membership (FOR SHARE; missing
+    or inactive -> 404, archived -> 409, no `project.manage` -> 403), caller user row (FOR SHARE;
+    inactive -> 404), device row (FOR UPDATE; 422), identity lookup and insert, audit last. The
+    device follows the user so a deactivation that locks user then devices cannot deadlock.
+    Any exception rolls everything back. The document key is never written to audit, events or
+    error text.
     """
     _validate(body)
     membership = uow.scopes.lock_project_membership(
@@ -117,6 +121,8 @@ def bind_model(
         raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
     if PROJECT_MANAGE not in effective_capabilities(membership.roles, membership.granted):
         raise AppError(403, FORBIDDEN, "capability denied", False)
+    if not uow.scopes.lock_active_user(scope.tenant_id, scope.user_id):
+        raise AppError(404, NOT_FOUND, "project not found", False)
     device_id = uuid.UUID(str(body["deviceSessionId"]))
     device = uow.devices.lock_in_tenant(scope.tenant_id, device_id)
     if (
