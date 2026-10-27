@@ -95,7 +95,7 @@ def test_migration_roundtrip_and_single_head(pg_server: str) -> None:
         engine.dispose()
     from alembic.script import ScriptDirectory
 
-    assert ScriptDirectory.from_config(config).get_heads() == ["0022"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0023"]
 
 
 def test_insert_get_lock_roundtrip(db_engine: Engine) -> None:
