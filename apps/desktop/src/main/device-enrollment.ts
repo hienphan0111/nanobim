@@ -27,7 +27,7 @@ export interface DeviceEnrollmentDeps {
   clock: { now(): number };
   os: { hostname(): string; release(): string };
   agentBuildHash(): string;
-  handOff: { set(cred: HandOffCredential): void | Promise<void>; clear(): void | Promise<void> };
+  handOff: { set(cred: HandOffCredential): void | Promise<void>; clear(): Promise<"OK" | "FAILED"> };
   log(line: string): void;
 }
 
@@ -38,8 +38,12 @@ export type EnrollmentResult =
 export interface DeviceEnrollment {
   check(input: { agentOnlineSince: number | undefined }): Promise<EnrollmentResult>;
   resetSession(): void;
-  /** This device was revoked through the app: skip enrollment until the next explicit sign-in. */
-  revokedLocally(): void;
+  /**
+   * This device was revoked through the app: fence and await any in-flight check, delete local
+   * enrollment state and clear the agent, then skip enrollment until the next explicit sign-in.
+   * Never throws.
+   */
+  revokeLocal(): Promise<"OK" | "CLEANUP_FAILED">;
 }
 
 const HOSTNAME_MAX = 255;
@@ -65,8 +69,12 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
   const { vault, backend, handOff, log } = deps;
   let revokedThisSession = false;
   let inFlight: Promise<EnrollmentResult> | undefined;
+  // Bumped by revokeLocal; a check that started under an older epoch must not write or hand off.
+  let epoch = 0;
+  const skipped: EnrollmentResult = { status: "SKIPPED", reason: "REVOKED_THIS_SESSION" };
+  const stale = (ep: number): boolean => ep !== epoch;
 
-  async function applyOk(op: "enroll" | "rotate", deviceId: string, outcome: Extract<DeviceCallOutcome, { kind: "ok" }>): Promise<EnrollmentResult> {
+  async function applyOk(ep: number, op: "enroll" | "rotate", deviceId: string, outcome: Extract<DeviceCallOutcome, { kind: "ok" }>): Promise<EnrollmentResult> {
     const metadata = asMetadata(outcome.credential.metadata);
     try {
       if (metadata === undefined) {
@@ -79,12 +87,15 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
       return { status: "FAILED" };
     }
     const token = outcome.credential.token;
+    if (stale(ep)) return skipped;
     await storeDeviceCredential(vault, token);
+    if (stale(ep)) return skipped;
     await storeDeviceCredentialMeta(vault, {
       deviceId,
       expiresAt: metadata.expiresAt,
       lastRotatedAt: new Date(deps.clock.now()).toISOString(),
     });
+    if (stale(ep)) return skipped;
     await handOff.set({ deviceId, token, expiresAt: metadata.expiresAt });
     return { status: op === "enroll" ? "ENROLLED" : "ROTATED" };
   }
@@ -104,19 +115,24 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
     return { status: "REVOKED" };
   }
 
-  async function replaceDeviceId(): Promise<string | undefined> {
+  async function replaceDeviceId(ep: number): Promise<string | undefined> {
+    if (stale(ep)) return undefined;
     await vault.delete(DEVICE_ID_KEY);
+    if (stale(ep)) return undefined;
     return ensureDeviceId(vault, { firstLoginCompleted: true });
   }
 
-  async function enroll(initialId: string, conflictRetries = 1): Promise<EnrollmentResult> {
+  async function enroll(ep: number, initialId: string, conflictRetries = 1): Promise<EnrollmentResult> {
+    if (stale(ep)) return skipped;
     const accessToken = await deps.getAccessToken();
+    if (stale(ep)) return skipped;
     if (accessToken === undefined || accessToken === "") {
       log("device.enroll FAILED NO_ACCESS_TOKEN");
       return { status: "FAILED" };
     }
     let deviceId = initialId;
     for (let attempt = 0; attempt <= conflictRetries; attempt++) {
+      if (stale(ep)) return skipped;
       const outcome = await backend.enroll({
         accessToken,
         body: {
@@ -127,9 +143,10 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
           adapterLanes: [],
         },
       });
+      if (stale(ep)) return skipped;
       switch (outcome.kind) {
         case "ok":
-          return applyOk("enroll", deviceId, outcome);
+          return applyOk(ep, "enroll", deviceId, outcome);
         case "transient":
           return { status: "RETRY_LATER" };
         case "unauthorized":
@@ -141,7 +158,8 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
         case "conflict":
           if (outcome.code === "DEVICE_REVOKED") return revoke();
           if (outcome.code === "DEVICE_ID_CONFLICT" && attempt < conflictRetries) {
-            const fresh = await replaceDeviceId();
+            const fresh = await replaceDeviceId(ep);
+            if (stale(ep)) return skipped;
             if (fresh === undefined) return { status: "FAILED" };
             deviceId = fresh;
             continue;
@@ -153,44 +171,52 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
     return { status: "FAILED" };
   }
 
-  async function rotate(deviceId: string, deviceCredential: string): Promise<EnrollmentResult> {
+  async function rotate(ep: number, deviceId: string, deviceCredential: string): Promise<EnrollmentResult> {
+    if (stale(ep)) return skipped;
     const outcome = await backend.rotate({ deviceId, deviceCredential });
+    if (stale(ep)) return skipped;
     switch (outcome.kind) {
       case "ok":
-        return applyOk("rotate", deviceId, outcome);
+        return applyOk(ep, "rotate", deviceId, outcome);
       case "transient":
         return { status: "RETRY_LATER" };
       case "unauthorized":
-        return expireAndEnroll(deviceId);
+        return expireAndEnroll(ep, deviceId);
       case "other":
         log(`device.rotate FAILED ${logCode(outcome.code)}`);
         return { status: "FAILED" };
       case "conflict":
         if (outcome.code === "DEVICE_REVOKED") return revoke();
-        if (outcome.code === "DEVICE_EXPIRED") return expireAndEnroll(deviceId);
+        if (outcome.code === "DEVICE_EXPIRED") return expireAndEnroll(ep, deviceId);
         if (outcome.code === "DEVICE_ID_CONFLICT") {
-          const fresh = await replaceDeviceId();
+          const fresh = await replaceDeviceId(ep);
+          if (stale(ep)) return skipped;
           if (fresh === undefined) return { status: "FAILED" };
           // Rotation consumed the initial attempt; a second conflict must stop.
-          return enroll(fresh, 0);
+          return enroll(ep, fresh, 0);
         }
         log(`device.rotate FAILED ${outcome.code}`);
         return { status: "FAILED" };
     }
   }
 
-  async function expireAndEnroll(deviceId: string): Promise<EnrollmentResult> {
+  async function expireAndEnroll(ep: number, deviceId: string): Promise<EnrollmentResult> {
+    if (stale(ep)) return skipped;
     await clearDeviceCredential(vault);
-    return enroll(deviceId);
+    return enroll(ep, deviceId);
   }
 
   async function run(agentOnlineSince: number | undefined): Promise<EnrollmentResult> {
-    if (revokedThisSession) return { status: "SKIPPED", reason: "REVOKED_THIS_SESSION" };
+    if (revokedThisSession) return skipped;
+    const ep = epoch;
     const deviceId = await ensureDeviceId(vault, { firstLoginCompleted: true });
+    if (stale(ep)) return skipped;
     if (deviceId === undefined) return { status: "FAILED" };
     const token = await loadDeviceCredential(vault);
+    if (stale(ep)) return skipped;
     const meta = await loadDeviceCredentialMeta(vault);
-    if (token === undefined || meta === undefined || meta.deviceId !== deviceId) return enroll(deviceId);
+    if (stale(ep)) return skipped;
+    if (token === undefined || meta === undefined || meta.deviceId !== deviceId) return enroll(ep, deviceId);
     const now = deps.clock.now();
     const decision = rotationDecision({
       now,
@@ -199,8 +225,9 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
       expiresAt: Date.parse(meta.expiresAt),
       mainRequested: false,
     });
-    if (decision === "CREDENTIAL_EXPIRED") return enroll(deviceId);
-    if (decision === "ROTATE") return rotate(deviceId, token);
+    if (decision === "CREDENTIAL_EXPIRED") return enroll(ep, deviceId);
+    if (decision === "ROTATE") return rotate(ep, deviceId, token);
+    if (stale(ep)) return skipped;
     await handOff.set({ deviceId, token, expiresAt: meta.expiresAt });
     return { status: "HANDED_OFF" };
   }
@@ -220,8 +247,24 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
     resetSession() {
       revokedThisSession = false;
     },
-    revokedLocally() {
+    async revokeLocal() {
       revokedThisSession = true;
+      epoch += 1;
+      if (inFlight !== undefined) await inFlight.catch(() => {});
+      let result: "OK" | "CLEANUP_FAILED" = "OK";
+      try {
+        await clearDeviceEnrollment(vault);
+      } catch {
+        result = "CLEANUP_FAILED";
+      } finally {
+        // A vault failure must not prevent clearing the agent's in-memory credential.
+        try {
+          if ((await handOff.clear()) !== "OK") result = "CLEANUP_FAILED";
+        } catch {
+          result = "CLEANUP_FAILED";
+        }
+      }
+      return result;
     },
   };
 }

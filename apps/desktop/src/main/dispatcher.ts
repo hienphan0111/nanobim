@@ -145,7 +145,7 @@ export interface AppDispatcherDeps {
   /** Live agent state for `desktop.bootstrap`; independent of authState. Defaults to OFFLINE. */
   agentState?: () => AgentState;
   /** With `auth` and `backend`, enables `shared.revokeDevice` (signed-in only) and cleans up when this device is revoked. */
-  device?: { vault: CredentialVault; onThisDeviceRevoked(): Promise<void> };
+  device?: { vault: CredentialVault; onThisDeviceRevoked(): Promise<"OK" | "CLEANUP_FAILED"> };
 }
 
 /** Stands in for an intent store that failed to open: every use throws, so mutations answer 500 INTERNAL. */
@@ -280,7 +280,9 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           try {
             const path = command.payload["path"] as { deviceId?: unknown } | undefined;
             const own = await getDeviceId(device.vault);
-            if (own !== undefined && path?.deviceId === own) await device.onThisDeviceRevoked();
+            if (own !== undefined && path?.deviceId === own && (await device.onThisDeviceRevoked()) !== "OK") {
+              deps.log?.("device.revoke CLEANUP_FAILED");
+            }
           } catch {
             // The server already revoked the device; a local cleanup failure must not turn this into an error.
             deps.log?.("device.revoke CLEANUP_FAILED");

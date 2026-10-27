@@ -4,7 +4,7 @@ import type { DeviceEnrollment, HandOffCredential } from "./device-enrollment.js
 export const ENROLLMENT_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 export interface DeviceAgentSyncDeps {
-  enrollment: Pick<DeviceEnrollment, "check" | "resetSession" | "revokedLocally">;
+  enrollment: Pick<DeviceEnrollment, "check" | "resetSession" | "revokeLocal">;
   isSignedIn(): boolean;
   clock: {
     setTimeout(fn: () => void, ms: number): unknown;
@@ -20,9 +20,9 @@ export interface DeviceAgentSync {
   signedIn(): void;
   signedOut(): Promise<void>;
   /** This device was revoked: stop the hourly check, clear the agent channel and block re-enrollment. */
-  revokedLocally(): Promise<void>;
+  revokedLocally(): Promise<"OK" | "CLEANUP_FAILED">;
   /** The enrollment manager's `handOff` port. */
-  handOff: { set(cred: HandOffCredential): Promise<void>; clear(): Promise<void> };
+  handOff: { set(cred: HandOffCredential): Promise<void>; clear(): Promise<"OK" | "FAILED"> };
 }
 
 /** Runs enrollment while (signed in ∧ agent READY) holds: on entry and then hourly. */
@@ -39,6 +39,17 @@ export function createDeviceAgentSync(deps: DeviceAgentSyncDeps): DeviceAgentSyn
   let pendingCheckEntry = 0;
 
   const isSignedIn = (): boolean => !signedOut && deps.isSignedIn();
+
+  // UNSUPPORTED means the agent never received a credential, so there is nothing to clear.
+  const clearChannel = async (): Promise<"OK" | "FAILED"> => {
+    if (channel === undefined) return "OK";
+    try {
+      const result = await channel.clear();
+      return result === "FAILED" ? "FAILED" : "OK";
+    } catch {
+      return "FAILED";
+    }
+  };
 
   const stopTimer = (): void => {
     if (timer !== undefined) clock.clearTimeout(timer);
@@ -99,15 +110,11 @@ export function createDeviceAgentSync(deps: DeviceAgentSyncDeps): DeviceAgentSyn
     async signedOut() {
       signedOut = true;
       stopTimer();
-      await channel?.clear().then(
-        () => undefined,
-        () => log("device.sync CLEAR_FAILED"),
-      );
+      if ((await clearChannel()) === "FAILED") log("device.sync CLEAR_FAILED");
     },
     async revokedLocally() {
-      enrollment.revokedLocally();
       stopTimer();
-      await channel?.clear();
+      return enrollment.revokeLocal();
     },
     handOff: {
       async set(cred) {
@@ -116,7 +123,7 @@ export function createDeviceAgentSync(deps: DeviceAgentSyncDeps): DeviceAgentSyn
         if (result !== "OK") log(`device.sync SET_${result}`);
       },
       async clear() {
-        await channel?.clear();
+        return clearChannel();
       },
     },
   };

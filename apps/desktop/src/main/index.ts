@@ -10,7 +10,7 @@ import { app, autoUpdater, dialog, ipcMain, net, Notification, protocol, safeSto
 import { BrowserWindow } from "electron";
 import { BRIDGE_VERSION, FileHandleRegistry, FileIntentStore, systemClock } from "@mach-bim/bridge-core";
 import { computeImageBuildHash } from "@mach-bim/agent-channel";
-import { AuthSession, clearDeviceEnrollment } from "@mach-bim/desktop-auth";
+import { AuthSession } from "@mach-bim/desktop-auth";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
 import { createAgentLink } from "./agent-link.js";
@@ -132,7 +132,7 @@ if (!app.requestSingleInstanceLock()) {
         agentBuildHash: () => verifiedAgentBuildHash,
         handOff: {
           set: (cred) => deviceSync?.handOff.set(cred),
-          clear: () => deviceSync?.handOff.clear(),
+          clear: async () => (await deviceSync?.handOff.clear()) ?? "OK",
         },
         log: (line) => console.warn(line),
       });
@@ -212,15 +212,7 @@ if (!app.requestSingleInstanceLock()) {
         ? {
             device: {
               vault,
-              onThisDeviceRevoked: async () => {
-                const sync = deviceSync;
-                try {
-                  await clearDeviceEnrollment(vault);
-                } finally {
-                  // A vault failure must not leave the agent syncing or the hourly check re-enrolling.
-                  await sync?.revokedLocally();
-                }
-              },
+              onThisDeviceRevoked: async () => (await deviceSync?.revokedLocally()) ?? "OK",
             },
           }
         : {}),
