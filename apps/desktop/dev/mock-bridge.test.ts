@@ -359,6 +359,22 @@ describe("mock bridge issue workflow and project pages", () => {
     expect(devices.ok && devices.result.items.every((d) => d.userId === MOCK_USER_ID)).toBe(true);
   });
 
+  it("revokes a device idempotently and 404s for an unknown one", async () => {
+    const bridge = make();
+    const list = await bridge.shared.listDevices({ query: { status: "ACTIVE" } });
+    if (!list.ok) throw new Error("unexpected error frame");
+    const deviceId = list.result.items[0]!.deviceId;
+    const first = await bridge.shared.revokeDevice({ path: { deviceId } }, { intentId: "r1" });
+    expectValid(first);
+    expect(first.ok && first.result.status).toBe("REVOKED");
+    const after = await bridge.shared.listDevices({ query: { status: "REVOKED" } });
+    expect(after.ok && after.result.items.some((d) => d.deviceId === deviceId)).toBe(true);
+    const missing = await bridge.shared.revokeDevice({ path: { deviceId: "00000000-0000-4000-8000-0000000000ff" } }, { intentId: "r2" });
+    expectValid(missing);
+    expect(missing.ok).toBe(false);
+    expect(!missing.ok && missing.statusCode).toBe(404);
+  });
+
   it("injects errors into the new read methods with valid frames", async () => {
     const calls = {
       getIssue: (b: ReturnType<typeof make>) => b.shared.getIssue({ path }),

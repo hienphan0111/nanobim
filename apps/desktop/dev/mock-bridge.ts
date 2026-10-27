@@ -234,6 +234,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.listFamilies",
             "shared.listDocuments",
             "shared.listDevices",
+            "shared.revokeDevice",
             "shared.listModels",
             "shared.listReferences",
             "shared.getDocument",
@@ -755,6 +756,22 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return result ? ok(method, result) : invalidCursor(method);
   };
 
+  const revokeDevice = async (payload: Payload<"revokeDevice">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.revokeDevice">> => {
+    const method = "shared.revokeDevice";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, payload, () => {
+      const index = data.devices.findIndex((d) => d.deviceId === payload.path.deviceId);
+      const found = data.devices[index];
+      if (!found) return fail(method, 404, "NOT_FOUND", "Unknown device (mock).");
+      // Idempotent: REVOKED is terminal, so revoking again returns the same row.
+      const revoked = { ...found, status: "REVOKED" as const };
+      data.devices = data.devices.map((d, i) => (i === index ? revoked : d));
+      return ok(method, { ...revoked });
+    });
+  };
+
   const events: EventApi = {
     // Mock mode never emits events; the unsubscribe function is a no-op.
     subscribe: () => Promise.resolve(() => undefined),
@@ -781,6 +798,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       listFamilies,
       listDocuments,
       listDevices,
+      revokeDevice,
       getDocument,
       listModels,
       listReferences,

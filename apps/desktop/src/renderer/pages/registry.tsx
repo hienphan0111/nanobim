@@ -46,7 +46,7 @@ function AppSettingsPage({ api, bootstrap, preferences, offlineDecision, refresh
         />
       )}
       <LicenseStatusSection api={api} bootstrap={bootstrap} preferences={preferences} onLoaded={refreshBootstrap} />
-      <DeviceListPage api={api} />
+      <DeviceListPage api={api} offlineDecision={offlineDecision} />
     </>
   );
 }

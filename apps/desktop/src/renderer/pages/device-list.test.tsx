@@ -3,6 +3,7 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeviceListController, type DeviceListApi } from "./device-list-controller.js";
+import type { OfflineDecision } from "../network-status.js";
 import { DeviceListPage } from "./device-list.js";
 
 let container: HTMLDivElement;
@@ -22,7 +23,7 @@ afterEach(async () => {
 
 const dev = (id: string, extra: Record<string, unknown> = {}) => ({
   deviceId: id,
-  userId: "u",
+  userId: "USER-SENTINEL",
   tenantId: "t",
   status: "ACTIVE",
   lastSeen: "2026-10-19T01:00:00Z",
@@ -32,11 +33,16 @@ const dev = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-async function mount(listDevices: DeviceListApi["listDevices"]) {
+const revokeStub = vi.fn();
+async function mount(
+  listDevices: DeviceListApi["listDevices"],
+  revokeDevice: DeviceListApi["revokeDevice"] = revokeStub,
+  offlineDecision?: OfflineDecision,
+) {
   await act(async () => {
     root.render(
       <StrictMode>
-        <DeviceListPage api={{ shared: { listDevices } }} />
+        <DeviceListPage api={{ shared: { listDevices, revokeDevice } }} offlineDecision={offlineDecision} />
       </StrictMode>,
     );
   });
@@ -140,5 +146,61 @@ describe("DeviceListPage", () => {
     expect(container.textContent).not.toContain("abcdef0123456");
     expect(container.textContent).not.toContain("SECRET-CRED");
     expect(container.textContent).not.toContain("TOK-123");
+  });
+
+  describe("revoke", () => {
+    const rows = [dev("a", { hostname: "ACT" }), dev("e", { hostname: "EXP", status: "EXPIRED" }), dev("r", { hostname: "REV", status: "REVOKED" })];
+    const buttons = (name: string) => [...container.querySelectorAll("button")].filter((b) => b.textContent === name);
+
+    it("shows the action on ACTIVE and EXPIRED rows only and never renders userId", async () => {
+      await mount(vi.fn().mockResolvedValue({ result: { items: rows, nextCursor: null } }));
+      expect(buttons("Thu hồi")).toHaveLength(2);
+      expect(container.textContent).not.toContain("USER-SENTINEL");
+    });
+
+    it("confirms inline, cancel sends nothing, confirm sends one request and reloads", async () => {
+      const listDevices = vi.fn().mockResolvedValue({ result: { items: rows, nextCursor: null } });
+      const revokeDevice = vi.fn().mockResolvedValue({ result: dev("a", { status: "REVOKED" }) });
+      await mount(listDevices, revokeDevice);
+      await act(async () => buttons("Thu hồi")[0]?.click());
+      expect(container.textContent).toContain("Thu hồi thiết bị ACT? Thao tác này không thể hoàn tác.");
+      await act(async () => button("Hủy")?.click());
+      expect(revokeDevice).not.toHaveBeenCalled();
+      expect(container.textContent).not.toContain("Thao tác này không thể hoàn tác.");
+      await act(async () => buttons("Thu hồi")[0]?.click());
+      listDevices.mockResolvedValue({ result: { items: [{ ...rows[0], status: "REVOKED" }, rows[1], rows[2]], nextCursor: null } });
+      await act(async () => button("Xác nhận thu hồi")?.click());
+      expect(revokeDevice).toHaveBeenCalledTimes(1);
+      expect(revokeDevice.mock.calls[0]?.[0]).toEqual({ path: { deviceId: "a" } });
+      expect(typeof revokeDevice.mock.calls[0]?.[1]?.intentId).toBe("string");
+      expect(buttons("Thu hồi")).toHaveLength(1);
+      expect(container.textContent).toContain("Đã thu hồi thiết bị.");
+    });
+
+    it.each([
+      [{ statusCode: 403, error: { code: "FORBIDDEN" } }, "Bạn không có quyền thu hồi thiết bị này."],
+      [{ statusCode: 404, error: { code: "NOT_FOUND" } }, "Thiết bị không còn tồn tại."],
+      [{ statusCode: 500, error: { code: "INTERNAL", message: "RAW-TEXT" } }, "Không thể thu hồi thiết bị. Vui lòng thử lại."],
+    ])("shows the typed message for %j", async (frame, text) => {
+      const listDevices = vi.fn().mockResolvedValue({ result: { items: rows, nextCursor: null } });
+      await mount(listDevices, vi.fn().mockResolvedValue(frame));
+      await act(async () => buttons("Thu hồi")[0]?.click());
+      await act(async () => button("Xác nhận thu hồi")?.click());
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe(text);
+      expect(container.textContent).not.toContain("RAW-TEXT");
+      expect(listDevices).toHaveBeenCalledTimes(2); // StrictMode mount replay only
+      expect(container.querySelectorAll("tbody tr")).toHaveLength(3);
+    });
+
+    it("gates offline before sending", async () => {
+      const revokeDevice = vi.fn();
+      const decision: OfflineDecision = () => ({ allowed: false });
+      await mount(vi.fn().mockResolvedValue({ result: { items: rows, nextCursor: null } }), revokeDevice, decision);
+      await act(async () => buttons("Thu hồi")[0]?.click());
+      expect(container.textContent).toContain("Không thể thu hồi thiết bị khi đang ngoại tuyến.");
+      expect(button("Xác nhận thu hồi")?.disabled).toBe(true);
+      await act(async () => button("Xác nhận thu hồi")?.click());
+      expect(revokeDevice).not.toHaveBeenCalled();
+    });
   });
 });
