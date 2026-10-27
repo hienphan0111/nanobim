@@ -67,6 +67,12 @@ class HttpxProviderProbe:
     def probe(
         self, provider_kind: str, base_url: str | None, model: str, api_key: str
     ) -> ProbeOutcome:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("probe must not be called from a running event loop")
         if provider_kind not in _KINDS:
             raise ValueError("unknown provider kind")
         base = (base_url or _DEFAULT_BASE.get(provider_kind, "")).removesuffix("/")
@@ -83,12 +89,6 @@ class HttpxProviderProbe:
         if not _egress_allowed(url):
             return _failed("PROVIDER_UNREACHABLE", True)
 
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            pass
-        else:
-            raise RuntimeError("probe must not be called from a running event loop")
         try:
             status = asyncio.run(self._probe(url, headers, body))
         except Exception:  # message may embed the URL; never propagate it

@@ -239,11 +239,15 @@ def test_overall_deadline_cancels_stalled_request() -> None:
     assert threading.active_count() == threads_before
 
 
-def test_running_loop_is_refused_without_key() -> None:
+@pytest.mark.parametrize(
+    "base",
+    [None, "http://llm.example.com/v1", "https://169.254.169.254", "https://[fe80::1]"],
+)
+def test_running_loop_is_refused_without_key(base: str | None) -> None:
     probe = HttpxProviderProbe(httpx.MockTransport(ok))
 
     async def call() -> None:
-        probe.probe("openai", None, "m-1", KEY)
+        probe.probe("openai", base, "m-1", KEY)
 
     with pytest.raises(RuntimeError) as info:
         asyncio.run(call())
