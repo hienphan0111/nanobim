@@ -1030,6 +1030,53 @@ class ReferenceCodeTaken(Exception):
     """An open or active reference in the project already uses the normalized code."""
 
 
+class ModelIdentityTaken(Exception):
+    """The tenant already has a binding for this identity kind and document key."""
+
+
+@dataclass(frozen=True)
+class ModelBindingRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    document_key: str
+    identity_kind: str  # STANDALONE | CENTRAL | CLOUD (SESSION_ONLY is never stored)
+    lineage_id: uuid.UUID
+    display_name: str
+    discipline: str | None
+    state: str  # only CLOSED is stored; runtime states are overlaid by callers
+    revision: int
+    bound_by_user_id: uuid.UUID
+    bound_by_device_id: uuid.UUID
+    created_at: datetime
+
+
+class ModelBindingRepository(Protocol):
+    def insert(self, row: ModelBindingRow) -> None:
+        """Raises ``ModelIdentityTaken`` on a duplicate (tenant, identity_kind, document_key)."""
+        ...
+
+    def find_by_identity(
+        self, tenant_id: uuid.UUID, identity_kind: str, document_key: str
+    ) -> ModelBindingRow | None:
+        """Exact byte-for-byte match; no normalisation or case folding."""
+        ...
+
+    def list_page(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        *,
+        q: str | None,
+        status: str | None,
+        discipline: str | None,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[ModelBindingRow]:
+        """Newest first by (created_at, id); returns up to ``limit + 1`` rows."""
+        ...
+
+
 @dataclass(frozen=True)
 class DeviceRow:
     device_id: uuid.UUID
@@ -1395,6 +1442,9 @@ class UnitOfWork(Protocol):
 
     @property
     def devices(self) -> DeviceRepository: ...
+
+    @property
+    def model_bindings(self) -> ModelBindingRepository: ...
 
     @property
     def provider_credentials(self) -> ProviderCredentialRepository: ...
