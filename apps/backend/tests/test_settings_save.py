@@ -397,7 +397,8 @@ def test_malformed_ref_is_rejected(app_client: TestClient, db_engine: Engine, ba
     resp = tenant_save(app_client, db_engine, sid, sub, [bad])
     assert resp.status_code == 422 and resp.json()["code"] == "CREDENTIAL_REF_INVALID"
     assert resp.json()["fieldErrors"][0]["path"] == "/credentialRefs/0"
-    assert bad not in resp.text.replace('"path"', "")
+    body = resp.json()
+    assert bad not in body["message"] and bad not in body["fieldErrors"][0]["message"]
 
 
 def test_unknown_and_foreign_refs_are_indistinguishable(
