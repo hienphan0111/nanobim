@@ -1,9 +1,8 @@
-import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Duplex, PassThrough } from "node:stream";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FrameDecoder, encodeFrame } from "@mach-bim/agent-channel";
 import { BRIDGE_VERSION, FileIntentStore } from "@mach-bim/bridge-core";
 import type { FrameContext } from "@mach-bim/bridge-core";
@@ -40,40 +39,25 @@ const ctx: FrameContext = {
 };
 const SET_METHOD = "agent.setDeviceCredential";
 const ALL_CAPABILITIES = ["agent.ping", SET_METHOD, "agent.clearDeviceCredential"];
-const USER_SENTINEL = `SENTINEL-USER-${randomUUID()}`;
+const USER_SENTINEL = "SENTINEL-USER-00000000-0000-4000-8000-000000000001";
 
 const exampleUrl = (name: string) => new URL(`../../../../docs/prd/contracts/examples/${name}`, import.meta.url);
 const example = (name: string) => JSON.parse(readFileSync(exampleUrl(name), "utf8")) as Record<string, unknown>;
 
 /** One fake clock for the link, sync, backend and auth; nothing here waits on real time. */
 class FakeClock {
-  current = NOW;
-  private nextId = 1;
-  private timers = new Map<number, { at: number; fn: () => void }>();
+  get current(): number { return Date.now(); }
   now = () => this.current;
-  setTimeout = (fn: () => void, ms: number): unknown => {
-    const id = this.nextId++;
-    this.timers.set(id, { at: this.current + ms, fn });
-    return id;
-  };
-  clearTimeout = (handle: unknown): void => void this.timers.delete(handle as number);
+  setTimeout = (fn: () => void, ms: number): unknown => setTimeout(fn, ms);
+  clearTimeout = (handle: unknown): void => clearTimeout(handle as ReturnType<typeof setTimeout>);
   async advance(ms: number): Promise<void> {
-    const target = this.current + ms;
-    for (;;) {
-      const due = [...this.timers.entries()].filter(([, t]) => t.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
-      if (!due) break;
-      this.timers.delete(due[0]);
-      this.current = due[1].at;
-      due[1].fn();
-      await settle();
-    }
-    this.current = target;
+    await vi.advanceTimersByTimeAsync(ms);
     await settle();
   }
 }
 
 const settle = async (): Promise<void> => {
-  for (let i = 0; i < 25; i++) await new Promise<void>((r) => setImmediate(r));
+  await vi.advanceTimersByTimeAsync(0);
 };
 
 interface Recorded {
@@ -110,9 +94,8 @@ function build() {
   const requests: Recorded[] = [];
   const issued: string[] = [];
   const replies: { enroll: DeviceReply[]; rotate: DeviceReply[] } = { enroll: [], rotate: [] };
-  const state = { revokeOk: true };
   const issue = (kind: "ENROLL" | "ROTATE"): string => {
-    const token = `SENTINEL-${kind}-${randomUUID()}`;
+    const token = `SENTINEL-${kind}-00000000-0000-4000-8000-${String(issued.length + 1).padStart(12, "0")}`;
     issued.push(token);
     return token;
   };
@@ -162,7 +145,7 @@ function build() {
         reply = {
           requestId: msg.requestId,
           ok: false,
-          error: { code: "INTERNAL", message: "x", correlationId: "22222222-2222-4222-8222-222222222222", retryable: false },
+          error: { code: "INTERNAL", message: `rejected ${msg.payload["token"]}`, correlationId: "22222222-2222-4222-8222-222222222222", retryable: false },
         };
       } else {
         reply = { requestId: msg.requestId, ok: true, result: {} };
@@ -173,6 +156,7 @@ function build() {
 
   // Main graph, wired as in index.ts.
   const vault = new InMemoryCredentialVault();
+  const vaultWrites = vi.spyOn(vault, "set");
   const session = new AuthSession({ vault, now: clock.now });
   const newLoopback = (): LoopbackCallback & { finish(): void } => {
     let resolve!: (v: { code: string }) => void;
@@ -190,7 +174,7 @@ function build() {
       ok: true,
       status: 200,
       text: async () =>
-        JSON.stringify({ access_token: USER_SENTINEL, refresh_token: `SENTINEL-REFRESH-${randomUUID()}`, id_token, token_type: "Bearer", expires_in: 90 * 24 * 3600 }),
+        JSON.stringify({ access_token: USER_SENTINEL, refresh_token: "SENTINEL-REFRESH-00000000-0000-4000-8000-000000000001", id_token, token_type: "Bearer", expires_in: 90 * 24 * 3600 }),
     };
   };
   const sync: { v?: ReturnType<typeof createDeviceAgentSync> } = {};
@@ -274,20 +258,29 @@ function build() {
       onReady: (channel) => sync.v?.agentReady(channel),
       onClosed: () => sync.v?.agentGone(),
     });
-    link({ pipePath: "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32), expectedAgentBuildHash: AGENT_HASH, childPid: 1 }, {
+    const connection = link({ pipePath: "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32), expectedAgentBuildHash: AGENT_HASH, childPid: 1 }, {
       ready: () => void (agentState = "READY"),
       offline: () => void (agentState = "OFFLINE"),
       incompatible: () => void (agentState = "OFFLINE"),
     });
+    cleanups.push(() => connection.close());
     await settle();
   };
 
-  return { clock, vault, intentFile, logs, frames, errors, requests, issued, replies, state, pipe, agent, send, signIn, connectAgent, dir };
+  return { clock, vault, vaultWrites, intentFile, logs, frames, errors, requests, issued, replies, pipe, agent, send, signIn, connectAgent };
 }
 
 const cleanups: (() => void)[] = [];
+beforeEach(() => {
+  // Also controls the dispatcher, backend forwarder and logout deadlines.
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
 afterEach(() => {
   while (cleanups.length > 0) cleanups.pop()?.();
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("device token sentinel across the wired main graph", () => {
@@ -330,30 +323,44 @@ describe("device token sentinel across the wired main graph", () => {
     const reenrolled = await deviceCred();
     expect(reenrolled).toMatch(/^SENTINEL-ENROLL-/);
     expect(reenrolled).not.toBe(enrolled);
+    expect(t.replies.rotate).toHaveLength(0);
+    expect(t.requests.filter((r) => r.url.endsWith("/credential-rotations")).map((r) => r.headers.get("authorization")))
+      .toEqual([`Bearer ${enrolled}`, `Bearer ${rotated}`]);
 
     // 4. Enroll with a malformed body and with a 500. Each hourly check sees no credential and enrolls.
     await t.vault.delete(DEVICE_CREDENTIAL_KEY);
-    const malformedToken = `SENTINEL-ENROLL-${randomUUID()}`;
+    const malformedToken = "SENTINEL-ENROLL-00000000-0000-4000-8000-0000000000ff";
     t.issued.push(malformedToken);
     t.replies.enroll.push(() => json(201, { credential: { token: malformedToken }, credentialMetadata: "not-an-object" }));
     await t.clock.advance(H);
+    expect(t.replies.enroll).toHaveLength(0);
     expect(await deviceCred()).toBeUndefined();
     t.replies.enroll.push(() => new Response(`upstream says ${reenrolled}`, { status: 500 }));
     await t.clock.advance(H);
+    expect(t.replies.enroll).toHaveLength(0);
     expect(await deviceCred()).toBeUndefined();
 
     // 5. Agent hand-off `set` answers with an error; the enrollment itself still succeeds.
     t.agent.setReply = "error";
+    const logCount = t.logs.length;
     await t.clock.advance(H);
     const handedOffWithError = await deviceCred();
     expect(handedOffWithError).toMatch(/^SENTINEL-ENROLL-/);
     t.agent.setReply = "ok";
-    expect(t.logs.some((l) => l.includes("FAILED"))).toBe(true);
+    expect(setFrames().at(-1)?.raw).toContain(handedOffWithError);
+    expect(t.logs.slice(logCount)).toContain("device.sync SET_FAILED");
+
+    // Exercise renderer reads while the vault still contains a device token.
+    expect(await call("shared.listDevices", { query: {} })).toMatchObject({ ok: true });
+    expect(await call("desktop.bootstrap")).toMatchObject({ ok: true, result: { agentState: "READY", authState: "SIGNED_IN" } });
 
     // 6. Sign out clears the agent but keeps the enrollment.
-    await t.send("auth.signOut");
+    const clearFrames = () => t.pipe.filter((f) => f.method === "agent.clearDeviceCredential");
+    const clearsBeforeSignOut = clearFrames().length;
+    expect(await t.send("auth.signOut")).toMatchObject({ ok: true });
     await settle();
-    expect(t.pipe.some((f) => f.method === "agent.clearDeviceCredential")).toBe(true);
+    expect(clearFrames()).toHaveLength(clearsBeforeSignOut + 1);
+    expect(await deviceCred()).toBe(handedOffWithError);
 
     // 7. Sign in again, then revoke this device. The latest sentinel is in the vault and the pipe before cleanup.
     await t.signIn();
@@ -361,12 +368,15 @@ describe("device token sentinel across the wired main graph", () => {
     expect(latest).toBeDefined();
     expect(setFrames().at(-1)?.raw).toContain(latest);
     const ownId = (await t.vault.get(DEVICE_ID_KEY))!;
-    await call("shared.revokeDevice", { path: { deviceId: ownId }, header: {} }, { intentId: "00000000-0000-4000-8000-0000000000e1" });
+    const clearsBeforeRevoke = clearFrames().length;
+    expect(await call("shared.revokeDevice", { path: { deviceId: ownId }, header: {} }, { intentId: "00000000-0000-4000-8000-0000000000e1" }))
+      .toMatchObject({ ok: true, result: { deviceId: ownId, status: "REVOKED" } });
     await settle();
     expect(await deviceCred()).toBeUndefined();
+    expect(clearFrames()).toHaveLength(clearsBeforeRevoke + 1);
 
     // 8. Bridge calls that return data to the renderer.
-    await call("shared.listDevices", { query: {} });
+    expect(await call("shared.listDevices", { query: {} })).toMatchObject({ ok: true });
     const bootstrap = await call("desktop.bootstrap");
     expect(bootstrap).toMatchObject({ ok: true });
 
@@ -386,6 +396,10 @@ describe("device token sentinel across the wired main graph", () => {
     for (const [name, text] of Object.entries(surfaces)) {
       for (const token of [...t.issued, USER_SENTINEL]) expect(text.includes(token), `${name} leaks ${token}`).toBe(false);
       expect(text).not.toMatch(/SENTINEL-(ENROLL|ROTATE|USER)-/);
+    }
+
+    for (const [key, value] of t.vaultWrites.mock.calls) {
+      if (key !== DEVICE_CREDENTIAL_KEY) expect(value).not.toMatch(/SENTINEL-(ENROLL|ROTATE)-/);
     }
 
     // On the pipe, device tokens appear only in set request frames.
