@@ -276,8 +276,10 @@ export function createDeviceEnrollment(deps: DeviceEnrollmentDeps): DeviceEnroll
       const earlierCheck = inFlight;
       const earlierCleanup = cleanup;
       const p = (async () => {
+        // An earlier cleanup already drains the active check. Any newer check may
+        // be waiting on cleanup itself, so awaiting it here would form a cycle.
         if (earlierCleanup !== undefined) await earlierCleanup.catch(() => {});
-        if (earlierCheck !== undefined) await earlierCheck.catch(() => {});
+        else if (earlierCheck !== undefined) await earlierCheck.catch(() => {});
         return cleanLocal();
       })();
       cleanup = p;

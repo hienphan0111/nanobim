@@ -382,6 +382,28 @@ describe("error table", () => {
     expect(s.backend.enroll).not.toHaveBeenCalled();
   });
 
+  it("a check queued between overlapping revokes does not deadlock either cleanup", async () => {
+    const s = setup();
+    await s.seed(s.freshMeta());
+    const heldDelete = holdFirstDelete(s);
+    const first = s.e.revokeLocal();
+    const check = s.e.check({ agentOnlineSince: NOW });
+    const second = s.e.revokeLocal();
+    let secondSettled = false;
+    void second.then(() => { secondSettled = true; });
+    heldDelete.resolve();
+    await expect(first).resolves.toBe("OK");
+    // All ports are released; drain promise jobs without waiting for a test timeout.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(secondSettled).toBe(true);
+    await expect(second).resolves.toBe("OK");
+    expect(s.handOff.clear).toHaveBeenCalledTimes(2);
+    expect(await check).toEqual({ status: "SKIPPED", reason: "REVOKED_THIS_SESSION" });
+    expect(s.backend.enroll).not.toHaveBeenCalled();
+    expect(s.backend.rotate).not.toHaveBeenCalled();
+    expect(await keys(s.vault)).toEqual([false, false, false]);
+  });
+
   it.each<[string, DeviceCallOutcome]>([
     ["401", { kind: "unauthorized" }],
     ["DEVICE_EXPIRED", { kind: "conflict", code: "DEVICE_EXPIRED" }],
