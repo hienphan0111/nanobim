@@ -197,14 +197,105 @@ describe("ProviderSettingsSection", () => {
     expect(api.shared.saveSettings).not.toHaveBeenCalled();
   });
 
-  it("Kiểm tra kết nối is disabled with the P4 reason and calls no API", async () => {
+  const frame = (state: string, code?: string) => ({
+    ok: true,
+    statusCode: 200,
+    result: {
+      state,
+      checkedAt: "2026-10-27T03:04:05Z",
+      testedConfigHash: "a".repeat(64),
+      ...(code ? { error: { code, message: "boom sk-sentinel", retryable: false, details: { httpStatus: 401 } } } : {}),
+    },
+  });
+  const status = () => container.querySelector("#provider-test-result")!;
+
+  it("test button calls testConnection once with the loaded hash and scope", async () => {
     const api = makeApi();
+    api.shared.testConnection.mockResolvedValue(frame("READY"));
     await mount(api);
     const b = btn("Kiểm tra kết nối");
+    expect(b.disabled).toBe(false);
+    await click(b);
+    expect(api.shared.testConnection).toHaveBeenCalledTimes(1);
+    const arg = JSON.stringify(api.shared.testConnection.mock.calls[0]);
+    expect(arg).toContain(SCOPE);
+    expect(arg).toContain("a".repeat(64));
+    expect(status().textContent).toContain("Kết nối sẵn sàng");
+    expect(status().textContent).toContain("2026-10-27");
+  });
+
+  it("editing disables the button with the unsaved reason and clears the result", async () => {
+    const api = makeApi();
+    api.shared.testConnection.mockResolvedValue(frame("READY"));
+    await mount(api);
+    await click(btn("Kiểm tra kết nối"));
+    await type(q("defaultModel"), "m2");
+    const b = btn("Kiểm tra kết nối");
     expect(b.disabled).toBe(true);
-    expect(document.getElementById(b.getAttribute("aria-describedby")!)?.textContent).toBe("Kiểm tra provider mở ở giai đoạn P4");
+    expect(document.getElementById(b.getAttribute("aria-describedby")!)?.textContent).toBe("Lưu thay đổi trước khi kiểm tra");
+    expect(status().textContent).toBe("");
+  });
+
+  it("offline disables the test button and makes no call", async () => {
+    const api = makeApi();
+    await mount(api, () => ({ allowed: false }));
+    const b = btn("Kiểm tra kết nối");
+    expect(b.disabled).toBe(true);
+    expect(document.getElementById(b.getAttribute("aria-describedby")!)?.textContent).toBe(
+      "Đang ngoại tuyến, không thể lưu thay đổi.",
+    );
     await click(b);
     expect(api.shared.testConnection).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["PROVIDER_NOT_CONFIGURED", "Chưa cấu hình provider."],
+    ["PROVIDER_CREDENTIAL_AMBIGUOUS", "Có nhiều API key khớp"],
+    ["PROVIDER_AUTH_FAILED", "API key bị từ chối"],
+    ["PROVIDER_MODEL_NOT_FOUND", "Không tìm thấy model"],
+    ["PROVIDER_RATE_LIMITED", "thử lại sau"],
+    ["PROVIDER_REJECTED", "Provider từ chối"],
+    ["PROVIDER_UNREACHABLE", "thử lại sau"],
+    ["SOMETHING_NEW", "Không thể kiểm tra kết nối"],
+  ])("FAILED %s shows fixed Vietnamese text without server message", async (code, text) => {
+    const api = makeApi();
+    api.shared.testConnection.mockResolvedValue(frame("FAILED", code));
+    await mount(api);
+    await click(btn("Kiểm tra kết nối"));
+    expect(status().textContent).toContain("Kết nối thất bại");
+    expect(status().textContent).toContain(text);
+    expect(status().textContent).toContain("2026-10-27");
+    expect(container.textContent).not.toContain("sk-sentinel");
+    expect(container.textContent).not.toContain("SOMETHING_NEW");
+    expect(container.textContent).not.toContain("401");
+  });
+
+  it("CAPABILITY_NOT_ENABLED shows its text and time", async () => {
+    const api = makeApi();
+    api.shared.testConnection.mockResolvedValue(frame("CAPABILITY_NOT_ENABLED"));
+    await mount(api);
+    await click(btn("Kiểm tra kết nối"));
+    expect(status().textContent).toContain("Chưa hỗ trợ kiểm tra loại này");
+    expect(status().textContent).toContain("2026-10-27");
+  });
+
+  it("403 shows the org-admin message and never the server text", async () => {
+    const api = makeApi();
+    api.shared.testConnection.mockResolvedValue(fail(403, "FORBIDDEN", { message: "sk-sentinel" }));
+    await mount(api);
+    await click(btn("Kiểm tra kết nối"));
+    expect(status().textContent).toContain("Chỉ quản trị tổ chức được kiểm tra kết nối");
+    expect(container.textContent).not.toContain("sk-sentinel");
+  });
+
+  it("409 reloads and shows the reload message", async () => {
+    const api = makeApi();
+    api.shared.testConnection.mockResolvedValue(fail(409, "CONFIG_HASH_MISMATCH"));
+    await mount(api);
+    await click(btn("Kiểm tra kết nối"));
+    // The controller reloads on a hash mismatch and reports the shared "reloaded" notice.
+    expect(api.shared.getSettings.mock.calls.length).toBeGreaterThan(2);
+    expect(container.textContent).toContain("Cài đặt đã thay đổi, đã tải lại");
   });
 
   it("shows a load failure with a reload button", async () => {
