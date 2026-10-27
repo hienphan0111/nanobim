@@ -30,12 +30,19 @@ const deferred = () => {
 const flush = () => new Promise((r) => setTimeout(r, 0));
 const controllers: ProviderSettingsController[] = [];
 
-function setup(over: { get?: unknown; save?: unknown; canSubmit?: () => boolean } = {}) {
+const HASH = "a".repeat(64);
+const readyFrame = (over: Record<string, unknown> = {}) => ({
+  ok: true, statusCode: 200,
+  result: { testedConfigHash: HASH, state: "READY", checkedAt: "2026-10-27T10:00:00Z", capabilities: [], ...over },
+});
+
+function setup(over: { get?: unknown; save?: unknown; test?: unknown; canSubmit?: () => boolean } = {}) {
   const api = {
     shared: {
       getSettings: vi.fn().mockResolvedValue(over.get ?? okGet()),
       saveSettings: vi.fn().mockResolvedValue(over.save ?? { ok: true, statusCode: 200, result: settings(BASE) }),
       putProviderCredential: vi.fn().mockResolvedValue({ ok: true, statusCode: 201, result: { credentialRef: "ref-new" } }),
+      testConnection: vi.fn().mockResolvedValue(over.test ?? readyFrame()),
     },
   };
   let n = 0;
@@ -411,5 +418,173 @@ describe("ProviderSettingsController", () => {
       expect(api.shared.saveSettings.mock.calls[0]![0].body.credentialRefs).toEqual(["ref-1"]);
       expect(c.getState().message).toBe("kindNeedsNewKey");
     });
+  });
+});
+
+describe("ProviderSettingsController testConnection", () => {
+  const loaded = async (over: Parameters<typeof setup>[0] = {}) => {
+    const t = setup(over);
+    await t.c.load(SCOPE);
+    return t;
+  };
+
+  it("sends the contract payload with the loaded effectiveHash and stores a trimmed result", async () => {
+    const { api, c } = await loaded({
+      test: readyFrame({ state: "FAILED", error: { code: "PROVIDER_RATE_LIMITED", message: "raw", correlationId: "x", retryable: true, details: { a: 1 } } }),
+    });
+    expect(c.getState().canTest).toBe(true);
+    await c.testConnection();
+    expect(api.shared.testConnection).toHaveBeenCalledTimes(1);
+    expect(api.shared.testConnection).toHaveBeenCalledWith({
+      path: { scopeId: SCOPE }, body: { configHash: HASH, profileId: SCOPE, kind: "PROVIDER", syntheticOnly: "REQUIRED" },
+    });
+    expect(c.getState().testResult).toEqual({
+      state: "FAILED", errorCode: "PROVIDER_RATE_LIMITED", retryable: true, checkedAt: "2026-10-27T10:00:00Z", testedConfigHash: HASH,
+    });
+    expect(c.getState().testing).toBe(false);
+  });
+
+  it("stores READY with null error fields", async () => {
+    const { c } = await loaded();
+    await c.testConnection();
+    expect(c.getState().testResult).toMatchObject({ state: "READY", errorCode: null, retryable: null });
+  });
+
+  it("makes no call when dirty, saving, testing, before load or after a load error", async () => {
+    const before = setup();
+    await before.c.testConnection();
+    expect(before.api.shared.testConnection).not.toHaveBeenCalled();
+    const bad = setup({ get: fail(500, "BOOM") });
+    await bad.c.load(SCOPE);
+    expect(bad.c.getState().canTest).toBe(false);
+    await bad.c.testConnection();
+    expect(bad.api.shared.testConnection).not.toHaveBeenCalled();
+
+    const { api, c } = await loaded();
+    c.setField("defaultModel", "m2");
+    expect(c.getState().canTest).toBe(false);
+    await c.testConnection();
+    c.revert();
+    const d = deferred();
+    api.shared.saveSettings.mockReturnValueOnce(d.promise);
+    const saving = c.save();
+    expect(c.getState().canTest).toBe(false);
+    await c.testConnection();
+    d.resolve({ ok: true, statusCode: 200, result: settings(BASE) });
+    await saving;
+    expect(api.shared.testConnection).not.toHaveBeenCalled();
+
+    const t = deferred();
+    api.shared.testConnection.mockReturnValueOnce(t.promise);
+    const first = c.testConnection();
+    expect(c.getState()).toMatchObject({ testing: true, canTest: false });
+    await c.testConnection();
+    expect(api.shared.testConnection).toHaveBeenCalledTimes(1);
+    t.resolve(readyFrame());
+    await first;
+    expect(c.getState().testResult).not.toBeNull();
+  });
+
+  it("maps 403, offline and unknown failures to testError", async () => {
+    const a = await loaded({ test: fail(403, "FORBIDDEN") });
+    await a.c.testConnection();
+    expect(a.c.getState()).toMatchObject({ testError: "FORBIDDEN", testResult: null });
+    const b = await loaded();
+    b.api.shared.testConnection.mockRejectedValueOnce(new Error("net"));
+    await b.c.testConnection();
+    expect(b.c.getState().testError).toBe("offline");
+    const o = await loaded({ canSubmit: () => false });
+    await o.c.testConnection();
+    expect(o.c.getState().testError).toBe("offline");
+    expect(o.api.shared.testConnection).not.toHaveBeenCalled();
+    const u = await loaded({ test: fail(502, "PROVIDER_GATEWAY") });
+    await u.c.testConnection();
+    expect(u.c.getState().testError).toBe("PROVIDER_GATEWAY");
+  });
+
+  it("reloads once on 409 CONFIG_HASH_MISMATCH and does not retest", async () => {
+    const { api, c } = await loaded({ test: fail(409, "CONFIG_HASH_MISMATCH") });
+    await c.testConnection();
+    expect(api.shared.getSettings).toHaveBeenCalledTimes(2);
+    expect(api.shared.testConnection).toHaveBeenCalledTimes(1);
+    expect(c.getState()).toMatchObject({ message: "reloaded", status: "ready", testing: false, canTest: true });
+  });
+
+  it("clears the result on any edit, even edited back, and on revert", async () => {
+    const { c } = await loaded();
+    for (const edit of [() => c.setField("baseUrl", "https://x.example.com"), () => c.setField("defaultModel", "m2"), () => c.setField("kind", "openai")]) {
+      await c.testConnection();
+      expect(c.getState().testResult).not.toBeNull();
+      edit();
+      expect(c.getState().testResult).toBeNull();
+      c.revert();
+    }
+    await c.testConnection();
+    c.setField("defaultModel", "m2");
+    c.setField("defaultModel", "m1");
+    expect(c.getState().testResult).toBeNull();
+    await c.testConnection();
+    c.setField("defaultModel", "m2");
+    await c.testConnection();
+    c.revert();
+    expect(c.getState().testResult).toBeNull();
+  });
+
+  it("keeps the result on a reload with the same hash and refs, clears on a new hash or new refs", async () => {
+    const { api, c } = await loaded();
+    await c.testConnection();
+    await c.load(SCOPE);
+    expect(c.getState().testResult).not.toBeNull();
+    api.shared.getSettings.mockResolvedValueOnce(okGet({ ...settings(BASE), effectiveHash: "b".repeat(64) }));
+    await c.load(SCOPE);
+    expect(c.getState().testResult).toBeNull();
+    api.shared.testConnection.mockResolvedValueOnce(readyFrame({ testedConfigHash: "b".repeat(64) }));
+    await c.testConnection();
+    expect(c.getState().testResult).not.toBeNull();
+    api.shared.getSettings.mockResolvedValueOnce(okGet({ ...settings(BASE, ["ref-2"]), effectiveHash: "b".repeat(64) }));
+    await c.load(SCOPE);
+    expect(c.getState().testResult).toBeNull();
+  });
+
+  it("clears the result on a successful save and on saveWithKey", async () => {
+    const { c } = await loaded();
+    await c.testConnection();
+    await c.save();
+    expect(c.getState().testResult).toBeNull();
+    await c.testConnection();
+    await c.saveWithKey("sk-test");
+    expect(c.getState().testResult).toBeNull();
+  });
+
+  it("drops late replies after an edit, reload, save or dispose, and a hash mismatch", async () => {
+    const { api, c } = await loaded();
+    const late = async (act: () => void | Promise<void>) => {
+      const d = deferred();
+      api.shared.testConnection.mockReturnValueOnce(d.promise);
+      const p = c.testConnection();
+      await act();
+      d.resolve(readyFrame());
+      await p;
+      await flush();
+      expect(c.getState().testResult).toBeNull();
+      expect(c.getState().testing).toBe(false);
+    };
+    await late(() => c.setField("defaultModel", "m2"));
+    c.revert();
+    await late(() => c.load(SCOPE));
+    await late(async () => { await c.save(); });
+    const mismatch = deferred();
+    api.shared.testConnection.mockReturnValueOnce(mismatch.promise);
+    const p = c.testConnection();
+    mismatch.resolve(readyFrame({ testedConfigHash: "c".repeat(64) }));
+    await p;
+    expect(c.getState().testResult).toBeNull();
+    const d = deferred();
+    api.shared.testConnection.mockReturnValueOnce(d.promise);
+    const q = c.testConnection();
+    c.dispose();
+    d.resolve(readyFrame());
+    await q;
+    expect(c.getState().testResult).toBeNull();
   });
 });
