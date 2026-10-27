@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
@@ -397,7 +398,9 @@ def test_malformed_ref_is_rejected(app_client: TestClient, db_engine: Engine, ba
     resp = tenant_save(app_client, db_engine, sid, sub, [bad])
     assert resp.status_code == 422 and resp.json()["code"] == "CREDENTIAL_REF_INVALID"
     assert resp.json()["fieldErrors"][0]["path"] == "/credentialRefs/0"
-    assert bad not in resp.text.replace('"path"', "")
+    # The random correlation id may contain the ref by chance; every other field must not.
+    rest = {k: v for k, v in resp.json().items() if k != "correlationId"}
+    assert bad not in json.dumps(rest, ensure_ascii=False).replace('"path"', "")
 
 
 def test_unknown_and_foreign_refs_are_indistinguishable(

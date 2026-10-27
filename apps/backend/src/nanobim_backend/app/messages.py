@@ -57,6 +57,11 @@ DEVICE_REVOKED = "DEVICE_REVOKED"
 DEVICE_ID_CONFLICT = "DEVICE_ID_CONFLICT"
 DEVICE_EXPIRED = "DEVICE_EXPIRED"
 CREDENTIAL_REF_INVALID = "CREDENTIAL_REF_INVALID"
+SESSION_ONLY_NOT_SHARED = "SESSION_ONLY_NOT_SHARED"
+LINEAGE_REVIEW_UNAVAILABLE = "LINEAGE_REVIEW_UNAVAILABLE"
+DEVICE_SESSION_INVALID = "DEVICE_SESSION_INVALID"
+MODEL_ALREADY_BOUND = "MODEL_ALREADY_BOUND"
+MODEL_BOUND_ELSEWHERE = "MODEL_BOUND_ELSEWHERE"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -134,6 +139,11 @@ MESSAGES = MappingProxyType(
         DEVICE_ID_CONFLICT: "Mã thiết bị đã được sử dụng.",
         DEVICE_EXPIRED: "Thông tin xác thực của thiết bị đã hết hạn. Hãy đăng ký lại thiết bị.",
         CREDENTIAL_REF_INVALID: "Tham chiếu thông tin xác thực không hợp lệ hoặc không tồn tại.",
+        SESSION_ONLY_NOT_SHARED: "Mô hình chỉ dùng trong phiên không thể chia sẻ lên dự án.",
+        LINEAGE_REVIEW_UNAVAILABLE: "Chưa hỗ trợ giải quyết dòng gốc của mô hình.",
+        DEVICE_SESSION_INVALID: "Phiên thiết bị không hợp lệ.",
+        MODEL_ALREADY_BOUND: "Mô hình đã được gắn với dự án này.",
+        MODEL_BOUND_ELSEWHERE: "Mô hình đã được gắn với một dự án khác.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
