@@ -53,11 +53,11 @@ function makeApi(over: { get?: unknown; save?: unknown } = {}) {
     },
   };
 }
-async function mount(api: ReturnType<typeof makeApi>, offlineDecision?: PageProps["offlineDecision"]) {
+async function mount(api: ReturnType<typeof makeApi>, offlineDecision?: PageProps["offlineDecision"], preferences?: PreferencesStore) {
   await act(async () => {
     root.render(
       <StrictMode>
-        <ProviderSettingsSection api={api as unknown as ProviderSettingsApi} scopeId={SCOPE} offlineDecision={offlineDecision} />
+        <ProviderSettingsSection api={api as unknown as ProviderSettingsApi} scopeId={SCOPE} offlineDecision={offlineDecision} preferences={preferences} />
       </StrictMode>,
     );
   });
@@ -217,9 +217,10 @@ describe("ProviderSettingsSection", () => {
     expect(b.disabled).toBe(false);
     await click(b);
     expect(api.shared.testConnection).toHaveBeenCalledTimes(1);
-    const arg = JSON.stringify(api.shared.testConnection.mock.calls[0]);
-    expect(arg).toContain(SCOPE);
-    expect(arg).toContain("a".repeat(64));
+    expect(api.shared.testConnection).toHaveBeenCalledWith({
+      path: { scopeId: SCOPE },
+      body: { configHash: "a".repeat(64), profileId: SCOPE, kind: "PROVIDER", syntheticOnly: "REQUIRED" },
+    });
     expect(status().textContent).toContain("Kết nối sẵn sàng");
     expect(status().textContent).toContain("2026-10-27");
   });
@@ -234,6 +235,50 @@ describe("ProviderSettingsSection", () => {
     expect(b.disabled).toBe(true);
     expect(document.getElementById(b.getAttribute("aria-describedby")!)?.textContent).toBe("Lưu thay đổi trước khi kiểm tra");
     expect(status().textContent).toBe("");
+  });
+
+  it("editing the API key clears the result even after the key input is emptied", async () => {
+    const api = makeApi();
+    api.shared.testConnection.mockResolvedValue(frame("READY"));
+    await mount(api);
+    await click(btn("Kiểm tra kết nối"));
+    await type(q("apiKey"), "synthetic-key");
+    const b = btn("Kiểm tra kết nối");
+    expect(b.disabled).toBe(true);
+    expect(document.getElementById(b.getAttribute("aria-describedby")!)?.textContent).toBe("Lưu thay đổi trước khi kiểm tra");
+    expect(status().textContent).toBe("");
+    await type(q("apiKey"), "");
+    expect(status().textContent).toBe("");
+    await click(btn("Kiểm tra kết nối"));
+    expect(status().textContent).toContain("Kết nối sẵn sàng");
+  });
+
+  it("disables the busy button and hides a late result after a key edit", async () => {
+    const api = makeApi();
+    let resolve!: (value: ReturnType<typeof frame>) => void;
+    api.shared.testConnection.mockReturnValue(new Promise<ReturnType<typeof frame>>((r) => { resolve = r; }));
+    await mount(api);
+    await click(btn("Kiểm tra kết nối"));
+    const busy = btn("Đang kiểm tra…");
+    expect(busy.disabled).toBe(true);
+    await click(busy);
+    expect(api.shared.testConnection).toHaveBeenCalledTimes(1);
+    await type(q("apiKey"), "synthetic-key");
+    await type(q("apiKey"), "");
+    await act(async () => resolve(frame("READY")));
+    expect(status().textContent).toBe("");
+  });
+
+  it("formats checkedAt in the display timezone and responds to preference changes", async () => {
+    const api = makeApi();
+    const preferences = new PreferencesStore();
+    preferences.set({ ...preferences.getState(), timezoneDisplay: "UTC" });
+    api.shared.testConnection.mockResolvedValue(frame("READY"));
+    await mount(api, undefined, preferences);
+    await click(btn("Kiểm tra kết nối"));
+    expect(status().textContent).toContain("2026-10-27 03:04:05");
+    await act(async () => preferences.set({ ...preferences.getState(), timezoneDisplay: "Asia/Ho_Chi_Minh" }));
+    expect(status().textContent).toContain("2026-10-27 10:04:05");
   });
 
   it("offline disables the test button and makes no call", async () => {
@@ -257,6 +302,8 @@ describe("ProviderSettingsSection", () => {
     ["PROVIDER_REJECTED", "Provider từ chối"],
     ["PROVIDER_UNREACHABLE", "thử lại sau"],
     ["SOMETHING_NEW", "Không thể kiểm tra kết nối"],
+    ["constructor", "Không thể kiểm tra kết nối"],
+    ["__proto__", "Không thể kiểm tra kết nối"],
   ])("FAILED %s shows fixed Vietnamese text without server message", async (code, text) => {
     const api = makeApi();
     api.shared.testConnection.mockResolvedValue(frame("FAILED", code));
@@ -293,9 +340,10 @@ describe("ProviderSettingsSection", () => {
     api.shared.testConnection.mockResolvedValue(fail(409, "CONFIG_HASH_MISMATCH"));
     await mount(api);
     await click(btn("Kiểm tra kết nối"));
-    // The controller reloads on a hash mismatch and reports the shared "reloaded" notice.
     expect(api.shared.getSettings.mock.calls.length).toBeGreaterThan(2);
-    expect(container.textContent).toContain("Cài đặt đã thay đổi, đã tải lại");
+    expect(status().textContent).toContain("Cấu hình đã đổi, đã tải lại");
+    await type(q("defaultModel"), "m2");
+    expect(status().textContent).toBe("");
   });
 
   it("shows a load failure with a reload button", async () => {
