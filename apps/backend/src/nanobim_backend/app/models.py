@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -30,6 +32,8 @@ from nanobim_backend.domain.models import (
     DISCIPLINE_MAX,
     DISPLAY_NAME_MAX,
     DOCUMENT_KEY_MAX,
+    MODEL_STATES,
+    Q_MAX,
     STORED_STATE,
 )
 
@@ -172,3 +176,67 @@ def bind_model(
 
 def model_etag(row: ModelBindingRow) -> str:
     return make_etag("model", str(row.id), row.revision)
+
+
+@dataclass(frozen=True)
+class ModelFilters:
+    q: str | None
+    status: str | None
+    discipline: str | None
+
+
+@dataclass(frozen=True)
+class ModelPage:
+    rows: list[ModelBindingRow]
+    next_position: tuple[datetime, uuid.UUID] | None
+
+
+def build_model_filters(q: str | None, status: str | None, discipline: str | None) -> ModelFilters:
+    """Validate list filters; an unknown ``status`` or an over-long ``q`` is 422.
+
+    An empty ``q`` means no filter. ``discipline`` is an exact, case-sensitive match.
+    """
+    if status is not None and status not in MODEL_STATES:
+        message = "status must be one of " + ", ".join(MODEL_STATES)
+        raise AppError(
+            422, VALIDATION_FAILED, message, False, (FieldError("/query/status", "enum", message),)
+        )
+    if q is not None and len(q) > Q_MAX:
+        message = f"q must be at most {Q_MAX} characters"
+        raise AppError(
+            422,
+            VALIDATION_FAILED,
+            message,
+            False,
+            (FieldError("/query/q", "maxLength", message),),
+        )
+    return ModelFilters(q=q or None, status=status, discipline=discipline)
+
+
+def filter_hash(filters: ModelFilters) -> str:
+    canonical = json.dumps([filters.q, filters.status, filters.discipline], separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def list_models(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    filters: ModelFilters,
+    after: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> ModelPage:
+    """One keyset page, newest first; the filters are SQL predicates, so no page is empty early."""
+    with uow:
+        rows = uow.model_bindings.list_page(
+            scope.tenant_id,
+            scope.project_id,
+            q=filters.q,
+            status=filters.status,
+            discipline=filters.discipline,
+            after=after,
+            limit=limit,
+        )
+    if len(rows) <= limit:
+        return ModelPage(rows, None)
+    page = rows[:limit]
+    return ModelPage(page, (page[-1].created_at, page[-1].id))
