@@ -22,7 +22,7 @@ from nanobim_backend.app.messages import (
     SESSION_ONLY_NOT_SHARED,
     VALIDATION_FAILED,
 )
-from nanobim_backend.app.ports import ModelBindingRow, ModelIdentityTaken, UnitOfWork, UserRecord
+from nanobim_backend.app.ports import ModelBindingRow, ModelIdentityTaken, UnitOfWork
 from nanobim_backend.domain.capabilities import PROJECT_MANAGE, effective_capabilities
 from nanobim_backend.domain.devices import derive_status
 from nanobim_backend.domain.etag import make_etag
@@ -96,7 +96,6 @@ def _conflict(existing: ModelBindingRow, project_id: uuid.UUID) -> AppError:
 def bind_model(
     uow: UnitOfWork,
     scope: ProjectScope,
-    caller: UserRecord,
     body: Mapping[str, Any],
     now: datetime,
     correlation_id: uuid.UUID | str,
@@ -108,6 +107,7 @@ def bind_model(
     or inactive -> 404, archived -> 409, no `project.manage` -> 403), caller user row (FOR SHARE;
     inactive -> 404), device row (FOR UPDATE; 422), identity lookup and insert, audit last. The
     device follows the user so a deactivation that locks user then devices cannot deadlock.
+    The caller is ``scope.user_id``; nothing touches the user row before the project lock.
     Any exception rolls everything back. The document key is never written to audit, events or
     error text.
     """
@@ -127,7 +127,7 @@ def bind_model(
     device = uow.devices.lock_in_tenant(scope.tenant_id, device_id)
     if (
         device is None
-        or device.user_id != caller.user_id
+        or device.user_id != scope.user_id
         or derive_status(device.status, device.credential_expires_at, now) != "ACTIVE"
     ):
         raise AppError(422, DEVICE_SESSION_INVALID, "device session is invalid", False)
