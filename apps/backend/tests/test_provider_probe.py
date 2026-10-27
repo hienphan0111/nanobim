@@ -1,9 +1,12 @@
 """HttpxProviderProbe against httpx.MockTransport only; no real network."""
 
+import asyncio
+import gzip
 import json
 import ssl
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -169,34 +172,79 @@ def test_refused_before_connecting(kind: str, base: str) -> None:
     assert calls == []
 
 
-class CountingStream(httpx.SyncByteStream):
-    def __init__(self) -> None:
+class CountingStream(httpx.AsyncByteStream):
+    def __init__(self, chunks: list[bytes], stall: bool = False) -> None:
+        self.chunks = chunks
+        self.stall = stall
         self.yielded = 0
         self.closed = False
 
-    def __iter__(self) -> Iterator[bytes]:
-        for _ in range(10 * 1024):
-            self.yielded += 1024
-            yield b"x" * 1024
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        if self.stall:
+            await asyncio.Event().wait()
+        for chunk in self.chunks:
+            self.yielded += len(chunk)
+            yield chunk
 
-    def close(self) -> None:
+    async def aclose(self) -> None:
         self.closed = True
 
 
-def test_large_body_is_read_only_up_to_cap() -> None:
-    stream = CountingStream()
+def test_oversized_body_is_never_read() -> None:
+    stream = CountingStream([b"x" * (10 * 1024 * 1024)])
     outcome, _ = probe_with(lambda _: httpx.Response(429, stream=stream))
     assert outcome.error_code == "PROVIDER_RATE_LIMITED"
-    assert stream.yielded <= 64 * 1024 + 1024
+    assert stream.yielded == 0
     assert stream.closed
 
 
-def test_overall_deadline_enforced() -> None:
-    def stall(_: httpx.Request) -> httpx.Response:
-        time.sleep(2)
+def test_compressed_body_is_never_read() -> None:
+    stream = CountingStream([gzip.compress(b"x" * 1024)])
+    outcome, _ = probe_with(
+        lambda _: httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=stream)
+    )
+    assert outcome == ProbeOutcome("READY")
+    assert stream.yielded == 0
+    assert stream.closed
+
+
+def test_stalled_body_is_never_awaited() -> None:
+    stream = CountingStream([b"x"], stall=True)
+    start = time.monotonic()
+    outcome, _ = probe_with(lambda _: httpx.Response(200, stream=stream), timeout_s=5)
+    assert time.monotonic() - start < 2
+    assert outcome == ProbeOutcome("READY")
+    assert stream.yielded == 0
+    assert stream.closed
+
+
+def test_overall_deadline_cancels_stalled_request() -> None:
+    state: dict[str, object] = {"cancelled": False}
+
+    async def stall(_: httpx.Request) -> httpx.Response:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            state["cancelled"] = True
+            raise
         return httpx.Response(200)
 
+    threads_before = threading.active_count()
     start = time.monotonic()
-    outcome, _ = probe_with(stall, timeout_s=0.1)
-    assert time.monotonic() - start < 1.5
+    probe = HttpxProviderProbe(httpx.MockTransport(stall), timeout_s=0.2)
+    outcome = probe.probe("openai", None, "m-1", KEY)
+    assert time.monotonic() - start < 1.0
     assert outcome == ProbeOutcome("FAILED", "PROVIDER_UNREACHABLE", True)
+    assert state["cancelled"] is True
+    assert threading.active_count() == threads_before
+
+
+def test_running_loop_is_refused_without_key() -> None:
+    probe = HttpxProviderProbe(httpx.MockTransport(ok))
+
+    async def call() -> None:
+        probe.probe("openai", None, "m-1", KEY)
+
+    with pytest.raises(RuntimeError) as info:
+        asyncio.run(call())
+    assert KEY not in str(info.value)

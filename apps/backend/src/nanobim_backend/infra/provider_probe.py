@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
-import threading
 from urllib.parse import urlsplit
 
 import httpx
 
 from nanobim_backend.app.ports import SYNTHETIC_PROMPT, ProbeOutcome
 
-MAX_READ_BYTES = 64 * 1024
 _LINK_LOCAL_V4 = ipaddress.ip_network("169.254.0.0/16")
 _LINK_LOCAL_V6 = ipaddress.ip_network("fe80::/10")
 
@@ -60,7 +59,7 @@ def _egress_allowed(url: str) -> bool:
 
 class HttpxProviderProbe:
     def __init__(
-        self, transport: httpx.BaseTransport | None = None, timeout_s: float = 10.0
+        self, transport: httpx.AsyncBaseTransport | None = None, timeout_s: float = 10.0
     ) -> None:
         self._transport = transport
         self._timeout_s = timeout_s
@@ -83,42 +82,31 @@ class HttpxProviderProbe:
         body["messages"] = [{"role": "user", "content": SYNTHETIC_PROMPT}]
         if not _egress_allowed(url):
             return _failed("PROVIDER_UNREACHABLE", True)
-        return self._run_with_deadline(url, headers, body)
 
-    def _run_with_deadline(
-        self, url: str, headers: dict[str, str], body: dict[str, object]
-    ) -> ProbeOutcome:
-        result: list[ProbeOutcome] = []
-
-        def work() -> None:
-            try:
-                result.append(self._send(url, headers, body))
-            except Exception:  # message may embed the URL; never propagate it
-                result.append(_failed("PROVIDER_UNREACHABLE", True))
-
-        worker = threading.Thread(target=work, daemon=True)
-        worker.start()
-        worker.join(self._timeout_s)
-        return result[0] if result else _failed("PROVIDER_UNREACHABLE", True)
-
-    def _send(self, url: str, headers: dict[str, str], body: dict[str, object]) -> ProbeOutcome:
         try:
-            with (
-                httpx.Client(
-                    transport=self._transport,
-                    timeout=self._timeout_s,
-                    follow_redirects=False,
-                    verify=True,
-                    trust_env=False,
-                ) as client,
-                client.stream("POST", url, headers=headers, json=body) as response,
-            ):
-                status = response.status_code
-                read = 0
-                for chunk in response.iter_bytes():
-                    read += len(chunk)
-                    if read >= MAX_READ_BYTES:
-                        break
-        except httpx.HTTPError:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError("probe must not be called from a running event loop")
+        try:
+            status = asyncio.run(self._probe(url, headers, body))
+        except Exception:  # message may embed the URL; never propagate it
             return _failed("PROVIDER_UNREACHABLE", True)
         return map_status(status)
+
+    async def _probe(self, url: str, headers: dict[str, str], body: dict[str, object]) -> int:
+        async with httpx.AsyncClient(
+            transport=self._transport,
+            follow_redirects=False,
+            verify=True,
+            trust_env=False,
+            timeout=httpx.Timeout(self._timeout_s),
+        ) as client:
+            request = client.build_request("POST", url, headers=headers, json=body)
+            async with asyncio.timeout(self._timeout_s):
+                response = await client.send(request, stream=True)
+                try:
+                    return response.status_code
+                finally:
+                    await response.aclose()
