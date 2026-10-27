@@ -91,15 +91,15 @@ def test_race_has_one_winner(env: dict[str, str], db_engine: Engine, cross_proje
     assert rows(db_engine, "audit_records", "action='model.bind'") == 1
 
 
-def _blocked(engine: Engine) -> int:
+def _blocked_by(engine: Engine, holder_pid: int) -> bool:
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-        n: Any = conn.execute(
+        row = conn.execute(
             text(
-                "SELECT count(*) FROM pg_stat_activity "
-                "WHERE cardinality(pg_blocking_pids(pid)) > 0 AND pid <> pg_backend_pid()"
-            )
-        ).scalar_one()
-    return int(n)
+                "SELECT 1 FROM pg_stat_activity p WHERE :h = ANY(pg_blocking_pids(p.pid)) LIMIT 1"
+            ),
+            {"h": holder_pid},
+        ).first()
+    return row is not None
 
 
 def _locked_bind(
@@ -114,15 +114,20 @@ def _locked_bind(
     assert client.get(f"/v2/projects/{w.project}", headers=token(w.sub)).status_code == 200
     # ^ settles the profile refresh, so the only user-row lock bind takes is bind_model's own
     with engine.connect() as holder:
+        holder_pid = int(holder.execute(text("SELECT pg_backend_pid()")).scalar_one())
         holder.execute(text(statement), params)
         with ThreadPoolExecutor(1) as pool:
             future = pool.submit(bind, client, w.sub, w.project, w.body(), str(uuid.uuid4()))
             deadline = time.monotonic() + 15
             try:
-                while _blocked(engine) < 1:
-                    assert time.monotonic() < deadline, "bind never blocked on the lock"
+                while not _blocked_by(engine, holder_pid):
+                    assert not future.done(), "bind finished without blocking on the holder"
+                    assert time.monotonic() < deadline, "bind never blocked on the holder"
             finally:
-                holder.commit() if commit else holder.rollback()
+                if commit:
+                    holder.commit()
+                else:
+                    holder.rollback()
             return future.result(timeout=30)
 
 
