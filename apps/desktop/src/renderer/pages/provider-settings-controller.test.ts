@@ -450,6 +450,75 @@ describe("ProviderSettingsController testConnection", () => {
     expect(c.getState().testResult).toMatchObject({ state: "READY", errorCode: null, retryable: null });
   });
 
+  it.each([
+    "PROVIDER_NOT_CONFIGURED", "PROVIDER_CREDENTIAL_AMBIGUOUS", "PROVIDER_AUTH_FAILED",
+    "PROVIDER_MODEL_NOT_FOUND", "PROVIDER_RATE_LIMITED", "PROVIDER_REJECTED", "PROVIDER_UNREACHABLE",
+  ])("preserves FAILED code %s and its timestamp", async (code) => {
+    const { c } = await loaded({ test: readyFrame({ state: "FAILED", error: { code, retryable: false } }) });
+    await c.testConnection();
+    expect(c.getState().testResult).toEqual({
+      state: "FAILED", errorCode: code, retryable: false, checkedAt: "2026-10-27T10:00:00Z", testedConfigHash: HASH,
+    });
+  });
+
+  it("preserves the CAPABILITY_NOT_ENABLED result state", async () => {
+    const { c } = await loaded({ test: readyFrame({ state: "CAPABILITY_NOT_ENABLED" }) });
+    await c.testConnection();
+    expect(c.getState().testResult?.state).toBe("CAPABILITY_NOT_ENABLED");
+  });
+
+  it.each([
+    [503, "OFFLINE", false, "offline"],
+    [500, "INTERNAL", true, "offline"],
+    [504, "DEADLINE_EXCEEDED", true, "offline"],
+    [500, "INTERNAL", false, "INTERNAL"],
+  ] as const)("maps the bridge failure %i %s (retryable=%s) to %s", async (status, code, retryable, expected) => {
+    const { c } = await loaded({ test: fail(status, code, { retryable }) });
+    await c.testConnection();
+    expect(c.getState().testError).toBe(expected);
+  });
+
+  it.each(["result", "error", "pending"] as const)("clears test %s state on dispose", async (outcome) => {
+    const { api, c } = await loaded({ test: outcome === "error" ? fail(403, "FORBIDDEN") : readyFrame() });
+    const d = deferred();
+    if (outcome === "pending") api.shared.testConnection.mockReturnValueOnce(d.promise);
+    const request = c.testConnection();
+    if (outcome !== "pending") await request;
+    const listener = vi.fn();
+    c.subscribe(listener);
+    c.dispose();
+    expect(c.getState()).toMatchObject({ testResult: null, testError: null, testing: false, canTest: false });
+    d.resolve(readyFrame());
+    await request;
+    expect(c.getState()).toMatchObject({ testResult: null, testError: null, testing: false, canTest: false });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it.each(["save", "saveWithKey"] as const)("invalidates a pending test even when %s is blocked offline", async (action) => {
+    let online = true;
+    const { api, c } = await loaded({ canSubmit: () => online });
+    const d = deferred();
+    api.shared.testConnection.mockReturnValueOnce(d.promise);
+    const request = c.testConnection();
+    online = false;
+    if (action === "save") await c.save();
+    else await c.saveWithKey("sk-test");
+    d.resolve(readyFrame());
+    await request;
+    expect(c.getState()).toMatchObject({ testResult: null, testError: null, testing: false });
+    expect(api.shared.saveSettings).not.toHaveBeenCalled();
+    expect(api.shared.putProviderCredential).not.toHaveBeenCalled();
+  });
+
+  it("clears a result when loading a different scope with the same hash and refs", async () => {
+    const { api, c } = await loaded();
+    await c.testConnection();
+    const otherScope = "00000000-0000-4000-8000-000000000102";
+    api.shared.getSettings.mockResolvedValueOnce(okGet({ ...settings(BASE), scopeId: otherScope }));
+    await c.load(otherScope);
+    expect(c.getState().testResult).toBeNull();
+  });
+
   it("makes no call when dirty, saving, testing, before load or after a load error", async () => {
     const before = setup();
     await before.c.testConnection();

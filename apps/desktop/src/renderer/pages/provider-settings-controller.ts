@@ -138,7 +138,6 @@ export class ProviderSettingsController {
 
   async load(scopeId: string): Promise<void> {
     if (this.disposed) return;
-    this.scopeId = scopeId;
     await this.fetch(scopeId, null);
   }
 
@@ -177,7 +176,9 @@ export class ProviderSettingsController {
         const code = frame.error.code;
         if (frame.statusCode === 403) testError = "FORBIDDEN";
         else if (frame.statusCode === 409 && code === "CONFIG_HASH_MISMATCH") reload = true;
-        else testError = code === "OFFLINE" ? "offline" : code;
+        // Main maps fetch failures to retryable INTERNAL and timeouts to DEADLINE_EXCEEDED.
+        else if (code === "OFFLINE" || code === "DEADLINE_EXCEEDED" || (code === "INTERNAL" && frame.error.retryable)) testError = "offline";
+        else testError = code;
       } else {
         const r = frame.result;
         testResult = {
@@ -198,6 +199,8 @@ export class ProviderSettingsController {
     const s = this.state;
     const scopeId = this.scopeId;
     if (this.disposed || s.saving || s.status !== "ready" || s.etag === null || scopeId === null) return;
+    this.testGeneration++;
+    this.set(NO_TEST);
     if (!this.canSubmit()) {
       this.set({ message: "offline" });
       return;
@@ -216,7 +219,6 @@ export class ProviderSettingsController {
     const sent = payload.body.values;
     const body = { ...payload.body, credentialRefs: attachRef !== undefined ? [attachRef] : [...s.credentialRefs] };
     const epoch = ++this.epoch;
-    this.testGeneration++;
     this.set({ saving: true, fieldErrors: {}, error: null, message: null, ...NO_TEST });
     let failure: Partial<ProviderSettingsState> | null = null;
     let reload = false;
@@ -263,6 +265,8 @@ export class ProviderSettingsController {
     const s = this.state;
     const scopeId = this.scopeId;
     if (this.disposed || s.saving || s.status !== "ready" || s.etag === null || scopeId === null) return onBlocked?.();
+    this.testGeneration++;
+    this.set(NO_TEST);
     if (!this.canSubmit()) {
       this.set({ message: "offline" });
       return onBlocked?.();
@@ -270,7 +274,6 @@ export class ProviderSettingsController {
     if (this.build(s, scopeId) === null || s.draft.kind === "") return onBlocked?.();
     const providerKind = s.draft.kind;
     const generation = this.epoch;
-    this.testGeneration++;
     this.set({ saving: true, fieldErrors: {}, error: null, message: null, ...NO_TEST });
     let ref: string | null = null;
     let failure: Partial<ProviderSettingsState> = {};
@@ -331,13 +334,19 @@ export class ProviderSettingsController {
     this.epoch++;
     this.testGeneration++;
     this.listeners.clear();
+    this.state = { ...this.state, ...NO_TEST, canTest: false };
     markClean(PROVIDER_DIRTY_KEY);
   }
 
   private async fetch(scopeId: string, message: ProviderSettingsMessage | null): Promise<void> {
     const epoch = ++this.epoch;
     this.testGeneration++;
-    this.set({ status: "loading", fieldErrors: {}, error: null, message: null, testing: false, testError: null });
+    const scopeChanged = this.scopeId !== scopeId;
+    this.scopeId = scopeId;
+    this.set({
+      status: "loading", fieldErrors: {}, error: null, message: null, testing: false, testError: null,
+      ...(scopeChanged ? { testResult: null } : {}),
+    });
     let next: Partial<ProviderSettingsState>;
     try {
       const frame = await this.api.shared.getSettings({ path: { scopeId } });
