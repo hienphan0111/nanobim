@@ -79,7 +79,6 @@ def test_document_key_stays_in_its_column_and_replay_record(
     errors = [
         (bind(client, w.sub, w.project, body), 409, "MODEL_ALREADY_BOUND"),
         (bind(client, w.sub, second, body), 409, "MODEL_BOUND_ELSEWHERE"),
-        (bind(client, w.sub, second, {**body, "deviceSessionId": str(uuid.uuid4())}), 409, ""),
         (
             bind(
                 client, w.sub, w.project, w.body(documentKey=key, deviceSessionId=str(uuid.uuid4()))
@@ -93,7 +92,6 @@ def test_document_key_stays_in_its_column_and_replay_record(
             "SESSION_ONLY_NOT_SHARED",
         ),
     ]
-    errors.pop(2)  # a bad device on a duplicate key is not a distinct path
     for resp, status, code in errors:
         conforms(client, resp)
         assert (resp.status_code, resp.json()["code"]) == (status, code), resp.text

@@ -29,6 +29,8 @@ from tests.test_authorization import (
     token,
     user,
 )
+from tests.test_models_bind import World, bind
+from tests.test_models_list import conforms as list_conforms
 
 
 @pytest.fixture
@@ -327,12 +329,10 @@ def test_clone_and_save_settings_do_not_deadlock(client: TestClient, db_engine: 
 
 
 def test_clone_never_carries_model_bindings(client: TestClient, db_engine: Engine) -> None:
-    from tests.test_models_bind import World, bind
-    from tests.test_models_list import conforms as list_conforms
-
     w = World(db_engine)
     bound = bind(client, w.sub, w.project, w.body())
     assert bound.status_code == 201, bound.text
+    # Point the clone helper at the World's project so the binding sits in the source.
     s = Src(client, db_engine)
     s.tenant, s.uid, s.pid = w.tenant, w.user, w.project
     s.headers = token(w.sub, claims=ADMIN_CLAIMS)
