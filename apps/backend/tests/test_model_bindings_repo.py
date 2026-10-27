@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from queue import Queue
 
 import pytest
 from alembic import command
@@ -119,6 +122,53 @@ def test_same_key_other_tenant_or_kind_allowed(db_engine: Engine) -> None:
     o.store(o.row("K1"))
 
 
+@pytest.mark.parametrize("other_project", [False, True])
+def test_concurrent_duplicate_preserves_transaction(db_engine: Engine, other_project: bool) -> None:
+    w = Ctx(db_engine)
+    winner = w.row("K1")
+    project = _project(db_engine, w.tenant, code="P-2") if other_project else w.project
+    contender = w.row("K1", project_id=project)
+    waiter_pid: Queue[int] = Queue()
+
+    def insert_duplicate() -> ModelBindingRow | None:
+        with SqlUnitOfWork(db_engine) as uow:
+            uow.session.execute(text("SET LOCAL lock_timeout = '10s'"))
+            waiter_pid.put(uow.session.execute(text("SELECT pg_backend_pid()")).scalar_one())
+            with pytest.raises(ModelIdentityTaken):
+                uow.model_bindings.insert(contender)
+            # The caller must be able to classify the conflict in the same transaction.
+            return uow.model_bindings.find_by_identity(w.tenant, "CENTRAL", "K1")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with SqlUnitOfWork(db_engine) as holder:
+            holder.model_bindings.insert(winner)
+            holder_pid: int = holder.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+            inserting = pool.submit(insert_duplicate)
+            pid = waiter_pid.get(timeout=10)
+            deadline = time.monotonic() + 10
+            with db_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as probe:
+                while not probe.execute(
+                    text("SELECT :holder = ANY(pg_blocking_pids(:waiter))"),
+                    {"holder": holder_pid, "waiter": pid},
+                ).scalar_one():
+                    assert not inserting.done(), "duplicate insert finished without blocking"
+                    assert time.monotonic() < deadline, "duplicate insert never blocked on holder"
+        assert inserting.result(timeout=15) == winner
+    assert _page(w) == [winner]
+
+
+def test_composite_fks_reject_existing_rows_in_another_tenant(db_engine: Engine) -> None:
+    w = Ctx(db_engine)
+    other = Ctx(db_engine)
+    for row, constraint in (
+        (w.row(project_id=other.project), "fk_model_bindings_project"),
+        (w.row(bound_by_user_id=other.user), "fk_model_bindings_user"),
+        (w.row(bound_by_device_id=other.device), "fk_model_bindings_device"),
+    ):
+        with pytest.raises(IntegrityError, match=constraint):
+            w.store(row)
+
+
 def test_names_never_merge_and_keys_are_exact(db_engine: Engine) -> None:
     w = Ctx(db_engine)
     w.store(w.row("a", display_name="Same"), w.row("b", display_name="Same"))
@@ -127,6 +177,10 @@ def test_names_never_merge_and_keys_are_exact(db_engine: Engine) -> None:
 
 def test_other_integrity_errors_propagate(db_engine: Engine) -> None:
     w = Ctx(db_engine)
+    row = w.row()
+    w.store(row)
+    with pytest.raises(IntegrityError, match="model_bindings_pkey"):
+        w.store(replace(row, document_key="different-key"))
     with pytest.raises(IntegrityError, match="fk_model_bindings_project") as info:
         w.store(w.row(project_id=uuid.uuid4()))
     assert not isinstance(info.value, ModelIdentityTaken)
@@ -152,6 +206,7 @@ def test_check_constraints(
 ) -> None:
     w = Ctx(db_engine)
     with pytest.raises(IntegrityError, match=constraint):
+        # Parameterized cases override heterogeneous dataclass fields.
         w.store(replace(w.row(), **overrides))  # type: ignore[arg-type]
 
 
@@ -165,6 +220,7 @@ def _page(w: Ctx, **kw: object) -> list[ModelBindingRow]:
     args: dict[str, object] = {"q": None, "status": None, "discipline": None, "after": None}
     args.update(kw)
     with SqlUnitOfWork(w.engine) as uow:
+        # This test helper forwards heterogeneous keyword overrides to the typed port.
         return uow.model_bindings.list_page(
             w.tenant,
             w.project,
