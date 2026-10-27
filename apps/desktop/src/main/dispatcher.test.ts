@@ -11,6 +11,8 @@ import type { LoopbackCallback } from "@mach-bim/desktop-auth";
 import { createAuthController } from "./auth.js";
 import type { AbortableTokenFetch } from "./auth.js";
 import type { BackendFetch } from "./backend-forwarder.js";
+import { createDeviceAgentSync } from "./device-agent-sync.js";
+import { createDeviceEnrollment } from "./device-enrollment.js";
 import { FORWARDED_METHODS, FORWARDED_MUTATIONS, createAppDispatcher, openIntentStore } from "./dispatcher.js";
 import type { AppDispatcherDeps } from "./dispatcher.js";
 import type { DesktopConfig } from "./desktop-config.js";
@@ -1133,5 +1135,193 @@ describe("desktop.bootstrap agentState", () => {
   it("defaults to OFFLINE without a getter", async () => {
     const t = setup();
     expect(await t.send("desktop.bootstrap", {}, 1)).toMatchObject({ result: { agentState: "OFFLINE" } });
+  });
+});
+
+describe("shared.revokeDevice", () => {
+  const OWN = "00000000-0000-4000-8000-0000000000d1";
+  const OTHER = "00000000-0000-4000-8000-0000000000d2";
+  const INTENT = "00000000-0000-4000-8000-0000000000e1";
+  const KEYS = ["mach-bim/device-id", "mach-bim/device-credential", "mach-bim/device-credential-meta"];
+  const deviceBody = () =>
+    JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/device.json", import.meta.url), "utf8")) as Record<string, unknown>;
+  const errorBody = (code: string) => JSON.stringify({ code, message: "m", correlationId: "00000000-0000-4000-8000-0000000000f1", retryable: false });
+
+  async function ready(hook: () => Promise<"OK" | "CLEANUP_FAILED"> = async () => "OK") {
+    const deviceVault = new InMemoryCredentialVault();
+    for (const k of KEYS) await deviceVault.set(k, k === KEYS[0] ? OWN : "x");
+    const logs: string[] = [];
+    const onThisDeviceRevoked = vi.fn(hook);
+    const t = setup({ extra: { device: { vault: deviceVault, onThisDeviceRevoked }, log: (l) => logs.push(l) } });
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    t.backendFetch.mockClear();
+    const revoke = (deviceId: string, n = 10, intentId = INTENT) =>
+      t.dispatch(
+        JSON.stringify({
+          bridgeVersion: BRIDGE_VERSION,
+          requestId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+          rendererSessionId: SESSION,
+          method: "shared.revokeDevice",
+          timeoutMs: 1000,
+          intentId,
+          payload: { path: { deviceId }, header: {} },
+        }),
+      );
+    return { ...t, deviceVault, onThisDeviceRevoked, logs, revoke };
+  }
+
+  it("is enabled only signed in with the device dep", async () => {
+    const out = setup({ extra: { device: { vault: new InMemoryCredentialVault(), onThisDeviceRevoked: async () => "OK" as const } } });
+    expect(await out.send("shared.revokeDevice", {}, 2)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    const t = await ready();
+    expect(await t.send("desktop.bootstrap", {}, 2)).toMatchObject({ result: { enabledMethods: expect.arrayContaining(["shared.revokeDevice"]) } });
+    const bare = setup();
+    await bare.send("auth.signIn", {}, 1);
+    bare.returnFromBrowser();
+    await tick();
+    expect(await bare.send("shared.revokeDevice", {}, 3)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+  });
+
+  it("forwards with bearer and derived Idempotency-Key; cleans up before returning for this device", async () => {
+    const t = await ready(async () => {
+      expect(await t.deviceVault.get(KEYS[0]!)).toBe(OWN);
+      return "OK";
+    });
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OWN, status: "REVOKED" }), { status: 200 }));
+    const res = await t.revoke(OWN);
+    expect(res).toMatchObject({ ok: true, statusCode: 200 });
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(url).toBe(`https://api.example/v2/devices/${OWN}/revocations`);
+    expect(init.method).toBe("POST");
+    expect(init.headers["Authorization"]).toBe("Bearer AT-secret");
+    expect(init.headers["Idempotency-Key"]).toMatch(/\S/);
+    expect(t.onThisDeviceRevoked).toHaveBeenCalledOnce();
+  });
+
+  it("rejects the same intentId with a different deviceId as 409", async () => {
+    const t = await ready();
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OTHER }), { status: 200 }));
+    await t.revoke(OTHER, 10);
+    expect(await t.revoke(OWN, 11)).toMatchObject({ ok: false, statusCode: 409 });
+    expect(t.backendFetch).toHaveBeenCalledTimes(1);
+    expect(t.onThisDeviceRevoked).not.toHaveBeenCalled();
+  });
+
+  it("does not clean up for another device", async () => {
+    const t = await ready();
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OTHER }), { status: 200 }));
+    expect(await t.revoke(OTHER)).toMatchObject({ ok: true });
+    expect(t.onThisDeviceRevoked).not.toHaveBeenCalled();
+  });
+
+  it("never matches when the vault has no device id", async () => {
+    const t = await ready();
+    await t.deviceVault.delete(KEYS[0]!);
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OWN }), { status: 200 }));
+    expect(await t.revoke(OWN)).toMatchObject({ ok: true });
+    expect(t.onThisDeviceRevoked).not.toHaveBeenCalled();
+  });
+
+  it.each([403, 404, 409])("a %s for this device does not clean up", async (status) => {
+    const t = await ready();
+    t.backendFetch.mockResolvedValueOnce(new Response(errorBody("FORBIDDEN"), { status }));
+    expect(await t.revoke(OWN)).toMatchObject({ ok: false, statusCode: status });
+    expect(t.onThisDeviceRevoked).not.toHaveBeenCalled();
+  });
+
+  it("a network error does not clean up", async () => {
+    const t = await ready();
+    t.backendFetch.mockRejectedValueOnce(new Error("down"));
+    expect(await t.revoke(OWN)).toMatchObject({ ok: false });
+    expect(t.onThisDeviceRevoked).not.toHaveBeenCalled();
+  });
+
+  it("a throwing cleanup still returns the success frame and logs CLEANUP_FAILED", async () => {
+    const t = await ready(async () => {
+      throw new Error("secret-detail");
+    });
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OWN }), { status: 200 }));
+    expect(await t.revoke(OWN)).toMatchObject({ ok: true, statusCode: 200 });
+    expect(t.logs).toEqual(["device.revoke CLEANUP_FAILED"]);
+  });
+
+  it("a CLEANUP_FAILED result logs and keeps the success frame", async () => {
+    const t = await ready(async () => "CLEANUP_FAILED");
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OWN }), { status: 200 }));
+    expect(await t.revoke(OWN)).toMatchObject({ ok: true, statusCode: 200 });
+    expect(t.logs).toEqual(["device.revoke CLEANUP_FAILED"]);
+  });
+
+  describe("with the real enrollment manager and sync", () => {
+    async function wired(clearResult: "OK" | "FAILED" | "UNSUPPORTED", vaultDeleteThrows = false) {
+      const deviceVault = new InMemoryCredentialVault();
+      for (const k of KEYS) await deviceVault.set(k, k === KEYS[0] ? OWN : "x");
+      const channel = { set: vi.fn(async () => "OK" as const), clear: vi.fn(async () => clearResult) };
+      const syncLogs: string[] = [];
+      const sync: { v?: ReturnType<typeof createDeviceAgentSync> } = {};
+      const enrollment = createDeviceEnrollment({
+        vault: deviceVault,
+        backend: { enroll: vi.fn(), rotate: vi.fn() } as never,
+        getAccessToken: () => "AT",
+        clock: { now: () => 0 },
+        os: { hostname: () => "h", release: () => "r" },
+        agentBuildHash: () => "a".repeat(64),
+        handOff: { set: async () => undefined, clear: async () => (await sync.v?.handOff.clear()) ?? "OK" },
+        log: (l) => syncLogs.push(l),
+      });
+      sync.v = createDeviceAgentSync({
+        enrollment,
+        isSignedIn: () => false,
+        clock: { setTimeout: () => 0, clearTimeout: () => undefined, now: () => 0 },
+        log: (l) => syncLogs.push(l),
+      });
+      sync.v.agentReady(channel);
+      if (vaultDeleteThrows) {
+        deviceVault.delete = async () => {
+          throw new Error("boom");
+        };
+      }
+      const t = await ready(() => sync.v!.revokedLocally());
+      return { ...t, channel, deviceVault: t.deviceVault, realVault: deviceVault, sync: sync.v };
+    }
+
+    it("FAILED clear logs CLEANUP_FAILED and keeps the success frame", async () => {
+      const t = await wired("FAILED");
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OWN }), { status: 200 }));
+      const res = await t.revoke(OWN);
+      expect(res).toMatchObject({ ok: true, statusCode: 200 });
+      expect(t.channel.clear).toHaveBeenCalledOnce();
+      expect(t.logs).toEqual(["device.revoke CLEANUP_FAILED"]);
+    });
+
+    it("UNSUPPORTED clear logs nothing", async () => {
+      const t = await wired("UNSUPPORTED");
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OWN }), { status: 200 }));
+      expect(await t.revoke(OWN)).toMatchObject({ ok: true });
+      expect(t.channel.clear).toHaveBeenCalledOnce();
+      expect(t.logs).toEqual([]);
+    });
+
+    it("a throwing vault delete still clears the channel, logs and keeps the frame", async () => {
+      const t = await wired("OK", true);
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OWN }), { status: 200 }));
+      expect(await t.revoke(OWN)).toMatchObject({ ok: true, statusCode: 200 });
+      expect(t.channel.clear).toHaveBeenCalledOnce();
+      expect(t.logs).toEqual(["device.revoke CLEANUP_FAILED"]);
+    });
+
+    it("another device id triggers no cleanup", async () => {
+      const t = await wired("OK");
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...deviceBody(), deviceId: OTHER }), { status: 200 }));
+      expect(await t.revoke(OTHER)).toMatchObject({ ok: true });
+      expect(t.channel.clear).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(["shared.enrollDevice", "shared.rotateDeviceCredential"])("%s stays disabled", async (method) => {
+    const t = await ready();
+    expect(await t.send(method, {}, 20)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
   });
 });

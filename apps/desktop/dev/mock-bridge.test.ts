@@ -359,6 +359,43 @@ describe("mock bridge issue workflow and project pages", () => {
     expect(devices.ok && devices.result.items.every((d) => d.userId === MOCK_USER_ID)).toBe(true);
   });
 
+  it("revokes a device idempotently and 404s for an unknown one", async () => {
+    const bridge = make();
+    const list = await bridge.shared.listDevices({ query: { status: "ACTIVE" } });
+    if (!list.ok) throw new Error("unexpected error frame");
+    const deviceId = list.result.items[0]!.deviceId;
+    const first = await bridge.shared.revokeDevice({ path: { deviceId } }, { intentId: "r1" });
+    expectValid(first);
+    expect(first.ok && first.result.status).toBe("REVOKED");
+    expect(await bridge.shared.revokeDevice({ path: { deviceId } }, { intentId: "r1" })).toEqual(first);
+    const repeated = await bridge.shared.revokeDevice({ path: { deviceId } }, { intentId: "r3" });
+    expectValid(repeated);
+    expect(repeated).toMatchObject({ ok: true, result: { deviceId, status: "REVOKED" } });
+    const conflict = await bridge.shared.revokeDevice(
+      { path: { deviceId: "00000000-0000-4000-8000-0000000000ff" } },
+      { intentId: "r1" },
+    );
+    expectValid(conflict);
+    expect(conflict).toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+    const after = await bridge.shared.listDevices({ query: { status: "REVOKED" } });
+    expect(after.ok && after.result.items.some((d) => d.deviceId === deviceId)).toBe(true);
+    const missing = await bridge.shared.revokeDevice({ path: { deviceId: "00000000-0000-4000-8000-0000000000ff" } }, { intentId: "r2" });
+    expectValid(missing);
+    expect(missing.ok).toBe(false);
+    expect(!missing.ok && missing.statusCode).toBe(404);
+  });
+
+  it("keeps device revocation local to each bridge without mutating supplied fixtures", async () => {
+    const fixtures = createFixtures();
+    const bridge = make({ fixtures });
+    const other = make({ fixtures });
+    const device = fixtures.devices.find((d) => d.status === "ACTIVE")!;
+    await bridge.shared.revokeDevice({ path: { deviceId: device.deviceId } }, { intentId: "revoke-local" });
+    expect(fixtures.devices.find((d) => d.deviceId === device.deviceId)?.status).toBe("ACTIVE");
+    const untouched = await other.shared.listDevices({ query: { status: "ACTIVE" } });
+    expect(untouched.ok && untouched.result.items.some((d) => d.deviceId === device.deviceId)).toBe(true);
+  });
+
   it("injects errors into the new read methods with valid frames", async () => {
     const calls = {
       getIssue: (b: ReturnType<typeof make>) => b.shared.getIssue({ path }),

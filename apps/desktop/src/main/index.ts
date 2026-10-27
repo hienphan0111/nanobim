@@ -132,7 +132,7 @@ if (!app.requestSingleInstanceLock()) {
         agentBuildHash: () => verifiedAgentBuildHash,
         handOff: {
           set: (cred) => deviceSync?.handOff.set(cred),
-          clear: () => deviceSync?.handOff.clear(),
+          clear: async () => (await deviceSync?.handOff.clear()) ?? "OK",
         },
         log: (line) => console.warn(line),
       });
@@ -208,6 +208,14 @@ if (!app.requestSingleInstanceLock()) {
       openExternal: (url) => shell.openExternal(url),
       allowedHosts: parseAllowedHosts(process.env["MACH_BIM_EXTERNAL_HOSTS"]),
       auth: { controller, session: authSession },
+      ...(deviceSync
+        ? {
+            device: {
+              vault,
+              onThisDeviceRevoked: async () => (await deviceSync?.revokedLocally()) ?? "OK",
+            },
+          }
+        : {}),
       agentState: () => supervisor.state(),
       ...(eventSource ? { events: eventSource } : {}),
       ...(config

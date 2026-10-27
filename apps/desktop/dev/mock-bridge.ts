@@ -159,6 +159,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   /** Set by signIn: the next bootstrap reports SIGNED_IN, mimicking the main process. */
   let signInPending = false;
   const notifications = data.notifications.map((n) => ({ ...n }));
+  // Revocation belongs to this bridge instance, not the caller's reusable fixtures.
+  let devices = data.devices.map((device) => ({ ...device }));
   /** Mutable copy: transitions and new issues must not leak into the shared fixtures. */
   const issuesByProject = new Map<string, MockIssueRecord[]>(
     [...data.issuesByProject].map(([id, records]) => [id, records.map((r) => ({ ...r, issue: { ...r.issue } }))]),
@@ -234,6 +236,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.listFamilies",
             "shared.listDocuments",
             "shared.listDevices",
+            "shared.revokeDevice",
             "shared.listModels",
             "shared.listReferences",
             "shared.getDocument",
@@ -748,11 +751,27 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const denied = unauthenticated(method) ?? injected(method, "listDevices");
     if (denied) return denied;
     const query: Query = payload.query ?? {};
-    const rows = data.devices
+    const rows = devices
       .filter((d) => !query["status"] || d.status === query["status"])
       .filter((d) => !query["userId"] || d.userId === query["userId"]);
     const result = keysetPage(rows, query, (device) => device.deviceId);
     return result ? ok(method, result) : invalidCursor(method);
+  };
+
+  const revokeDevice = async (payload: Payload<"revokeDevice">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.revokeDevice">> => {
+    const method = "shared.revokeDevice";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, payload, () => {
+      const index = devices.findIndex((d) => d.deviceId === payload.path.deviceId);
+      const found = devices[index];
+      if (!found) return fail(method, 404, "NOT_FOUND", "Unknown device (mock).");
+      // Idempotent: REVOKED is terminal, so revoking again returns the same row.
+      const revoked = { ...found, status: "REVOKED" as const };
+      devices = devices.map((d, i) => (i === index ? revoked : d));
+      return ok(method, { ...revoked });
+    });
   };
 
   const events: EventApi = {
@@ -781,6 +800,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       listFamilies,
       listDocuments,
       listDevices,
+      revokeDevice,
       getDocument,
       listModels,
       listReferences,
