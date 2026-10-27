@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { ProviderKind } from "@mach-bim/settings-core";
+import { DEFAULT_PREFERENCES, type ProviderKind } from "@mach-bim/settings-core";
+import { formatInZone } from "../format-time.js";
+import type { PreferencesStore } from "../preferences-store.js";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { markClean, markDirty } from "../dirty-state.js";
 import {
@@ -7,9 +9,17 @@ import {
   type ProviderDraftField,
   type ProviderSettingsApi,
 } from "./provider-settings-controller.js";
-import { providerFieldErrorMessages, providerKindLabels, providerSettingsMessages as t } from "./provider-settings-messages.js";
+import {
+  providerFieldErrorMessages,
+  providerKindLabels,
+  providerSettingsMessages as t,
+  providerTestErrorMessages,
+  providerTestFallbackMessage,
+  providerTestStateMessages,
+} from "./provider-settings-messages.js";
 
 const KINDS: readonly ProviderKind[] = ["anthropic", "openai", "openai_compatible"];
+const NO_SUBSCRIBE = () => () => {};
 const KEY_DIRTY_KEY = "provider-settings-key";
 
 /** Tenant-scoped provider form; the caller decides whether to render it (signed in + tenant scope id). */
@@ -17,6 +27,7 @@ export function ProviderSettingsSection(props: {
   api: ProviderSettingsApi;
   scopeId: string;
   offlineDecision?: OfflineDecision;
+  preferences?: PreferencesStore;
 }) {
   // A scope change remounts, so a typed key and the controller never cross tenants.
   return <ScopedProviderSettings key={props.scopeId} {...props} />;
@@ -26,10 +37,12 @@ function ScopedProviderSettings({
   api,
   scopeId,
   offlineDecision,
+  preferences,
 }: {
   api: ProviderSettingsApi;
   scopeId: string;
   offlineDecision?: OfflineDecision;
+  preferences?: PreferencesStore;
 }) {
   // Saving is a server mutation: blocked whenever the matrix blocks mutations (offline / expired token).
   const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
@@ -41,7 +54,7 @@ function ScopedProviderSettings({
     return () => c.dispose();
   }, [api, scopeId, canSubmit]);
   if (controller === null) return <p>{t.loading}</p>;
-  return <ProviderSettingsContent controller={controller} scopeId={scopeId} blocked={blocked} />;
+  return <ProviderSettingsContent controller={controller} scopeId={scopeId} blocked={blocked} preferences={preferences} />;
 }
 
 function formError(code: string, ready: boolean): string {
@@ -49,20 +62,28 @@ function formError(code: string, ready: boolean): string {
   return ready ? t.saveFailed : t.loadFailed;
 }
 
+function testMessage(messages: Readonly<Record<string, string>>, code: string): string {
+  return Object.hasOwn(messages, code) ? messages[code]! : providerTestFallbackMessage;
+}
+
 function ProviderSettingsContent({
   controller,
   scopeId,
   blocked,
+  preferences,
 }: {
   controller: ProviderSettingsController;
   scopeId: string;
   blocked: boolean;
+  preferences?: PreferencesStore;
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   // The key is never in React or controller state: an uncontrolled input read through a ref, plus a
   // boolean "has a key" flag for the dirty/Save state.
   const apiKeyRef = useRef<HTMLInputElement>(null);
   const [hasKey, setHasKey] = useState(false);
+  // Credential edits stay outside the controller; hide their old or in-flight test until a new click.
+  const [showTestFeedback, setShowTestFeedback] = useState(false);
   const { draft, fieldErrors } = s;
   const ready = s.status === "ready";
   // The form (and its input) unmounts outside "ready", so the flag must not outlive the typed text.
@@ -86,8 +107,30 @@ function ProviderSettingsContent({
     "aria-invalid": fieldErrors[field] !== undefined,
     "aria-describedby": fieldErrors[field] !== undefined ? `provider-${field}-error` : undefined,
   });
-  const messageText =
-    s.message === null ? null : s.message === "offline" ? t.offline : t[s.message];
+  const timeZone = useSyncExternalStore(
+    preferences?.subscribe ?? NO_SUBSCRIBE,
+    () => preferences?.getState().timezoneDisplay ?? DEFAULT_PREFERENCES.timezoneDisplay,
+  );
+  const testDisabled = blocked || !s.canTest || hasKey;
+  let testReason: string | null = null;
+  if (blocked) testReason = t.offline;
+  else if (s.dirty || hasKey) testReason = t.testUnsaved;
+  const testResult = showTestFeedback ? s.testResult : null;
+  const testError = showTestFeedback ? s.testError : null;
+  // A test hash mismatch reloads through the controller's shared settings notice.
+  const testReloaded = showTestFeedback && !s.testing && testResult === null && testError === null && s.message === "reloaded";
+  const messageText = s.message !== null && !testReloaded ? t[s.message] : null;
+  const testText: string[] = [];
+  if (testResult !== null) {
+    testText.push(testMessage(providerTestStateMessages, testResult.state));
+    if (testResult.state === "FAILED" && testResult.errorCode !== null) {
+      testText.push(testMessage(providerTestErrorMessages, testResult.errorCode));
+    }
+  } else if (testError !== null) {
+    testText.push(testMessage(providerTestErrorMessages, testError));
+  } else if (testReloaded) {
+    testText.push(testMessage(providerTestErrorMessages, "CONFIG_HASH_MISMATCH"));
+  }
   const saveDisabled = (!s.dirty && !hasKey) || s.saving || blocked || !s.canSave;
   return (
     <section aria-labelledby="provider-settings-title">
@@ -106,6 +149,7 @@ function ProviderSettingsContent({
           aria-labelledby="provider-settings-title"
           onSubmit={(e) => {
             e.preventDefault();
+            setShowTestFeedback(false);
             const input = apiKeyRef.current;
             const raw = input?.value ?? "";
             const key = raw.trim();
@@ -214,7 +258,10 @@ function ProviderSettingsContent({
               spellCheck={false}
               ref={apiKeyRef}
               disabled={s.saving}
-              onInput={(e) => setHasKey(e.currentTarget.value.trim() !== "")}
+              onInput={(e) => {
+                setHasKey(e.currentTarget.value.trim() !== "");
+                setShowTestFeedback(false);
+              }}
             />
             <p id="provider-apiKey-status">{s.credentialRefs.length > 0 ? t.keySaved : t.keyMissing}</p>
           </div>
@@ -232,10 +279,26 @@ function ProviderSettingsContent({
           >
             {t.revert}
           </button>
-          <button type="button" disabled aria-describedby="provider-test-reason">
-            {t.testConnection}
+          <button
+            type="button"
+            disabled={testDisabled}
+            aria-describedby={testReason !== null ? "provider-test-reason" : undefined}
+            onClick={() => {
+              setShowTestFeedback(true);
+              void controller.testConnection();
+            }}
+          >
+            {s.testing ? t.testing : t.testConnection}
           </button>
-          <p id="provider-test-reason">{t.testConnectionDisabled}</p>
+          {testReason !== null && <p id="provider-test-reason">{testReason}</p>}
+          <div id="provider-test-result" role="status">
+            {testText.map((line, i) => <p key={i}>{line}</p>)}
+            {testResult !== null && (
+              <p>
+                {t.checkedAt}: {formatInZone(testResult.checkedAt, timeZone)}
+              </p>
+            )}
+          </div>
         </form>
       )}
     </section>

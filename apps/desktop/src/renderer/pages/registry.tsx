@@ -34,7 +34,7 @@ function AppSettingsPage({ api, bootstrap, preferences, offlineDecision, refresh
   return (
     <>
       {bootstrap.authState === "SIGNED_IN" && tenantScopeId && (
-        <ProviderSettingsSection key={tenantScopeId} api={api} scopeId={tenantScopeId} offlineDecision={offlineDecision} />
+        <ProviderSettingsSection key={tenantScopeId} api={api} scopeId={tenantScopeId} offlineDecision={offlineDecision} preferences={preferences} />
       )}
       {bootstrap.authState === "SIGNED_IN" && userScopeId && (
         <AppearanceSettingsSection

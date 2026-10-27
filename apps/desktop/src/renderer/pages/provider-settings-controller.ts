@@ -1,6 +1,7 @@
 import type { BridgeApi } from "@mach-bim/desktop-preload";
 import {
   PROVIDER_SETTING_KEYS,
+  buildProviderConnectionTestPayload,
   buildSaveProviderSettingsPayload,
   readProviderSettings,
   type ProviderKind,
@@ -8,7 +9,7 @@ import {
 } from "@mach-bim/settings-core";
 import { markClean, markDirty } from "../dirty-state.js";
 
-export type ProviderSettingsApi = { shared: Pick<BridgeApi["shared"], "getSettings" | "saveSettings" | "putProviderCredential"> };
+export type ProviderSettingsApi = { shared: Pick<BridgeApi["shared"], "getSettings" | "saveSettings" | "putProviderCredential" | "testConnection"> };
 
 export const PROVIDER_DIRTY_KEY = "provider-settings";
 
@@ -25,6 +26,15 @@ export interface ProviderDraft {
 export type ProviderDraftField = keyof ProviderDraft;
 export type ProviderSettingsMessage = "forbidden" | "reloaded" | "kindNeedsNewKey" | "keyStoreUnavailable" | "offline";
 
+/** The parts of a connection-test frame worth keeping; message/details are dropped (DEC2-08). */
+export interface ProviderTestResult {
+  state: string;
+  errorCode: string | null;
+  retryable: boolean | null;
+  checkedAt: string;
+  testedConfigHash: string;
+}
+
 export interface ProviderSettingsState {
   status: "idle" | "loading" | "ready" | "error";
   draft: ProviderDraft;
@@ -34,6 +44,13 @@ export interface ProviderSettingsState {
   dirty: boolean;
   saving: boolean;
   canSave: boolean;
+  /** Loaded `effectiveHash` the connection test is pinned to. */
+  effectiveHash: string | null;
+  testing: boolean;
+  canTest: boolean;
+  testResult: ProviderTestResult | null;
+  /** Request-level test failure: FORBIDDEN, CONFIG_HASH_MISMATCH, offline or an unknown code. */
+  testError: string | null;
   /** Error code per draft field (ProviderErrorCode, or "invalid" for an unknown server code). */
   fieldErrors: Readonly<Partial<Record<ProviderDraftField, string>>>;
   /** Form-level error code (load/save failure or an unmappable field error). */
@@ -44,6 +61,9 @@ export interface ProviderSettingsState {
 const EMPTY_DRAFT: ProviderDraft = {
   kind: "", baseUrl: "", defaultModel: "", egressProjectDocuments: false, monthlyTokens: "", monthlyCostUsd: "",
 };
+
+/** Drops the result and abandons any in-flight test (paired with a `testGeneration` bump). */
+const NO_TEST = { testing: false, testResult: null, testError: null } as const;
 
 const KEY_TO_FIELD: Readonly<Record<string, ProviderDraftField>> = {
   "provider.kind": "kind",
@@ -89,10 +109,13 @@ function errorCode(e: unknown): string {
 export class ProviderSettingsController {
   private state: ProviderSettingsState = {
     status: "idle", draft: EMPTY_DRAFT, loaded: null, etag: null, credentialRefs: [], dirty: false,
-    saving: false, canSave: false, fieldErrors: {}, error: null, message: null,
+    saving: false, canSave: false, effectiveHash: null, testing: false, canTest: false, testResult: null, testError: null,
+    fieldErrors: {}, error: null, message: null,
   };
   private readonly listeners = new Set<() => void>();
   private epoch = 0;
+  /** Bumped by every edit, reload, save and dispose; a test reply from an older value is dropped. */
+  private testGeneration = 0;
   private disposed = false;
   private scopeId: string | null = null;
   private readonly newIntentId: () => string;
@@ -115,25 +138,69 @@ export class ProviderSettingsController {
 
   async load(scopeId: string): Promise<void> {
     if (this.disposed) return;
-    this.scopeId = scopeId;
     await this.fetch(scopeId, null);
   }
 
   setField<K extends ProviderDraftField>(field: K, value: ProviderDraft[K]): void {
     if (this.disposed || this.state.saving || this.state.status !== "ready") return;
     const { [field]: _cleared, ...fieldErrors } = this.state.fieldErrors;
-    this.set({ draft: { ...this.state.draft, [field]: value }, fieldErrors, message: null });
+    this.testGeneration++;
+    this.set({ draft: { ...this.state.draft, [field]: value }, fieldErrors, message: null, ...NO_TEST });
   }
 
   revert(): void {
     if (this.disposed || this.state.loaded === null || this.state.saving) return;
-    this.set({ draft: this.state.loaded, fieldErrors: {}, error: null, message: null });
+    this.testGeneration++;
+    this.set({ draft: this.state.loaded, fieldErrors: {}, error: null, message: null, ...NO_TEST });
+  }
+
+  async testConnection(): Promise<void> {
+    const s = this.state;
+    const scopeId = this.scopeId;
+    if (this.disposed || !s.canTest || s.effectiveHash === null || scopeId === null) return;
+    if (!this.canSubmit()) {
+      this.set({ testResult: null, testError: "offline" });
+      return;
+    }
+    const sentHash = s.effectiveHash;
+    const generation = ++this.testGeneration;
+    this.set({ testing: true, testResult: null, testError: null });
+    let testResult: ProviderTestResult | null = null;
+    let testError: string | null = null;
+    let reload = false;
+    try {
+      const frame = await this.api.shared.testConnection(
+        buildProviderConnectionTestPayload({ scopeId, configHash: sentHash }),
+      );
+      if ("error" in frame) {
+        const code = frame.error.code;
+        if (frame.statusCode === 403) testError = "FORBIDDEN";
+        else if (frame.statusCode === 409 && code === "CONFIG_HASH_MISMATCH") reload = true;
+        // Main maps fetch failures to retryable INTERNAL and timeouts to DEADLINE_EXCEEDED.
+        else if (code === "OFFLINE" || code === "DEADLINE_EXCEEDED" || (code === "INTERNAL" && frame.error.retryable)) testError = "offline";
+        else testError = code;
+      } else {
+        const r = frame.result;
+        testResult = {
+          state: r.state, errorCode: r.error?.code ?? null, retryable: r.error?.retryable ?? null,
+          checkedAt: r.checkedAt, testedConfigHash: r.testedConfigHash,
+        };
+      }
+    } catch {
+      testError = "offline";
+    }
+    if (this.disposed || generation !== this.testGeneration) return;
+    if (testResult !== null && testResult.testedConfigHash !== this.state.effectiveHash) testResult = null;
+    this.set({ testing: false, testResult, testError: reload ? null : testError });
+    if (reload) await this.fetch(scopeId, "reloaded");
   }
 
   async save(attachRef?: string): Promise<void> {
     const s = this.state;
     const scopeId = this.scopeId;
     if (this.disposed || s.saving || s.status !== "ready" || s.etag === null || scopeId === null) return;
+    this.testGeneration++;
+    this.set(NO_TEST);
     if (!this.canSubmit()) {
       this.set({ message: "offline" });
       return;
@@ -152,7 +219,7 @@ export class ProviderSettingsController {
     const sent = payload.body.values;
     const body = { ...payload.body, credentialRefs: attachRef !== undefined ? [attachRef] : [...s.credentialRefs] };
     const epoch = ++this.epoch;
-    this.set({ saving: true, fieldErrors: {}, error: null, message: null });
+    this.set({ saving: true, fieldErrors: {}, error: null, message: null, ...NO_TEST });
     let failure: Partial<ProviderSettingsState> | null = null;
     let reload = false;
     let ok = false;
@@ -198,6 +265,8 @@ export class ProviderSettingsController {
     const s = this.state;
     const scopeId = this.scopeId;
     if (this.disposed || s.saving || s.status !== "ready" || s.etag === null || scopeId === null) return onBlocked?.();
+    this.testGeneration++;
+    this.set(NO_TEST);
     if (!this.canSubmit()) {
       this.set({ message: "offline" });
       return onBlocked?.();
@@ -205,7 +274,7 @@ export class ProviderSettingsController {
     if (this.build(s, scopeId) === null || s.draft.kind === "") return onBlocked?.();
     const providerKind = s.draft.kind;
     const generation = this.epoch;
-    this.set({ saving: true, fieldErrors: {}, error: null, message: null });
+    this.set({ saving: true, fieldErrors: {}, error: null, message: null, ...NO_TEST });
     let ref: string | null = null;
     let failure: Partial<ProviderSettingsState> = {};
     try {
@@ -263,13 +332,21 @@ export class ProviderSettingsController {
   dispose(): void {
     this.disposed = true;
     this.epoch++;
+    this.testGeneration++;
     this.listeners.clear();
+    this.state = { ...this.state, ...NO_TEST, canTest: false };
     markClean(PROVIDER_DIRTY_KEY);
   }
 
   private async fetch(scopeId: string, message: ProviderSettingsMessage | null): Promise<void> {
     const epoch = ++this.epoch;
-    this.set({ status: "loading", fieldErrors: {}, error: null, message: null });
+    this.testGeneration++;
+    const scopeChanged = this.scopeId !== scopeId;
+    this.scopeId = scopeId;
+    this.set({
+      status: "loading", fieldErrors: {}, error: null, message: null, testing: false, testError: null,
+      ...(scopeChanged ? { testResult: null } : {}),
+    });
     let next: Partial<ProviderSettingsState>;
     try {
       const frame = await this.api.shared.getSettings({ path: { scopeId } });
@@ -287,9 +364,13 @@ export class ProviderSettingsController {
           monthlyTokens: p.monthlyTokens === undefined ? "" : String(p.monthlyTokens),
           monthlyCostUsd: p.monthlyCostUsd === undefined ? "" : String(p.monthlyCostUsd),
         };
+        const credentialRefs = [...frame.result.credentialRefs];
+        const keep = this.state.testResult !== null && this.state.testResult.testedConfigHash === p.effectiveHash
+          && credentialRefs.length === this.state.credentialRefs.length
+          && credentialRefs.every((ref, i) => ref === this.state.credentialRefs[i]);
         next = {
-          status: "ready", draft, loaded: draft, etag: frame.etag, credentialRefs: [...frame.result.credentialRefs],
-          error: null, message,
+          status: "ready", draft, loaded: draft, etag: frame.etag, credentialRefs, effectiveHash: p.effectiveHash,
+          error: null, message, ...(keep ? {} : NO_TEST),
         };
       }
     } catch (e) {
@@ -302,7 +383,12 @@ export class ProviderSettingsController {
   private set(patch: Partial<ProviderSettingsState>): void {
     const merged = { ...this.state, ...patch };
     const dirty = merged.loaded !== null && !sameDraft(merged.draft, merged.loaded);
-    this.state = { ...merged, dirty, canSave: merged.status === "ready" && merged.etag !== null && !merged.saving };
+    this.state = {
+      ...merged, dirty,
+      canSave: merged.status === "ready" && merged.etag !== null && !merged.saving,
+      canTest: merged.status === "ready" && !merged.saving && !merged.testing && !dirty && merged.effectiveHash !== null
+        && this.scopeId !== null,
+    };
     if (dirty) markDirty(PROVIDER_DIRTY_KEY);
     else markClean(PROVIDER_DIRTY_KEY);
     for (const l of [...this.listeners]) l();
