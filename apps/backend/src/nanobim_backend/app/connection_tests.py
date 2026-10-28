@@ -11,7 +11,6 @@ from typing import Any
 from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError
-from nanobim_backend.app.identity import resolve_caller
 from nanobim_backend.app.messages import (
     CONFIG_HASH_MISMATCH,
     DEPENDENCY_UNAVAILABLE,
@@ -25,6 +24,7 @@ from nanobim_backend.app.ports import (
     ProviderCredentialRow,
     ProviderProbe,
     UnitOfWork,
+    UserRecord,
 )
 from nanobim_backend.app.settings import PROJECT, TENANT, _check_access
 from nanobim_backend.domain.provider_credentials import format_ref
@@ -57,6 +57,7 @@ def _not_found(message: str) -> AppError:
 
 def test_connection(
     uow: UnitOfWork,
+    caller: UserRecord,
     principal: Principal,
     scope_id: uuid.UUID,
     body: Mapping[str, Any],
@@ -65,7 +66,9 @@ def test_connection(
     correlation_id: uuid.UUID | str,
 ) -> dict[str, Any]:
     """Run one test inside ``run_idempotent``'s transaction (PY-9: lock, then decide)."""
-    user = resolve_caller(uow, principal)
+    # The caller was resolved (and any profile refresh committed) before this transaction: an
+    # identity write here would take a user lock ahead of the project lock (PY-9).
+    user = caller
     tenant_id = user.tenant_id
     # Canonical lock order, as in ``save_settings`` (app/settings.py), taken FOR SHARE because a
     # test changes nothing: project (PROJECT scopes only), scope row, attached credentials
@@ -157,7 +160,7 @@ def test_connection(
     values = public_values(row.kind, row.values)
     if config_hash != effective_hash(values):
         raise AppError(409, CONFIG_HASH_MISMATCH, "configHash is stale", False)
-    if body["profileId"] != str(scope_id) or row.kind != TENANT:
+    if uuid.UUID(body["profileId"]) != scope_id or row.kind != TENANT:
         raise AppError(422, PROFILE_NOT_FOUND, "profile not found", False)
 
     saved = row.values

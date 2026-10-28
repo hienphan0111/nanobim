@@ -242,6 +242,10 @@ class ConnectionRunner:
         self.outcome: list[Any] = []
         roles_set = frozenset({"nanobim-org-admin"}) if roles else frozenset()
         self._caller = Principal(ISSUER, sub, None, NOW, realm_roles=roles_set)
+        with SqlUnitOfWork(engine, CIPHER) as uow:
+            record = uow.scopes.resolve_user(ISSUER, sub)
+            assert record is not None
+            self._user = record
         self._args = (sid, body(sid, kind=kind), probe)
         self.thread = threading.Thread(target=self._run)
 
@@ -253,7 +257,14 @@ class ConnectionRunner:
                 sid, payload, probe = self._args
                 self.outcome.append(
                     connection_tests.test_connection(
-                        uow, self._caller, sid, payload, probe, lambda: NOW, uuid.uuid4()
+                        uow,
+                        self._user,
+                        self._caller,
+                        sid,
+                        payload,
+                        probe,
+                        lambda: NOW,
+                        uuid.uuid4(),
                     )
                 )
         except AppError as err:
@@ -562,3 +573,54 @@ def test_save_waits_for_test_and_late_test_sees_new_hash(
     late = post(make_client(env, db_engine, probe), sub, sid, body(sid))
     assert late.status_code == 409 and late.json()["code"] == "CONFIG_HASH_MISMATCH"
     assert count(db_engine, "SELECT count(*) FROM provider_credentials WHERE tenant_id = :t", t=t)
+
+
+def test_uppercase_profile_id_is_the_same_scope(
+    client: TestClient, db_engine: Engine, probe: FakeProbe
+) -> None:
+    _, sid, sub = setup(db_engine)
+    resp = post(client, sub, sid, body(sid, profileId=str(sid).upper()))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["state"] == "READY"
+    other = post(client, sub, sid, body(sid, profileId=str(uuid.uuid4())))
+    assert other.status_code == 422 and other.json()["code"] == "PROFILE_NOT_FOUND"
+    assert len(probe.calls) == 1
+
+
+def test_profile_refresh_runs_before_the_transaction_locks(
+    client: TestClient, db_engine: Engine, probe: FakeProbe
+) -> None:
+    pid, sid, uid, sub = project_member(db_engine)
+    result: list[Response] = []
+    claims = {**ADMIN, "name": "Fresh Name", "email": "fresh@example.com"}
+
+    def run() -> None:
+        result.append(post(client, sub, sid, body(sid, kind="MCP"), claims=claims))
+
+    thread = threading.Thread(target=run)
+    with db_engine.connect() as holder:
+        holder_pid: int = holder.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        holder.execute(text("SELECT id FROM projects WHERE id = :p FOR UPDATE"), {"p": pid})
+        try:
+            thread.start()
+            blocked = wait_blocked_by(db_engine, holder_pid)
+            assert len(blocked) == 1
+            with db_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as obs:
+                held: int = obs.execute(
+                    text(
+                        "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation "
+                        "WHERE l.pid = :p AND c.relname = 'users' AND l.granted "
+                        "AND l.mode IN ('RowExclusiveLock', 'RowShareLock')"
+                    ),
+                    {"p": blocked[0]},
+                ).scalar_one()
+            assert held == 0
+        finally:
+            holder.commit()
+    thread.join(DEADLINE)
+    assert result and result[0].status_code == 200, result[0].text if result else "no response"
+    with db_engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT display_name, email FROM users WHERE id = :u"), {"u": uid}
+        ).one()
+    assert (row.display_name, row.email) == ("Fresh Name", "fresh@example.com")

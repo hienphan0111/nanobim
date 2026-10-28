@@ -21,6 +21,7 @@ from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.identity import resolve_caller
 from nanobim_backend.app.messages import VALIDATION_FAILED
+from nanobim_backend.app.ports import UserRecord
 from nanobim_backend.app.settings import (
     authorize_scope,
     load_credential_refs,
@@ -149,11 +150,11 @@ async def _test_connection(
     uow = request.app.state.uow_factory()
     row = await run_in_threadpool(authorize_scope, uow, principal, scope_id, True)
 
-    def resolve() -> uuid.UUID:
+    def resolve() -> UserRecord:
         with uow:
-            return resolve_caller(uow, principal).user_id
+            return resolve_caller(uow, principal)
 
-    user_id = await run_in_threadpool(resolve)
+    caller = await run_in_threadpool(resolve)
     registry = request.app.state.contracts
     schema = registry.operation("testConnection").request_schema
     if schema is None:
@@ -167,7 +168,7 @@ async def _test_connection(
 
     def execute() -> StoredResponse:
         result = connection_tests.test_connection(
-            uow, principal, scope_id, body, state.provider_probe, clock, correlation_id
+            uow, caller, principal, scope_id, body, state.provider_probe, clock, correlation_id
         )
         return StoredResponse(200, result)
 
@@ -175,7 +176,7 @@ async def _test_connection(
         run_idempotent,
         uow,
         IdempotencyScope(
-            str(row.tenant_id), str(user_id), "testConnection", {"scopeId": str(scope_id)}
+            str(row.tenant_id), str(caller.user_id), "testConnection", {"scopeId": str(scope_id)}
         ),
         key,
         body,
