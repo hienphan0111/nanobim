@@ -19,6 +19,7 @@ from nanobim_backend.api.main import create_app
 from nanobim_backend.app import connection_tests
 from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError
+from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.ports import ProbeOutcome
 from nanobim_backend.domain.settings import effective_hash, public_values
 from nanobim_backend.infra.config import Settings
@@ -105,6 +106,7 @@ def post(
     resp: Response = client.post(
         f"/v2/settings/{sid}/connection-tests", json=payload, headers=headers
     )
+    check(client, resp, "testConnection")
     return resp
 
 
@@ -142,7 +144,6 @@ def test_ready_probes_with_saved_values(
     _, sid, sub = setup(db_engine)
     resp = post(client, sub, sid, body(sid))
     assert resp.status_code == 200, resp.text
-    check(client, resp, "testConnection")
     out = resp.json()
     assert out["testedConfigHash"] == chash(VALUES)
     assert out["state"] == "READY" and out["capabilities"] == ["provider.chat"]
@@ -197,7 +198,6 @@ def test_failed_outcomes(
     probe.outcome = outcome
     resp = post(client, sub, sid, body(sid))
     assert resp.status_code == 200
-    check(client, resp, "testConnection")
     out = resp.json()
     assert out["state"] == "FAILED" and out["capabilities"] == []
     err = out["error"]
@@ -215,7 +215,6 @@ def test_other_kinds_are_not_enabled(
     _, sid, sub = setup(db_engine)
     resp = post(client, sub, sid, body(sid, kind=kind, configHash="0" * 64))
     assert resp.status_code == 200
-    check(client, resp, "testConnection")
     assert resp.json()["state"] == "CAPABILITY_NOT_ENABLED" and resp.json()["capabilities"] == []
     assert resp.json()["testedConfigHash"] == "0" * 64
     assert probe.calls == []
@@ -240,6 +239,7 @@ class ConnectionRunner:
         self.pid: int = 0
         self.started = threading.Event()
         self.outcome: list[Any] = []
+        self.key = uuid.uuid4()
         roles_set = frozenset({"nanobim-org-admin"}) if roles else frozenset()
         self._caller = Principal(ISSUER, sub, None, NOW, realm_roles=roles_set)
         with SqlUnitOfWork(engine, CIPHER) as uow:
@@ -250,23 +250,40 @@ class ConnectionRunner:
         self.thread = threading.Thread(target=self._run)
 
     def _run(self) -> None:
+        uow = SqlUnitOfWork(self.engine, CIPHER)
+        sid, payload, probe = self._args
+
+        def execute() -> StoredResponse:
+            self.pid = uow.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+            self.started.set()
+            return StoredResponse(
+                200,
+                connection_tests.test_connection(
+                    uow,
+                    self._user,
+                    self._caller,
+                    sid,
+                    payload,
+                    probe,
+                    lambda: NOW,
+                    uuid.uuid4(),
+                ),
+            )
+
         try:
-            with SqlUnitOfWork(self.engine, CIPHER) as uow:
-                self.pid = uow.session.execute(text("SELECT pg_backend_pid()")).scalar_one()
-                self.started.set()
-                sid, payload, probe = self._args
-                self.outcome.append(
-                    connection_tests.test_connection(
-                        uow,
-                        self._user,
-                        self._caller,
-                        sid,
-                        payload,
-                        probe,
-                        lambda: NOW,
-                        uuid.uuid4(),
-                    )
-                )
+            stored = run_idempotent(
+                uow,
+                IdempotencyScope(
+                    str(self._user.tenant_id),
+                    str(self._user.user_id),
+                    "testConnection",
+                    {"scopeId": str(sid)},
+                ),
+                self.key,
+                payload,
+                execute,
+            )
+            self.outcome.append(stored.body)
         except AppError as err:
             self.outcome.append(err)
         finally:
@@ -316,7 +333,21 @@ def blocked_run(
             assert wait_blocked_by(engine, holder_pid, tester.pid) == [tester.pid]
         finally:
             holder.commit() if commit else holder.rollback()
-    return tester.finish()
+    outcome = tester.finish()
+    with engine.connect() as observer:
+        records = observer.execute(
+            text(
+                "SELECT status_code, response_body FROM idempotency_records "
+                "WHERE operation_id = 'testConnection' AND idem_key = :key"
+            ),
+            {"key": tester.key},
+        ).all()
+    if isinstance(outcome, AppError):
+        assert records == []  # The reservation must roll back with the rejected execution.
+    else:
+        assert len(records) == 1
+        assert records[0].status_code == 200 and records[0].response_body == outcome
+    return outcome
 
 
 def project_member(engine: Engine) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID, str]:
@@ -409,7 +440,6 @@ def test_failures_never_probe(client: TestClient, db_engine: Engine, probe: Fake
     ]
     for payload, status, code, claims in cases:
         resp = post(client, sub, sid, payload, claims=claims)
-        check(client, resp, "testConnection")
         assert resp.status_code == status, resp.text
         if code:
             assert resp.json()["code"] == code
@@ -420,13 +450,11 @@ def test_failures_never_probe(client: TestClient, db_engine: Engine, probe: Fake
     other_tenant = tenant(db_engine)
     foreign = scope(db_engine, other_tenant, "TENANT", other_tenant, VALUES)
     other = post(client, sub, foreign, body(foreign))
-    check(client, other, "testConnection")
     assert other.status_code == 404
     # USER and PROJECT scopes with kind PROVIDER
     uid, usub = user(db_engine, t)
     user_scope = scope(db_engine, t, "USER", uid)
     resp = post(client, usub, user_scope, body(user_scope, {}), claims=None)
-    check(client, resp, "testConnection")
     assert resp.status_code == 422 and resp.json()["code"] == "PROFILE_NOT_FOUND"
     pid = make_project(db_engine, t, "P1")
     psid = scope(db_engine, t, "PROJECT", pid)
@@ -457,7 +485,6 @@ def test_not_configured(
     _, sid, sub = setup(db_engine, values)
     resp = post(client, sub, sid, body(sid, values))
     assert resp.status_code == 200
-    check(client, resp, "testConnection")
     assert resp.json()["error"]["code"] == "PROVIDER_NOT_CONFIGURED"
     assert resp.json()["state"] == "FAILED" and resp.json()["error"]["retryable"] is False
     assert probe.calls == []
@@ -473,7 +500,6 @@ def test_no_matching_ref(client: TestClient, db_engine: Engine, probe: FakeProbe
 def test_ambiguous_refs(client: TestClient, db_engine: Engine, probe: FakeProbe) -> None:
     _, sid, sub = setup(db_engine, refs=("anthropic", "anthropic"))
     resp = post(client, sub, sid, body(sid))
-    check(client, resp, "testConnection")
     assert resp.json()["error"]["code"] == "PROVIDER_CREDENTIAL_AMBIGUOUS"
     assert probe.calls == []
 
@@ -482,7 +508,6 @@ def test_no_cipher_is_503(env: dict[str, str], db_engine: Engine, probe: FakePro
     _, sid, sub = setup(db_engine)
     nocipher = make_client(env, db_engine, probe, kek=False)
     resp = post(nocipher, sub, sid, body(sid))
-    check(nocipher, resp, "testConnection")
     assert resp.status_code == 503 and resp.json()["code"] == "DEPENDENCY_UNAVAILABLE"
     assert probe.calls == [] and audits(db_engine, sid) == []
 
@@ -588,9 +613,11 @@ def test_uppercase_profile_id_is_the_same_scope(
 
 
 def test_profile_refresh_runs_before_the_transaction_locks(
-    client: TestClient, db_engine: Engine, probe: FakeProbe
+    env: dict[str, str], db_engine: Engine, probe: FakeProbe
 ) -> None:
     pid, sid, uid, sub = project_member(db_engine)
+    request_engine = lock_timeout_engine(db_engine)
+    client = make_client(env, request_engine, probe)
     result: list[Response] = []
     claims = {**ADMIN, "name": "Fresh Name", "email": "fresh@example.com"}
 
@@ -618,6 +645,8 @@ def test_profile_refresh_runs_before_the_transaction_locks(
         finally:
             holder.commit()
     thread.join(DEADLINE)
+    assert not thread.is_alive()
+    request_engine.dispose()
     assert result and result[0].status_code == 200, result[0].text if result else "no response"
     with db_engine.connect() as conn:
         row = conn.execute(
