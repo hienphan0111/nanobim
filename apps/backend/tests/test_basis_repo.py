@@ -38,6 +38,7 @@ def _basis(
         revision=1,
         updated_at=T0,
     )
+    # Test overrides span several field types; replace validates the field names at runtime.
     return replace(row, **over)  # type: ignore[arg-type]
 
 

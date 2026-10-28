@@ -120,6 +120,8 @@ def test_replay_returns_the_stored_201_with_one_row(client: TestClient, db_engin
     again = post(client, w.project, sub, body, key)
     assert first.status_code == again.status_code == 201
     assert again.json() == first.json() and again.headers["ETag"] == first.headers["ETag"]
+    conflict = post(client, w.project, sub, {**body, "assumptions": "changed"}, key)
+    assert (conflict.status_code, conflict.json()["code"]) == (409, "IDEMPOTENCY_CONFLICT")
     with db_engine.begin() as conn:
         n: Any = conn.execute(
             text("SELECT count(*) FROM basis_versions WHERE project_id = :p"), {"p": w.project}
@@ -195,10 +197,30 @@ def test_duplicate_source_ids_are_rejected_by_the_schema(
 ) -> None:
     w, sub = setup(db_engine)
     src = active_source(w)
+    before = counts(db_engine)
     resp = post(client, w.project, sub, payload(src, src))
-    # The existing request validation (uniqueItems) answers; every schema failure is a 400.
-    assert resp.status_code == 400, resp.text
+    assert resp.status_code == 422, resp.text
     assert resp.json()["code"] == "VALIDATION_FAILED"
+    assert pointers(resp) == ["/sourceRevisionIds"]
+    assert counts(db_engine) == before
+
+
+def test_duplicate_uuid_spellings_are_rejected_at_the_second_index(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w, sub = setup(db_engine)
+    src = active_source(w)
+    body = payload(src)
+    body["sourceRevisionIds"].append(str(src).upper())
+    assert isinstance(client.app, FastAPI)
+    # uniqueItems compares strings, so case variants pass the schema but name the same UUID.
+    assert client.app.state.contracts.validate("basis-version-create", body) == []
+    before = counts(db_engine)
+    resp = post(client, w.project, sub, body)
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["code"] == "VALIDATION_FAILED"
+    assert pointers(resp) == ["/sourceRevisionIds/1"]
+    assert counts(db_engine) == before
 
 
 def test_create_blocks_on_a_reference_lock_then_sees_the_archive(
@@ -253,3 +275,47 @@ def _reference_id(engine: Engine, src: uuid.UUID) -> uuid.UUID:
         ).scalar_one()
     assert isinstance(found, uuid.UUID)
     return found
+
+
+def test_create_blocks_on_membership_then_sees_revocation(
+    env: dict[str, str], db_engine: Engine
+) -> None:
+    w, sub = setup(db_engine)
+    src = active_source(w)
+    before = counts(db_engine)
+    settings = Settings.from_env({**env, "NANOBIM_OIDC_ISSUER": ISSUER})
+    blocked = lock_timeout_engine(db_engine)
+    app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: SqlUnitOfWork(blocked))
+    app.state.clock = lambda: NOW
+    result: list[httpx.Response] = []
+    try:
+        with TestClient(app) as client:
+            thread = threading.Thread(
+                target=lambda: result.append(post(client, w.project, sub, payload(src)))
+            )
+            try:
+                with db_engine.connect() as holder:
+                    holder_pid: int = holder.execute(text("SELECT pg_backend_pid()")).scalar_one()
+                    # The preflight can still read the committed active membership. The mutation
+                    # must wait for this lock and decide from the revoked membership after commit.
+                    holder.execute(
+                        text(
+                            "UPDATE project_memberships SET active = false "
+                            "WHERE project_id = :p AND user_id = :u"
+                        ),
+                        {"p": w.project, "u": w.user},
+                    )
+                    try:
+                        thread.start()
+                        assert len(wait_blocked_by(db_engine, holder_pid)) == 1
+                    finally:
+                        holder.commit()
+            finally:
+                if thread.ident is not None:
+                    thread.join(DEADLINE)
+            assert not thread.is_alive()
+        assert len(result) == 1
+        assert (result[0].status_code, result[0].json()["code"]) == (404, "NOT_FOUND")
+        assert counts(db_engine) == before
+    finally:
+        blocked.dispose()

@@ -74,11 +74,15 @@ def create_basis_version(
         raise AppError(403, FORBIDDEN, "capability denied", False)
     if project.archived_at is not None:
         raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
-    problems = [
-        FieldError(f"/sourceRevisionIds/{i}", NOT_ACTIVE, "")
-        for i, source in enumerate(sources)
-        if source not in active
-    ]
+    problems: list[FieldError] = []
+    seen: set[uuid.UUID] = set()
+    for i, source in enumerate(sources):
+        # Schema uniqueItems compares strings; UUID case variants still name the same source.
+        if source in seen:
+            problems.append(FieldError(f"/sourceRevisionIds/{i}", "invalid", ""))
+        elif source not in active:
+            problems.append(FieldError(f"/sourceRevisionIds/{i}", NOT_ACTIVE, ""))
+        seen.add(source)
     assumptions: str | None = body.get("assumptions")
     if assumptions is not None and looks_like_secret(assumptions):
         problems.append(FieldError("/assumptions", "secret", ""))

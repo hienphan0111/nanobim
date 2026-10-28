@@ -87,7 +87,7 @@ async def create_basis_version_route(
         raise AssertionError("createBasisVersion has no request schema")
     errors = registry.validate(schema, body)
     if errors:
-        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+        raise AppError(422, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
     correlation_id = request_correlation_id(request)
     uow = request.app.state.uow_factory()
 
