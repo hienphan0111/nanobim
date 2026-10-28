@@ -60,6 +60,43 @@ describe("ProjectConfigController", () => {
     expect(c.getState()).toMatchObject({ status: "error", version: null, message: msg.loadFailed });
   });
 
+  it("a successful load retry clears the previous load error", async () => {
+    const { api, c } = await setup({ get: fail(403, "FORBIDDEN") });
+    expect(c.getState().message).toBe(msg.forbidden);
+    api.shared.getConfigVersion.mockResolvedValueOnce(okGet());
+    await c.load();
+    expect(c.getState()).toMatchObject({ status: "ready", message: null, retryable: false });
+  });
+
+  it("blocks publishing until an in-flight reload has supplied the current version", async () => {
+    const d = deferred();
+    const { api, c } = await ready();
+    api.shared.getConfigVersion.mockReturnValueOnce(d.promise);
+    const loading = c.load();
+    expect(c.getState().canPublish).toBe(false);
+    await c.publish();
+    expect(api.shared.publishProjectConfig).not.toHaveBeenCalled();
+    d.resolve(okGet(version({ id: "v3" }), 'W/"e3"'));
+    await loading;
+    expect(c.getState().canPublish).toBe(true);
+    await c.publish();
+    expect(api.shared.publishProjectConfig.mock.calls[0]![0]).toMatchObject({
+      header: { "If-Match": 'W/"e3"' }, body: { baseVersionId: "v3" },
+    });
+  });
+
+  it("does not start a competing load while a publish is in flight", async () => {
+    const d = deferred();
+    const { api, c } = await ready();
+    api.shared.publishProjectConfig.mockReturnValueOnce(d.promise);
+    const publishing = c.publish();
+    await c.load();
+    expect(api.shared.getConfigVersion).toHaveBeenCalledTimes(1);
+    d.resolve({ ok: true, statusCode: 201, result: version({ id: "v2" }), etag: 'W/"e2"' });
+    await publishing;
+    expect(c.getState()).toMatchObject({ status: "ready", version: { id: "v2" }, etag: 'W/"e2"' });
+  });
+
   it("publishes only changed known keys with null for dùng mặc định", async () => {
     const { api, c } = await ready();
     c.setValue("rounding.mode", "HALF_UP"); // same as loaded: no change
@@ -176,8 +213,13 @@ describe("ProjectConfigController", () => {
     off.c.setReason("r");
     expect(off.c.getState().canPublish).toBe(false);
     online = true;
-    off.c.setReason("r2");
     expect(off.c.getState().canPublish).toBe(true);
+    const onlineState = off.c.getState();
+    expect(off.c.getState()).toBe(onlineState);
+    online = false;
+    expect(off.c.getState().canPublish).toBe(false);
+    await off.c.publish();
+    expect(off.api.shared.publishProjectConfig).not.toHaveBeenCalled();
   });
 
   it("a double publish while saving sends one request and canPublish is false", async () => {

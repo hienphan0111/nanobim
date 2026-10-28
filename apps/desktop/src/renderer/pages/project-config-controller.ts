@@ -1,18 +1,11 @@
 import type { BridgeApi } from "@mach-bim/desktop-preload";
+import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import { projectSettingsMessages as msg } from "./project-settings-messages.js";
 
 export type ProjectConfigApi = { shared: Pick<BridgeApi["shared"], "getConfigVersion" | "publishProjectConfig"> };
 
-export type ConfigValue = string | number | boolean | null;
-
-export interface ConfigVersionDto {
-  id: string;
-  projectId: string;
-  sequence: number;
-  effectiveHash: string;
-  state: string;
-  values: readonly { key: string; value: ConfigValue; origin: "TENANT_DEFAULT" | "PROJECT_OVERRIDE" }[];
-}
+export type ConfigVersionDto = BridgeResult<"shared.getConfigVersion">;
+export type ConfigValue = ConfigVersionDto["values"][number]["value"];
 
 export const DECIMAL_KEYS = ["rounding.length.decimals", "rounding.area.decimals", "rounding.volume.decimals"] as const;
 export const KNOWN_CONFIG_KEYS: readonly string[] = [...DECIMAL_KEYS, "rounding.mode"];
@@ -80,7 +73,14 @@ export class ProjectConfigController {
     this.state = this.snapshot();
   }
 
-  getState = (): ProjectConfigState => this.state;
+  getState = (): ProjectConfigState => {
+    // The page's offline gate can change without a draft edit. Keep snapshots stable otherwise.
+    if (!this.disposed) {
+      const canPublish = this.computeCanPublish();
+      if (canPublish !== this.state.canPublish) this.state = { ...this.state, canPublish };
+    }
+    return this.state;
+  };
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -88,6 +88,13 @@ export class ProjectConfigController {
   };
 
   async load(): Promise<void> {
+    if (this.disposed || this.saving) return;
+    this.message = null;
+    this.retryable = false;
+    await this.loadVersion();
+  }
+
+  private async loadVersion(): Promise<void> {
     if (this.disposed) return;
     const seq = ++this.loadSeq;
     this.status = "loading";
@@ -215,7 +222,7 @@ export class ProjectConfigController {
     this.saving = reload;
     this.publishState();
     if (reload) {
-      await this.load();
+      await this.loadVersion();
       if (this.disposed) return;
       this.saving = false;
       this.publishState();
@@ -271,7 +278,7 @@ export class ProjectConfigController {
   }
 
   private computeCanPublish(): boolean {
-    return this.version !== null && this.etag !== null && !this.saving && !this.archived && this.canSubmit()
+    return this.status === "ready" && this.version !== null && this.etag !== null && !this.saving && !this.archived && this.canSubmit()
       && this.changedKeys().length > 0 && this.reasonValid() && Object.keys(this.clientErrors()).length === 0;
   }
 
