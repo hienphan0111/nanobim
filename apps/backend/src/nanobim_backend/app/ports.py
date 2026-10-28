@@ -747,6 +747,27 @@ class BasisRepository(Protocol):
 
     def insert_approval_record(self, row: ApprovalRecordRow) -> None: ...
 
+    def lock(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, basis_id: uuid.UUID
+    ) -> BasisVersionRow | None:
+        """The row ``FOR UPDATE``; ``None`` when absent or in another project or tenant."""
+        ...
+
+    def lock_active(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> BasisVersionRow | None:
+        """The project's ``APPROVED_ACTIVE`` row ``FOR UPDATE``, if any."""
+        ...
+
+    def set_state(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        basis_id: uuid.UUID,
+        expected_revision: int,
+        state: str,
+    ) -> BasisVersionRow | None:
+        """Set ``state`` and bump ``revision``; ``None`` when the revision moved."""
+        ...
+
 
 @dataclass(frozen=True)
 class NotificationFilters:

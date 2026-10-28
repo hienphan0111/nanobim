@@ -37,6 +37,14 @@ _INSERT_APPROVAL = text(
     "decision, note, actor_id, created_at) VALUES (:id, :tenant_id, :project_id, :resource_id, "
     ":revision_id, :decision, :note, :actor_id, :created_at)"
 )
+_LOCK = text(f"SELECT {_COLUMNS} FROM basis_versions WHERE {_SCOPE} AND id = :id FOR UPDATE")
+_LOCK_CURRENT = text(
+    f"SELECT {_COLUMNS} FROM basis_versions WHERE {_SCOPE} AND state = 'APPROVED_ACTIVE' FOR UPDATE"
+)
+_SET_STATE = text(
+    "UPDATE basis_versions SET state = :state, revision = revision + 1, updated_at = now() "
+    f"WHERE {_SCOPE} AND id = :id AND revision = :revision RETURNING {_COLUMNS}"
+)
 
 
 def _row(r: RowMapping) -> BasisVersionRow:
@@ -85,3 +93,47 @@ class SqlBasisRepository:
 
     def insert_approval_record(self, row: ApprovalRecordRow) -> None:
         self._session.execute(_INSERT_APPROVAL, vars(row))
+
+    def lock(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, basis_id: uuid.UUID
+    ) -> BasisVersionRow | None:
+        r = (
+            self._session.execute(
+                _LOCK, {"tenant": tenant_id, "project": project_id, "id": basis_id}
+            )
+            .mappings()
+            .first()
+        )
+        return None if r is None else _row(r)
+
+    def lock_active(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> BasisVersionRow | None:
+        r = (
+            self._session.execute(_LOCK_CURRENT, {"tenant": tenant_id, "project": project_id})
+            .mappings()
+            .first()
+        )
+        return None if r is None else _row(r)
+
+    def set_state(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        basis_id: uuid.UUID,
+        expected_revision: int,
+        state: str,
+    ) -> BasisVersionRow | None:
+        r = (
+            self._session.execute(
+                _SET_STATE,
+                {
+                    "tenant": tenant_id,
+                    "project": project_id,
+                    "id": basis_id,
+                    "revision": expected_revision,
+                    "state": state,
+                },
+            )
+            .mappings()
+            .first()
+        )
+        return None if r is None else _row(r)
