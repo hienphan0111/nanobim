@@ -573,3 +573,93 @@ describe("mock upload flow", () => {
     expect(rejected.ok && rejected.result.state).toBe("REJECTED");
   });
 });
+
+describe("project config", () => {
+  const projectId = createFixtures().projects[0]!.project.id;
+  const path = { projectId };
+  const publish = (bridge: ReturnType<typeof make>, ifMatch: string | undefined, body: { baseVersionId: string | null; values: { key: string; value: string | number | boolean | null }[]; reason?: string }, key = "k-1") =>
+    bridge.shared.publishProjectConfig(
+      { path, header: { "Idempotency-Key": key, ...(ifMatch === undefined ? {} : { "If-Match": ifMatch }) } as { "Idempotency-Key": string; "If-Match": string }, body: { reason: "test", ...body } },
+      { intentId: key },
+    );
+  const head = async (bridge: ReturnType<typeof make>) => {
+    const frame = await bridge.shared.getConfigVersion({ path });
+    expectValid(frame);
+    if (!frame.ok) throw new Error("unexpected error frame");
+    return { version: frame.result, etag: frame.etag as string };
+  };
+
+  it("serves the fixture version with an etag", async () => {
+    const { version, etag } = await head(make());
+    expect(version).toMatchObject({ projectId, sequence: 1, state: "APPROVED" });
+    expect(version.effectiveHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(version.values.map((v) => v.key)).toHaveLength(4);
+    expect(version.values.some((v) => v.origin === "PROJECT_OVERRIDE")).toBe(true);
+    expect(version.values.some((v) => v.origin === "TENANT_DEFAULT")).toBe(true);
+    expect(etag).toBeTruthy();
+    expectValid(await make().shared.getConfigVersion({ path: { projectId: "00000000-0000-4000-8000-0000000000ff" } }));
+  });
+
+  it("publishes a patch, bumps sequence and etag, and null restores the tenant default", async () => {
+    const bridge = make();
+    const first = await head(bridge);
+    const override = first.version.values.find((v) => v.origin === "PROJECT_OVERRIDE")!;
+    const published = await publish(bridge, first.etag, { baseVersionId: first.version.id, values: [{ key: "rounding.volume.decimals", value: 5 }] });
+    expectValid(published);
+    expect(published).toMatchObject({ ok: true, statusCode: 201, result: { sequence: 2 } });
+    const second = await head(bridge);
+    expect(second.version.sequence).toBe(2);
+    expect(second.version.id).not.toBe(first.version.id);
+    expect(second.version.effectiveHash).not.toBe(first.version.effectiveHash);
+    expect(second.etag).not.toBe(first.etag);
+    expect(second.version.values.find((v) => v.key === "rounding.volume.decimals")).toMatchObject({ value: 5, origin: "PROJECT_OVERRIDE" });
+    expect(second.version.values.find((v) => v.key === override.key)).toMatchObject({ value: override.value });
+
+    const cleared = await publish(bridge, second.etag, { baseVersionId: second.version.id, values: [{ key: override.key, value: null }] }, "k-2");
+    expectValid(cleared);
+    expect(cleared.ok && cleared.result.values.find((v) => v.key === override.key)).toMatchObject({ origin: "TENANT_DEFAULT" });
+  });
+
+  it("rejects a missing, stale or mismatched precondition", async () => {
+    const bridge = make();
+    const { version, etag } = await head(bridge);
+    const values = [{ key: "rounding.mode", value: "HALF_UP" }];
+    const missing = await publish(bridge, undefined, { baseVersionId: version.id, values });
+    expectValid(missing);
+    expect(missing).toMatchObject({ ok: false, statusCode: 428 });
+    const stale = await publish(bridge, 'W/"stale"', { baseVersionId: version.id, values }, "k-2");
+    expectValid(stale);
+    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    const mismatch = await publish(bridge, etag, { baseVersionId: "00000000-0000-4000-8000-0000000000aa", values }, "k-3");
+    expectValid(mismatch);
+    expect(mismatch).toMatchObject({ ok: false, statusCode: 409, error: { code: "CONFIG_BASE_MISMATCH" } });
+    expect((await head(bridge)).version.sequence).toBe(1);
+  });
+
+  it("reports bad values with /values/<i>/value pointers", async () => {
+    const bridge = make();
+    const { version, etag } = await head(bridge);
+    const frame = await publish(bridge, etag, {
+      baseVersionId: version.id,
+      values: [
+        { key: "rounding.mode", value: "HALF_UP" },
+        { key: "rounding.area.decimals", value: 9 },
+        { key: "rounding.mode", value: 3 },
+      ],
+    });
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED" } });
+    const paths = !frame.ok ? frame.error.fieldErrors?.map((e) => e.path) : [];
+    expect(paths).toEqual(expect.arrayContaining(["/values/1/value", "/values/2/value"]));
+    expect((await head(bridge)).version.sequence).toBe(1);
+  });
+
+  it("rejects republishing the same values as CONFIG_UNCHANGED", async () => {
+    const bridge = make();
+    const { version, etag } = await head(bridge);
+    const same = version.values.filter((v) => v.origin === "PROJECT_OVERRIDE").map((v) => ({ key: v.key, value: v.value }));
+    const frame = await publish(bridge, etag, { baseVersionId: version.id, values: same });
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, statusCode: 409, error: { code: "CONFIG_UNCHANGED" } });
+  });
+});

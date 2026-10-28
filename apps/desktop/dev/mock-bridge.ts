@@ -2,8 +2,8 @@ import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generat
 import { validate } from "@mach-bim/contracts/browser";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
-import { createFixtures, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
-import type { Fixtures, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
+import { CONFIG_DEFAULTS, createFixtures, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
+import type { Fixtures, MockConfigValue, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
 
@@ -171,6 +171,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const modelsByProject = new Map<string, readonly MockModel[]>(data.modelsByProject);
   const referencesByProject = new Map<string, readonly MockReference[]>(data.referencesByProject);
   const auditByProject = new Map(data.auditByProject);
+  /** Current config version per project; publish replaces the entry. */
+  const configByProject = new Map<string, MockConfigVersion>(data.configByProject);
+  let publishedConfigCount = 0;
   let createdProjectCount = 0;
   let createdIssueCount = 0;
   let commentCount = 0;
@@ -203,11 +206,19 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     message: string,
     retryable = false,
     details?: Record<string, unknown>,
+    fieldErrors?: { path: string; code: string; message: string }[],
   ): BridgeResponse<M> => ({
     ...base(method),
     ok: false,
     statusCode,
-    error: { code, message, correlationId: randomUUID(), retryable, ...(details ? { details } : {}) },
+    error: {
+      code,
+      message,
+      correlationId: randomUUID(),
+      retryable,
+      ...(fieldErrors ? { fieldErrors } : {}),
+      ...(details ? { details } : {}),
+    },
   });
 
   const bootstrapResult = (): BridgeResult<"desktop.bootstrap"> => ({
@@ -245,6 +256,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.getJob",
             "shared.createDocument",
             "shared.createDocumentRevision",
+            "shared.getConfigVersion",
+            "shared.publishProjectConfig",
             "assets.export",
             "assets.pick",
             "assets.upload",
@@ -774,6 +787,98 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     });
   };
 
+  const configEtag = (config: MockConfigVersion): string => `W/"config-${config.projectId}-${config.sequence}"`;
+
+  /** The head version; a project created at runtime starts at the tenant defaults. */
+  const currentConfig = (projectId: string): MockConfigVersion | undefined => {
+    const known = configByProject.get(projectId);
+    if (known) return known;
+    if (!projects.some((r) => r.project.id === projectId)) return undefined;
+    const values = resolveConfig(new Map());
+    const initial: MockConfigVersion = {
+      id: mockUuid(0xf7000000, 0),
+      projectId,
+      sequence: 1,
+      effectiveHash: mockEffectiveHash(values),
+      state: "APPROVED",
+      values,
+    };
+    configByProject.set(projectId, initial);
+    return initial;
+  };
+
+  const configValueProblem = (key: string, value: MockConfigValue): string | null => {
+    if (key === "rounding.mode") {
+      if (typeof value !== "string") return "type";
+      return value === "HALF_UP" || value === "HALF_EVEN" ? null : "enum";
+    }
+    if (typeof value !== "number" || !Number.isInteger(value)) return "type";
+    if (value < 0) return "minimum";
+    return value > 6 ? "maximum" : null;
+  };
+
+  const getConfigVersion = async (payload: Payload<"getConfigVersion">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getConfigVersion">> => {
+    const method = "shared.getConfigVersion";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const config = currentConfig(payload.path.projectId);
+    if (!config) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    return ok(method, { ...config, values: config.values.map((v) => ({ ...v })) }, { etag: configEtag(config) });
+  };
+
+  const publishProjectConfig = async (payload: Payload<"publishProjectConfig">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.publishProjectConfig">> => {
+    const method = "shared.publishProjectConfig";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const head = currentConfig(payload.path.projectId);
+      if (!head) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      const sent = payload.header?.["If-Match"];
+      if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
+      if (sent !== configEtag(head)) {
+        return fail(method, 409, "PRECONDITION_FAILED_STALE", "The config changed; reload it (mock).", false, { currentSequence: head.sequence });
+      }
+      const { baseVersionId, values: changes, reason } = payload.body;
+      if (baseVersionId === null || baseVersionId.toLowerCase() !== head.id) {
+        return fail(method, 409, "CONFIG_BASE_MISMATCH", "baseVersionId is not the current version (mock).");
+      }
+      const problems: { path: string; code: string; message: string }[] = [];
+      const seen = new Set<string>();
+      changes.forEach((change, i) => {
+        const problem = (path: string, code: string) => problems.push({ path, code, message: `${code} (mock)` });
+        if (seen.has(change.key)) problem(`/values/${i}/key`, "invalid");
+        seen.add(change.key);
+        if (change.unit !== undefined) problem(`/values/${i}/unit`, "additionalProperties");
+        if (!(change.key in CONFIG_DEFAULTS)) return problem(`/values/${i}/key`, "additionalProperties");
+        const code = change.value === null ? null : configValueProblem(change.key, change.value);
+        if (code !== null) problem(`/values/${i}/value`, code);
+      });
+      if (reason.trim() === "") problems.push({ path: "/reason", code: "minLength", message: "minLength (mock)" });
+      if (problems.length > 0) return fail(method, 422, "VALIDATION_FAILED", "The config body is invalid (mock).", false, undefined, problems);
+      // Patch: null drops the override (tenant default); anything else sets it.
+      const overrides = new Map<string, MockConfigValue>(head.values.filter((v) => v.origin === "PROJECT_OVERRIDE").map((v) => [v.key, v.value]));
+      for (const { key, value } of changes) {
+        if (value === null) overrides.delete(key);
+        else overrides.set(key, value);
+      }
+      const values = resolveConfig(overrides);
+      const effectiveHash = mockEffectiveHash(values);
+      if (effectiveHash === head.effectiveHash) return fail(method, 409, "CONFIG_UNCHANGED", "The config is unchanged (mock).");
+      publishedConfigCount += 1;
+      const next: MockConfigVersion = {
+        ...head,
+        id: mockUuid(0xf8000000, publishedConfigCount),
+        sequence: head.sequence + 1,
+        effectiveHash,
+        values,
+      };
+      configByProject.set(head.projectId, next);
+      return ok(method, { ...next, values: values.map((v) => ({ ...v })) }, { statusCode: 201, etag: configEtag(next) });
+    });
+  };
+
   const events: EventApi = {
     // Mock mode never emits events; the unsubscribe function is a no-op.
     subscribe: () => Promise.resolve(() => undefined),
@@ -809,6 +914,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       getJob,
       createDocument,
       createDocumentRevision,
+      getConfigVersion,
+      publishProjectConfig,
     },
     assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset },
     events,
