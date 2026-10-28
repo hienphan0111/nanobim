@@ -15,6 +15,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.domain.etag import make_etag
 from nanobim_backend.domain.project_config import resolve
 from nanobim_backend.domain.settings import effective_hash
@@ -295,6 +296,8 @@ def test_missing_head_is_an_invariant_breach(client: TestClient, db_engine: Engi
         conn.execute(text("ALTER TABLE project_config_versions ENABLE TRIGGER USER"))
     resp = client.get(f"/v2/projects/{pid}/config-versions/current", headers=token(sub))
     assert resp.status_code == 500 and resp.json()["code"] == "INTERNAL_ERROR"
+    # Deliberate database corruption produces an internal failure outside the route's catalog.
+    assert get_registry().validate("error", resp.json()) == []
 
 
 def test_create_project_inserts_sequence_one(client: TestClient, db_engine: Engine) -> None:
@@ -314,6 +317,7 @@ def test_create_project_inserts_sequence_one(client: TestClient, db_engine: Engi
             "Idempotency-Key": str(uuid.uuid4()),
         },
     )
+    check(client, resp, "createProject")
     assert resp.status_code == 201, resp.text
     pid = uuid.UUID(resp.json()["id"])
     (row,) = rows(db_engine, pid)
@@ -323,12 +327,15 @@ def test_create_project_inserts_sequence_one(client: TestClient, db_engine: Engi
 
 def clone(client: TestClient, sub: str, pid: uuid.UUID, code: str, copy_config: bool) -> Response:
     admin = token(sub, claims=ADMIN_CLAIMS)
-    etag = client.get(f"/v2/projects/{pid}", headers=admin).headers["ETag"]
+    source = client.get(f"/v2/projects/{pid}", headers=admin)
+    check(client, source, "getProject")
+    etag = source.headers["ETag"]
     resp: Response = client.post(
         f"/v2/projects/{pid}/clone",
         json={"newCode": code, "newName": code, "copyConfig": copy_config, "copyTemplates": False},
         headers={**admin, "Idempotency-Key": str(uuid.uuid4()), "If-Match": etag},
     )
+    check(client, resp, "cloneProject")
     return resp
 
 

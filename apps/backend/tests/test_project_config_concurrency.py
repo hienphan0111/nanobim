@@ -18,7 +18,7 @@ from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.test_authorization import ISSUER, NOW, Keys, member, tenant, token, user
 from tests.test_connection_test import DEADLINE, lock_timeout_engine, wait_blocked_by
 from tests.test_project_config_publish import AREA, body, get, publish, rows
-from tests.test_projects_read import make_project
+from tests.test_projects_read import check, make_project
 
 
 def request_client(env: dict[str, str], engine: Engine) -> tuple[TestClient, Engine]:
@@ -102,7 +102,9 @@ def test_membership_revoked_while_waiting_is_404_and_writes_nothing(
 
     def run() -> None:
         result.append(
-            publish(client, sub, pid, body(head, [{"key": AREA, "value": 3}]), head.headers["ETag"])
+            publish(
+                client, sub, pid, body(head, [{"key": AREA, "value": 3}]), head.headers["ETag"], key
+            )
         )
 
     thread = threading.Thread(target=run)
@@ -177,6 +179,7 @@ def test_profile_refresh_runs_before_the_project_lock(
     thread.join(DEADLINE)
     assert not thread.is_alive()
     blocked_engine.dispose()
+    check(client, result[0], "publishProjectConfig")
     assert result[0].status_code == 201, result[0].text
     with db_engine.connect() as conn:
         row = conn.execute(
