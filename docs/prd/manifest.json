@@ -24,17 +24,17 @@
     "optionalExtensionTasks": 13
   },
   "contractCounts": {
-    "total": 78,
-    "priority": 56,
+    "total": 81,
+    "priority": 59,
     "schemaBaseline": 64,
-    "schemas": 102,
-    "sharedOperations": 55,
+    "schemas": 106,
+    "sharedOperations": 58,
     "localOperations": 8,
-    "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs78, definitions63 across two profiles",
-    "examples": 102,
-    "desktopBridgeMethods": 71,
-    "desktopNativeMethods": 8,
-    "desktopApiBindings": 63
+    "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs81, definitions66 across two profiles",
+    "examples": 108,
+    "desktopBridgeMethods": 75,
+    "desktopNativeMethods": 9,
+    "desktopApiBindings": 66
   },
   "validation": {
     "documentConsistencyChecks": 42,
