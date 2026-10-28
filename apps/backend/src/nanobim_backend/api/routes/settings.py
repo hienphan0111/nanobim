@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -10,14 +11,17 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from nanobim_backend.api.auth import current_principal
+from nanobim_backend.api.cache import no_store_headers
 from nanobim_backend.api.conditional import require_if_match
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
+from nanobim_backend.app import connection_tests
 from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
 from nanobim_backend.app.identity import resolve_caller
 from nanobim_backend.app.messages import VALIDATION_FAILED
+from nanobim_backend.app.ports import UserRecord
 from nanobim_backend.app.settings import (
     authorize_scope,
     load_credential_refs,
@@ -119,3 +123,63 @@ async def save_settings_route(
         execute,
     )
     return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.post("/settings/{scopeId}/connection-tests", operation_id="testConnection")
+async def test_connection_route(
+    request: Request,
+    scopeId: str,
+    principal: Annotated[Principal, Depends(current_principal)],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+) -> JSONResponse:
+    try:
+        return await _test_connection(request, scopeId, principal, key)
+    except AppError as exc:
+        exc.headers = {**(exc.headers or {}), **no_store_headers()}
+        raise
+
+
+async def _test_connection(
+    request: Request, scopeId: str, principal: Principal, key: uuid.UUID
+) -> JSONResponse:
+    scope_id = _scope_id(scopeId)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    uow = request.app.state.uow_factory()
+    row = await run_in_threadpool(authorize_scope, uow, principal, scope_id, True)
+
+    def resolve() -> UserRecord:
+        with uow:
+            return resolve_caller(uow, principal)
+
+    caller = await run_in_threadpool(resolve)
+    registry = request.app.state.contracts
+    schema = registry.operation("testConnection").request_schema
+    if schema is None:
+        raise AssertionError("testConnection has no request schema")
+    errors = registry.validate(schema, body)
+    if errors:
+        raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
+    correlation_id = request_correlation_id(request)
+    state = request.app.state
+    clock = getattr(state, "clock", None) or (lambda: datetime.now(UTC))
+
+    def execute() -> StoredResponse:
+        result = connection_tests.test_connection(
+            uow, caller, principal, scope_id, body, state.provider_probe, clock, correlation_id
+        )
+        return StoredResponse(200, result)
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(row.tenant_id), str(caller.user_id), "testConnection", {"scopeId": str(scope_id)}
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=no_store_headers())

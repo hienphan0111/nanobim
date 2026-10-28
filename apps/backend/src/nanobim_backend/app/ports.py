@@ -1127,6 +1127,12 @@ class ProviderCredentialRepository(Protocol):
         """Rows of the tenant among ``ids`` in id order, ``FOR UPDATE``; others are absent."""
         ...
 
+    def lock_many_shared(
+        self, tenant_id: uuid.UUID, ids: Sequence[uuid.UUID]
+    ) -> list[ProviderCredentialRow]:
+        """Like ``lock_many`` but ``FOR SHARE``: readers do not block each other."""
+        ...
+
     def attached(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> list[ProviderCredentialRow]:
         """Non-deleted rows attached to the scope, ordered by id."""
         ...

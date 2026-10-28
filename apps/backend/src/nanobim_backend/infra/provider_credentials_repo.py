@@ -31,6 +31,10 @@ _LOCK_MANY = text(
     f"SELECT {_COLUMNS} FROM provider_credentials "
     "WHERE tenant_id = :tenant AND id = ANY(:ids) ORDER BY id FOR UPDATE"
 ).bindparams(_IDS)
+_LOCK_MANY_SHARED = text(
+    f"SELECT {_COLUMNS} FROM provider_credentials "
+    "WHERE tenant_id = :tenant AND id = ANY(:ids) ORDER BY id FOR SHARE"
+).bindparams(_IDS)
 _ATTACHED = text(
     f"SELECT {_COLUMNS} FROM provider_credentials "
     "WHERE tenant_id = :tenant AND settings_scope_id = :scope AND deleted_at IS NULL ORDER BY id"
@@ -106,6 +110,12 @@ class SqlProviderCredentialRepository:
         self, tenant_id: uuid.UUID, ids: Sequence[uuid.UUID]
     ) -> list[ProviderCredentialRow]:
         rows = self._session.execute(_LOCK_MANY, {"tenant": tenant_id, "ids": list(ids)})
+        return [_row(r) for r in rows]
+
+    def lock_many_shared(
+        self, tenant_id: uuid.UUID, ids: Sequence[uuid.UUID]
+    ) -> list[ProviderCredentialRow]:
+        rows = self._session.execute(_LOCK_MANY_SHARED, {"tenant": tenant_id, "ids": list(ids)})
         return [_row(r) for r in rows]
 
     def attached(self, tenant_id: uuid.UUID, scope_id: uuid.UUID) -> list[ProviderCredentialRow]:

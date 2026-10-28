@@ -24,13 +24,14 @@ from nanobim_backend.api.routes.sources import router as sources_router
 from nanobim_backend.api.routes.uploads import router as uploads_router
 from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.entitlements import LicenseSigner
-from nanobim_backend.app.ports import ObjectStore, SigningKeySource, UnitOfWork
+from nanobim_backend.app.ports import ObjectStore, ProviderProbe, SigningKeySource, UnitOfWork
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.credential_cipher import AesGcmCredentialCipher
 from nanobim_backend.infra.db import make_engine
 from nanobim_backend.infra.jwks import HttpJwksKeySource
 from nanobim_backend.infra.license_signer import load_license_signer
 from nanobim_backend.infra.object_store_s3 import S3ObjectStore
+from nanobim_backend.infra.provider_probe import HttpxProviderProbe
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 
 
@@ -40,11 +41,13 @@ def create_app(
     uow_factory: Callable[[], UnitOfWork] | None = None,
     license_signer: LicenseSigner | None = None,
     object_store: ObjectStore | None = None,
+    provider_probe: ProviderProbe | None = None,
 ) -> FastAPI:
     app = FastAPI(title="NanoBIM", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.license_signer = license_signer
     app.state.object_store = object_store
+    app.state.provider_probe = provider_probe or HttpxProviderProbe()
     app.state.credential_cipher = (
         AesGcmCredentialCipher(settings.credential_kek, settings.credential_kek_id)
         if settings.credential_kek is not None
