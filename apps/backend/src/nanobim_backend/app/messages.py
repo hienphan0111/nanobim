@@ -62,6 +62,8 @@ LINEAGE_REVIEW_UNAVAILABLE = "LINEAGE_REVIEW_UNAVAILABLE"
 DEVICE_SESSION_INVALID = "DEVICE_SESSION_INVALID"
 MODEL_ALREADY_BOUND = "MODEL_ALREADY_BOUND"
 MODEL_BOUND_ELSEWHERE = "MODEL_BOUND_ELSEWHERE"
+CONFIG_HASH_MISMATCH = "CONFIG_HASH_MISMATCH"
+PROFILE_NOT_FOUND = "PROFILE_NOT_FOUND"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -144,6 +146,8 @@ MESSAGES = MappingProxyType(
         DEVICE_SESSION_INVALID: "Phiên thiết bị không hợp lệ.",
         MODEL_ALREADY_BOUND: "Mô hình đã được gắn với dự án này.",
         MODEL_BOUND_ELSEWHERE: "Mô hình đã được gắn với một dự án khác.",
+        CONFIG_HASH_MISMATCH: "Cấu hình đã thay đổi. Hãy tải lại rồi kiểm tra lại.",
+        PROFILE_NOT_FOUND: "Không tìm thấy hồ sơ cần kiểm tra.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",
