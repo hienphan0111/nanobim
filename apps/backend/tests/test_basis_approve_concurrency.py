@@ -96,12 +96,14 @@ def test_archive_waits_for_an_approve_in_flight(
     rid = ref_id(db_engine, s.src)
     client, blocked = blocked_client(env, db_engine)
     in_flight, release = threading.Event(), threading.Event()
+    approver_pid: list[int] = []
     from nanobim_backend.infra.basis_repo import SqlBasisRepository
 
     original = SqlBasisRepository.insert_approval_record
 
     def paused(self: SqlBasisRepository, record: Any) -> None:
         original(self, record)
+        approver_pid.append(self._session.execute(text("SELECT pg_backend_pid()")).scalar_one())
         in_flight.set()
         assert release.wait(DEADLINE)
 
@@ -116,17 +118,10 @@ def test_archive_waits_for_an_approve_in_flight(
         with blocked.begin() as conn:
             archived.append(conn.execute(text(ARCHIVE), {"r": rid}).rowcount)
 
-    with db_engine.connect() as probe:
-        approver_pid: int = probe.execute(
-            text(
-                "SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' "
-                "AND pid <> pg_backend_pid() LIMIT 1"
-            )
-        ).scalar_one()
     archiver = threading.Thread(target=archive)
     archiver.start()
     try:
-        assert len(wait_blocked_by(db_engine, approver_pid)) == 1
+        assert len(wait_blocked_by(db_engine, approver_pid[0])) == 1
     finally:
         release.set()
     approve.join(DEADLINE)
