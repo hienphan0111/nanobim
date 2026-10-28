@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from nanobim_backend.app.ports import CredentialCipher, OpenWorkCheck
 from nanobim_backend.infra.audit_repo import SqlAuditRepository
+from nanobim_backend.infra.basis_repo import SqlBasisRepository
 from nanobim_backend.infra.devices_repo import SqlDevicesRepository
 from nanobim_backend.infra.documents_repo import SqlDocumentsRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
@@ -96,6 +97,10 @@ class SqlUnitOfWork:
     @property
     def projects(self) -> SqlProjectRepository:
         return SqlProjectRepository(self.session)
+
+    @property
+    def basis(self) -> SqlBasisRepository:
+        return SqlBasisRepository(self.session)
 
     @property
     def project_config(self) -> SqlProjectConfigRepository:

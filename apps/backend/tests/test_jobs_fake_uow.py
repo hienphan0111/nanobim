@@ -10,6 +10,7 @@ import pytest
 from nanobim_backend.app.jobs import JOB_ACCEPTED_TOPIC, accept_job
 from nanobim_backend.app.ports import (
     AuditRepository,
+    BasisRepository,
     DeviceRepository,
     DiagnosticsRepository,
     DocumentsRepository,
@@ -159,6 +160,10 @@ class FakeUnitOfWork:
 
     @property
     def project_config(self) -> ProjectConfigRepository:
+        raise NotImplementedError
+
+    @property
+    def basis(self) -> BasisRepository:
         raise NotImplementedError
 
     @property

@@ -694,6 +694,61 @@ class ProjectConfigRepository(Protocol):
 
 
 @dataclass(frozen=True)
+class BasisVersionRow:
+    """One ``basis_versions`` row; the content columns never change after insert."""
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    sequence: int
+    source_revision_ids: list[uuid.UUID]
+    assumptions: str | None
+    effective_date: date
+    created_by: uuid.UUID
+    created_at: datetime
+    state: str
+    revision: int
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class ActiveReferenceSource:
+    """A locked ``APPROVED_ACTIVE`` reference and the source revision it names."""
+
+    id: uuid.UUID
+    source_revision_id: uuid.UUID
+
+
+class BasisRepository(Protocol):
+    def insert(self, row: BasisVersionRow) -> None: ...
+
+    def next_sequence(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> int:
+        """``max(sequence) + 1``; the caller holds the project row ``FOR UPDATE``."""
+        ...
+
+    def list_page(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        after_sequence: int | None,
+        limit: int,
+    ) -> list[BasisVersionRow]:
+        """Descending ``sequence``, strictly below ``after_sequence``, at most ``limit``."""
+        ...
+
+    def lock_active_references_for_sources(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        source_revision_ids: Sequence[uuid.UUID],
+    ) -> list[ActiveReferenceSource]:
+        """``APPROVED_ACTIVE`` references of those source revisions, ``FOR SHARE`` in id order."""
+        ...
+
+    def insert_approval_record(self, row: ApprovalRecordRow) -> None: ...
+
+
+@dataclass(frozen=True)
 class NotificationFilters:
     """Already-validated inbox filters; ``read`` ``None`` means both states."""
 
@@ -1466,6 +1521,9 @@ class UnitOfWork(Protocol):
 
     @property
     def project_config(self) -> ProjectConfigRepository: ...
+
+    @property
+    def basis(self) -> BasisRepository: ...
 
     @property
     def notifications(self) -> NotificationRepository: ...
