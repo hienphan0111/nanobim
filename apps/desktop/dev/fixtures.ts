@@ -82,7 +82,8 @@ export function resolveConfig(overrides: ReadonlyMap<string, MockConfigValue>): 
 
 /** Stable 64-hex digest of the sorted effective values (FNV-1a over eight seeds). Not the server's canonical form. */
 export function mockEffectiveHash(values: MockConfigVersion["values"]): string {
-  const text = JSON.stringify([...values].sort((a, b) => (a.key < b.key ? -1 : 1)).map((v) => [v.key, v.value]));
+  // Origin is part of the effective config: an explicit default is still a project override.
+  const text = JSON.stringify([...values].sort((a, b) => (a.key < b.key ? -1 : 1)).map((v) => [v.key, v.value, v.origin]));
   let out = "";
   for (let seed = 0; seed < 8; seed += 1) {
     let h = (0x811c9dc5 ^ Math.imul(seed + 1, 0x9e3779b1)) >>> 0;

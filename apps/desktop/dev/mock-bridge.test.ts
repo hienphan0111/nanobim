@@ -662,4 +662,68 @@ describe("project config", () => {
     expectValid(frame);
     expect(frame).toMatchObject({ ok: false, statusCode: 409, error: { code: "CONFIG_UNCHANGED" } });
   });
+
+  it("publishes origin changes even when the effective value stays equal to the default", async () => {
+    const bridge = make();
+    const first = await head(bridge);
+    const key = "rounding.volume.decimals";
+    const published = await publish(bridge, first.etag, { baseVersionId: first.version.id, values: [{ key, value: 3 }] });
+    expectValid(published);
+    expect(published).toMatchObject({ ok: true, statusCode: 201, result: { sequence: 2 } });
+    const second = await head(bridge);
+    expect(second.version.values.find((v) => v.key === key)).toMatchObject({ value: 3, origin: "PROJECT_OVERRIDE" });
+    expect(second.version.effectiveHash).not.toBe(first.version.effectiveHash);
+    expect(second.etag).not.toBe(first.etag);
+
+    const cleared = await publish(bridge, second.etag, { baseVersionId: second.version.id, values: [{ key, value: null }] }, "k-2");
+    expectValid(cleared);
+    expect(cleared).toMatchObject({ ok: true, statusCode: 201, result: { sequence: 3, effectiveHash: first.version.effectiveHash } });
+    const third = await head(bridge);
+    expect(third.version.values.find((v) => v.key === key)).toMatchObject({ value: 3, origin: "TENANT_DEFAULT" });
+  });
+
+  it("rejects inherited object property names as unknown keys without applying the patch", async () => {
+    const bridge = make();
+    const { version, etag } = await head(bridge);
+    const frame = await publish(bridge, etag, {
+      baseVersionId: version.id,
+      values: [
+        { key: "rounding.volume.decimals", value: 5 },
+        { key: "constructor", value: 1 },
+        { key: "__proto__", value: null },
+      ],
+    });
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, statusCode: 422, error: {
+      code: "VALIDATION_FAILED",
+      fieldErrors: [
+        { path: "/values/1/key", code: "additionalProperties" },
+        { path: "/values/2/key", code: "additionalProperties" },
+      ],
+    } });
+    expect((await head(bridge)).version).toEqual(version);
+  });
+
+  it("gives each runtime project's initial config a distinct, stable version id", async () => {
+    const bridge = make();
+    const ids: string[] = [];
+    for (const code of ["CONFIG-1", "CONFIG-2"]) {
+      const created = await bridge.shared.createProject({
+        header: {},
+        body: { code, name: code, ownerId: MOCK_USER_ID, mode: "DESIGN", timezone: "UTC" },
+      }, { intentId: code });
+      expectValid(created);
+      if (!created.ok) throw new Error("unexpected create error frame");
+      const path = { projectId: created.result.id };
+      const frame = await bridge.shared.getConfigVersion({ path });
+      expectValid(frame);
+      if (!frame.ok) throw new Error("unexpected config error frame");
+      expect(frame.result).toMatchObject({ projectId: path.projectId, sequence: 1 });
+      expect(frame.result.values.every((v) => v.origin === "TENANT_DEFAULT")).toBe(true);
+      ids.push(frame.result.id);
+      const again = await bridge.shared.getConfigVersion({ path });
+      expect(again.ok && again.result.id).toBe(frame.result.id);
+    }
+    expect(new Set(ids).size).toBe(2);
+  });
 });

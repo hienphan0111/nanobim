@@ -173,6 +173,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const auditByProject = new Map(data.auditByProject);
   /** Current config version per project; publish replaces the entry. */
   const configByProject = new Map<string, MockConfigVersion>(data.configByProject);
+  let initialConfigCount = 0;
   let publishedConfigCount = 0;
   let createdProjectCount = 0;
   let createdIssueCount = 0;
@@ -796,7 +797,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (!projects.some((r) => r.project.id === projectId)) return undefined;
     const values = resolveConfig(new Map());
     const initial: MockConfigVersion = {
-      id: mockUuid(0xf7000000, 0),
+      id: mockUuid(0xf7000000, ++initialConfigCount),
       projectId,
       sequence: 1,
       effectiveHash: mockEffectiveHash(values),
@@ -851,7 +852,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         if (seen.has(change.key)) problem(`/values/${i}/key`, "invalid");
         seen.add(change.key);
         if (change.unit !== undefined) problem(`/values/${i}/unit`, "additionalProperties");
-        if (!(change.key in CONFIG_DEFAULTS)) return problem(`/values/${i}/key`, "additionalProperties");
+        if (!Object.hasOwn(CONFIG_DEFAULTS, change.key)) return problem(`/values/${i}/key`, "additionalProperties");
         const code = change.value === null ? null : configValueProblem(change.key, change.value);
         if (code !== null) problem(`/values/${i}/value`, code);
       });
