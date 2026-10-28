@@ -1158,6 +1158,142 @@
       "successStatus": 201
     },
     {
+      "method": "shared.getConfigVersion",
+      "target": "shared",
+      "operationId": "getConfigVersion",
+      "route": "GET /projects/{projectId}/config-versions/current",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "config-version.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listBasisVersions",
+      "target": "shared",
+      "operationId": "listBasisVersions",
+      "route": "GET /projects/{projectId}/basis-versions",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "basis-version-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.createBasisVersion",
+      "target": "shared",
+      "operationId": "createBasisVersion",
+      "route": "POST /projects/{projectId}/basis-versions",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "basis-version-create.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "basis-version.json"
+      },
+      "successStatus": 201
+    },
+    {
       "method": "shared.listModels",
       "target": "shared",
       "operationId": "listModels",

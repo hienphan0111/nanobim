@@ -64,6 +64,11 @@ MODEL_ALREADY_BOUND = "MODEL_ALREADY_BOUND"
 MODEL_BOUND_ELSEWHERE = "MODEL_BOUND_ELSEWHERE"
 CONFIG_HASH_MISMATCH = "CONFIG_HASH_MISMATCH"
 PROFILE_NOT_FOUND = "PROFILE_NOT_FOUND"
+CONFIG_BASE_MISMATCH = "CONFIG_BASE_MISMATCH"
+CONFIG_UNCHANGED = "CONFIG_UNCHANGED"
+BASIS_STATE_INVALID = "BASIS_STATE_INVALID"
+BASIS_REVISION_MISMATCH = "BASIS_REVISION_MISMATCH"
+BASIS_SOURCE_NOT_ACTIVE = "BASIS_SOURCE_NOT_ACTIVE"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -148,6 +153,11 @@ MESSAGES = MappingProxyType(
         MODEL_BOUND_ELSEWHERE: "Mô hình đã được gắn với một dự án khác.",
         CONFIG_HASH_MISMATCH: "Cấu hình đã thay đổi. Hãy tải lại rồi kiểm tra lại.",
         PROFILE_NOT_FOUND: "Không tìm thấy hồ sơ cần kiểm tra.",
+        CONFIG_BASE_MISMATCH: "Phiên bản cấu hình nền không phải phiên bản hiện hành. Hãy tải lại.",
+        CONFIG_UNCHANGED: "Cấu hình không thay đổi so với phiên bản hiện hành.",
+        BASIS_STATE_INVALID: "Trạng thái phiên bản cơ sở không cho phép thao tác này.",
+        BASIS_REVISION_MISMATCH: "Phiên bản cơ sở đã thay đổi; hãy tải lại và thử lại.",
+        BASIS_SOURCE_NOT_ACTIVE: "Có nguồn của phiên bản cơ sở không còn hiệu lực.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",

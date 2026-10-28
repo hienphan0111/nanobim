@@ -1,0 +1,15 @@
+{
+  "id": "3f0c2d7e-6a1b-4c52-9a43-1d5e8b7c9a10",
+  "projectId": "7b1e4c3a-2d58-4f9e-8a60-5c3d9e1f2b44",
+  "sequence": 2,
+  "state": "IN_REVIEW",
+  "sourceRevisionIds": [
+    "a2c4e6f8-1b3d-4a5c-8e7f-9012b3c4d5e6"
+  ],
+  "assumptions": "Synthetic assumption text.",
+  "effectiveDate": "2026-10-28",
+  "createdBy": "c9d8e7f6-a5b4-4c3d-8e2f-1a0b9c8d7e6f",
+  "createdAt": "2026-10-28T07:00:00Z",
+  "revision": 1,
+  "etag": "\"basis-version-etag-1\""
+}

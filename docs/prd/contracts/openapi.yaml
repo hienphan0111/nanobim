@@ -2035,9 +2035,7 @@ paths:
       operationId: publishProjectConfig
       summary: publishProjectConfig
       x-phase: P2
-      description: Membership/capability checks at current resource boundary. Idempotency
-        payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+      description: "Membership/capability checks at current resource boundary. Idempotency payload conflicts409. ETag required on versioned mutation; schema-valid is not authorization. The If-Match value is the etag returned by getConfigVersion or by the previous publishProjectConfig response, sent back unchanged and never built or parsed by the client; baseVersionId is the id of that same version. A stale etag returns 409, a missing If-Match returns 428."
       parameters:
       - name: projectId
         in: path
@@ -2131,14 +2129,288 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/config-publish.json
+  /projects/{projectId}/config-versions/current:
+    get:
+      operationId: getConfigVersion
+      summary: getConfigVersion
+      x-phase: P2
+      description: "Requires project.read; also works on an archived project. Tenant and caller are derived from the session. Returns the project's current (highest sequence) config version with an ETag header (relayed as success-frame etag). Send that etag unchanged as If-Match on publishProjectConfig, and use the body's id as baseVersionId. A project outside the caller's tenant/membership returns 404."
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; ETag is the config version revision for publishProjectConfig.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/config-version.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+              examples:
+                notFound:
+                  summary: NOT_FOUND
+                  value:
+                    code: NOT_FOUND
+                    message: Project not found.
+                    correlationId: 00000000-0000-4000-8000-000000000001
+                    retryable: false
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+  /projects/{projectId}/basis-versions:
+    get:
+      operationId: listBasisVersions
+      summary: listBasisVersions
+      x-phase: P2
+      description: "Requires project.read; also works on an archived project. Tenant and caller are derived from the session. Keyset cursor, newest sequence first; limit 1-100, default 50. Each item's etag equals the ETag header the server would return for that basis version; it is opaque and is sent back unchanged as If-Match on approveBasis, with the item's id as the path versionId. A malformed or foreign cursor returns 400; an expired cursor returns 410."
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Success; exact resource/version retained. Keyset cursor bound
+            to caller/filter; max100 rows, stable ordering.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/basis-version-list.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+    post:
+      operationId: createBasisVersion
+      summary: createBasisVersion
+      x-phase: P2
+      description: "Requires member.write. Tenant and caller are derived from the session. Idempotency-Key is required; there is no If-Match. Proposes a new basis version in state IN_REVIEW from approved-active source revisions; returns 201 with the version and its ETag, which is sent back unchanged as If-Match on approveBasis. An archived project returns 409 PROJECT_ARCHIVED; a source revision that is not approved-active in this project returns 422."
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema: *id001
+      responses:
+        '201':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/basis-version.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/basis-version-create.json
   /projects/{projectId}/basis-versions/{versionId}/approvals:
     post:
       operationId: approveBasis
       summary: approveBasis
       x-phase: P2
-      description: Membership/capability checks at current resource boundary. Idempotency
-        payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+      description: "Membership/capability checks at current resource boundary. Idempotency payload conflicts409. ETag required on versioned mutation; schema-valid is not authorization. The If-Match value is the basis version etag (from a listBasisVersions item or the createBasisVersion response), sent back unchanged and never built or parsed by the client; revisionId must equal the path versionId. A stale etag returns 409, a missing If-Match returns 428."
       parameters:
       - name: projectId
         in: path

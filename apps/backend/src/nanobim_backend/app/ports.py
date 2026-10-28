@@ -658,6 +658,118 @@ class ProjectRepository(Protocol):
 
 
 @dataclass(frozen=True)
+class ProjectConfigRow:
+    """One immutable ``project_config_versions`` row; ``values`` is the resolved array."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    sequence: int
+    values: list[dict[str, object]]
+    effective_hash: str
+    reason: str
+    created_by: uuid.UUID
+    created_at: datetime
+
+
+class ProjectConfigRepository(Protocol):
+    def head(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectConfigRow | None:
+        """The version with the highest ``sequence``; None only if the project has none."""
+        ...
+
+    def insert(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        *,
+        sequence: int,
+        values: Sequence[Mapping[str, object]],
+        effective_hash: str,
+        reason: str,
+        created_by: uuid.UUID,
+    ) -> ProjectConfigRow:
+        """Append a version. The caller holds the project row ``FOR UPDATE`` (or just created
+        it) so ``sequence`` cannot race; the unique ``(tenant, project, sequence)`` is the
+        backstop."""
+        ...
+
+
+@dataclass(frozen=True)
+class BasisVersionRow:
+    """One ``basis_versions`` row; the content columns never change after insert."""
+
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    sequence: int
+    source_revision_ids: list[uuid.UUID]
+    assumptions: str | None
+    effective_date: date
+    created_by: uuid.UUID
+    created_at: datetime
+    state: str
+    revision: int
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class ActiveReferenceSource:
+    """A locked ``APPROVED_ACTIVE`` reference and the source revision it names."""
+
+    id: uuid.UUID
+    source_revision_id: uuid.UUID
+
+
+class BasisRepository(Protocol):
+    def insert(self, row: BasisVersionRow) -> None: ...
+
+    def next_sequence(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> int:
+        """``max(sequence) + 1``; the caller holds the project row ``FOR UPDATE``."""
+        ...
+
+    def list_page(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        after_sequence: int | None,
+        limit: int,
+    ) -> list[BasisVersionRow]:
+        """Descending ``sequence``, strictly below ``after_sequence``, at most ``limit``."""
+        ...
+
+    def lock_active_references_for_sources(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        source_revision_ids: Sequence[uuid.UUID],
+    ) -> list[ActiveReferenceSource]:
+        """``APPROVED_ACTIVE`` references of those source revisions, ``FOR SHARE`` in id order."""
+        ...
+
+    def insert_approval_record(self, row: ApprovalRecordRow) -> None: ...
+
+    def lock(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, basis_id: uuid.UUID
+    ) -> BasisVersionRow | None:
+        """The row ``FOR UPDATE``; ``None`` when absent or in another project or tenant."""
+        ...
+
+    def lock_active(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> BasisVersionRow | None:
+        """The project's ``APPROVED_ACTIVE`` row ``FOR UPDATE``, if any."""
+        ...
+
+    def set_state(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        basis_id: uuid.UUID,
+        expected_revision: int,
+        state: str,
+    ) -> BasisVersionRow | None:
+        """Set ``state`` and bump ``revision``; ``None`` when the revision moved."""
+        ...
+
+
+@dataclass(frozen=True)
 class NotificationFilters:
     """Already-validated inbox filters; ``read`` ``None`` means both states."""
 
@@ -1427,6 +1539,12 @@ class UnitOfWork(Protocol):
 
     @property
     def projects(self) -> ProjectRepository: ...
+
+    @property
+    def project_config(self) -> ProjectConfigRepository: ...
+
+    @property
+    def basis(self) -> BasisRepository: ...
 
     @property
     def notifications(self) -> NotificationRepository: ...

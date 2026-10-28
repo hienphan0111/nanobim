@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from nanobim_backend.app.ports import CredentialCipher, OpenWorkCheck
 from nanobim_backend.infra.audit_repo import SqlAuditRepository
+from nanobim_backend.infra.basis_repo import SqlBasisRepository
 from nanobim_backend.infra.devices_repo import SqlDevicesRepository
 from nanobim_backend.infra.documents_repo import SqlDocumentsRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
@@ -21,6 +22,7 @@ from nanobim_backend.infra.members_repo import SqlMemberRepository
 from nanobim_backend.infra.model_bindings_repo import SqlModelBindingRepository
 from nanobim_backend.infra.notifications_repo import SqlNotificationRepository
 from nanobim_backend.infra.open_work_issues import SqlOpenWorkCheck
+from nanobim_backend.infra.project_config_repo import SqlProjectConfigRepository
 from nanobim_backend.infra.projects_repo import SqlProjectRepository
 from nanobim_backend.infra.provider_credentials_repo import SqlProviderCredentialRepository
 from nanobim_backend.infra.references_repo import SqlReferencesRepository
@@ -95,6 +97,14 @@ class SqlUnitOfWork:
     @property
     def projects(self) -> SqlProjectRepository:
         return SqlProjectRepository(self.session)
+
+    @property
+    def basis(self) -> SqlBasisRepository:
+        return SqlBasisRepository(self.session)
+
+    @property
+    def project_config(self) -> SqlProjectConfigRepository:
+        return SqlProjectConfigRepository(self.session)
 
     @property
     def notifications(self) -> SqlNotificationRepository:
