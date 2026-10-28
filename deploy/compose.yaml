@@ -25,7 +25,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -41,7 +41,7 @@ services:
     volumes:
       - rustfs-data:/data
     ports:
-      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:${RUSTFS_HOST_PORT:-9000}:9000"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health || exit 1"]
       interval: 10s
@@ -112,6 +112,9 @@ services:
       # Presigned S3 URLs are used by the desktop on the host, so they are signed for the published
       # port; the api itself keeps reaching rustfs at http://rustfs:9000 (same split as the issuer).
       NANOBIM_S3_PUBLIC_ENDPOINT: ${NANOBIM_S3_PUBLIC_ENDPOINT}
+      # Provider credential vault KEK (base64 of 32 bytes). Empty: putProviderCredential and
+      # testConnection answer 503 DEPENDENCY_UNAVAILABLE.
+      NANOBIM_CREDENTIAL_KEK: ${CREDENTIAL_KEK:-}
     volumes:
       - ./certs/rootCA.pem:/certs/rootCA.pem:ro
       - ./certs/license-signing-key.pem:/run/license/license-signing-key.pem:ro
