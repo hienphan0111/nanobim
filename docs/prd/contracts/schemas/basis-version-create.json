@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sourceRevisionIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "minItems": 1,
+      "maxItems": 100,
+      "uniqueItems": true
+    },
+    "assumptions": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 4000
+    },
+    "effectiveDate": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "required": [
+    "sourceRevisionIds",
+    "effectiveDate"
+  ],
+  "additionalProperties": false
+}
