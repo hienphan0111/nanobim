@@ -16,6 +16,7 @@ from nanobim_backend.api.routes.jobs import router as jobs_router
 from nanobim_backend.api.routes.me import router as me_router
 from nanobim_backend.api.routes.members import router as members_router
 from nanobim_backend.api.routes.models import router as models_router
+from nanobim_backend.api.routes.project_config import router as project_config_router
 from nanobim_backend.api.routes.projects import router as projects_router
 from nanobim_backend.api.routes.provider_credentials import router as provider_credentials_router
 from nanobim_backend.api.routes.references import router as references_router
@@ -68,6 +69,7 @@ def create_app(
     app.include_router(members_router)
     app.include_router(me_router)
     app.include_router(projects_router)
+    app.include_router(project_config_router)
     app.include_router(issues_router)
     app.include_router(settings_router)
     app.include_router(uploads_router)

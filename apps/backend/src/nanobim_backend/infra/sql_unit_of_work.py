@@ -21,6 +21,7 @@ from nanobim_backend.infra.members_repo import SqlMemberRepository
 from nanobim_backend.infra.model_bindings_repo import SqlModelBindingRepository
 from nanobim_backend.infra.notifications_repo import SqlNotificationRepository
 from nanobim_backend.infra.open_work_issues import SqlOpenWorkCheck
+from nanobim_backend.infra.project_config_repo import SqlProjectConfigRepository
 from nanobim_backend.infra.projects_repo import SqlProjectRepository
 from nanobim_backend.infra.provider_credentials_repo import SqlProviderCredentialRepository
 from nanobim_backend.infra.references_repo import SqlReferencesRepository
@@ -95,6 +96,10 @@ class SqlUnitOfWork:
     @property
     def projects(self) -> SqlProjectRepository:
         return SqlProjectRepository(self.session)
+
+    @property
+    def project_config(self) -> SqlProjectConfigRepository:
+        return SqlProjectConfigRepository(self.session)
 
     @property
     def notifications(self) -> SqlNotificationRepository:

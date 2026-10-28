@@ -21,6 +21,7 @@ from nanobim_backend.app.ports import (
     ModelBindingRepository,
     NotificationRepository,
     OpenWorkCheck,
+    ProjectConfigRepository,
     ProjectRepository,
     ProviderCredentialRepository,
     ReferencesRepository,
@@ -154,6 +155,10 @@ class FakeUnitOfWork:
 
     @property
     def documents(self) -> DocumentsRepository:
+        raise NotImplementedError
+
+    @property
+    def project_config(self) -> ProjectConfigRepository:
         raise NotImplementedError
 
     @property

@@ -32,6 +32,7 @@ from nanobim_backend.app.ports import UserRecord
 from nanobim_backend.domain.capabilities import MEMBER_WRITE, ORG_ADMIN, PROJECT_READ
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
+from tests.config_seed import seed_config_head
 
 ISSUER = "https://idp.example"
 AUDIENCE = "nanobim-api"
@@ -110,6 +111,7 @@ def project(engine: Engine, tid: uuid.UUID, archived: bool = False) -> uuid.UUID
             ),
             {"t": tid, "i": pid},
         )
+        seed_config_head(conn, tid, pid)
     return pid
 
 

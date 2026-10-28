@@ -23,8 +23,10 @@ from nanobim_backend.app.messages import (
     VALIDATION_FAILED,
 )
 from nanobim_backend.app.ports import ProjectFilters, ProjectRow, UnitOfWork
+from nanobim_backend.app.project_config import insert_initial, require_head
 from nanobim_backend.domain.capabilities import PROJECT_MANAGE, capabilities_for_roles
 from nanobim_backend.domain.etag import make_etag, matches
+from nanobim_backend.domain.project_config import overrides_of
 
 STATUS_ACTIVE = "ACTIVE"
 STATUS_ARCHIVED = "ARCHIVED"
@@ -132,10 +134,12 @@ def _insert_with_manager(
     timezone: str,
     start_date: date | None,
     end_date: date | None,
+    overrides: Mapping[str, object],
     action: str = "createProject",
     reason: str | None = None,
 ) -> ProjectRow:
-    """Insert the project and its scope, make the caller its only ``PROJECT_MANAGER`` and audit.
+    """Insert the project, its scope and config sequence 1 (from ``overrides``), make the caller
+    its only ``PROJECT_MANAGER`` and audit.
 
     ``code`` is already trimmed and non-blank. 409 ``PROJECT_CODE_CONFLICT`` on a duplicate.
     """
@@ -155,6 +159,7 @@ def _insert_with_manager(
     )
     if row is None:
         raise AppError(409, PROJECT_CODE_CONFLICT, "project code already exists", False)
+    insert_initial(uow, caller.tenant_id, project_id, caller.user_id, overrides)
     uow.members.save(
         caller.tenant_id, project_id, caller.user_id, (MANAGER_ROLE,), True, exists=False
     )
@@ -204,6 +209,7 @@ def create_project(
         timezone=timezone,
         start_date=start,
         end_date=end,
+        overrides={},
     )
 
 
@@ -369,6 +375,12 @@ def clone_project(
         else caller.user_id
     )
     copy_templates = bool(body["copyTemplates"])
+    # Read after every lock above: the source project is held FOR SHARE, so no publish races.
+    overrides = (
+        overrides_of(require_head(uow, caller.tenant_id, source_project_id).values)
+        if copy_config
+        else {}
+    )
     row = _insert_with_manager(
         uow,
         caller,
@@ -381,6 +393,7 @@ def clone_project(
         timezone=source.timezone,
         start_date=source.start_date,
         end_date=source.end_date,
+        overrides=overrides,
         action="cloneProject",
         reason=(
             f"source={source_project_id}; copyConfig={str(copy_config).lower()}; "

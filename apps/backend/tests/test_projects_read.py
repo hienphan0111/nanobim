@@ -15,6 +15,7 @@ from nanobim_backend.api.main import create_app
 from nanobim_backend.domain.etag import make_etag
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
+from tests.config_seed import seed_config_head
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, tenant, token, user
 
@@ -49,6 +50,7 @@ def make_project(
             ),
             {"t": tid, "i": pid},
         )
+        seed_config_head(conn, tid, pid)
     return pid
 
 

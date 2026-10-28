@@ -658,6 +658,42 @@ class ProjectRepository(Protocol):
 
 
 @dataclass(frozen=True)
+class ProjectConfigRow:
+    """One immutable ``project_config_versions`` row; ``values`` is the resolved array."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    sequence: int
+    values: list[dict[str, object]]
+    effective_hash: str
+    reason: str
+    created_by: uuid.UUID
+    created_at: datetime
+
+
+class ProjectConfigRepository(Protocol):
+    def head(self, tenant_id: uuid.UUID, project_id: uuid.UUID) -> ProjectConfigRow | None:
+        """The version with the highest ``sequence``; None only if the project has none."""
+        ...
+
+    def insert(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        *,
+        sequence: int,
+        values: Sequence[Mapping[str, object]],
+        effective_hash: str,
+        reason: str,
+        created_by: uuid.UUID,
+    ) -> ProjectConfigRow:
+        """Append a version. The caller holds the project row ``FOR UPDATE`` (or just created
+        it) so ``sequence`` cannot race; the unique ``(tenant, project, sequence)`` is the
+        backstop."""
+        ...
+
+
+@dataclass(frozen=True)
 class NotificationFilters:
     """Already-validated inbox filters; ``read`` ``None`` means both states."""
 
@@ -1427,6 +1463,9 @@ class UnitOfWork(Protocol):
 
     @property
     def projects(self) -> ProjectRepository: ...
+
+    @property
+    def project_config(self) -> ProjectConfigRepository: ...
 
     @property
     def notifications(self) -> NotificationRepository: ...
