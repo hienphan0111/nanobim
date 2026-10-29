@@ -36,8 +36,19 @@ export interface MockProjectRecord {
   member: boolean;
 }
 
+export type MockMember = BridgeResult<"shared.listMembers">["items"][number];
+
+/** Member row as served plus the open work the server would count on removal. */
+export interface MockMemberRecord {
+  member: MockMember;
+  openIssueCount: number;
+  pendingApprovalCount: number;
+}
+
 export interface Fixtures {
   projects: readonly MockProjectRecord[];
+  /** Roster per project, ordered by userId. */
+  membersByProject: ReadonlyMap<string, readonly MockMemberRecord[]>;
   issuesByProject: ReadonlyMap<string, readonly MockIssueRecord[]>;
   notifications: readonly MockNotification[];
   /** Newest first. */
@@ -356,5 +367,18 @@ export function createFixtures(seed = 143): Fixtures {
     );
   });
 
-  return { projects, issuesByProject, notifications, auditByProject, families, documentsByProject, devices, modelsByProject, referencesByProject, basisByProject, configByProject };
+  // The mock user is the sole manager; the member at index 1 holds open work so removal needs a handover.
+  const membersByProject = new Map<string, readonly MockMemberRecord[]>();
+  projects.forEach(({ project }) => {
+    const rows: MockMemberRecord[] = [
+      { member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
+      { member: { userId: uuid(0x2000, 1), roles: ["ENGINEER"], active: true, revision: 1 }, openIssueCount: 3, pendingApprovalCount: 1 },
+      { member: { userId: uuid(0x2000, 2), roles: ["REVIEWER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
+      { member: { userId: uuid(0x2000, 3), roles: ["ENGINEER", "REVIEWER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
+      { member: { userId: uuid(0x2000, 4), roles: ["VIEWER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
+    ];
+    membersByProject.set(project.id, rows.sort((a, b) => (a.member.userId < b.member.userId ? -1 : 1)));
+  });
+
+  return { projects, membersByProject, issuesByProject, notifications, auditByProject, families, documentsByProject, devices, modelsByProject, referencesByProject, basisByProject, configByProject };
 }
