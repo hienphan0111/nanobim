@@ -903,7 +903,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const query: Query = payload.query ?? {};
     const rejected = badLimit(method, query);
     if (rejected) return rejected;
-    const result = keysetPage(rows, query, (row) => row.id);
+    const ordered = [...rows].sort((a, b) => b.sequence - a.sequence);
+    const result = keysetPage(ordered, query, (row) => row.id);
     return result ? ok(method, { items: result.items.map(publicBasis), nextCursor: result.nextCursor }) : invalidCursor(method);
   };
 
@@ -913,6 +914,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const denied = unauthenticated(method);
     if (denied) return denied;
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      const checked = validate("basis-version-create", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The basis body is invalid (mock).", false, undefined, checked.errors);
+      }
       const projectId = payload.path.projectId;
       const rows = basisByProject.get(projectId);
       if (!rows) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
@@ -924,7 +929,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const seen = new Set<string>();
       sourceRevisionIds.forEach((source, i) => {
         const id = source.toLowerCase();
-        const code = seen.has(id) ? "invalid" : active.has(id) ? null : "sourceNotActive";
+        let code: string | null = null;
+        if (seen.has(id)) code = "invalid";
+        else if (!active.has(id)) code = "sourceNotActive";
         if (code !== null) problems.push({ path: `/sourceRevisionIds/${i}`, code, message: `${code} (mock)` });
         seen.add(id);
       });
@@ -955,14 +962,18 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const denied = unauthenticated(method);
     if (denied) return denied;
     return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const sent = payload.header?.["If-Match"];
+      if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
+      const checked = validate("approval-decision", payload.body);
+      if (!checked.ok) {
+        return fail(method, 400, "VALIDATION_FAILED", "The approval body is invalid (mock).", false, undefined, checked.errors);
+      }
       const rows = basisByProject.get(payload.path.projectId);
       const row = rows?.find((r) => r.id === payload.path.versionId);
       if (!rows || !row) return fail(method, 404, "NOT_FOUND", "Unknown basis version (mock).");
       if (row.createdBy === MOCK_USER_ID) {
         return fail(method, 403, "FORBIDDEN", "The creator cannot decide this basis (mock).", false, { reason: "DUAL_CONTROL" });
       }
-      const sent = payload.header?.["If-Match"];
-      if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
       if (sent !== row.etag) {
         return fail(method, 409, "PRECONDITION_FAILED_STALE", "The basis changed; reload it (mock).", false, { currentRevision: row.revision });
       }
@@ -995,7 +1006,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
           actorId: MOCK_USER_ID,
           createdAt: new Date().toISOString(),
         },
-        { statusCode: 201 },
+        { statusCode: 201, etag: row.etag },
       );
     });
   };

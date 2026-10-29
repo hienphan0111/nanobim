@@ -329,7 +329,7 @@ export function createFixtures(seed = 143): Fixtures {
   });
 
   // Per project: the active basis (another user), then one in review by the mock user and one by another user.
-  // All cite the project's second reference, which is APPROVED_ACTIVE.
+  // All cite the project's third reference, which is APPROVED_ACTIVE.
   const basisByProject = new Map<string, readonly MockBasisVersion[]>();
   projects.forEach(({ project }, i) => {
     const sourceRevisionIds: [string, ...string[]] = [uuid(0x16000 + i, 2)];
