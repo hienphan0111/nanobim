@@ -30,6 +30,7 @@ describe("BasisDecisionController", () => {
     });
     expect(approveBasis.mock.calls[0]![1]).toEqual({ intentId: "intent-1" });
     expect(basis.reload).toHaveBeenCalledTimes(1);
+    expect(basis.reload).toHaveBeenCalledWith("Đã từ chối căn cứ.");
     expect(c.getState().done).toBe(true);
   });
 
@@ -87,6 +88,7 @@ describe("BasisDecisionController", () => {
     await c.submit();
     expect(c.getState().message).toBe("căn cứ đã thay đổi");
     expect(basis.reload).toHaveBeenCalledTimes(1);
+    expect(basis.reload).toHaveBeenCalledWith("căn cứ đã thay đổi");
     expect(c.getState().done).toBe(false);
   });
 

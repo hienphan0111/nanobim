@@ -1,10 +1,10 @@
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { formatInZone } from "../format-time.js";
 import { desktopMessages } from "../messages.js";
 import type { PreferencesStore } from "../preferences-store.js";
 import { BasisProposeForm } from "./basis-propose.js";
 import type { BasisProposeApi } from "./basis-propose-controller.js";
-import { BasisDecisionController, type BasisDecision, type BasisDecisionApi } from "./basis-decision-controller.js";
+import { BasisDecisionController, type BasisDecision, type BasisDecisionApi, type BasisReloadSink } from "./basis-decision-controller.js";
 import { BasisVersionsController, type BasisVersionItem, type BasisVersionsApi } from "./basis-versions-controller.js";
 import { basisStateLabels, projectSettingsMessages as m } from "./project-settings-messages.js";
 
@@ -51,8 +51,17 @@ function BasisVersionsContent({ controller, api, projectId, userId, preferences,
 }) {
   const list = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const { timezoneDisplay: timeZone } = useSyncExternalStore(preferences.subscribe, preferences.getState, preferences.getState);
+  // A decision's reload unmounts its row and form, so its outcome is announced here instead.
+  const [decisionNotice, setDecisionNotice] = useState("");
+  const decisionSink = useMemo<BasisReloadSink>(() => ({
+    reload: (notice) => {
+      setDecisionNotice(notice);
+      return controller.reload();
+    },
+  }), [controller]);
   return (
     <>
+      <div role="status" aria-live="polite">{decisionNotice}</div>
       <BasisProposeForm api={api} projectId={projectId} basis={controller} blocked={blocked} canSubmit={canSubmit} />
       {list.error !== null && (
         <>
@@ -76,7 +85,7 @@ function BasisVersionsContent({ controller, api, projectId, userId, preferences,
           </thead>
           <tbody>
             {list.items.map((b) => (
-              <BasisRow key={b.id} item={b} userId={userId} timeZone={timeZone} api={api} projectId={projectId} controller={controller} blocked={blocked} canSubmit={canSubmit} />
+              <BasisRow key={b.id} item={b} userId={userId} timeZone={timeZone} api={api} projectId={projectId} basis={decisionSink} blocked={blocked} canSubmit={canSubmit} />
             ))}
           </tbody>
         </table>
@@ -91,13 +100,13 @@ function BasisVersionsContent({ controller, api, projectId, userId, preferences,
   );
 }
 
-function BasisRow({ item, userId, timeZone, api, projectId, controller, blocked, canSubmit }: {
+function BasisRow({ item, userId, timeZone, api, projectId, basis, blocked, canSubmit }: {
   item: BasisVersionItem;
   userId: string | null | undefined;
   timeZone: string;
   api: BasisDecisionApi;
   projectId: string;
-  controller: BasisVersionsController;
+  basis: BasisReloadSink;
   blocked: boolean;
   canSubmit: () => boolean;
 }) {
@@ -129,7 +138,7 @@ function BasisRow({ item, userId, timeZone, api, projectId, controller, blocked,
         <tr>
           <td colSpan={8}>
             {/* keyed by decision: switching decision discards the note and the intent */}
-            <DecisionForm key={decision} api={api} projectId={projectId} item={item} decision={decision} basis={controller} blocked={blocked} canSubmit={canSubmit} />
+            <DecisionForm key={decision} api={api} projectId={projectId} item={item} decision={decision} basis={basis} blocked={blocked} canSubmit={canSubmit} />
           </td>
         </tr>
       )}
@@ -142,7 +151,7 @@ function DecisionForm({ api, projectId, item, decision, basis, blocked, canSubmi
   projectId: string;
   item: BasisVersionItem;
   decision: BasisDecision;
-  basis: BasisVersionsController;
+  basis: BasisReloadSink;
   blocked: boolean;
   canSubmit: () => boolean;
 }) {

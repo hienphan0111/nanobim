@@ -3,9 +3,11 @@ import type { BasisVersionItem } from "./basis-versions-controller.js";
 import { projectSettingsMessages as msg } from "./project-settings-messages.js";
 
 export type BasisDecisionApi = { shared: Pick<BridgeApi["shared"], "approveBasis"> };
-/** The slice of the #360 list controller a decision needs. */
+/**
+ * Reloads the #360 list. The reload drops the row and this form with it, so the list announces `notice`.
+ */
 export interface BasisReloadSink {
-  reload(): Promise<void>;
+  reload(notice: string): Promise<void>;
 }
 export type BasisDecision = "APPROVE" | "REJECT";
 
@@ -136,7 +138,7 @@ export class BasisDecisionController {
     this.retryable = retryable;
     this.done = created;
     this.publish();
-    if (created || reload) await this.basis.reload();
+    if (this.message !== null && (created || reload)) await this.basis.reload(this.message);
   }
 
   dispose(): void {

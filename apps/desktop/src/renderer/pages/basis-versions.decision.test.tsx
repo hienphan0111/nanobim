@@ -92,6 +92,18 @@ describe("basis decision actions", () => {
     expect(container.querySelector(`tbody [aria-live="polite"]`)).not.toBeNull();
   });
 
+  it("announces a stale verdict after the list reload unmounts the form", async () => {
+    const list = vi.fn().mockResolvedValue(ok([basis("a")]));
+    const approve = vi.fn().mockResolvedValue({ statusCode: 409, error: { code: "BASIS_STATE_INVALID", message: "x", retryable: false } });
+    await mount(list, approve);
+    await click(btn("duyệt"));
+    await type("đạt");
+    await click(btn("Xác nhận duyệt"));
+    expect(list).toHaveBeenCalledTimes(2);
+    const live = [...container.querySelectorAll('[role="status"][aria-live="polite"]')].map((e) => e.textContent);
+    expect(live).toContain("căn cứ đã thay đổi");
+  });
+
   it("switching decision discards the note", async () => {
     await mount(vi.fn().mockResolvedValue(ok([basis("a")])));
     await click(btn("duyệt"));
