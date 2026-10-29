@@ -45,9 +45,9 @@ function setup(over: { publish?: unknown; selected?: boolean; offline?: boolean 
   const project = new CurrentProjectStore();
   if (over.selected !== false) project.select({ projectId: P, code: "P", name: "P", timezone: "UTC" });
   const bootstrap = { authState: "SIGNED_IN" } as PageProps["bootstrap"];
-  const offlineDecision = over.offline ? () => ({ allowed: false, reason: "OFFLINE" }) : undefined;
-  const mount = () => act(async () => {
-    root.render(<ProjectSettingsPage api={api} events={fakeEvents()} bootstrap={bootstrap} project={project} preferences={{} as PageProps["preferences"]} offlineDecision={offlineDecision as PageProps["offlineDecision"]} />);
+  const mount = (offline = over.offline) => act(async () => {
+    const offlineDecision: PageProps["offlineDecision"] = offline ? () => ({ allowed: false, reason: "OFFLINE" }) : undefined;
+    root.render(<ProjectSettingsPage api={api} events={fakeEvents()} bootstrap={bootstrap} project={project} preferences={{} as PageProps["preferences"]} offlineDecision={offlineDecision} />);
   });
   return { getConfigVersion, publishProjectConfig, project, mount };
 }
@@ -107,6 +107,7 @@ describe("ProjectSettingsPage", () => {
     expect(text()).toContain("Phiên bản: 2");
     expect(status()).toContain("2");
     expect(reasonBox().value).toBe("");
+    expect(input("rounding.length.decimals").value).toBe("2");
     expect(submit().disabled).toBe(true);
   });
 
@@ -114,13 +115,15 @@ describe("ProjectSettingsPage", () => {
     const s = setup({ publish: fail(409, "PRECONDITION_FAILED_STALE") });
     await s.mount();
     await edit();
+    s.getConfigVersion.mockResolvedValue(okGet(version({ id: "v3", sequence: 3 })));
     await click(submit());
     expect(status()).toBe("cấu hình đã có phiên bản mới");
+    expect(text()).toContain("Phiên bản: 3");
     expect(s.getConfigVersion).toHaveBeenCalledTimes(2);
     expect(input("rounding.length.decimals").value).toBe("4");
   });
 
-  it("links a 422 field error through aria-describedby", async () => {
+  it("announces a 422 field error politely and links it through aria-describedby", async () => {
     const s = setup({ publish: fail(422, "VALIDATION_FAILED", { fieldErrors: [{ path: "/values/0/value" }] }) });
     await s.mount();
     await edit();
@@ -128,6 +131,8 @@ describe("ProjectSettingsPage", () => {
     const el = input("rounding.length.decimals");
     const id = el.getAttribute("aria-describedby")!;
     expect(document.getElementById(id)!.textContent).toBe("Giá trị không hợp lệ.");
+    expect(status()).toContain("Giá trị không hợp lệ.");
+    expect(container.querySelector('[role="status"]')!.getAttribute("aria-live")).toBe("polite");
   });
 
   it("disables the button while offline", async () => {
@@ -136,5 +141,24 @@ describe("ProjectSettingsPage", () => {
     await edit();
     expect(submit().disabled).toBe(true);
     expect(status()).toContain("ngoại tuyến");
+  });
+
+  it("preserves edits and re-enables publishing after reconnecting without reloading", async () => {
+    const s = setup();
+    await s.mount();
+    await edit();
+    await s.mount(true);
+    expect(submit().disabled).toBe(true);
+    await act(async () => {
+      container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(s.publishProjectConfig).not.toHaveBeenCalled();
+    await s.mount(false);
+    expect(submit().disabled).toBe(false);
+    expect(input("rounding.length.decimals").value).toBe("4");
+    expect(reasonBox().value).toBe("vì sao");
+    expect(s.getConfigVersion).toHaveBeenCalledTimes(1);
+    await click(submit());
+    expect(s.publishProjectConfig).toHaveBeenCalledTimes(1);
   });
 });

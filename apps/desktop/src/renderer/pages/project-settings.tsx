@@ -45,6 +45,9 @@ function ProjectSettingsView({ api, projectId, offlineDecision }: {
     void controller.load();
     return () => controller.dispose();
   }, [api, projectId, canSubmit]);
+  useEffect(() => {
+    session?.controller.refreshAvailability();
+  }, [session, blocked]);
   if (session === null || session.projectId !== projectId) return <p>{desktopMessages.loading}</p>;
   return <ConfigContent controller={session.controller} blocked={blocked} />;
 }
@@ -60,15 +63,20 @@ function ConfigContent({ controller, blocked }: { controller: ProjectConfigContr
       setSavedSequence(version?.sequence ?? null);
     }
     lastId.current = id;
-    // Only a version change can be a save result.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version?.id]);
-  const status = state.message ?? (blocked ? m.offline : savedSequence !== null ? `${m.saved} ${savedSequence}` : "");
+  }, [version, state.message]);
+  let status = state.message ?? "";
+  if (!status && blocked) status = m.offline;
+  if (!status && savedSequence !== null) status = `${m.saved} ${savedSequence}`;
   return (
     <>
       <section>
         <h2>{m.effectiveTitle}</h2>
-        <div role="status" aria-live="polite">{status}</div>
+        <div role="status" aria-live="polite">
+          {status}
+          {Object.entries(state.fieldErrors).map(([key, error]) => (
+            <p key={key}>{keyLabel(key)}: {error}</p>
+          ))}
+        </div>
         {state.status === "loading" && version === null && <p>{desktopMessages.loading}</p>}
         {version !== null && (
           <>
@@ -153,7 +161,7 @@ function PublishForm({ controller, state, blocked }: { controller: ProjectConfig
             )}
             <button type="button" disabled={disabled} onClick={() => controller.useDefault(key)}>{m.useDefault}</button>
             {value === null && <span> {m.defaultChosen}</span>}
-            {error && <p id={errorId} role="alert">{error}</p>}
+            {error && <p id={errorId}>{error}</p>}
           </div>
         );
       })}
