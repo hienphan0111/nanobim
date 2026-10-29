@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PreferencesStore } from "../preferences-store.js";
 import type { BasisProposeApi } from "./basis-propose-controller.js";
+import type { BasisDecisionApi } from "./basis-decision-controller.js";
 import { BasisVersionsSection } from "./basis-versions.js";
 import type { BasisVersionItem, BasisVersionsApi } from "./basis-versions-controller.js";
 
@@ -35,7 +36,7 @@ afterEach(async () => {
 const text = () => container.textContent ?? "";
 const buttons = () => [...container.querySelectorAll("button")];
 async function mount(listBasisVersions: ReturnType<typeof vi.fn>, preferences = new PreferencesStore(), projectId = P) {
-  const api = { shared: { listBasisVersions, listReferences: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) } } as unknown as BasisVersionsApi & BasisProposeApi;
+  const api = { shared: { listBasisVersions, listReferences: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) } } as unknown as BasisVersionsApi & BasisProposeApi & BasisDecisionApi;
   await act(async () => root.render(<BasisVersionsSection api={api} projectId={projectId} userId={ME} preferences={preferences} blocked={false} canSubmit={() => true} />));
 }
 
@@ -100,7 +101,7 @@ describe("BasisVersionsSection", () => {
   it("discards a late page after a project switch", async () => {
     let resolve!: (v: unknown) => void;
     const first = vi.fn().mockReturnValueOnce(new Promise((r) => { resolve = r; }));
-    const api = { shared: { listBasisVersions: first, listReferences: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) } } as unknown as BasisVersionsApi & BasisProposeApi;
+    const api = { shared: { listBasisVersions: first, listReferences: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) } } as unknown as BasisVersionsApi & BasisProposeApi & BasisDecisionApi;
     const prefs = new PreferencesStore();
     await act(async () => root.render(<BasisVersionsSection api={api} projectId={P} userId={ME} preferences={prefs} blocked={false} canSubmit={() => true} />));
     await act(async () => root.render(<BasisVersionsSection api={api} projectId={Q} userId={ME} preferences={prefs} blocked={false} canSubmit={() => true} />));

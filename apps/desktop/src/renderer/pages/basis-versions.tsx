@@ -1,9 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { formatInZone } from "../format-time.js";
 import { desktopMessages } from "../messages.js";
 import type { PreferencesStore } from "../preferences-store.js";
 import { BasisProposeForm } from "./basis-propose.js";
 import type { BasisProposeApi } from "./basis-propose-controller.js";
+import { BasisDecisionController, type BasisDecision, type BasisDecisionApi } from "./basis-decision-controller.js";
 import { BasisVersionsController, type BasisVersionItem, type BasisVersionsApi } from "./basis-versions-controller.js";
 import { basisStateLabels, projectSettingsMessages as m } from "./project-settings-messages.js";
 
@@ -21,14 +22,14 @@ const RETRYABLE_CODES: ReadonlySet<string> = new Set(["OFFLINE", "DEADLINE_EXCEE
 
 /** One controller per project; disposed on project change and when the section unmounts (sign-out). */
 export function BasisVersionsSection({ api, projectId, userId, preferences, blocked, canSubmit }: {
-  api: BasisVersionsApi & BasisProposeApi;
+  api: BasisVersionsApi & BasisProposeApi & BasisDecisionApi;
   projectId: string;
   userId: string | null | undefined;
   preferences: PreferencesStore;
   blocked: boolean;
   canSubmit: () => boolean;
 }) {
-  const [session, setSession] = useState<{ api: BasisVersionsApi & BasisProposeApi; projectId: string; controller: BasisVersionsController } | null>(null);
+  const [session, setSession] = useState<{ api: BasisVersionsApi & BasisProposeApi & BasisDecisionApi; projectId: string; controller: BasisVersionsController } | null>(null);
   useEffect(() => {
     const controller = new BasisVersionsController(api, projectId);
     setSession({ api, projectId, controller });
@@ -41,7 +42,7 @@ export function BasisVersionsSection({ api, projectId, userId, preferences, bloc
 
 function BasisVersionsContent({ controller, api, projectId, userId, preferences, blocked, canSubmit }: {
   controller: BasisVersionsController;
-  api: BasisProposeApi;
+  api: BasisProposeApi & BasisDecisionApi;
   projectId: string;
   userId: string | null | undefined;
   preferences: PreferencesStore;
@@ -70,11 +71,12 @@ function BasisVersionsContent({ controller, api, projectId, userId, preferences,
               <th scope="col">{m.basisColAssumptions}</th>
               <th scope="col">{m.basisColCreatedBy}</th>
               <th scope="col">{m.basisColCreatedAt}</th>
+              <th scope="col">{m.basisColActions}</th>
             </tr>
           </thead>
           <tbody>
             {list.items.map((b) => (
-              <BasisRow key={b.id} item={b} userId={userId} timeZone={timeZone} />
+              <BasisRow key={b.id} item={b} userId={userId} timeZone={timeZone} api={api} projectId={projectId} controller={controller} blocked={blocked} canSubmit={canSubmit} />
             ))}
           </tbody>
         </table>
@@ -89,20 +91,103 @@ function BasisVersionsContent({ controller, api, projectId, userId, preferences,
   );
 }
 
-function BasisRow({ item, userId, timeZone }: { item: BasisVersionItem; userId: string | null | undefined; timeZone: string }) {
+function BasisRow({ item, userId, timeZone, api, projectId, controller, blocked, canSubmit }: {
+  item: BasisVersionItem;
+  userId: string | null | undefined;
+  timeZone: string;
+  api: BasisDecisionApi;
+  projectId: string;
+  controller: BasisVersionsController;
+  blocked: boolean;
+  canSubmit: () => boolean;
+}) {
+  const [decision, setDecision] = useState<BasisDecision | null>(null);
+  const isOwn = userId !== null && userId !== undefined && item.createdBy === userId;
+  // UI convenience only: the server enforces dual control. With no known user the server decides.
+  const canDecide = item.state === "IN_REVIEW" && !isOwn;
   return (
-    <tr>
-      <td>{item.sequence}</td>
-      <td>{basisStateLabel(item.state)}</td>
-      <td>{item.effectiveDate}</td>
-      <td>{item.sourceRevisionIds.length}</td>
-      <td title={item.assumptions ?? undefined}>{item.assumptions === null ? m.basisNoValue : truncate(item.assumptions)}</td>
-      <td>
-        {userId !== null && userId !== undefined && item.createdBy === userId
-          ? m.basisYou
-          : <span title={item.createdBy}>{item.createdBy.slice(0, CREATED_BY_PREFIX)}</span>}
-      </td>
-      <td><time dateTime={item.createdAt}>{formatInZone(item.createdAt, timeZone)}</time></td>
-    </tr>
+    <>
+      <tr>
+        <td>{item.sequence}</td>
+        <td>{basisStateLabel(item.state)}</td>
+        <td>{item.effectiveDate}</td>
+        <td>{item.sourceRevisionIds.length}</td>
+        <td title={item.assumptions ?? undefined}>{item.assumptions === null ? m.basisNoValue : truncate(item.assumptions)}</td>
+        <td>{isOwn ? m.basisYou : <span title={item.createdBy}>{item.createdBy.slice(0, CREATED_BY_PREFIX)}</span>}</td>
+        <td><time dateTime={item.createdAt}>{formatInZone(item.createdAt, timeZone)}</time></td>
+        <td>
+          {canDecide && (
+            <>
+              <button type="button" aria-pressed={decision === "APPROVE"} onClick={() => setDecision("APPROVE")}>{m.basisApprove}</button>
+              {" "}
+              <button type="button" aria-pressed={decision === "REJECT"} onClick={() => setDecision("REJECT")}>{m.basisReject}</button>
+            </>
+          )}
+        </td>
+      </tr>
+      {canDecide && decision !== null && (
+        <tr>
+          <td colSpan={8}>
+            {/* keyed by decision: switching decision discards the note and the intent */}
+            <DecisionForm key={decision} api={api} projectId={projectId} item={item} decision={decision} basis={controller} blocked={blocked} canSubmit={canSubmit} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function DecisionForm({ api, projectId, item, decision, basis, blocked, canSubmit }: {
+  api: BasisDecisionApi;
+  projectId: string;
+  item: BasisVersionItem;
+  decision: BasisDecision;
+  basis: BasisVersionsController;
+  blocked: boolean;
+  canSubmit: () => boolean;
+}) {
+  const [controller, setController] = useState<BasisDecisionController | null>(null);
+  useEffect(() => {
+    const c = new BasisDecisionController(api, projectId, item, decision, basis, { canSubmit });
+    setController(c);
+    return () => c.dispose();
+  }, [api, projectId, item, decision, basis, canSubmit]);
+  useEffect(() => {
+    controller?.refreshAvailability();
+  }, [controller, blocked]);
+  if (controller === null) return <p>{desktopMessages.loading}</p>;
+  return <DecisionContent controller={controller} decision={decision} blocked={blocked} />;
+}
+
+function DecisionContent({ controller, decision, blocked }: { controller: BasisDecisionController; decision: BasisDecision; blocked: boolean }) {
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const id = useId();
+  const errorId = `${id}-note-error`;
+  let status = state.message ?? "";
+  if (!status && state.saving) status = m.basisDecisionSaving;
+  if (!status && blocked) status = m.basisDecisionOffline;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void controller.submit();
+      }}
+    >
+      <div role="status" aria-live="polite">{status}</div>
+      <label>
+        {m.basisDecisionNote}{" "}
+        <textarea
+          value={state.note}
+          disabled={state.saving || state.done}
+          aria-invalid={state.noteError !== null}
+          aria-describedby={state.noteError !== null ? errorId : undefined}
+          onChange={(e) => controller.setNote(e.target.value)}
+        />
+      </label>
+      {state.noteError !== null && <span id={errorId}>{state.noteError}</span>}
+      <button type="submit" disabled={!state.canSubmit}>
+        {decision === "APPROVE" ? m.basisDecisionConfirmApprove : m.basisDecisionConfirmReject}
+      </button>
+    </form>
   );
 }

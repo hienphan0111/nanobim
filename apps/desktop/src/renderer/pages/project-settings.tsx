@@ -12,6 +12,7 @@ import {
 } from "./project-config-controller.js";
 import { BasisVersionsSection } from "./basis-versions.js";
 import type { BasisProposeApi } from "./basis-propose-controller.js";
+import type { BasisDecisionApi } from "./basis-decision-controller.js";
 import type { BasisVersionsApi } from "./basis-versions-controller.js";
 import { configKeyLabels, configOriginLabels, projectSettingsMessages as m } from "./project-settings-messages.js";
 
@@ -36,7 +37,7 @@ export function ProjectSettingsPage({ api, project, bootstrap, preferences, offl
 }
 
 function ProjectSettingsView({ api, projectId, userId, preferences, offlineDecision }: {
-  api: ProjectConfigApi & BasisVersionsApi & BasisProposeApi;
+  api: ProjectConfigApi & BasisVersionsApi & BasisProposeApi & BasisDecisionApi;
   projectId: string;
   userId: string | null | undefined;
   preferences: PageProps["preferences"];
@@ -61,7 +62,7 @@ function ConfigContent({ controller, blocked, canSubmit, api, projectId, userId,
   controller: ProjectConfigController;
   blocked: boolean;
   canSubmit: () => boolean;
-  api: BasisVersionsApi & BasisProposeApi;
+  api: BasisVersionsApi & BasisProposeApi & BasisDecisionApi;
   projectId: string;
   userId: string | null | undefined;
   preferences: PageProps["preferences"];
