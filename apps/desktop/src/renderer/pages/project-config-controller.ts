@@ -87,6 +87,11 @@ export class ProjectConfigController {
     return () => this.listeners.delete(listener);
   };
 
+  /** Notify the view after its external submission gate changes, without losing the draft. */
+  refreshAvailability(): void {
+    if (!this.disposed) this.publishState();
+  }
+
   async load(): Promise<void> {
     if (this.disposed || this.saving) return;
     this.message = null;
