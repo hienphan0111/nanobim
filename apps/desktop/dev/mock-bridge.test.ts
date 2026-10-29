@@ -814,13 +814,13 @@ describe("project basis", () => {
   it("creates an IN_REVIEW version owned by the mock user and rejects non-active sources", async () => {
     const bridge = make();
     const body = { sourceRevisionIds: [sourceId] as [string, ...string[]], effectiveDate: "2026-11-01" };
-    const created = await bridge.shared.createBasisVersion({ path, header: { "Idempotency-Key": "c" }, body }, { intentId: "c" });
+    const created = await bridge.shared.createBasisVersion({ path, body }, { intentId: "c" });
     expectValid(created);
     expect(created).toMatchObject({ ok: true, statusCode: 201, result: { state: "IN_REVIEW", sequence: 4, createdBy: MOCK_USER_ID, revision: 1, assumptions: null } });
     expect(await list(bridge)).toHaveLength(4);
     const draft = fixtures.referencesByProject.get(projectId)!.find((r) => r.state === "IN_REVIEW")!.sourceRevisionId;
     const failed = await bridge.shared.createBasisVersion(
-      { path, header: { "Idempotency-Key": "d" }, body: { ...body, sourceRevisionIds: [sourceId, draft] } },
+      { path, body: { ...body, sourceRevisionIds: [sourceId, draft] } },
       { intentId: "d" },
     );
     expectValid(failed);
