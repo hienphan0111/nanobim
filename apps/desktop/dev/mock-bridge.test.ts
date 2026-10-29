@@ -727,3 +727,180 @@ describe("project config", () => {
     expect(new Set(ids).size).toBe(2);
   });
 });
+
+describe("project basis", () => {
+  const fixtures = createFixtures();
+  const projectId = fixtures.projects[0]!.project.id;
+  const path = { projectId };
+  const sourceId = fixtures.referencesByProject.get(projectId)!.find((r) => r.state === "APPROVED_ACTIVE")!.sourceRevisionId;
+  const list = async (bridge: ReturnType<typeof make>) => {
+    const frame = await bridge.shared.listBasisVersions({ path });
+    expectValid(frame);
+    if (!frame.ok) throw new Error("unexpected error frame");
+    return frame.result.items;
+  };
+  const decide = (bridge: ReturnType<typeof make>, row: { id: string; etag: string }, decision: "APPROVE" | "REJECT" = "APPROVE", over: { ifMatch?: string; revisionId?: string } = {}) =>
+    bridge.shared.approveBasis(
+      {
+        path: { projectId, versionId: row.id },
+        header: { "If-Match": over.ifMatch ?? row.etag },
+        body: { decision, revisionId: over.revisionId ?? row.id, note: "ok" },
+      },
+    );
+
+  it("serves one active and two in-review rows with etags, paged by keyset", async () => {
+    const bridge = make();
+    const items = await list(bridge);
+    expect(items.map((r) => r.state)).toEqual(["IN_REVIEW", "IN_REVIEW", "APPROVED_ACTIVE"]);
+    expect(items.map((r) => r.sequence)).toEqual([3, 2, 1]);
+    expect(items.filter((r) => r.createdBy === MOCK_USER_ID).map((r) => r.state)).toEqual(["IN_REVIEW"]);
+    expect(items.every((r) => r.etag.length > 0)).toBe(true);
+    const first = await bridge.shared.listBasisVersions({ path, query: { limit: 2 } });
+    expectValid(first);
+    if (!first.ok || !first.result.nextCursor) throw new Error("expected a second page");
+    const second = await bridge.shared.listBasisVersions({ path, query: { limit: 2, cursor: first.result.nextCursor } });
+    expectValid(second);
+    expect(second.ok && second.result).toMatchObject({ items: [{ sequence: 1 }], nextCursor: null });
+    const bad = await bridge.shared.listBasisVersions({ path, query: { limit: 0 } });
+    expect(bad).toMatchObject({ ok: false, statusCode: 422 });
+  });
+
+  it("approving another user's row supersedes the active one", async () => {
+    const bridge = make();
+    const other = (await list(bridge)).find((r) => r.state === "IN_REVIEW" && r.createdBy !== MOCK_USER_ID)!;
+    const frame = await decide(bridge, other);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: true, statusCode: 201, result: { resourceId: other.id, revisionId: other.id, decision: "APPROVE", actorId: MOCK_USER_ID } });
+    const after = await list(bridge);
+    expect(after.map((r) => r.state)).toEqual(["APPROVED_ACTIVE", "IN_REVIEW", "SUPERSEDED"]);
+    const approved = after[0]!;
+    expect(approved.revision).toBe(other.revision + 1);
+    expect(approved.etag).not.toBe(other.etag);
+    expect(frame).toMatchObject({ etag: approved.etag });
+  });
+
+  it("rejects a row without touching the active one", async () => {
+    const bridge = make();
+    const other = (await list(bridge)).find((r) => r.state === "IN_REVIEW" && r.createdBy !== MOCK_USER_ID)!;
+    expectValid(await decide(bridge, other, "REJECT"));
+    expect((await list(bridge)).map((r) => r.state)).toEqual(["REJECTED", "IN_REVIEW", "APPROVED_ACTIVE"]);
+  });
+
+  it("refuses the mock user's own row with DUAL_CONTROL and keeps the state", async () => {
+    const bridge = make();
+    const before = await list(bridge);
+    const mine = before.find((r) => r.createdBy === MOCK_USER_ID)!;
+    const frame = await decide(bridge, mine);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, statusCode: 403, error: { code: "FORBIDDEN", details: { reason: "DUAL_CONTROL" } } });
+    expect(await list(bridge)).toEqual(before);
+  });
+
+  it("maps stale, missing, state and revision failures", async () => {
+    const bridge = make();
+    const items = await list(bridge);
+    const other = items.find((r) => r.state === "IN_REVIEW" && r.createdBy !== MOCK_USER_ID)!;
+    const stale = await decide(bridge, other, "APPROVE", { ifMatch: 'W/"old"' });
+    expectValid(stale);
+    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    expect(await decide(bridge, other, "APPROVE", { ifMatch: "" })).toMatchObject({ ok: false, statusCode: 428 });
+    const active = items.find((r) => r.state === "APPROVED_ACTIVE")!;
+    const mismatch = await decide(bridge, other, "APPROVE", { revisionId: active.id });
+    expect(mismatch).toMatchObject({ ok: false, statusCode: 409, error: { code: "BASIS_REVISION_MISMATCH" } });
+    const invalid = await decide(bridge, active);
+    expectValid(invalid);
+    expect(invalid).toMatchObject({ ok: false, statusCode: 409, error: { code: "BASIS_STATE_INVALID" } });
+    expect(await list(bridge)).toEqual(items);
+  });
+
+  it("creates an IN_REVIEW version owned by the mock user and rejects non-active sources", async () => {
+    const bridge = make();
+    const body = { sourceRevisionIds: [sourceId] as [string, ...string[]], effectiveDate: "2026-11-01" };
+    const created = await bridge.shared.createBasisVersion({ path, body }, { intentId: "c" });
+    expectValid(created);
+    expect(created).toMatchObject({ ok: true, statusCode: 201, result: { state: "IN_REVIEW", sequence: 4, createdBy: MOCK_USER_ID, revision: 1, assumptions: null } });
+    expect(await list(bridge)).toHaveLength(4);
+    const draft = fixtures.referencesByProject.get(projectId)!.find((r) => r.state === "IN_REVIEW")!.sourceRevisionId;
+    const failed = await bridge.shared.createBasisVersion(
+      { path, body: { ...body, sourceRevisionIds: [sourceId, draft] } },
+      { intentId: "d" },
+    );
+    expectValid(failed);
+    expect(failed).toMatchObject({ ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED", fieldErrors: [{ path: "/sourceRevisionIds/1" }] } });
+    expect(await list(bridge)).toHaveLength(4);
+  });
+
+  it("keeps the next page stable when a newer version is created", async () => {
+    const bridge = make();
+    const first = await bridge.shared.listBasisVersions({ path, query: { limit: 2 } });
+    if (!first.ok || !first.result.nextCursor) throw new Error("expected a second page");
+    expectValid(await bridge.shared.createBasisVersion({ path, body: { sourceRevisionIds: [sourceId], effectiveDate: "2026-11-01" } }));
+    const second = await bridge.shared.listBasisVersions({ path, query: { limit: 2, cursor: first.result.nextCursor } });
+    expectValid(second);
+    expect(second).toMatchObject({ ok: true, result: { items: [{ sequence: 1 }], nextCursor: null } });
+    expect((await list(bridge)).map((r) => r.sequence)).toEqual([4, 3, 2, 1]);
+    expect(await bridge.shared.listBasisVersions({ path, query: { cursor: "invalid" } })).toMatchObject({ ok: false, statusCode: 422 });
+  });
+
+  it.each([
+    { sourceRevisionIds: [], effectiveDate: "2026-11-01" },
+    { sourceRevisionIds: [sourceId], effectiveDate: "not-a-date" },
+    { sourceRevisionIds: [sourceId], effectiveDate: "2026-11-01", assumptions: "a".repeat(4001) },
+  ])("rejects invalid create body %# before changing state", async (body) => {
+    const bridge = make();
+    const before = await list(bridge);
+    // Exercise malformed runtime input without asserting it satisfies the bridge type.
+    const frame = await Reflect.apply(bridge.shared.createBasisVersion, undefined, [{ path, body }]);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED" } });
+    expect(await list(bridge)).toEqual(before);
+  });
+
+  it.each([
+    { decision: "APPROVE", note: "" },
+    { decision: "UNKNOWN", note: "ok" },
+  ])("rejects invalid approval bodies before changing state: %j", async (body) => {
+    const bridge = make();
+    const before = await list(bridge);
+    const other = before.find((r) => r.state === "IN_REVIEW" && r.createdBy !== MOCK_USER_ID)!;
+    const frame = await Reflect.apply(bridge.shared.approveBasis, undefined, [{
+      path: { projectId, versionId: other.id },
+      header: { "If-Match": other.etag },
+      body: { ...body, revisionId: other.id },
+    }]);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, statusCode: 400, error: { code: "VALIDATION_FAILED" } });
+    expect(await list(bridge)).toEqual(before);
+  });
+
+  it("requires If-Match even on the creator's own row", async () => {
+    const bridge = make();
+    const before = await list(bridge);
+    const mine = before.find((r) => r.createdBy === MOCK_USER_ID)!;
+    const frame = await Reflect.apply(bridge.shared.approveBasis, undefined, [{
+      path: { projectId, versionId: mine.id },
+      body: { decision: "APPROVE", revisionId: mine.id, note: "ok" },
+    }]);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, statusCode: 428 });
+    expect(await list(bridge)).toEqual(before);
+  });
+
+  it("replays create and approval intents and rejects changed payloads", async () => {
+    const bridge = make();
+    const createPayload = { path, body: { sourceRevisionIds: [sourceId] as [string, ...string[]], effectiveDate: "2026-11-01" } };
+    const created = await bridge.shared.createBasisVersion(createPayload, { intentId: "create" });
+    expect(await bridge.shared.createBasisVersion(createPayload, { intentId: "create" })).toEqual(created);
+    expect(await bridge.shared.createBasisVersion({ ...createPayload, body: { ...createPayload.body, effectiveDate: "2026-11-02" } }, { intentId: "create" }))
+      .toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+    expect(await list(bridge)).toHaveLength(4);
+
+    const other = (await list(bridge)).find((r) => r.state === "IN_REVIEW" && r.createdBy !== MOCK_USER_ID)!;
+    const approval = { path: { projectId, versionId: other.id }, header: { "If-Match": other.etag }, body: { decision: "APPROVE" as const, revisionId: other.id, note: "ok" } };
+    const approved = await bridge.shared.approveBasis(approval, { intentId: "approve" });
+    expect(await bridge.shared.approveBasis(approval, { intentId: "approve" })).toEqual(approved);
+    expect(await bridge.shared.approveBasis({ ...approval, body: { ...approval.body, note: "changed" } }, { intentId: "approve" }))
+      .toMatchObject({ ok: false, statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+    expect((await list(bridge)).find((r) => r.id === other.id)?.revision).toBe(other.revision + 1);
+  });
+});
