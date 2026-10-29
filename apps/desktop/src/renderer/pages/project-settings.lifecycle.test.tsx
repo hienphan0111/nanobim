@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PreferencesStore } from "../preferences-store.js";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,10 +37,10 @@ afterEach(async () => {
 
 function setup() {
   const getConfigVersion = vi.fn();
-  const api = { shared: { getConfigVersion, publishProjectConfig: vi.fn() } } as unknown as PageProps["api"];
+  const api = { shared: { getConfigVersion, publishProjectConfig: vi.fn(), listBasisVersions: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) } } as unknown as PageProps["api"];
   const project = new CurrentProjectStore();
   const render = (authState: string) => act(async () => {
-    root.render(<ProjectSettingsPage api={api} events={fakeEvents()} bootstrap={{ authState } as PageProps["bootstrap"]} project={project} preferences={{} as PageProps["preferences"]} />);
+    root.render(<ProjectSettingsPage api={api} events={fakeEvents()} bootstrap={{ authState } as PageProps["bootstrap"]} project={project} preferences={new PreferencesStore()} />);
   });
   const select = (projectId: string) => project.select({ projectId, code: projectId, name: projectId, timezone: "UTC" });
   return { getConfigVersion, project, render, select };

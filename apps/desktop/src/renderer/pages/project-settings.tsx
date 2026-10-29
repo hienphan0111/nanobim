@@ -10,13 +10,15 @@ import {
   type ProjectConfigApi,
   type ProjectConfigState,
 } from "./project-config-controller.js";
+import { BasisVersionsSection } from "./basis-versions.js";
+import type { BasisVersionsApi } from "./basis-versions-controller.js";
 import { configKeyLabels, configOriginLabels, projectSettingsMessages as m } from "./project-settings-messages.js";
 
 const keyLabel = (key: string): string => (Object.hasOwn(configKeyLabels, key) ? configKeyLabels[key]! : key);
 const originLabel = (origin: string): string =>
   Object.hasOwn(configOriginLabels, origin) ? configOriginLabels[origin as keyof typeof configOriginLabels] : `${origin} (${m.unknownOrigin})`;
 
-export function ProjectSettingsPage({ api, project, bootstrap, offlineDecision }: PageProps) {
+export function ProjectSettingsPage({ api, project, bootstrap, preferences, offlineDecision }: PageProps) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
     return (
@@ -29,12 +31,14 @@ export function ProjectSettingsPage({ api, project, bootstrap, offlineDecision }
   }
   // Sign-out drops the whole view, and with it the controller and its rendered config.
   if (bootstrap.authState !== "SIGNED_IN") return null;
-  return <ProjectSettingsView key={current.projectId} api={api} projectId={current.projectId} offlineDecision={offlineDecision} />;
+  return <ProjectSettingsView key={current.projectId} api={api} projectId={current.projectId} userId={bootstrap.userId} preferences={preferences} offlineDecision={offlineDecision} />;
 }
 
-function ProjectSettingsView({ api, projectId, offlineDecision }: {
-  api: ProjectConfigApi;
+function ProjectSettingsView({ api, projectId, userId, preferences, offlineDecision }: {
+  api: ProjectConfigApi & BasisVersionsApi;
   projectId: string;
+  userId: string | null | undefined;
+  preferences: PageProps["preferences"];
   offlineDecision: PageProps["offlineDecision"];
 }) {
   const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
@@ -49,10 +53,17 @@ function ProjectSettingsView({ api, projectId, offlineDecision }: {
     session?.controller.refreshAvailability();
   }, [session, blocked]);
   if (session === null || session.projectId !== projectId) return <p>{desktopMessages.loading}</p>;
-  return <ConfigContent controller={session.controller} blocked={blocked} />;
+  return <ConfigContent controller={session.controller} blocked={blocked} api={api} projectId={projectId} userId={userId} preferences={preferences} />;
 }
 
-function ConfigContent({ controller, blocked }: { controller: ProjectConfigController; blocked: boolean }) {
+function ConfigContent({ controller, blocked, api, projectId, userId, preferences }: {
+  controller: ProjectConfigController;
+  blocked: boolean;
+  api: BasisVersionsApi;
+  projectId: string;
+  userId: string | null | undefined;
+  preferences: PageProps["preferences"];
+}) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const { version } = state;
   const [savedSequence, setSavedSequence] = useState<number | null>(null);
@@ -109,6 +120,7 @@ function ConfigContent({ controller, blocked }: { controller: ProjectConfigContr
       </section>
       <section>
         <h2>{m.basisTitle}</h2>
+        <BasisVersionsSection api={api} projectId={projectId} userId={userId} preferences={preferences} />
       </section>
     </>
   );

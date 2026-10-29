@@ -90,6 +90,13 @@ export class KeysetListController<Item extends { id: string }, Payload> {
     return this.fetch(s.nextCursor);
   }
 
+  /** Puts a locally created item first; an item already loaded is moved to the front instead of duplicated. */
+  prepend(item: Item): void {
+    if (this.disposed) return;
+    const rest = this.state.items.filter((i) => i.id !== item.id);
+    this.set({ items: [item, ...rest.slice(0, this.maxItems - 1)] });
+  }
+
   dispose(): void {
     this.disposed = true;
     this.epoch += 1;

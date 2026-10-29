@@ -10,6 +10,13 @@ export const configOriginLabels = {
   PROJECT_OVERRIDE: "ghi đè dự án",
 } as const;
 
+export const basisStateLabels: Readonly<Record<string, string>> = {
+  IN_REVIEW: "Đang xem xét",
+  APPROVED_ACTIVE: "Đã duyệt, đang áp dụng",
+  SUPERSEDED: "Đã thay thế",
+  REJECTED: "Đã từ chối",
+};
+
 export const projectSettingsMessages = {
   title: "Cấu hình dự án",
   selectProject: "Chọn dự án",
@@ -42,4 +49,19 @@ export const projectSettingsMessages = {
   invalidValue: "Giá trị không hợp lệ.",
   reasonInvalid: "Lý do phải có từ 1 đến 2000 ký tự.",
   failed: "Không thể lưu cấu hình.",
+  basisUnknownState: "Không xác định",
+  basisColSequence: "Phiên bản",
+  basisColState: "Trạng thái",
+  basisColEffectiveDate: "Ngày hiệu lực",
+  basisColSources: "Số bản nguồn",
+  basisColAssumptions: "Giả định",
+  basisColCreatedBy: "Người tạo",
+  basisColCreatedAt: "Tạo lúc",
+  basisNoValue: "—",
+  basisYou: "bạn",
+  basisEmpty: "Chưa có phiên bản căn cứ nào.",
+  basisLoadFailed: "Không thể tải danh sách căn cứ dự án.",
+  basisRetryable: "Không thể tải danh sách căn cứ dự án, vui lòng thử lại.",
+  basisReload: "Tải lại",
+  basisLoadMore: "Tải thêm",
 } as const;

@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
+import { PreferencesStore } from "../preferences-store.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
 import { ProjectSettingsPage } from "./project-settings.js";
 import type { PageProps } from "./registry.js";
@@ -41,13 +42,14 @@ afterEach(async () => {
 function setup(over: { publish?: unknown; selected?: boolean; offline?: boolean } = {}) {
   const getConfigVersion = vi.fn().mockResolvedValue(okGet());
   const publishProjectConfig = vi.fn().mockResolvedValue(over.publish ?? { ok: true, statusCode: 201, result: version({ id: "v2", sequence: 2 }), etag: 'W/"e2"' });
-  const api = { shared: { getConfigVersion, publishProjectConfig } } as unknown as PageProps["api"];
+  const listBasisVersions = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
+  const api = { shared: { getConfigVersion, publishProjectConfig, listBasisVersions } } as unknown as PageProps["api"];
   const project = new CurrentProjectStore();
   if (over.selected !== false) project.select({ projectId: P, code: "P", name: "P", timezone: "UTC" });
   const bootstrap = { authState: "SIGNED_IN" } as PageProps["bootstrap"];
   const mount = (offline = over.offline) => act(async () => {
     const offlineDecision: PageProps["offlineDecision"] = offline ? () => ({ allowed: false, reason: "OFFLINE" }) : undefined;
-    root.render(<ProjectSettingsPage api={api} events={fakeEvents()} bootstrap={bootstrap} project={project} preferences={{} as PageProps["preferences"]} offlineDecision={offlineDecision} />);
+    root.render(<ProjectSettingsPage api={api} events={fakeEvents()} bootstrap={bootstrap} project={project} preferences={new PreferencesStore()} offlineDecision={offlineDecision} />);
   });
   return { getConfigVersion, publishProjectConfig, project, mount };
 }
