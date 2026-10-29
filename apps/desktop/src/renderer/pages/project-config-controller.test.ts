@@ -324,11 +324,40 @@ describe("ProjectConfigController", () => {
 
   it("ignores a loaded or published version for another project", async () => {
     const other = await setup({ get: okGet(version({ projectId: "p2" })) });
-    expect(other.c.getState().version).toBeNull();
+    expect(other.c.getState()).toMatchObject({ status: "error", version: null, etag: null, message: msg.loadFailed, canPublish: false });
     const { c } = await ready({ publish: { ok: true, statusCode: 201, result: version({ id: "v9", projectId: "p2" }), etag: 'W/"e9"' } });
     await c.publish();
     expect(c.getState()).toMatchObject({ etag: 'W/"e1"', saving: false });
     expect(c.getState().version?.id).toBe("v1");
     expect(c.getState().draft).toEqual({ "rounding.length.decimals": 4 });
+  });
+
+  it("a foreign project during stale reload releases loading and preserves edits for a load retry", async () => {
+    const { api, c } = await ready({ publish: fail(409, "CONFIG_BASE_MISMATCH") });
+    api.shared.getConfigVersion.mockResolvedValueOnce(okGet(version({ projectId: "p2" }), 'W/"foreign"'));
+    await c.publish();
+    expect(c.getState()).toMatchObject({
+      status: "error", version: null, etag: null, saving: false, canPublish: false,
+      message: msg.loadFailed, draft: { "rounding.length.decimals": 4 }, reason: " lý do ",
+    });
+    await c.publish();
+    expect(api.shared.publishProjectConfig).toHaveBeenCalledTimes(1);
+    api.shared.getConfigVersion.mockResolvedValueOnce(okGet(version({ id: "v3" }), 'W/"e3"'));
+    await c.load();
+    expect(c.getState()).toMatchObject({ status: "ready", message: null, canPublish: true, etag: 'W/"e3"' });
+  });
+
+  it.each([okGet(), fail(403, "FORBIDDEN")])("discards an older load result after a newer load completes", async (olderFrame) => {
+    const { api, c } = await ready();
+    const older = deferred();
+    api.shared.getConfigVersion.mockReturnValueOnce(older.promise);
+    const loading = c.load();
+    api.shared.getConfigVersion.mockResolvedValueOnce(okGet(version({ id: "v3" }), 'W/"e3"'));
+    await c.load();
+    const current = c.getState();
+    older.resolve(olderFrame);
+    await loading;
+    expect(c.getState()).toBe(current);
+    expect(c.getState()).toMatchObject({ status: "ready", version: { id: "v3" }, etag: 'W/"e3"', canPublish: true });
   });
 });

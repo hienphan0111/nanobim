@@ -105,6 +105,7 @@ export class ProjectConfigController {
     try {
       const frame = await this.api.shared.getConfigVersion({ path: { projectId: this.projectId } });
       if ("error" in frame) failure = frame.statusCode === 403 ? msg.forbidden : msg.loadFailed;
+      else if (frame.result.projectId !== this.projectId) failure = msg.loadFailed;
       else {
         version = frame.result;
         etag = frame.etag ?? null;
@@ -113,7 +114,6 @@ export class ProjectConfigController {
       failure = msg.loadFailed;
     }
     if (this.disposed || seq !== this.loadSeq) return;
-    if (version !== null && version.projectId !== this.projectId) return;
     if (version !== null) {
       this.version = version;
       this.etag = etag;
