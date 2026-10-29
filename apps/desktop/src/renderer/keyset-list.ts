@@ -105,6 +105,12 @@ export class KeysetListController<Item extends { id: string }, Payload> {
     });
   }
 
+  /** Replaces a loaded item in place; an item that is not loaded is not inserted. */
+  replace(item: Item): void {
+    if (this.disposed || !this.state.items.some((i) => i.id === item.id)) return;
+    this.set({ items: this.state.items.map((i) => (i.id === item.id ? item : i)) });
+  }
+
   dispose(): void {
     this.disposed = true;
     this.epoch += 1;

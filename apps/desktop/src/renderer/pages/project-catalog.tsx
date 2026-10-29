@@ -4,11 +4,12 @@ import { desktopMessages } from "../messages.js";
 import { ProjectCatalogController } from "./project-catalog-controller.js";
 import { ProjectCreateForm } from "./project-create.js";
 import { projectCreateMessages } from "./project-create-messages.js";
+import { ProjectDetailPanel } from "./project-detail.js";
 import type { PageProps } from "./registry.js";
 
 const t = desktopMessages.projectCatalog;
 
-export function ProjectCatalogPage({ api, project, bootstrap }: PageProps) {
+export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }: PageProps) {
   const controller = useMemo(() => new ProjectCatalogController(api.shared, project), [api, project]);
   useEffect(() => {
     void controller.start();
@@ -18,6 +19,11 @@ export function ProjectCatalogPage({ api, project, bootstrap }: PageProps) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Sign-out removes the panel (and with it the controller).
+  useEffect(() => {
+    if (bootstrap.authState !== "SIGNED_IN") setOpenId(null);
+  }, [bootstrap.authState]);
   const canCreate = bootstrap.enabledMethods.includes("shared.createProject");
   const { list, filters } = state;
 
@@ -98,11 +104,37 @@ export function ProjectCatalogPage({ api, project, bootstrap }: PageProps) {
                 <button type="button" disabled={item.archived} onClick={() => controller.select(item)}>
                   {current?.projectId === item.id ? t.selected : t.select}
                 </button>
+                <button type="button" onClick={() => setOpenId(item.id)}>
+                  {t.details}
+                </button>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {openId !== null && (
+        <ProjectDetailPanel
+          key={openId}
+          api={api}
+          projectId={openId}
+          offlineDecision={offlineDecision}
+          onClose={() => setOpenId(null)}
+          onProjectUpdated={(updated) => {
+            controller.patchItem(updated);
+            if (project.getState()?.projectId === updated.id) {
+              project.select({ projectId: updated.id, code: updated.code, name: updated.name, timezone: updated.timezone });
+            }
+          }}
+          onProjectArchived={(updated) => {
+            controller.patchItem(updated);
+            if (project.getState()?.projectId === updated.id) project.clear();
+          }}
+          onNotFound={() => {
+            setOpenId(null);
+            void controller.reload();
+          }}
+        />
+      )}
       {!list.loading && list.error === null && list.items.length === 0 && state.queryError === null && <p>{t.empty}</p>}
       {list.loading && <p>{desktopMessages.loading}</p>}
       {list.nextCursor !== null && !list.capped && (

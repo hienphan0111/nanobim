@@ -102,6 +102,21 @@ export class ProjectCatalogController {
     return true;
   }
 
+  /** Patches the loaded row with a fresh project (no reload); a row outside the loaded page is ignored. */
+  patchItem(project: ProjectItem): void {
+    const existing = this.list.getState().items.find((i) => i.id === project.id);
+    if (existing === undefined) return;
+    this.list.replace({
+      ...existing,
+      code: project.code,
+      name: project.name,
+      phase: project.phase,
+      mode: project.mode,
+      timezone: project.timezone,
+      archived: project.archived,
+    });
+  }
+
   dispose(): void {
     this.cancelPending();
     this.unsubscribe();
