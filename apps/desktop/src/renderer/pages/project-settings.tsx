@@ -11,6 +11,7 @@ import {
   type ProjectConfigState,
 } from "./project-config-controller.js";
 import { BasisVersionsSection } from "./basis-versions.js";
+import type { BasisProposeApi } from "./basis-propose-controller.js";
 import type { BasisVersionsApi } from "./basis-versions-controller.js";
 import { configKeyLabels, configOriginLabels, projectSettingsMessages as m } from "./project-settings-messages.js";
 
@@ -35,7 +36,7 @@ export function ProjectSettingsPage({ api, project, bootstrap, preferences, offl
 }
 
 function ProjectSettingsView({ api, projectId, userId, preferences, offlineDecision }: {
-  api: ProjectConfigApi & BasisVersionsApi;
+  api: ProjectConfigApi & BasisVersionsApi & BasisProposeApi;
   projectId: string;
   userId: string | null | undefined;
   preferences: PageProps["preferences"];
@@ -53,13 +54,14 @@ function ProjectSettingsView({ api, projectId, userId, preferences, offlineDecis
     session?.controller.refreshAvailability();
   }, [session, blocked]);
   if (session === null || session.projectId !== projectId) return <p>{desktopMessages.loading}</p>;
-  return <ConfigContent controller={session.controller} blocked={blocked} api={api} projectId={projectId} userId={userId} preferences={preferences} />;
+  return <ConfigContent controller={session.controller} blocked={blocked} canSubmit={canSubmit} api={api} projectId={projectId} userId={userId} preferences={preferences} />;
 }
 
-function ConfigContent({ controller, blocked, api, projectId, userId, preferences }: {
+function ConfigContent({ controller, blocked, canSubmit, api, projectId, userId, preferences }: {
   controller: ProjectConfigController;
   blocked: boolean;
-  api: BasisVersionsApi;
+  canSubmit: () => boolean;
+  api: BasisVersionsApi & BasisProposeApi;
   projectId: string;
   userId: string | null | undefined;
   preferences: PageProps["preferences"];
@@ -120,7 +122,7 @@ function ConfigContent({ controller, blocked, api, projectId, userId, preference
       </section>
       <section>
         <h2>{m.basisTitle}</h2>
-        <BasisVersionsSection api={api} projectId={projectId} userId={userId} preferences={preferences} />
+        <BasisVersionsSection api={api} projectId={projectId} userId={userId} preferences={preferences} blocked={blocked} canSubmit={canSubmit} />
       </section>
     </>
   );
