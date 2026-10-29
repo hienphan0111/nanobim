@@ -200,6 +200,50 @@ describe("ProjectMembersController", () => {
     expect(api.shared.manageMembers.mock.calls[1]?.[1]).toEqual({ intentId: "intent-2" });
   });
 
+  it("blocks a valid submission until a failed page finishes retrying", async () => {
+    const { api, c } = await setup({ list: [page([member(SELF)], "c1")] });
+    c.openAdd();
+    c.setUserId(NEW);
+    c.toggleRole("VIEWER", true);
+    c.setReason("r");
+    api.shared.listMembers.mockResolvedValueOnce(fail(503, "UNAVAILABLE"));
+    await c.loadMore();
+    expect(c.getState().canSubmit).toBe(false);
+    const retry = deferred();
+    api.shared.listMembers.mockReturnValueOnce(retry.promise);
+    const loading = c.loadMore();
+    expect(c.getState()).toMatchObject({ loadingMore: true, canSubmit: false });
+    await c.submit();
+    expect(api.shared.manageMembers).not.toHaveBeenCalled();
+    retry.resolve(page([member(U2)], null, 'W/"m2"'));
+    await loading;
+    expect(c.getState()).toMatchObject({ canSubmit: true, retryable: false, message: null });
+  });
+
+  it("exposes a failed page even when a mutation outcome is still displayed", async () => {
+    const { api, c } = await setup();
+    c.openRemove(U2);
+    c.setReason("r");
+    api.shared.listMembers.mockResolvedValueOnce(page([member(SELF)], "c1", 'W/"m2"'));
+    await c.submit();
+    expect(c.getState().message).toBe(msg.memberRemoved);
+    api.shared.listMembers.mockResolvedValueOnce(fail(503, "UNAVAILABLE"));
+    await c.loadMore();
+    expect(c.getState()).toMatchObject({ message: msg.membersLoadMoreFailed, retryable: true });
+    expect(c.getState().rows).toHaveLength(1);
+  });
+
+  it("exposes a failed stale reload and allows recovery without losing the form", async () => {
+    const { api, c } = await setup({ manage: fail(409, "PRECONDITION_FAILED_STALE") });
+    c.openRemove(U2);
+    c.setReason("r");
+    api.shared.listMembers.mockResolvedValueOnce(fail(503, "UNAVAILABLE"));
+    await c.submit();
+    expect(c.getState()).toMatchObject({ status: "error", message: msg.membersLoadFailed, retryable: true, canSubmit: false });
+    await c.reload();
+    expect(c.getState()).toMatchObject({ status: "ready", retryable: false, canSubmit: true, form: { userId: U2, reason: "r" } });
+  });
+
   const removeWith = async (manage: unknown) => {
     const s = await setup({ manage });
     s.c.openRemove(U2);

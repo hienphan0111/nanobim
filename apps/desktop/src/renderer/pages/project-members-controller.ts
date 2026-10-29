@@ -373,7 +373,9 @@ export class ProjectMembersController {
   }
 
   private computeCanSubmit(): boolean {
-    return this.form !== null && !this.submitting && this.etag !== null && this.list.getState().error === null
+    const list = this.list.getState();
+    // The paging helper clears its error when a retry starts; wait for the new page and ETag.
+    return this.form !== null && !this.submitting && this.etag !== null && !list.loading && list.error === null
       && this.gate() && this.formValid();
   }
 
@@ -388,8 +390,13 @@ export class ProjectMembersController {
       statusLabel: m.active ? msg.memberActive : msg.memberInactive,
       actions: m.active ? ["update", "remove"] : [],
     }));
-    const status = l.error !== null && l.items.length === 0 ? "error" : this.etag !== null || l.items.length > 0 ? "ready" : l.loading ? "loading" : "idle";
-    const pagingFailed = l.error !== null && l.items.length > 0;
+    let status: ProjectMembersState["status"] = "idle";
+    if (l.error !== null && l.items.length === 0) status = "error";
+    else if (this.etag !== null || l.items.length > 0) status = "ready";
+    else if (l.loading) status = "loading";
+    // A previous mutation outcome must not hide a failure to refresh the list.
+    let message = this.message;
+    if (l.error !== null) message = l.items.length > 0 ? msg.membersLoadMoreFailed : msg.membersLoadFailed;
     return {
       status,
       rows,
@@ -401,8 +408,8 @@ export class ProjectMembersController {
       fieldErrors: { ...this.serverErrors, ...this.clientErrors() },
       submitting: this.submitting,
       canSubmit: this.computeCanSubmit(),
-      message: this.message ?? (status === "error" ? msg.membersLoadFailed : pagingFailed ? msg.membersLoadMoreFailed : null),
-      retryable: this.retryable || pagingFailed,
+      message,
+      retryable: this.retryable || l.error !== null,
     };
   }
 
