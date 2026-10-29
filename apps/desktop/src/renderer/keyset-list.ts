@@ -94,7 +94,15 @@ export class KeysetListController<Item extends { id: string }, Payload> {
   prepend(item: Item): void {
     if (this.disposed) return;
     const rest = this.state.items.filter((i) => i.id !== item.id);
-    this.set({ items: [item, ...rest.slice(0, this.maxItems - 1)] });
+    const items = [item, ...rest.slice(0, this.maxItems - 1)];
+    const truncated = rest.length >= this.maxItems;
+    const capped = this.state.capped || truncated || (items.length === this.maxItems && this.state.nextCursor !== null);
+    this.set({
+      items,
+      exhausted: this.state.exhausted && !truncated,
+      capped,
+      notice: capped ? desktopMessages.refineFilters : null,
+    });
   }
 
   dispose(): void {
