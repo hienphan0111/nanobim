@@ -56,6 +56,16 @@ describe("ProjectDetailController", () => {
     expect(api.shared.archiveProject).not.toHaveBeenCalled();
   });
 
+  it("does not normalize untouched metadata into a pending change", async () => {
+    const { api, c } = await setup({ get: okGet(project({ phase: " Concept " })) });
+    expect(c.getState()).toMatchObject({ changedFields: [], canSave: false });
+    await c.save();
+    expect(api.shared.updateProject).not.toHaveBeenCalled();
+    c.setField("name", "Mới");
+    await c.save();
+    expect(api.shared.updateProject.mock.calls[0]?.[0].body).toEqual({ name: "Mới" });
+  });
+
   it("sends only the changed field with If-Match and the intent", async () => {
     const { api, c } = await setup();
     await c.save();
@@ -116,6 +126,20 @@ describe("ProjectDetailController", () => {
     c.setField("code", "P-9");
     await c.save();
     expect(c.getState().changedFields).toEqual(["code"]);
+  });
+
+  it("a stale reload takes server values for edits reverted before saving", async () => {
+    const { api, c } = await setup();
+    c.setField("code", "temporary");
+    c.setField("code", " P-001 ");
+    c.setField("name", "Mới");
+    api.shared.updateProject.mockResolvedValueOnce(fail(409, "PRECONDITION_FAILED_STALE"));
+    api.shared.getProject.mockResolvedValueOnce(okGet(project({ code: "SRV" }), 'W/"e9"'));
+    await c.save();
+    expect(c.getState().draft).toMatchObject({ code: "SRV", name: "Mới" });
+    expect(c.getState().changedFields).toEqual(["name"]);
+    await c.save();
+    expect(api.shared.updateProject.mock.calls[1]?.[0].body).toEqual({ name: "Mới" });
   });
 
   it("maps the error table without surfacing server text", async () => {
@@ -188,6 +212,81 @@ describe("ProjectDetailController", () => {
     );
     expect(c.getState()).toMatchObject({ archived: true, canSave: false, canArchive: false });
     expect(cb.onProjectArchived).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps archive validation to reason and unknown pointers to the form", async () => {
+    const { api, c } = await setup();
+    c.setReason("xong");
+    api.shared.archiveProject.mockResolvedValueOnce(fail(422, "VALIDATION_FAILED", {
+      fieldErrors: [{ path: "/body/reason", message: "raw reason" }, { path: "/body/unknown" }],
+    }));
+    await c.archive();
+    expect(c.getState()).toMatchObject({ fieldErrors: { reason: msg.invalidField }, message: msg.validationFailed });
+    expect(JSON.stringify(c.getState())).not.toContain("raw ");
+    c.setReason("khác");
+    expect(c.getState().fieldErrors).toEqual({});
+  });
+
+  it("archive retries keep the intent and stale reloads keep the reason", async () => {
+    const { api, c } = await setup();
+    c.setReason("xong");
+    api.shared.archiveProject.mockResolvedValueOnce(fail(503, "UNAVAILABLE"))
+      .mockResolvedValueOnce(fail(428, "PRECONDITION_REQUIRED"));
+    await c.archive();
+    await c.archive();
+    expect(api.shared.archiveProject.mock.calls.map((x) => x[1].intentId)).toEqual(["intent-1", "intent-1"]);
+    expect(c.getState()).toMatchObject({ reason: "xong", message: msg.stale, canArchive: true });
+    expect(api.shared.getProject).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["update", "archive"] as const)("load supersedes an in-flight %s without applying its late reply", async (kind) => {
+    const { api, c, cb } = await setup();
+    const d = deferred();
+    c.setField("name", "Mới");
+    c.setReason("xong");
+    const mutation = kind === "update" ? api.shared.updateProject : api.shared.archiveProject;
+    mutation.mockReturnValueOnce(d.promise);
+    const pending = kind === "update" ? c.save() : c.archive();
+    api.shared.getProject.mockResolvedValueOnce(okGet(project({ code: "SRV" }), 'W/"e9"'));
+    await c.load();
+    expect(api.shared.getProject).toHaveBeenCalledTimes(2);
+    expect(c.getState()).toMatchObject({ etag: 'W/"e9"', saving: false, draft: { code: "SRV", name: "Mới" } });
+    const before = c.getState();
+    d.resolve(okGet(project({ name: "Old reply", archived: kind === "archive" }), 'W/"e2"'));
+    await pending;
+    expect(c.getState()).toBe(before);
+    expect(cb.onProjectUpdated).not.toHaveBeenCalled();
+    expect(cb.onProjectArchived).not.toHaveBeenCalled();
+  });
+
+  it("a superseded mutation failure cannot reset the newer retry intent", async () => {
+    const { api, c } = await setup();
+    const d = deferred();
+    api.shared.updateProject.mockReturnValueOnce(d.promise);
+    c.setField("name", "B");
+    const oldSave = c.save();
+    await c.load();
+    c.setField("name", "C");
+    api.shared.updateProject.mockResolvedValue(fail(503, "UNAVAILABLE"));
+    await c.save();
+    d.resolve(fail(403, "FORBIDDEN"));
+    await oldSave;
+    await c.save();
+    expect(api.shared.updateProject.mock.calls.map((x) => x[1].intentId)).toEqual(["intent-1", "intent-2", "intent-2"]);
+  });
+
+  it("a newer load supersedes older reads, including their not-found callbacks", async () => {
+    const { api, c, cb } = await setup();
+    const d = deferred();
+    api.shared.getProject.mockReturnValueOnce(d.promise);
+    const oldLoad = c.load();
+    api.shared.getProject.mockResolvedValueOnce(okGet(project({ code: "SRV" }), 'W/"e9"'));
+    await c.load();
+    const before = c.getState();
+    d.resolve(fail(404, "NOT_FOUND"));
+    await oldLoad;
+    expect(c.getState()).toBe(before);
+    expect(cb.onNotFound).not.toHaveBeenCalled();
   });
 
   it("drops replies after dispose", async () => {

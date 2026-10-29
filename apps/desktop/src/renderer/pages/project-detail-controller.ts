@@ -115,7 +115,10 @@ export class ProjectDetailController {
   }
 
   async load(): Promise<void> {
-    if (this.disposed || this.saving) return;
+    if (this.disposed) return;
+    // An explicit refresh supersedes any mutation reply still in flight.
+    this.opSeq++;
+    this.saving = false;
     this.message = null;
     this.retryable = false;
     await this.loadProject();
@@ -169,6 +172,8 @@ export class ProjectDetailController {
   setField(field: DetailField, value: string): void {
     if (this.disposed || this.saving || !FIELD_SET.includes(field)) return;
     this.edits = { ...this.edits, [field]: value };
+    // Reverted fields must follow the server on the next reload.
+    if (this.project !== null && this.norm(field, value) === fromProject(this.project)[field]) delete this.edits[field];
     const { [field]: _cleared, ...rest } = this.serverErrors;
     this.serverErrors = rest;
     this.message = null;
@@ -241,6 +246,7 @@ export class ProjectDetailController {
     let retryable = false;
     try {
       const frame = await call();
+      if (this.disposed || seq !== this.opSeq) return;
       if ("error" in frame) {
         const { statusCode } = frame;
         const code = frame.error.code;
@@ -252,7 +258,7 @@ export class ProjectDetailController {
           reload = true;
           message = msg.archived;
         } else if (statusCode === 422 && code === "VALIDATION_FAILED") {
-          ({ fieldErrors, message } = mapValidation(frame.error.fieldErrors));
+          ({ fieldErrors, message } = mapValidation(frame.error.fieldErrors, kind === "archive" ? ["reason"] : FIELD_SET));
         } else if (statusCode === 403) message = msg.forbidden;
         else if (statusCode === 404) {
           notFound = true;
@@ -322,7 +328,8 @@ export class ProjectDetailController {
     if (this.project === null) return [];
     const base = fromProject(this.project);
     const cur = this.current();
-    return DETAIL_FIELDS.filter((f) => this.norm(f, cur[f]) !== base[f]).filter((f) => !this.isUnclearable(f, base, cur));
+    return DETAIL_FIELDS.filter((f) => this.edits[f] !== undefined && this.norm(f, cur[f]) !== base[f])
+      .filter((f) => !this.isUnclearable(f, base, cur));
   }
 
   /** A previously set date cannot be cleared: the contract has no operation for it. */
@@ -342,7 +349,7 @@ export class ProjectDetailController {
     if (this.project === null) return out;
     const base = fromProject(this.project);
     const cur = this.current();
-    const changed = DETAIL_FIELDS.filter((f) => this.norm(f, cur[f]) !== base[f]);
+    const changed = DETAIL_FIELDS.filter((f) => this.edits[f] !== undefined && this.norm(f, cur[f]) !== base[f]);
     for (const f of changed) {
       const v = this.norm(f, cur[f]);
       if (f === "code" && (v.length < 1 || v.length > CODE_MAX)) out.code = msg.codeRequired;
@@ -412,14 +419,14 @@ const EMPTY: ProjectDto = {
 };
 
 /** Maps `/body/<field>` pointers to that field; anything else is a form-level message. */
-function mapValidation(errors: unknown): { fieldErrors: Record<string, string>; message: string | null } {
+function mapValidation(errors: unknown, fields: readonly string[]): { fieldErrors: Record<string, string>; message: string | null } {
   const fieldErrors: Record<string, string> = {};
   let general = false;
   const items = Array.isArray(errors) ? errors : [];
   for (const item of items) {
     const { path } = (typeof item === "object" && item !== null ? item : {}) as { path?: unknown };
     const field = typeof path === "string" ? BODY_PATH.exec(path)?.[1] : undefined;
-    if (field !== undefined && FIELD_SET.includes(field)) fieldErrors[field] ??= msg.invalidField;
+    if (field !== undefined && fields.includes(field)) fieldErrors[field] ??= msg.invalidField;
     else general = true;
   }
   return { fieldErrors, message: general || items.length === 0 ? msg.validationFailed : null };
