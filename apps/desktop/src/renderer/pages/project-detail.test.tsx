@@ -3,7 +3,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectDetailPanel } from "./project-detail.js";
-import type { ProjectDetailApi, ProjectDto } from "./project-detail-controller.js";
+import { createBridgeApi } from "@mach-bim/desktop-preload";
+import { evaluateAction } from "@mach-bim/offline-core";
+import type { ProjectDto } from "./project-detail-controller.js";
 import { projectDetailMessages as m } from "./project-detail-messages.js";
 import type { OfflineDecision } from "../network-status.js";
 
@@ -30,8 +32,11 @@ afterEach(async () => {
 });
 
 function makeApi(over: { get?: unknown; update?: unknown; archive?: unknown } = {}) {
+  const base = createBridgeApi({ invoke: vi.fn() }, { rendererSessionId: P });
   return {
+    ...base,
     shared: {
+      ...base.shared,
       getProject: vi.fn().mockResolvedValue(over.get ?? ok(project())),
       updateProject: vi.fn().mockResolvedValue(over.update ?? ok(project({ name: "Mới" }), 'W/"e2"')),
       archiveProject: vi.fn().mockResolvedValue(over.archive ?? ok(project({ archived: true }), 'W/"e3"')),
@@ -41,7 +46,7 @@ function makeApi(over: { get?: unknown; update?: unknown; archive?: unknown } = 
 async function render(api: ReturnType<typeof makeApi>, extra: { offlineDecision?: OfflineDecision } = {}) {
   const cb = { onClose: vi.fn(), onProjectUpdated: vi.fn(), onProjectArchived: vi.fn(), onNotFound: vi.fn() };
   await act(async () => root.render(
-    <ProjectDetailPanel api={api as unknown as ProjectDetailApi} projectId={P} {...extra} {...cb} />,
+    <ProjectDetailPanel api={api} projectId={P} {...extra} {...cb} />,
   ));
   return cb;
 }
@@ -80,6 +85,43 @@ describe("ProjectDetailPanel", () => {
     expect(status()).toBe(m.saved);
   });
 
+  it("announces an edit save even with an archive reason entered", async () => {
+    let resolve!: (value: unknown) => void;
+    const api = makeApi({ update: new Promise((done) => { resolve = done; }) });
+    await render(api);
+    await act(async () => button(m.archiveTitle).click());
+    await type(input(m.fieldReason) as HTMLTextAreaElement, "xong");
+    await type(input(m.fieldName) as HTMLInputElement, "Mới");
+    await act(async () => button(m.save).click());
+    expect(status()).toBe(m.saving);
+    await act(async () => resolve(ok(project({ name: "Mới" }))));
+    expect(status()).toBe(m.saved);
+    await type(input(m.fieldName) as HTMLInputElement, "Tiếp");
+    expect(status()).toBe("");
+  });
+
+  it("preserves edits and refreshes both mutation gates across offline transitions", async () => {
+    const api = makeApi();
+    const cb = await render(api);
+    await type(input(m.fieldName) as HTMLInputElement, "Mới");
+    await act(async () => button(m.archiveTitle).click());
+    await type(input(m.fieldReason) as HTMLTextAreaElement, "xong");
+    const view = (online: boolean) => (
+      <ProjectDetailPanel api={api} projectId={P} {...cb} offlineDecision={(action) => evaluateAction(action, {
+        online, tokenValid: true, cacheWithinTtl: false, policyAllowsCache: false, localSessionValid: false, draftAcked: false,
+      })} />
+    );
+    await act(async () => root.render(view(false)));
+    expect(button(m.save).disabled).toBe(true);
+    expect(button(m.confirmArchive).disabled).toBe(true);
+    await act(async () => root.render(view(true)));
+    expect(button(m.save).disabled).toBe(false);
+    expect(button(m.confirmArchive).disabled).toBe(false);
+    expect(input(m.fieldName).value).toBe("Mới");
+    expect(input(m.fieldReason).value).toBe("xong");
+    expect(api.shared.getProject).toHaveBeenCalledTimes(1);
+  });
+
   it("links a field error through aria-describedby", async () => {
     await render(makeApi());
     await type(input(m.fieldName) as HTMLInputElement, "  ");
@@ -95,6 +137,7 @@ describe("ProjectDetailPanel", () => {
     expect(container.querySelector("textarea")).toBeNull();
     await act(async () => button(m.archiveTitle).click());
     expect(button(m.confirmArchive).disabled).toBe(true);
+    expect(input(m.fieldReason).hasAttribute("required")).toBe(true);
     await type(input(m.fieldReason) as HTMLTextAreaElement, "xong");
     await act(async () => button(m.confirmArchive).click());
     expect(api.shared.archiveProject.mock.calls[0]?.[0].body).toEqual({ reason: "xong" });
@@ -113,7 +156,9 @@ describe("ProjectDetailPanel", () => {
   });
 
   it("offline disables Save and archive confirm", async () => {
-    const offline = (() => ({ allowed: false })) as unknown as OfflineDecision;
+    const offline: OfflineDecision = (action) => evaluateAction(action, {
+      online: false, tokenValid: true, cacheWithinTtl: false, policyAllowsCache: false, localSessionValid: false, draftAcked: false,
+    });
     await render(makeApi(), { offlineDecision: offline });
     await type(input(m.fieldName) as HTMLInputElement, "Mới");
     expect(button(m.save).disabled).toBe(true);

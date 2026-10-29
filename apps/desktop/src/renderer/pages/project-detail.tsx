@@ -69,21 +69,18 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [confirming, setConfirming] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"save" | "archive" | null>(null);
   useEffect(() => {
     heading.current?.focus();
   }, []);
   const { archived, draft, project } = state;
-  useEffect(() => {
-    if (state.saving || state.message !== null || state.changedFields.length > 0 || state.reason !== "") clearSaved();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.saving, state.message, state.changedFields.length, state.reason]);
   useEffect(() => {
     if (archived) setConfirming(false);
   }, [archived]);
   const ready = state.status === "ready";
   const locked = !ready || archived || state.saving;
   let status = state.message ?? "";
-  if (!status && state.saving) status = confirming ? m.archiving : m.saving;
+  if (!status && state.saving) status = pendingAction === "archive" ? m.archiving : m.saving;
   if (!status && blocked) status = m.offline;
   if (!status && saved !== null) status = saved;
   const errId = (f: string) => `${id}-err-${f}`;
@@ -97,7 +94,10 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
           value={draft[f]}
           aria-invalid={state.fieldErrors[f] !== undefined}
           aria-describedby={state.fieldErrors[f] !== undefined ? errId(f) : undefined}
-          onChange={(e) => controller.setField(f, e.target.value)}
+          onChange={(e) => {
+            clearSaved();
+            controller.setField(f, e.target.value);
+          }}
         />
       </label>
       {state.fieldErrors[f] !== undefined && <p id={errId(f)}>{state.fieldErrors[f]}</p>}
@@ -117,6 +117,8 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
             aria-label={m.title}
             onSubmit={(e) => {
               e.preventDefault();
+              clearSaved();
+              setPendingAction("save");
               void controller.save();
             }}
           >
@@ -130,7 +132,10 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
                 value={draft.mode}
                 aria-invalid={state.fieldErrors.mode !== undefined}
                 aria-describedby={state.fieldErrors.mode !== undefined ? errId("mode") : undefined}
-                onChange={(e) => controller.setField("mode", e.target.value)}
+                onChange={(e) => {
+                  clearSaved();
+                  controller.setField("mode", e.target.value);
+                }}
               >
                 {PROJECT_MODES.map((x) => (
                   <option key={x} value={x}>{m.modes[x]}</option>
@@ -141,7 +146,7 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
             {field("timezone", m.fieldTimezone)}
             {field("startDate", m.fieldStartDate, "date")}
             {field("endDate", m.fieldEndDate, "date")}
-            <button type="submit" disabled={!state.canSave}>{state.saving && !confirming ? m.saving : m.save}</button>
+            <button type="submit" disabled={!state.canSave}>{state.saving && pendingAction === "save" ? m.saving : m.save}</button>
           </form>
           {!confirming && (
             <button type="button" disabled={locked} onClick={() => setConfirming(true)}>{m.archiveTitle}</button>
@@ -151,17 +156,23 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
               aria-label={m.archiveTitle}
               onSubmit={(e) => {
                 e.preventDefault();
+                clearSaved();
+                setPendingAction("archive");
                 void controller.archive();
               }}
             >
               <label>
                 {m.fieldReason}
                 <textarea
+                  required
                   disabled={state.saving}
                   value={state.reason}
                   aria-invalid={state.fieldErrors.reason !== undefined}
                   aria-describedby={state.fieldErrors.reason !== undefined ? errId("reason") : undefined}
-                  onChange={(e) => controller.setReason(e.target.value)}
+                  onChange={(e) => {
+                    clearSaved();
+                    controller.setReason(e.target.value);
+                  }}
                 />
               </label>
               {state.fieldErrors.reason !== undefined && <p id={errId("reason")}>{state.fieldErrors.reason}</p>}

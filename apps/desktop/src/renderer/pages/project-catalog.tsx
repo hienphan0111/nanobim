@@ -104,7 +104,7 @@ export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }:
                 <button type="button" disabled={item.archived} onClick={() => controller.select(item)}>
                   {current?.projectId === item.id ? t.selected : t.select}
                 </button>
-                <button type="button" onClick={() => setOpenId(item.id)}>
+                <button type="button" disabled={bootstrap.authState !== "SIGNED_IN"} onClick={() => setOpenId(item.id)}>
                   {t.details}
                 </button>
               </td>
@@ -112,7 +112,7 @@ export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }:
           ))}
         </tbody>
       </table>
-      {openId !== null && (
+      {bootstrap.authState === "SIGNED_IN" && openId !== null && (
         <ProjectDetailPanel
           key={openId}
           api={api}
