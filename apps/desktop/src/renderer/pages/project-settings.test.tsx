@@ -123,6 +123,32 @@ describe("ProjectSettingsPage", () => {
     expect(input("rounding.length.decimals").value).toBe("4");
   });
 
+  it("clears the previous success when editing and announces a subsequent pending save", async () => {
+    const s = setup();
+    await s.mount();
+    await edit();
+    await click(submit());
+    expect(status()).toBe("Đã lưu cấu hình, phiên bản 2");
+
+    let resolve!: (value: unknown) => void;
+    s.publishProjectConfig.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    await edit();
+    expect(status()).not.toContain("Đã lưu");
+    await click(submit());
+    expect(status()).toBe("Đang lưu…");
+    expect(submit().disabled).toBe(true);
+    await act(async () => resolve(fail(503, "INTERNAL")));
+    expect(status()).toBe("Không thể lưu cấu hình, vui lòng thử lại.");
+    await type(reasonBox(), "thử lại");
+    expect(status()).not.toContain("Đã lưu");
+
+    s.publishProjectConfig.mockResolvedValueOnce({
+      ok: true, statusCode: 201, result: version({ id: "v3", sequence: 3 }), etag: 'W/"e3"',
+    });
+    await click(submit());
+    expect(status()).toBe("Đã lưu cấu hình, phiên bản 3");
+  });
+
   it("announces a 422 field error politely and links it through aria-describedby", async () => {
     const s = setup({ publish: fail(422, "VALIDATION_FAILED", { fieldErrors: [{ path: "/values/0/value" }] }) });
     await s.mount();

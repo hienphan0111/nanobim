@@ -59,12 +59,15 @@ function ConfigContent({ controller, blocked }: { controller: ProjectConfigContr
   const lastId = useRef<string | null>(null);
   useEffect(() => {
     const id = version?.id ?? null;
-    if (lastId.current !== null && id !== null && id !== lastId.current && state.message === null) {
+    if (state.saving || Object.keys(state.draft).length > 0 || state.reason !== "") {
+      setSavedSequence(null);
+    } else if (lastId.current !== null && id !== null && id !== lastId.current && state.message === null) {
       setSavedSequence(version?.sequence ?? null);
     }
     lastId.current = id;
-  }, [version, state.message]);
+  }, [version, state.message, state.saving, state.draft, state.reason]);
   let status = state.message ?? "";
+  if (!status && state.saving) status = m.saving;
   if (!status && blocked) status = m.offline;
   if (!status && savedSequence !== null) status = `${m.saved} ${savedSequence}`;
   return (
