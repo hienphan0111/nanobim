@@ -64,6 +64,8 @@ export const FORWARDED_METHODS = [
   "shared.listModels",
   "shared.getConfigVersion",
   "shared.listBasisVersions",
+  "shared.getProject",
+  "shared.listMembers",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */

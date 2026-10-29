@@ -85,6 +85,7 @@ export const desktopMessages = {
     denied: "Bạn không có quyền truy cập dự án này.",
     failed: "Không thể tải danh mục dự án.",
     actions: "Thao tác",
+    details: "Chi tiết",
   },
 } as const;
 
