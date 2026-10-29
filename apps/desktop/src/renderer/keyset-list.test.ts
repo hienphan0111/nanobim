@@ -161,6 +161,33 @@ describe("KeysetListController", () => {
     expect(c.getState()).toMatchObject({ items: [{ id: "z" }], capped: false, exhausted: true, notice: null });
   });
 
+  it("marks a complete list as capped when prepend drops a row", async () => {
+    const { c, fetchPage } = setup(2);
+    fetchPage.mockResolvedValueOnce(page(["a", "b"], null));
+    await c.reload();
+    c.prepend({ id: "b" });
+    expect(c.getState()).toMatchObject({ items: [{ id: "b" }, { id: "a" }], capped: false, exhausted: true, notice: null });
+    c.prepend({ id: "n" });
+    expect(c.getState()).toMatchObject({ items: [{ id: "n" }, { id: "b" }], capped: true, exhausted: false });
+    expect(c.getState().notice).toContain("tinh chỉnh bộ lọc");
+    await c.loadMore();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    fetchPage.mockResolvedValueOnce(page(["n"], null));
+    await c.reload();
+    expect(c.getState()).toMatchObject({ capped: false, exhausted: true, notice: null });
+  });
+
+  it("marks a paginated list as capped when prepend fills the remaining slot", async () => {
+    const { c, fetchPage } = setup(2);
+    fetchPage.mockResolvedValueOnce(page(["a"], "c1"));
+    await c.reload();
+    c.prepend({ id: "n" });
+    expect(c.getState()).toMatchObject({ items: [{ id: "n" }, { id: "a" }], capped: true, exhausted: false });
+    expect(c.getState().notice).toContain("tinh chỉnh bộ lọc");
+    await c.loadMore();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
   it.each([0, -1, 1.5, 2001, Infinity, NaN])("rejects an invalid item limit %s", (maxItems) => {
     expect(() => setup(maxItems)).toThrow(RangeError);
   });

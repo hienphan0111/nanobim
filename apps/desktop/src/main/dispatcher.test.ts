@@ -301,6 +301,8 @@ describe("app dispatcher auth flow", () => {
     "shared.listQtoRows": { payload: { path: { projectId: U1, runId: U2 } }, path: `/projects/${U1}/qto-runs/${U2}/rows` },
     "shared.getOperation": { payload: { path: { projectId: U1, operationId: U2 } }, path: `/projects/${U1}/operations/${U2}` },
     "shared.listModels": { payload: { path: { projectId: U1 }, query: { limit: 5 } }, path: `/projects/${U1}/models?limit=5` },
+    "shared.getConfigVersion": { payload: { path: { projectId: U1 } }, path: `/projects/${U1}/config-versions/current` },
+    "shared.listBasisVersions": { payload: { path: { projectId: U1 }, query: { cursor: "abc", limit: 5 } }, path: `/projects/${U1}/basis-versions?cursor=abc&limit=5` },
   };
 
   it.each(Object.entries(NEW_READS))("signed in: %s issues one GET to its route", async (method, { payload, path }) => {
@@ -340,6 +342,41 @@ describe("app dispatcher auth flow", () => {
     const nextCursor = "  eyJ+/=Zg%3D==  ";
     t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ items: [], nextCursor, snapshotToken: "s", filterHash: "a".repeat(64) }), { status: 200 }));
     expect(await t.send("shared.listQtoRows", { path }, 4)).toMatchObject({ ok: true, result: { nextCursor } });
+  });
+
+  it("shared.getConfigVersion relays the backend ETag as the frame etag", async () => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    const etag = 'W/"config-3"';
+    const result = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/config-version.json", import.meta.url), "utf8"));
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(result), { status: 200, headers: { etag } }));
+    expect(await t.send("shared.getConfigVersion", { path: { projectId: U1 } }, 2)).toMatchObject({ ok: true, statusCode: 200, etag, result });
+  });
+
+  it("shared.listBasisVersions rejects limit 0 and 101 before any fetch", async () => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    t.backendFetch.mockClear();
+    for (const [i, limit] of [0, 101].entries()) {
+      expect(await t.send("shared.listBasisVersions", { path: { projectId: U1 }, query: { limit } }, i + 2)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    }
+    expect(t.backendFetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["shared.getConfigVersion", "shared.listBasisVersions"])("%s relays 403/404/409/422 error envelopes unchanged", async (method) => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    for (const [i, status] of [403, 404, 409, 422].entries()) {
+      const body = { code: "SOME_CODE", message: "m", correlationId: U2, retryable: false };
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+      expect(await t.send(method, { path: { projectId: U1 } }, i + 2)).toMatchObject({ ok: false, statusCode: status, error: body });
+    }
   });
 
   it("a response failing the resultSchema yields 500 INTERNAL", async () => {
@@ -612,6 +649,10 @@ describe("forwarded mutations", () => {
       httpMethod: "POST", route: `/projects/${P}/config-versions`, status: 201, result: "config-version",
       payload: { path: { projectId: P }, header: ifMatch, body: example("config-publish") },
     },
+    "shared.createBasisVersion": {
+      httpMethod: "POST", route: `/projects/${P}/basis-versions`, status: 201, result: "basis-version",
+      payload: { path: { projectId: P }, body: example("basis-version-create") },
+    },
     "shared.approveBasis": {
       httpMethod: "POST", route: `/projects/${P}/basis-versions/${J}/approvals`, status: 201, result: "approval-record",
       payload: { path: { projectId: P, versionId: J }, header: ifMatch, body: example("approval-decision") },
@@ -746,6 +787,27 @@ describe("forwarded mutations", () => {
     const changed = { ...cancel, body: { reason: "different" } };
     expect(await send(t, "shared.cancelJob", changed, 12)).toMatchObject({ ok: false, statusCode: 409 });
     expect(t.backendFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("createBasisVersion: same intent+body reuses the key, a changed body is 409 without fetch, errors are relayed", async () => {
+    const t = await ready();
+    const spec = mutations["shared.createBasisVersion"];
+    const result = example("basis-version");
+    t.backendFetch.mockResolvedValue(new Response(JSON.stringify(result), { status: 201 }));
+    expect(await send(t, "shared.createBasisVersion", spec.payload, 10)).toMatchObject({ ok: true });
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(result), { status: 201 }));
+    expect(await send(t, "shared.createBasisVersion", spec.payload, 11)).toMatchObject({ ok: true });
+    const [a, b] = t.backendFetch.mock.calls.map((c) => c[1].headers["Idempotency-Key"]);
+    expect(a).toBe(EXPECTED_KEY);
+    expect(b).toBe(a);
+    const changed = { ...spec.payload, body: { ...(spec.payload.body as object), effectiveDate: "2026-10-29" } };
+    expect(await send(t, "shared.createBasisVersion", changed, 12)).toMatchObject({ ok: false, statusCode: 409 });
+    expect(t.backendFetch).toHaveBeenCalledTimes(2);
+    for (const [i, status] of [403, 404, 409, 422].entries()) {
+      const body = { code: "SOME_CODE", message: "m", correlationId: CORR, retryable: false };
+      t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+      expect(await send(t, "shared.createBasisVersion", spec.payload, 20 + i, `00000000-0000-4000-8000-0000000000e${i}`)).toMatchObject({ ok: false, statusCode: status, error: body });
+    }
   });
 
   it("surfaces server 412 and 409 error bodies unmodified", async () => {

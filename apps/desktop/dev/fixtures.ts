@@ -8,6 +8,7 @@ export type MockFamily = BridgeResult<"shared.listFamilies">["items"][number];
 export type MockDocument = BridgeResult<"shared.listDocuments">["items"][number];
 export type MockModel = BridgeResult<"shared.listModels">["items"][number];
 export type MockReference = BridgeResult<"shared.listReferences">["items"][number];
+export type MockBasisVersion = BridgeResult<"shared.listBasisVersions">["items"][number];
 export type MockDevice = BridgeResult<"shared.listDevices">["items"][number];
 
 /** Fixed so "Việc của tôi" works on every run. */
@@ -46,6 +47,53 @@ export interface Fixtures {
   devices: readonly MockDevice[];
   modelsByProject: ReadonlyMap<string, readonly MockModel[]>;
   referencesByProject: ReadonlyMap<string, readonly MockReference[]>;
+  /** Basis history per project, ascending by sequence. */
+  basisByProject: ReadonlyMap<string, readonly MockBasisVersion[]>;
+  /** The initial (sequence 1) config version per project. */
+  configByProject: ReadonlyMap<string, MockConfigVersion>;
+}
+
+export type MockConfigValue = string | number | boolean | null;
+export interface MockConfigVersion {
+  id: string;
+  projectId: string;
+  sequence: number;
+  effectiveHash: string;
+  state: "APPROVED";
+  values: { key: string; value: MockConfigValue; origin: "TENANT_DEFAULT" | "PROJECT_OVERRIDE" }[];
+}
+
+/** The four known config keys with their tenant defaults, sorted by key. */
+export const CONFIG_DEFAULTS: Readonly<Record<string, MockConfigValue>> = {
+  "rounding.area.decimals": 2,
+  "rounding.length.decimals": 0,
+  "rounding.mode": "HALF_UP",
+  "rounding.volume.decimals": 3,
+};
+
+/** Resolves overrides against the defaults: one entry per known key, sorted by key. */
+export function resolveConfig(overrides: ReadonlyMap<string, MockConfigValue>): MockConfigVersion["values"] {
+  return Object.keys(CONFIG_DEFAULTS)
+    .sort()
+    .map((key) => {
+      const override = overrides.get(key);
+      return override === undefined
+        ? { key, value: CONFIG_DEFAULTS[key]!, origin: "TENANT_DEFAULT" as const }
+        : { key, value: override, origin: "PROJECT_OVERRIDE" as const };
+    });
+}
+
+/** Stable 64-hex digest of the sorted effective values (FNV-1a over eight seeds). Not the server's canonical form. */
+export function mockEffectiveHash(values: MockConfigVersion["values"]): string {
+  // Origin is part of the effective config: an explicit default is still a project override.
+  const text = JSON.stringify([...values].sort((a, b) => (a.key < b.key ? -1 : 1)).map((v) => [v.key, v.value, v.origin]));
+  let out = "";
+  for (let seed = 0; seed < 8; seed += 1) {
+    let h = (0x811c9dc5 ^ Math.imul(seed + 1, 0x9e3779b1)) >>> 0;
+    for (let c = 0; c < text.length; c += 1) h = Math.imul(h ^ text.charCodeAt(c), 0x01000193) >>> 0;
+    out += h.toString(16).padStart(8, "0");
+  }
+  return out;
 }
 
 const PROJECT_COUNT = 120;
@@ -262,5 +310,51 @@ export function createFixtures(seed = 143): Fixtures {
     referencesByProject.set(project.id, references);
   });
 
-  return { projects, issuesByProject, notifications, auditByProject, families, documentsByProject, devices, modelsByProject, referencesByProject };
+  // Deterministic: every third project overrides the area precision, every fifth the rounding mode.
+  const configByProject = new Map<string, MockConfigVersion>();
+  projects.forEach(({ project }, i) => {
+    const overrides = new Map<string, MockConfigValue>();
+    if (i % 3 === 0) overrides.set("rounding.area.decimals", 3);
+    if (i % 5 === 0) overrides.set("rounding.mode", "HALF_EVEN");
+    if (overrides.size === 0) overrides.set("rounding.length.decimals", 1);
+    const values = resolveConfig(overrides);
+    configByProject.set(project.id, {
+      id: uuid(0x17000, i),
+      projectId: project.id,
+      sequence: 1,
+      effectiveHash: mockEffectiveHash(values),
+      state: "APPROVED",
+      values,
+    });
+  });
+
+  // Per project: the active basis (another user), then one in review by the mock user and one by another user.
+  // All cite the project's third reference, which is APPROVED_ACTIVE.
+  const basisByProject = new Map<string, readonly MockBasisVersion[]>();
+  projects.forEach(({ project }, i) => {
+    const sourceRevisionIds: [string, ...string[]] = [uuid(0x16000 + i, 2)];
+    const states = ["APPROVED_ACTIVE", "IN_REVIEW", "IN_REVIEW"] as const;
+    const creators = [uuid(0x2000, 1), MOCK_USER_ID, uuid(0x2000, 2)];
+    basisByProject.set(
+      project.id,
+      states.map((state, k) => {
+        const id = uuid(0x18000 + i, k);
+        return {
+          id,
+          projectId: project.id,
+          sequence: k + 1,
+          state,
+          sourceRevisionIds,
+          assumptions: k === 1 ? null : `Giả định mẫu ${k + 1}`,
+          effectiveDate: iso(-(3 - k) * 1440).slice(0, 10),
+          createdBy: creators[k]!,
+          createdAt: iso(-(3 - k) * 1440),
+          revision: 1,
+          etag: `W/"basis-version-${id}-1"`,
+        };
+      }),
+    );
+  });
+
+  return { projects, issuesByProject, notifications, auditByProject, families, documentsByProject, devices, modelsByProject, referencesByProject, basisByProject, configByProject };
 }

@@ -90,6 +90,21 @@ export class KeysetListController<Item extends { id: string }, Payload> {
     return this.fetch(s.nextCursor);
   }
 
+  /** Puts a locally created item first; an item already loaded is moved to the front instead of duplicated. */
+  prepend(item: Item): void {
+    if (this.disposed) return;
+    const rest = this.state.items.filter((i) => i.id !== item.id);
+    const items = [item, ...rest.slice(0, this.maxItems - 1)];
+    const truncated = rest.length >= this.maxItems;
+    const capped = this.state.capped || truncated || (items.length === this.maxItems && this.state.nextCursor !== null);
+    this.set({
+      items,
+      exhausted: this.state.exhausted && !truncated,
+      capped,
+      notice: capped ? desktopMessages.refineFilters : null,
+    });
+  }
+
   dispose(): void {
     this.disposed = true;
     this.epoch += 1;

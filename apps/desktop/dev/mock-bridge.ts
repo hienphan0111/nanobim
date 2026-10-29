@@ -2,8 +2,8 @@ import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generat
 import { validate } from "@mach-bim/contracts/browser";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
-import { createFixtures, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
-import type { Fixtures, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
+import { CONFIG_DEFAULTS, createFixtures, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
+import type { Fixtures, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
 
@@ -171,6 +171,16 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const modelsByProject = new Map<string, readonly MockModel[]>(data.modelsByProject);
   const referencesByProject = new Map<string, readonly MockReference[]>(data.referencesByProject);
   const auditByProject = new Map(data.auditByProject);
+  /** Mutable copies: create and approve change rows without touching the shared fixtures. */
+  const basisByProject = new Map<string, MockBasisVersion[]>(
+    [...data.basisByProject].map(([id, rows]) => [id, rows.map((r) => ({ ...r }))]),
+  );
+  let createdBasisCount = 0;
+  let approvalCount = 0;
+  /** Current config version per project; publish replaces the entry. */
+  const configByProject = new Map<string, MockConfigVersion>(data.configByProject);
+  let initialConfigCount = 0;
+  let publishedConfigCount = 0;
   let createdProjectCount = 0;
   let createdIssueCount = 0;
   let commentCount = 0;
@@ -203,11 +213,19 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     message: string,
     retryable = false,
     details?: Record<string, unknown>,
+    fieldErrors?: { path: string; code: string; message: string }[],
   ): BridgeResponse<M> => ({
     ...base(method),
     ok: false,
     statusCode,
-    error: { code, message, correlationId: randomUUID(), retryable, ...(details ? { details } : {}) },
+    error: {
+      code,
+      message,
+      correlationId: randomUUID(),
+      retryable,
+      ...(fieldErrors ? { fieldErrors } : {}),
+      ...(details ? { details } : {}),
+    },
   });
 
   const bootstrapResult = (): BridgeResult<"desktop.bootstrap"> => ({
@@ -245,6 +263,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.getJob",
             "shared.createDocument",
             "shared.createDocumentRevision",
+            "shared.getConfigVersion",
+            "shared.publishProjectConfig",
+            "shared.listBasisVersions",
+            "shared.createBasisVersion",
+            "shared.approveBasis",
             "assets.export",
             "assets.pick",
             "assets.upload",
@@ -604,6 +627,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       documentsByProject.set(project.id, []);
       modelsByProject.set(project.id, []);
       referencesByProject.set(project.id, []);
+      basisByProject.set(project.id, []);
       auditByProject.set(project.id, []);
       return ok(method, { ...project }, { statusCode: 201 });
     });
@@ -774,6 +798,219 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     });
   };
 
+  const configEtag = (config: MockConfigVersion): string => `W/"config-${config.projectId}-${config.sequence}"`;
+
+  /** The head version; a project created at runtime starts at the tenant defaults. */
+  const currentConfig = (projectId: string): MockConfigVersion | undefined => {
+    const known = configByProject.get(projectId);
+    if (known) return known;
+    if (!projects.some((r) => r.project.id === projectId)) return undefined;
+    const values = resolveConfig(new Map());
+    const initial: MockConfigVersion = {
+      id: mockUuid(0xf7000000, ++initialConfigCount),
+      projectId,
+      sequence: 1,
+      effectiveHash: mockEffectiveHash(values),
+      state: "APPROVED",
+      values,
+    };
+    configByProject.set(projectId, initial);
+    return initial;
+  };
+
+  const configValueProblem = (key: string, value: MockConfigValue): string | null => {
+    if (key === "rounding.mode") {
+      if (typeof value !== "string") return "type";
+      return value === "HALF_UP" || value === "HALF_EVEN" ? null : "enum";
+    }
+    if (typeof value !== "number" || !Number.isInteger(value)) return "type";
+    if (value < 0) return "minimum";
+    return value > 6 ? "maximum" : null;
+  };
+
+  const getConfigVersion = async (payload: Payload<"getConfigVersion">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getConfigVersion">> => {
+    const method = "shared.getConfigVersion";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const config = currentConfig(payload.path.projectId);
+    if (!config) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    return ok(method, { ...config, values: config.values.map((v) => ({ ...v })) }, { etag: configEtag(config) });
+  };
+
+  const publishProjectConfig = async (payload: Payload<"publishProjectConfig">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.publishProjectConfig">> => {
+    const method = "shared.publishProjectConfig";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const head = currentConfig(payload.path.projectId);
+      if (!head) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      const sent = payload.header?.["If-Match"];
+      if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
+      if (sent !== configEtag(head)) {
+        return fail(method, 409, "PRECONDITION_FAILED_STALE", "The config changed; reload it (mock).", false, { currentSequence: head.sequence });
+      }
+      const { baseVersionId, values: changes, reason } = payload.body;
+      if (baseVersionId === null || baseVersionId.toLowerCase() !== head.id) {
+        return fail(method, 409, "CONFIG_BASE_MISMATCH", "baseVersionId is not the current version (mock).");
+      }
+      const problems: { path: string; code: string; message: string }[] = [];
+      const seen = new Set<string>();
+      changes.forEach((change, i) => {
+        const problem = (path: string, code: string) => problems.push({ path, code, message: `${code} (mock)` });
+        if (seen.has(change.key)) problem(`/values/${i}/key`, "invalid");
+        seen.add(change.key);
+        if (change.unit !== undefined) problem(`/values/${i}/unit`, "additionalProperties");
+        if (!Object.hasOwn(CONFIG_DEFAULTS, change.key)) return problem(`/values/${i}/key`, "additionalProperties");
+        const code = change.value === null ? null : configValueProblem(change.key, change.value);
+        if (code !== null) problem(`/values/${i}/value`, code);
+      });
+      if (reason.trim() === "") problems.push({ path: "/reason", code: "minLength", message: "minLength (mock)" });
+      if (problems.length > 0) return fail(method, 422, "VALIDATION_FAILED", "The config body is invalid (mock).", false, undefined, problems);
+      // Patch: null drops the override (tenant default); anything else sets it.
+      const overrides = new Map<string, MockConfigValue>(head.values.filter((v) => v.origin === "PROJECT_OVERRIDE").map((v) => [v.key, v.value]));
+      for (const { key, value } of changes) {
+        if (value === null) overrides.delete(key);
+        else overrides.set(key, value);
+      }
+      const values = resolveConfig(overrides);
+      const effectiveHash = mockEffectiveHash(values);
+      if (effectiveHash === head.effectiveHash) return fail(method, 409, "CONFIG_UNCHANGED", "The config is unchanged (mock).");
+      publishedConfigCount += 1;
+      const next: MockConfigVersion = {
+        ...head,
+        id: mockUuid(0xf8000000, publishedConfigCount),
+        sequence: head.sequence + 1,
+        effectiveHash,
+        values,
+      };
+      configByProject.set(head.projectId, next);
+      return ok(method, { ...next, values: values.map((v) => ({ ...v })) }, { statusCode: 201, etag: configEtag(next) });
+    });
+  };
+
+  const basisEtag = (row: MockBasisVersion): string => `W/"basis-version-${row.id}-${row.revision}"`;
+  const publicBasis = (row: MockBasisVersion): MockBasisVersion => ({ ...row, sourceRevisionIds: [...row.sourceRevisionIds] });
+
+  const listBasisVersions = async (payload: Payload<"listBasisVersions">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listBasisVersions">> => {
+    const method = "shared.listBasisVersions";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const rows = basisByProject.get(payload.path.projectId);
+    if (!rows) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    const query: Query = payload.query ?? {};
+    const rejected = badLimit(method, query);
+    if (rejected) return rejected;
+    const ordered = [...rows].sort((a, b) => b.sequence - a.sequence);
+    const result = keysetPage(ordered, query, (row) => row.id);
+    return result ? ok(method, { items: result.items.map(publicBasis), nextCursor: result.nextCursor }) : invalidCursor(method);
+  };
+
+  const createBasisVersion = async (payload: Payload<"createBasisVersion">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createBasisVersion">> => {
+    const method = "shared.createBasisVersion";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      const checked = validate("basis-version-create", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The basis body is invalid (mock).", false, undefined, checked.errors);
+      }
+      const projectId = payload.path.projectId;
+      const rows = basisByProject.get(projectId);
+      if (!rows) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      const { sourceRevisionIds, assumptions, effectiveDate } = payload.body;
+      const active = new Set(
+        (referencesByProject.get(projectId) ?? []).filter((r) => r.state === "APPROVED_ACTIVE").map((r) => r.sourceRevisionId.toLowerCase()),
+      );
+      const problems: { path: string; code: string; message: string }[] = [];
+      const seen = new Set<string>();
+      sourceRevisionIds.forEach((source, i) => {
+        const id = source.toLowerCase();
+        let code: string | null = null;
+        if (seen.has(id)) code = "invalid";
+        else if (!active.has(id)) code = "sourceNotActive";
+        if (code !== null) problems.push({ path: `/sourceRevisionIds/${i}`, code, message: `${code} (mock)` });
+        seen.add(id);
+      });
+      if (problems.length > 0) return fail(method, 422, "VALIDATION_FAILED", "The basis body is invalid (mock).", false, undefined, problems);
+      createdBasisCount += 1;
+      const row: MockBasisVersion = {
+        id: mockUuid(0xf9000000, createdBasisCount),
+        projectId,
+        sequence: Math.max(0, ...rows.map((r) => r.sequence)) + 1,
+        state: "IN_REVIEW",
+        sourceRevisionIds: [...sourceRevisionIds],
+        assumptions: assumptions ?? null,
+        effectiveDate,
+        createdBy: MOCK_USER_ID,
+        createdAt: new Date().toISOString(),
+        revision: 1,
+        etag: "",
+      };
+      row.etag = basisEtag(row);
+      rows.push(row);
+      return ok(method, publicBasis(row), { statusCode: 201, etag: row.etag });
+    });
+  };
+
+  const approveBasis = async (payload: Payload<"approveBasis">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.approveBasis">> => {
+    const method = "shared.approveBasis";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const sent = payload.header?.["If-Match"];
+      if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
+      const checked = validate("approval-decision", payload.body);
+      if (!checked.ok) {
+        return fail(method, 400, "VALIDATION_FAILED", "The approval body is invalid (mock).", false, undefined, checked.errors);
+      }
+      const rows = basisByProject.get(payload.path.projectId);
+      const row = rows?.find((r) => r.id === payload.path.versionId);
+      if (!rows || !row) return fail(method, 404, "NOT_FOUND", "Unknown basis version (mock).");
+      if (row.createdBy === MOCK_USER_ID) {
+        return fail(method, 403, "FORBIDDEN", "The creator cannot decide this basis (mock).", false, { reason: "DUAL_CONTROL" });
+      }
+      if (sent !== row.etag) {
+        return fail(method, 409, "PRECONDITION_FAILED_STALE", "The basis changed; reload it (mock).", false, { currentRevision: row.revision });
+      }
+      if (row.state !== "IN_REVIEW") {
+        return fail(method, 409, "BASIS_STATE_INVALID", "The basis version is not in review (mock).", false, { state: row.state });
+      }
+      const { decision, revisionId } = payload.body;
+      if (revisionId.toLowerCase() !== row.id) {
+        return fail(method, 409, "BASIS_REVISION_MISMATCH", "revisionId is not the basis version (mock).");
+      }
+      const bump = (target: MockBasisVersion, state: MockBasisVersion["state"]) => {
+        target.state = state;
+        target.revision += 1;
+        target.etag = basisEtag(target);
+      };
+      if (decision === "APPROVE") {
+        for (const previous of rows) if (previous.state === "APPROVED_ACTIVE") bump(previous, "SUPERSEDED");
+        bump(row, "APPROVED_ACTIVE");
+      } else {
+        bump(row, "REJECTED");
+      }
+      approvalCount += 1;
+      return ok(
+        method,
+        {
+          id: mockUuid(0xfa000000, approvalCount),
+          resourceId: row.id,
+          revisionId: row.id,
+          decision,
+          actorId: MOCK_USER_ID,
+          createdAt: new Date().toISOString(),
+        },
+        { statusCode: 201, etag: row.etag },
+      );
+    });
+  };
+
   const events: EventApi = {
     // Mock mode never emits events; the unsubscribe function is a no-op.
     subscribe: () => Promise.resolve(() => undefined),
@@ -809,6 +1046,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       getJob,
       createDocument,
       createDocumentRevision,
+      getConfigVersion,
+      publishProjectConfig,
+      listBasisVersions,
+      createBasisVersion,
+      approveBasis,
     },
     assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset },
     events,

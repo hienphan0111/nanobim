@@ -62,6 +62,8 @@ export const FORWARDED_METHODS = [
   "shared.listQtoRows",
   "shared.getOperation",
   "shared.listModels",
+  "shared.getConfigVersion",
+  "shared.listBasisVersions",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
@@ -83,6 +85,7 @@ export const FORWARDED_MUTATIONS = [
   "shared.testConnection",
   "shared.manageMembers",
   "shared.publishProjectConfig",
+  "shared.createBasisVersion",
   "shared.approveBasis",
   "shared.approveReference",
   "shared.createDocumentRevision",
