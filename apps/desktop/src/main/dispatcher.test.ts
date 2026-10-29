@@ -303,6 +303,8 @@ describe("app dispatcher auth flow", () => {
     "shared.listModels": { payload: { path: { projectId: U1 }, query: { limit: 5 } }, path: `/projects/${U1}/models?limit=5` },
     "shared.getConfigVersion": { payload: { path: { projectId: U1 } }, path: `/projects/${U1}/config-versions/current` },
     "shared.listBasisVersions": { payload: { path: { projectId: U1 }, query: { cursor: "abc", limit: 5 } }, path: `/projects/${U1}/basis-versions?cursor=abc&limit=5` },
+    "shared.getProject": { payload: { path: { projectId: U1 } }, path: `/projects/${U1}` },
+    "shared.listMembers": { payload: { path: { projectId: U1 }, query: { limit: 5, cursor: "abc" } }, path: `/projects/${U1}/members?limit=5&cursor=abc` },
   };
 
   it.each(Object.entries(NEW_READS))("signed in: %s issues one GET to its route", async (method, { payload, path }) => {
@@ -355,6 +357,42 @@ describe("app dispatcher auth flow", () => {
     expect(await t.send("shared.getConfigVersion", { path: { projectId: U1 } }, 2)).toMatchObject({ ok: true, statusCode: 200, etag, result });
   });
 
+  it.each([
+    ["shared.getProject", { path: { projectId: U1 } }, 'W/"project-4"', "project.json"],
+    ["shared.listMembers", { path: { projectId: U1 }, query: { limit: 5 } }, 'W/"members-2"', "member-list.json"],
+  ] as const)("%s relays the ETag as the frame etag without an Idempotency-Key", async (method, payload, etag, example) => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    t.backendFetch.mockClear();
+    const result = JSON.parse(readFileSync(new URL(`../../../../docs/prd/contracts/examples/${example}`, import.meta.url), "utf8"));
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(result), { status: 200, headers: { etag } }));
+    const res = await t.send(method, payload, 2);
+    expect(res).toMatchObject({ ok: true, statusCode: 200, etag, result });
+    const [, init] = t.backendFetch.mock.calls[0]!;
+    expect(init.method).toBe("GET");
+    expect(init.headers["Idempotency-Key"]).toBeUndefined();
+  });
+
+  it("shared.getProject and shared.listMembers reject bad payloads before any fetch", async () => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    t.backendFetch.mockClear();
+    const bad: [string, Record<string, unknown>][] = [
+      ["shared.getProject", { path: { projectId: "nope" } }],
+      ["shared.listMembers", { path: { projectId: "nope" } }],
+      ["shared.listMembers", { path: { projectId: U1 }, query: { limit: 0 } }],
+      ["shared.listMembers", { path: { projectId: U1 }, query: { limit: 101 } }],
+    ];
+    for (const [i, [method, payload]] of bad.entries()) {
+      expect(await t.send(method, payload, i + 2)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    }
+    expect(t.backendFetch).not.toHaveBeenCalled();
+  });
+
   it("shared.listBasisVersions rejects limit 0 and 101 before any fetch", async () => {
     const t = setup();
     await t.send("auth.signIn", {}, 1);
@@ -367,7 +405,7 @@ describe("app dispatcher auth flow", () => {
     expect(t.backendFetch).not.toHaveBeenCalled();
   });
 
-  it.each(["shared.getConfigVersion", "shared.listBasisVersions"])("%s relays 403/404/409/422 error envelopes unchanged", async (method) => {
+  it.each(["shared.getConfigVersion", "shared.listBasisVersions", "shared.getProject", "shared.listMembers"])("%s relays 403/404/409/422 error envelopes unchanged", async (method) => {
     const t = setup();
     await t.send("auth.signIn", {}, 1);
     t.returnFromBrowser();
