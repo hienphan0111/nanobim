@@ -904,3 +904,210 @@ describe("project basis", () => {
     expect((await list(bridge)).find((r) => r.id === other.id)?.revision).toBe(other.revision + 1);
   });
 });
+
+describe("project detail, clone and members", () => {
+  const archivedId = createFixtures().projects.find((r) => r.project.archived)!.project.id;
+  const activeId = createFixtures().projects.find((r) => !r.project.archived)!.project.id;
+  const uuidN = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+  const get = async (bridge: ReturnType<typeof make>, projectId = activeId) => {
+    const frame = await bridge.shared.getProject({ path: { projectId } });
+    expectValid(frame);
+    if (!frame.ok || frame.etag === undefined) throw new Error("expected project with etag");
+    return { project: frame.result, etag: frame.etag };
+  };
+  const roster = async (bridge: ReturnType<typeof make>, projectId = activeId) => {
+    const frame = await bridge.shared.listMembers({ path: { projectId } });
+    expectValid(frame);
+    if (!frame.ok || frame.etag === undefined) throw new Error("expected members with etag");
+    return { items: frame.result.items, etag: frame.etag };
+  };
+  const manage = (
+    bridge: ReturnType<typeof make>,
+    etag: string | undefined,
+    changes: { action: "ADD" | "UPDATE" | "REMOVE"; userId: string; roles?: string[]; handoverUserId?: string }[],
+    projectId = activeId,
+  ) =>
+    Reflect.apply(bridge.shared.manageMembers, undefined, [{
+      path: { projectId },
+      ...(etag === undefined ? {} : { header: { "If-Match": etag } }),
+      body: { changes: changes.map((c) => ({ reason: "test", ...c })) },
+    }]) as ReturnType<typeof bridge.shared.manageMembers>;
+  const update = (bridge: ReturnType<typeof make>, etag: string | undefined, body: object, projectId = activeId) =>
+    Reflect.apply(bridge.shared.updateProject, undefined, [{ path: { projectId }, ...(etag === undefined ? {} : { header: { "If-Match": etag } }), body }]) as ReturnType<typeof bridge.shared.updateProject>;
+  const archive = (bridge: ReturnType<typeof make>, etag: string, projectId = activeId) =>
+    Reflect.apply(bridge.shared.archiveProject, undefined, [{ path: { projectId }, header: { "If-Match": etag }, body: { reason: "done" } }]) as ReturnType<typeof bridge.shared.archiveProject>;
+  const clone = (bridge: ReturnType<typeof make>, etag: string, newCode: string, projectId = activeId) =>
+    Reflect.apply(bridge.shared.cloneProject, undefined, [{ path: { projectId }, header: { "If-Match": etag }, body: { newCode, newName: "Clone", copyConfig: true, copyTemplates: false } }]) as ReturnType<typeof bridge.shared.cloneProject>;
+
+  it("gets a project with an etag, archived ones too, and 404s unknown ids", async () => {
+    const bridge = make();
+    expect((await get(bridge)).project.id).toBe(activeId);
+    expect((await get(bridge, archivedId)).project.archived).toBe(true);
+    const missing = await bridge.shared.getProject({ path: { projectId: uuidN(9) } });
+    expectValid(missing);
+    expect(missing).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND" } });
+  });
+
+  it("updates with the current etag, then rejects the old one and a missing one", async () => {
+    const bridge = make();
+    const { etag } = await get(bridge);
+    const updated = await update(bridge, etag, { name: "Tên mới" });
+    expectValid(updated);
+    expect(updated).toMatchObject({ ok: true, result: { name: "Tên mới" } });
+    expect(updated.ok && updated.etag).not.toBe(etag);
+    expect((await get(bridge)).etag).toBe(updated.ok ? updated.etag : "");
+    const stale = await update(bridge, etag, { name: "Lại" });
+    expectValid(stale);
+    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    const missing = await update(bridge, undefined, { name: "Lại" });
+    expectValid(missing);
+    expect(missing).toMatchObject({ ok: false, statusCode: 428 });
+  });
+
+  it("rejects duplicate codes and an endDate before startDate on update", async () => {
+    const bridge = make();
+    const { etag } = await get(bridge);
+    const other = createFixtures().projects.find((r) => r.project.id !== activeId)!.project.code;
+    const dup = await update(bridge, etag, { code: other });
+    expectValid(dup);
+    expect(dup).toMatchObject({ ok: false, statusCode: 409, error: { code: "PROJECT_CODE_CONFLICT" } });
+    const dates = await update(bridge, etag, { startDate: "2026-05-02", endDate: "2026-05-01" });
+    expectValid(dates);
+    expect(dates).toMatchObject({ ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED", fieldErrors: [{ path: "/body/endDate" }] } });
+    expect((await get(bridge)).etag).toBe(etag);
+  });
+
+  it("archives, then refuses updates and member writes but still clones", async () => {
+    const bridge = make();
+    const { etag } = await get(bridge);
+    const members = await roster(bridge);
+    const archived = await archive(bridge, etag);
+    expectValid(archived);
+    expect(archived).toMatchObject({ ok: true, result: { archived: true } });
+    const next = await get(bridge);
+    expect(next.etag).not.toBe(etag);
+    const refused = await update(bridge, next.etag, { name: "x" });
+    expectValid(refused);
+    expect(refused).toMatchObject({ ok: false, statusCode: 409, error: { code: "PROJECT_ARCHIVED" } });
+    const refusedMembers = await manage(bridge, members.etag, [{ action: "ADD", userId: uuidN(77), roles: ["VIEWER"] }]);
+    expectValid(refusedMembers);
+    expect(refusedMembers).toMatchObject({ ok: false, statusCode: 409, error: { code: "PROJECT_ARCHIVED" } });
+    const cloned = await clone(bridge, next.etag, "ARCHIVE-CLONE");
+    expectValid(cloned);
+    expect(cloned).toMatchObject({ ok: true, statusCode: 201, result: { code: "ARCHIVE-CLONE", archived: false } });
+  });
+
+  it("lists a clone, makes the caller its manager, and rejects duplicate codes", async () => {
+    const bridge = make();
+    const { etag, project } = await get(bridge);
+    const dup = await clone(bridge, etag, project.code);
+    expectValid(dup);
+    expect(dup).toMatchObject({ ok: false, statusCode: 409, error: { code: "PROJECT_CODE_CONFLICT" } });
+    const stale = await clone(bridge, "W/\"p-old\"", "NEW-1");
+    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    const cloned = await clone(bridge, etag, "NEW-1");
+    expectValid(cloned);
+    if (!cloned.ok) throw new Error("clone failed");
+    const listed = await bridge.shared.listProjects({ query: { q: "NEW-1" } });
+    expect(listed.ok && listed.result.items.map((p) => p.id)).toEqual([cloned.result.id]);
+    const members = await roster(bridge, cloned.result.id);
+    expect(members.items).toEqual([{ userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1 }]);
+    expect((await get(bridge)).etag).toBe(etag);
+  });
+
+  it("pages members by keyset and ends with nextCursor null", async () => {
+    const bridge = make();
+    const all = (await roster(bridge)).items;
+    expect(all.length).toBeGreaterThan(3);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let last: string | null = "start";
+    do {
+      const frame = await bridge.shared.listMembers({ path: { projectId: activeId }, query: { limit: 2, ...(cursor ? { cursor } : {}) } });
+      expectValid(frame);
+      if (!frame.ok) throw new Error("unexpected error");
+      expect(frame.result.items.length).toBeLessThanOrEqual(2);
+      seen.push(...frame.result.items.map((m) => m.userId));
+      last = frame.result.nextCursor;
+      cursor = last ?? undefined;
+    } while (cursor);
+    expect(last).toBeNull();
+    expect(seen).toEqual(all.map((m) => m.userId));
+  });
+
+  it("adds, updates and removes members with a new etag each time", async () => {
+    const bridge = make();
+    const { etag } = await roster(bridge);
+    const added = await manage(bridge, etag, [{ action: "ADD", userId: uuidN(77), roles: ["VIEWER"] }]);
+    expectValid(added);
+    if (!added.ok) throw new Error("add failed");
+    expect(added.etag).not.toBe(etag);
+    expect(added.result.members.find((m) => m.userId === uuidN(77))).toMatchObject({ active: true, roles: ["VIEWER"] });
+    expect((await roster(bridge)).etag).toBe(added.etag);
+    const again = await manage(bridge, added.etag, [{ action: "ADD", userId: uuidN(77), roles: ["VIEWER"] }]);
+    expect(again).toMatchObject({ ok: false, statusCode: 409, error: { code: "MEMBER_ALREADY_ACTIVE" } });
+    const updated = await manage(bridge, added.etag, [{ action: "UPDATE", userId: uuidN(77), roles: ["REVIEWER"] }]);
+    expectValid(updated);
+    expect(updated.ok && updated.result.members.find((m) => m.userId === uuidN(77))?.roles).toEqual(["REVIEWER"]);
+    const removed = await manage(bridge, updated.ok ? updated.etag : undefined, [{ action: "REMOVE", userId: uuidN(77) }]);
+    expectValid(removed);
+    expect(removed.ok && removed.result.members.find((m) => m.userId === uuidN(77))?.active).toBe(false);
+    const gone = await manage(bridge, removed.ok ? removed.etag : undefined, [{ action: "REMOVE", userId: uuidN(77) }]);
+    expect(gone).toMatchObject({ ok: false, statusCode: 404, error: { code: "MEMBER_NOT_FOUND" } });
+    const missing = await manage(bridge, undefined, [{ action: "REMOVE", userId: uuidN(77) }]);
+    expect(missing).toMatchObject({ ok: false, statusCode: 428 });
+    const stale = await manage(bridge, etag, [{ action: "REMOVE", userId: uuidN(77) }]);
+    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+  });
+
+  it("protects the last project manager and reports open work with counts", async () => {
+    const bridge = make();
+    const { etag, items } = await roster(bridge);
+    const remove = await manage(bridge, etag, [{ action: "REMOVE", userId: MOCK_USER_ID }]);
+    expectValid(remove);
+    expect(remove).toMatchObject({ ok: false, statusCode: 409, error: { code: "LAST_PROJECT_MANAGER" } });
+    const demote = await manage(bridge, etag, [{ action: "UPDATE", userId: MOCK_USER_ID, roles: ["VIEWER"] }]);
+    expect(demote).toMatchObject({ ok: false, statusCode: 409, error: { code: "LAST_PROJECT_MANAGER" } });
+    const open = await manage(bridge, etag, [{ action: "REMOVE", userId: items.find((m) => m.userId.startsWith("00002000-0001"))!.userId }]);
+    expectValid(open);
+    expect(open).toMatchObject({
+      ok: false,
+      statusCode: 409,
+      error: { code: "MEMBER_HAS_OPEN_WORK", details: { openIssueCount: 3, pendingApprovalCount: 1 } },
+    });
+    expect((await roster(bridge)).etag).toBe(etag);
+  });
+
+  it("validates handoverUserId and lets a handover resolve open work or the last manager", async () => {
+    const bridge = make();
+    const { etag, items } = await roster(bridge);
+    const busy = items.find((m) => m.userId.startsWith("00002000-0001"))!.userId;
+    const peer = items.find((m) => m.userId.startsWith("00002000-0002"))!.userId;
+    for (const handoverUserId of [uuidN(99), busy]) {
+      const bad = await manage(bridge, etag, [{ action: "REMOVE", userId: busy, handoverUserId }]);
+      expectValid(bad);
+      expect(bad).toMatchObject({ ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED", fieldErrors: [{ path: "/body/changes/0/handoverUserId" }] } });
+    }
+    const handed = await manage(bridge, etag, [{ action: "REMOVE", userId: busy, handoverUserId: peer }]);
+    expectValid(handed);
+    expect(handed.ok && handed.result.members.find((m) => m.userId === busy)?.active).toBe(false);
+    const step = await manage(bridge, handed.ok ? handed.etag : undefined, [{ action: "REMOVE", userId: MOCK_USER_ID, handoverUserId: peer }]);
+    expectValid(step);
+    expect(step.ok && step.result.members.find((m) => m.userId === peer)?.roles).toContain("PROJECT_MANAGER");
+  });
+
+  it("replays mutations by intentId without an Idempotency-Key", async () => {
+    const bridge = make();
+    const { etag } = await get(bridge);
+    const first = await update(bridge, etag, { name: "Một lần" });
+    expect(first.ok).toBe(true);
+    const fresh = make();
+    const call = () => update(fresh, etag, { name: "Một lần" });
+    const a = await Reflect.apply(fresh.shared.updateProject, undefined, [{ path: { projectId: activeId }, header: { "If-Match": etag }, body: { name: "Một lần" } }, { intentId: "u1" }]);
+    const b = await Reflect.apply(fresh.shared.updateProject, undefined, [{ path: { projectId: activeId }, header: { "If-Match": etag }, body: { name: "Một lần" } }, { intentId: "u1" }]);
+    expect(b).toEqual(a);
+    expect(a.ok).toBe(true);
+    expect(await call()).toMatchObject({ ok: false, statusCode: 409 });
+  });
+});

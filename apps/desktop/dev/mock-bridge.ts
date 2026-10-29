@@ -3,7 +3,7 @@ import { validate } from "@mach-bim/contracts/browser";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
 import { CONFIG_DEFAULTS, createFixtures, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
-import type { Fixtures, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
+import type { Fixtures, MockMemberRecord, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
 
@@ -166,7 +166,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     [...data.issuesByProject].map(([id, records]) => [id, records.map((r) => ({ ...r, issue: { ...r.issue } }))]),
   );
   /** Mutable copies: createProject appends here without touching the shared fixtures. */
-  const projects: MockProjectRecord[] = [...data.projects];
+  const projects: MockProjectRecord[] = data.projects.map((r) => ({ ...r, project: { ...r.project } }));
   const documentsByProject = new Map<string, readonly MockDocument[]>(data.documentsByProject);
   const modelsByProject = new Map<string, readonly MockModel[]>(data.modelsByProject);
   const referencesByProject = new Map<string, readonly MockReference[]>(data.referencesByProject);
@@ -181,6 +181,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const configByProject = new Map<string, MockConfigVersion>(data.configByProject);
   let initialConfigCount = 0;
   let publishedConfigCount = 0;
+  /** Roster and its revision per project; writes bump the revision, which drives the members ETag. */
+  const membersByProject = new Map<string, { revision: number; rows: MockMemberRecord[] }>(
+    [...data.membersByProject].map(([id, rows]) => [id, { revision: 1, rows: rows.map((r) => ({ ...r, member: { ...r.member, roles: [...r.member.roles] } })) }]),
+  );
   let createdProjectCount = 0;
   let createdIssueCount = 0;
   let commentCount = 0;
@@ -259,6 +263,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.listReferences",
             "shared.getDocument",
             "shared.createProject",
+            "shared.getProject",
+            "shared.updateProject",
+            "shared.archiveProject",
+            "shared.cloneProject",
+            "shared.listMembers",
+            "shared.manageMembers",
             "shared.finalizeUpload",
             "shared.getJob",
             "shared.createDocument",
@@ -601,6 +611,23 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return result ? ok(method, result) : invalidCursor(method);
   };
 
+  const mockUuid = (base: number, n: number): string => `00000000-0000-4000-8000-${(base + n).toString(16).padStart(12, "0")}`;
+
+  /** Adds a project with empty children; the caller is its only member, as PROJECT_MANAGER. */
+  const registerProject = (project: MockProjectRecord["project"]): void => {
+    projects.push({ project, discipline: "ARCH", member: true });
+    issuesByProject.set(project.id, []);
+    documentsByProject.set(project.id, []);
+    modelsByProject.set(project.id, []);
+    referencesByProject.set(project.id, []);
+    basisByProject.set(project.id, []);
+    auditByProject.set(project.id, []);
+    membersByProject.set(project.id, {
+      revision: 1,
+      rows: [{ member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 }],
+    });
+  };
+
   const createProject = async (payload: Payload<"createProject">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createProject">> => {
     const method = "shared.createProject";
     await delay();
@@ -622,14 +649,219 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         revision: 1,
         settingsScopeId: `00000000-0000-4000-8000-${(0xe0000000 + createdProjectCount).toString(16).padStart(12, "0")}`,
       };
-      projects.push({ project, discipline: "ARCH", member: true });
-      issuesByProject.set(project.id, []);
-      documentsByProject.set(project.id, []);
-      modelsByProject.set(project.id, []);
-      referencesByProject.set(project.id, []);
-      basisByProject.set(project.id, []);
-      auditByProject.set(project.id, []);
+      registerProject(project);
       return ok(method, { ...project }, { statusCode: 201 });
+    });
+  };
+
+  const projectEtag = (p: { id: string; revision: number }): string => `W/"p-${p.id}-${p.revision}"`;
+  const membersEtag = (projectId: string, revision: number): string => `W/"m-${projectId}-${revision}"`;
+  const findProject = (projectId: string): MockProjectRecord["project"] | undefined =>
+    projects.find((r) => r.project.id === projectId)?.project;
+  const unknownProject = <M extends BridgeMethod>(method: M) => fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+  const archivedProject = <M extends BridgeMethod>(method: M) =>
+    fail(method, 409, "PROJECT_ARCHIVED", "The project is archived and takes no new writes (mock).");
+  /** Missing If-Match -> 428, stale -> 409. */
+  const checkEtag = <M extends BridgeMethod>(method: M, header: { "If-Match"?: string } | undefined, current: string): BridgeResponse<M> | null => {
+    const sent = header?.["If-Match"];
+    if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
+    if (sent !== current) return fail(method, 409, "PRECONDITION_FAILED_STALE", "The resource changed; reload it (mock).");
+    return null;
+  };
+  const bodyErrors = (errors: { path: string; code: string; message: string }[]) =>
+    errors.map((e) => ({ ...e, path: `/body${e.path}` }));
+
+  const getProject = async (payload: Payload<"getProject">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getProject">> => {
+    const method = "shared.getProject";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const project = findProject(payload.path.projectId);
+    if (!project) return unknownProject(method);
+    return ok(method, { ...project }, { etag: projectEtag(project) });
+  };
+
+  const updateProject = async (payload: Payload<"updateProject">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.updateProject">> => {
+    const method = "shared.updateProject";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const project = findProject(payload.path.projectId);
+      if (!project) return unknownProject(method);
+      if (project.archived) return archivedProject(method);
+      const rejected = checkEtag(method, payload.header, projectEtag(project));
+      if (rejected) return rejected;
+      const checked = validate("project-update", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The project body is invalid (mock).", false, undefined, bodyErrors(checked.errors));
+      }
+      const next = { ...project, ...payload.body };
+      if (next.startDate !== undefined && next.endDate !== undefined && next.endDate < next.startDate) {
+        return fail(method, 422, "VALIDATION_FAILED", "endDate is before startDate (mock).", false, undefined, [
+          { path: "/body/endDate", code: "endDate", message: "endDate must not be before startDate" },
+        ]);
+      }
+      if (payload.body.code !== undefined && projects.some((r) => r.project.id !== project.id && r.project.code === payload.body.code)) {
+        return fail(method, 409, "PROJECT_CODE_CONFLICT", "A project with this code already exists (mock).");
+      }
+      Object.assign(project, payload.body, { revision: project.revision + 1 });
+      return ok(method, { ...project }, { etag: projectEtag(project) });
+    });
+  };
+
+  const archiveProject = async (payload: Payload<"archiveProject">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.archiveProject">> => {
+    const method = "shared.archiveProject";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const project = findProject(payload.path.projectId);
+      if (!project) return unknownProject(method);
+      if (project.archived) return archivedProject(method);
+      const rejected = checkEtag(method, payload.header, projectEtag(project));
+      if (rejected) return rejected;
+      project.archived = true;
+      project.revision += 1;
+      return ok(method, { ...project }, { etag: projectEtag(project) });
+    });
+  };
+
+  const cloneProject = async (payload: Payload<"cloneProject">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.cloneProject">> => {
+    const method = "shared.cloneProject";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const source = findProject(payload.path.projectId);
+      if (!source) return unknownProject(method);
+      // An archived source may be cloned: the clone starts active.
+      const rejected = checkEtag(method, payload.header, projectEtag(source));
+      if (rejected) return rejected;
+      const checked = validate("project-clone", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The clone body is invalid (mock).", false, undefined, bodyErrors(checked.errors));
+      }
+      if (projects.some((r) => r.project.code === payload.body.newCode)) {
+        return fail(method, 409, "PROJECT_CODE_CONFLICT", "A project with this code already exists (mock).");
+      }
+      createdProjectCount += 1;
+      const { startDate: _start, endDate: _end, ...inherited } = source;
+      const project = {
+        ...inherited,
+        id: mockUuid(0xd1000000, createdProjectCount),
+        code: payload.body.newCode,
+        name: payload.body.newName,
+        ownerId: MOCK_USER_ID,
+        archived: false,
+        revision: 1,
+        settingsScopeId: mockUuid(0xe1000000, createdProjectCount),
+      };
+      registerProject(project);
+      return ok(method, { ...project }, { statusCode: 201, etag: projectEtag(project) });
+    });
+  };
+
+  const listMembers = async (payload: Payload<"listMembers">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listMembers">> => {
+    const method = "shared.listMembers";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const roster = membersByProject.get(payload.path.projectId);
+    if (!roster) return unknownProject(method);
+    const result = keysetPage(roster.rows, payload.query ?? {}, (r) => r.member.userId);
+    if (!result) return invalidCursor(method);
+    const etag = membersEtag(payload.path.projectId, roster.revision);
+    return ok(
+      method,
+      { items: result.items.map((r) => ({ ...r.member, roles: [...r.member.roles] })), nextCursor: result.nextCursor, snapshotToken: etag },
+      { etag },
+    );
+  };
+
+  const manageMembers = async (payload: Payload<"manageMembers">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.manageMembers">> => {
+    const method = "shared.manageMembers";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const { projectId } = payload.path;
+      const project = findProject(projectId);
+      const roster = membersByProject.get(projectId);
+      if (!project || !roster) return unknownProject(method);
+      if (project.archived) return archivedProject(method);
+      const rejected = checkEtag(method, payload.header, membersEtag(projectId, roster.revision));
+      if (rejected) return rejected;
+      const checked = validate("membership-update", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The members body is invalid (mock).", false, undefined, bodyErrors(checked.errors));
+      }
+      // Changes apply in order to a working copy, so one failing change leaves the roster untouched.
+      const rows: MockMemberRecord[] = roster.rows.map((r) => ({ ...r, member: { ...r.member, roles: [...r.member.roles] } }));
+      const activeManagers = () => rows.filter((r) => r.member.active && r.member.roles.includes("PROJECT_MANAGER"));
+      const invalid = (index: number, field: string, message: string) =>
+        fail(method, 422, "VALIDATION_FAILED", message, false, undefined, [
+          { path: `/body/changes/${index}/${field}`, code: field, message },
+        ]);
+      for (const [index, change] of payload.body.changes.entries()) {
+        const target = rows.find((r) => r.member.userId === change.userId);
+        const roles = change.roles?.filter((role): role is MockMemberRecord["member"]["roles"][number] =>
+          ["PROJECT_MANAGER", "REVIEWER", "ENGINEER", "VIEWER"].includes(role));
+        if (change.roles !== undefined && (roles?.length !== change.roles.length || roles.length === 0) && change.action !== "REMOVE") {
+          return invalid(index, "roles", "roles must be one or more known project roles");
+        }
+        if (change.action === "ADD") {
+          if (target?.member.active) return fail(method, 409, "MEMBER_ALREADY_ACTIVE", "The user is already an active member (mock).", false, { userId: change.userId });
+          const nextRoles = roles ?? ["VIEWER"];
+          if (target) {
+            Object.assign(target.member, { roles: nextRoles, active: true, revision: target.member.revision + 1 });
+          } else {
+            rows.push({ member: { userId: change.userId, roles: nextRoles, active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 });
+          }
+          continue;
+        }
+        if (!target?.member.active) return fail(method, 404, "MEMBER_NOT_FOUND", "The user is not an active member (mock).", false, { userId: change.userId });
+        const handover = change.handoverUserId === undefined ? undefined : rows.find((r) => r.member.userId === change.handoverUserId);
+        if (change.handoverUserId !== undefined && (!handover?.member.active || handover.member.userId === change.userId)) {
+          return invalid(index, "handoverUserId", "handoverUserId must name another active member");
+        }
+        const leavesManager = change.action === "REMOVE" || (roles !== undefined && !roles.includes("PROJECT_MANAGER"));
+        if (leavesManager && target.member.roles.includes("PROJECT_MANAGER")) {
+          if (handover && !handover.member.roles.includes("PROJECT_MANAGER")) {
+            handover.member.roles.push("PROJECT_MANAGER");
+            handover.member.revision += 1;
+          }
+          if (activeManagers().every((r) => r === target)) {
+            return fail(method, 409, "LAST_PROJECT_MANAGER", "The last project manager cannot be removed or demoted (mock).", false, { userId: change.userId });
+          }
+        }
+        if (change.action === "REMOVE") {
+          if (target.openIssueCount + target.pendingApprovalCount > 0 && !handover) {
+            return fail(method, 409, "MEMBER_HAS_OPEN_WORK", "The member still holds open work; hand it over first (mock).", false, {
+              userId: change.userId,
+              openIssueCount: target.openIssueCount,
+              pendingApprovalCount: target.pendingApprovalCount,
+            });
+          }
+          if (handover) {
+            handover.openIssueCount += target.openIssueCount;
+            handover.pendingApprovalCount += target.pendingApprovalCount;
+          }
+          Object.assign(target, { openIssueCount: 0, pendingApprovalCount: 0 });
+          Object.assign(target.member, { active: false, revision: target.member.revision + 1 });
+        } else {
+          if (roles) target.member.roles = roles;
+          target.member.revision += 1;
+        }
+      }
+      rows.sort((a, b) => (a.member.userId < b.member.userId ? -1 : 1));
+      roster.rows = rows;
+      roster.revision += 1;
+      return ok(
+        method,
+        { revision: roster.revision, members: rows.map((r) => ({ ...r.member, roles: [...r.member.roles] })) },
+        { etag: membersEtag(projectId, roster.revision) },
+      );
     });
   };
 
@@ -648,7 +880,6 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   /** assetId -> source chosen at finalize, used by the current document revision. */
   const assetSources = new Map<string, { sourceRevisionId: string; state: "READY" | "REJECTED" }>();
   let createdRevisionCount = 0;
-  const mockUuid = (base: number, n: number): string => `00000000-0000-4000-8000-${(base + n).toString(16).padStart(12, "0")}`;
 
   const pickAsset = async (_payload: Parameters<BridgeApi["assets"]["pick"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.pick">> => {
     const method = "assets.pick";
@@ -1042,6 +1273,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       listModels,
       listReferences,
       createProject,
+      getProject,
+      updateProject,
+      archiveProject,
+      cloneProject,
+      listMembers,
+      manageMembers,
       finalizeUpload,
       getJob,
       createDocument,
