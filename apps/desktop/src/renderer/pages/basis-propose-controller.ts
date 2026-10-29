@@ -159,7 +159,9 @@ export class BasisProposeController {
 
   async submit(): Promise<void> {
     if (this.disposed || this.saving || !this.computeCanSubmit()) return;
-    const sourceRevisionIds = [...new Set(this.selection.map((s) => s.sourceRevisionId))] as [string, ...string[]];
+    const [first, ...rest] = new Set(this.selection.map((s) => s.sourceRevisionId));
+    if (first === undefined) return;
+    const sourceRevisionIds: [string, ...string[]] = [first, ...rest];
     const body = {
       sourceRevisionIds,
       effectiveDate: this.effectiveDate,

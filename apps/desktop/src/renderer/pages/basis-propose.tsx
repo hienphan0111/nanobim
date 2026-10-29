@@ -53,7 +53,12 @@ function ProposeContent({ controller, blocked }: { controller: BasisProposeContr
       <div role="status" aria-live="polite">{status}</div>
       <fieldset disabled={state.saving}>
         <legend>{m.basisSources}</legend>
-        {sources.error !== null && <p role="alert">{m.basisSourcesLoadFailed}</p>}
+        {sources.error !== null && (
+          <>
+            <p role="alert">{m.basisSourcesLoadFailed}</p>
+            <button type="button" disabled={sources.loading} onClick={() => void controller.load()}>{m.basisReload}</button>
+          </>
+        )}
         {!sources.loading && rows.length === 0 && sources.error === null && <p>{m.basisSourcesEmpty}</p>}
         {rows.map((s) => {
           const checked = selectedIds.has(s.sourceRevisionId);

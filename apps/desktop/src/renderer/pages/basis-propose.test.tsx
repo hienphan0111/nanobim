@@ -78,6 +78,19 @@ describe("BasisProposeForm", () => {
     expect(boxes()[1]!.checked).toBe(false);
   });
 
+  it("offers a reload when the references fail to load", async () => {
+    const listReferences = vi.fn()
+      .mockResolvedValueOnce({ statusCode: 503, error: { code: "UNAVAILABLE" } })
+      .mockResolvedValueOnce({ result: { items: [ref(1)], nextCursor: null } });
+    const api = { shared: { listReferences, createBasisVersion: vi.fn() } } as never;
+    await act(async () => root.render(<BasisProposeForm api={api} projectId={P} basis={{ prepend: vi.fn() }} blocked={false} canSubmit={() => true} />));
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    const reload = [...container.querySelectorAll("button")].find((b) => b.textContent === "Tải lại")!;
+    await act(async () => reload.click());
+    expect(listReferences).toHaveBeenCalledTimes(2);
+    expect(boxes()).toHaveLength(1);
+  });
+
   it("disables the remaining checkboxes and shows a hint at 100 selected", async () => {
     await mount(vi.fn(), 101);
     for (const b of boxes().slice(0, 100)) await act(async () => b.click());
