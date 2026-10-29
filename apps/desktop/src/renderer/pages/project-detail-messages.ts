@@ -32,6 +32,7 @@ export const projectDetailMessages = {
   cannotClearDate: "không thể xoá ngày đã đặt",
   reasonRequired: "Lý do phải có từ 1 đến 2000 ký tự.",
   invalidField: projectCreateMessages.invalidField,
+  reload: "Tải lại",
   stale: "dự án đã được cập nhật",
   codeConflict: "mã dự án đã tồn tại",
   archived: "dự án đã lưu trữ",

@@ -152,6 +152,33 @@ describe("ProjectClone", () => {
     expect((api.shared.cloneProject as ReturnType<typeof vi.fn>).mock.calls[1]![0].header).toEqual({ "If-Match": 'W/"e2"' });
   });
 
+  it("keeps the draft and submit disabled when the stale reload fails, and recovers with reload", async () => {
+    const { api } = await setup({ clone: fail(409, "PRECONDITION_FAILED_STALE") });
+    const get = api.shared.getProject as ReturnType<typeof vi.fn>;
+    get.mockResolvedValue(fail(503, "UNAVAILABLE"));
+    await fill();
+    await submit();
+    expect(input(m.fieldNewCode).value).toBe(" N-1 ");
+    expect(submitBtn().disabled).toBe(true);
+    get.mockResolvedValue(ok(full(), 'W/"e2"'));
+    const reload = [...container.querySelectorAll("button")].find((b) => b.textContent === m.reload)!;
+    await act(async () => reload.click());
+    expect(input(m.fieldNewCode).value).toBe(" N-1 ");
+    expect(submitBtn().disabled).toBe(false);
+  });
+
+  it("keeps submit disabled while the stale reload is in flight", async () => {
+    const { api } = await setup({ clone: fail(409, "PRECONDITION_FAILED_STALE") });
+    const get = api.shared.getProject as ReturnType<typeof vi.fn>;
+    let release!: (v: unknown) => void;
+    get.mockReturnValue(new Promise((r) => { release = r; }));
+    await fill();
+    await submit();
+    expect(submitBtn().disabled).toBe(true);
+    await act(async () => release(ok(full(), 'W/"e2"')));
+    expect(submitBtn().disabled).toBe(false);
+  });
+
   it("shows a code conflict on newCode via aria-describedby", async () => {
     await setup({ clone: fail(409, "PROJECT_CODE_CONFLICT") });
     await fill();

@@ -48,6 +48,8 @@ export class ProjectCloneController {
   private message: string | null = null;
   private retryable = false;
   private intent: { id: string; key: string } | null = null;
+  /** ETag the server called stale: no submit until the panel holds a different one. */
+  private staleEtag: string | null = null;
   private seq = 0;
   private disposed = false;
   private state: ProjectCloneState;
@@ -100,7 +102,8 @@ export class ProjectCloneController {
     if (ifMatch === null) return;
     const built = buildCloneProjectPayload({ projectId: this.projectId, ifMatch, ...this.trimmed() });
     if (!built.ok) return;
-    const key = JSON.stringify(built.payload.body);
+    // Identity is (body, source ETag): the server hashes If-Match too, so a new ETag needs a new intent.
+    const key = JSON.stringify({ body: built.payload.body, ifMatch });
     if (this.intent === null || this.intent.key !== key) this.intent = { id: this.newIntentId(), key };
     const intentId = this.intent.id;
     const seq = ++this.seq;
@@ -123,6 +126,7 @@ export class ProjectCloneController {
         const code = frame.error.code;
         if ((statusCode === 409 && code === "PRECONDITION_FAILED_STALE") || statusCode === 428) {
           stale = true;
+          this.staleEtag = ifMatch;
           message = msg.stale;
         } else if (statusCode === 409 && code === "PROJECT_CODE_CONFLICT") fieldErrors = { newCode: msg.codeConflict };
         else if (statusCode === 422 && code === "VALIDATION_FAILED") {
@@ -186,7 +190,8 @@ export class ProjectCloneController {
   }
 
   private computeCanSubmit(): boolean {
-    return !this.submitting && this.options.getEtag() !== null && this.gate() && this.valid();
+    const etag = this.options.getEtag();
+    return !this.submitting && etag !== null && etag !== this.staleEtag && this.gate() && this.valid();
   }
 
   private snapshot(): ProjectCloneState {

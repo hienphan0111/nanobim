@@ -95,6 +95,31 @@ describe("ProjectCloneController", () => {
     ]);
   });
 
+  it("reuses the intent after a 5xx while body and etag are unchanged, renews it when the etag changes", async () => {
+    const { c, cloneProject, fill, setEtag } = setup(fail(503, "UNAVAILABLE"));
+    fill();
+    await c.submit();
+    await c.submit();
+    setEtag('W/"e2"');
+    await c.submit();
+    expect(cloneProject.mock.calls.map((x) => x[1])).toEqual([
+      { intentId: "intent-1" }, { intentId: "intent-1" }, { intentId: "intent-2" },
+    ]);
+  });
+
+  it("blocks submit with the stale etag until the source holds a different one", async () => {
+    const { c, cloneProject, fill, setEtag } = setup(fail(409, "PRECONDITION_FAILED_STALE"));
+    fill();
+    await c.submit();
+    expect(c.getState().canSubmit).toBe(false);
+    await c.submit();
+    expect(cloneProject).toHaveBeenCalledTimes(1);
+    setEtag(null);
+    expect(c.getState().canSubmit).toBe(false);
+    setEtag('W/"e2"');
+    expect(c.getState().canSubmit).toBe(true);
+  });
+
   it("a thrown bridge call is retryable and keeps the draft", async () => {
     const { c, cloneProject, fill } = setup();
     cloneProject.mockRejectedValueOnce(new Error("offline"));

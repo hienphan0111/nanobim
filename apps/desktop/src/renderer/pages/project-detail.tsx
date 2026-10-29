@@ -56,12 +56,13 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
   }, [session, blocked]);
   if (session === null || session.projectId !== projectId) return <p>{desktopMessages.loading}</p>;
   return (
-    <PanelContent api={api} controller={session.controller} canSubmit={canSubmit} onCloned={(p) => callbacks.current.onProjectCloned?.(p)} onNotFound={() => callbacks.current.onNotFound?.()} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
+    <PanelContent api={api} projectId={projectId} controller={session.controller} canSubmit={canSubmit} onCloned={(p) => callbacks.current.onProjectCloned?.(p)} onNotFound={() => callbacks.current.onNotFound?.()} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
   );
 }
 
-function PanelContent({ api, controller, canSubmit, onCloned, onNotFound, blocked, saved, clearSaved, onClose }: {
+function PanelContent({ api, projectId, controller, canSubmit, onCloned, onNotFound, blocked, saved, clearSaved, onClose }: {
   api: ProjectDetailApi;
+  projectId: string;
   canSubmit: () => boolean;
   onCloned: (project: ProjectDto) => void;
   onNotFound: () => void;
@@ -80,6 +81,9 @@ function PanelContent({ api, controller, canSubmit, onCloned, onNotFound, blocke
     heading.current?.focus();
   }, []);
   const { archived, draft, project } = state;
+  // Once loaded, the clone form stays mounted through a failed reload so its draft survives.
+  const everLoaded = useRef(false);
+  if (project !== null) everLoaded.current = true;
   useEffect(() => {
     if (archived) setConfirming(false);
   }, [archived]);
@@ -117,6 +121,9 @@ function PanelContent({ api, controller, canSubmit, onCloned, onNotFound, blocke
       {archived && <p>{m.archivedBadge}</p>}
       <div role="status" aria-live="polite">{status}</div>
       {state.status === "loading" && project === null && <p>{m.loading}</p>}
+      {project === null && state.status === "error" && (
+        <button type="button" onClick={() => void controller.load()}>{m.reload}</button>
+      )}
       {project !== null && (
         <>
           <form
@@ -185,17 +192,19 @@ function PanelContent({ api, controller, canSubmit, onCloned, onNotFound, blocke
               <button type="submit" disabled={!state.canArchive}>{m.confirmArchive}</button>
             </form>
           )}
-          <ProjectClone
-            api={api}
-            projectId={project.id}
-            getEtag={() => controller.getState().etag}
-            canSubmit={canSubmit}
-            blocked={blocked}
-            onStale={() => void controller.load()}
-            onCloned={onCloned}
-            onNotFound={onNotFound}
-          />
         </>
+      )}
+      {everLoaded.current && (
+        <ProjectClone
+          api={api}
+          projectId={projectId}
+          getEtag={() => controller.getState().etag}
+          canSubmit={canSubmit}
+          blocked={blocked}
+          onStale={() => void controller.load()}
+          onCloned={onCloned}
+          onNotFound={onNotFound}
+        />
       )}
       <button type="button" onClick={onClose}>{m.close}</button>
     </section>
