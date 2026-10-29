@@ -61,4 +61,5 @@ export const projectDetailMessages = {
     VIEWER: "người xem",
   },
   membersLoadFailed: "Không tải được danh sách thành viên.",
+  membersLoadMoreFailed: "Không tải thêm được thành viên, hãy thử lại.",
 } as const;

@@ -149,7 +149,7 @@ describe("ProjectMembersController", () => {
   it.each([
     [409, "PRECONDITION_FAILED_STALE"],
     [428, "PRECONDITION_REQUIRED"],
-  ])("stale %s reloads, keeps the form, reuses the intent when unchanged", async (status, code) => {
+  ])("stale %s reloads, keeps the form, renews the intent for the new etag", async (status, code) => {
     const { api, c } = await setup({ manage: fail(status, code) });
     c.openAdd();
     c.setUserId(NEW);
@@ -161,7 +161,31 @@ describe("ProjectMembersController", () => {
     api.shared.manageMembers.mockResolvedValue(okManage);
     await c.submit();
     expect(api.shared.manageMembers.mock.calls[1]?.[0].header["If-Match"]).toBe('W/"mx"');
+    expect(api.shared.manageMembers.mock.calls[1]?.[1]).toEqual({ intentId: "intent-2" });
+  });
+
+  it("reuses the intent for an unchanged body and etag after a 5xx", async () => {
+    const { api, c } = await setup({ manage: fail(503, "UNAVAILABLE") });
+    c.openAdd();
+    c.setUserId(NEW);
+    c.toggleRole("VIEWER", true);
+    c.setReason("r");
+    await c.submit();
+    await c.submit();
     expect(api.shared.manageMembers.mock.calls[1]?.[1]).toEqual({ intentId: "intent-1" });
+  });
+
+  it("shows a load-more failure, keeps rows, blocks submit and recovers on retry", async () => {
+    const { api, c } = await setup({ list: [page([member(SELF)], "c1", 'W/"a"')] });
+    api.shared.listMembers.mockResolvedValueOnce(fail(503, "UNAVAILABLE"));
+    c.openAdd();
+    await c.loadMore();
+    expect(c.getState()).toMatchObject({ status: "ready", message: msg.membersLoadMoreFailed, retryable: true, canSubmit: false });
+    expect(c.getState().rows).toHaveLength(1);
+    api.shared.listMembers.mockResolvedValueOnce(page([member(U2)], null, 'W/"b"'));
+    await c.loadMore();
+    expect(c.getState()).toMatchObject({ message: null, retryable: false });
+    expect(c.getState().rows).toHaveLength(2);
   });
 
   it("renews the intent when the change differs", async () => {

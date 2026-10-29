@@ -207,7 +207,8 @@ export class ProjectMembersController {
     const etag = this.etag;
     const change = this.buildChange();
     if (etag === null || change === null) return;
-    const key = JSON.stringify(change);
+    // Main hashes the whole payload (If-Match included), so the intent is (change, ETag).
+    const key = JSON.stringify({ change, etag });
     if (this.intent === null || this.intent.key !== key) this.intent = { id: this.newIntentId(), key };
     const intentId = this.intent.id;
     const kind = this.form?.kind ?? "add";
@@ -251,7 +252,7 @@ export class ProjectMembersController {
           message = msg.retryable;
           retryable = true;
         } else message = msg.failed;
-        // Stale keeps the intent (the next submit renews it only if the change differs); transport/5xx retry under it.
+        // Stale keeps the intent only until the ETag changes (the key includes it); transport/5xx retry under it.
         if (!retryable && !reload) this.intent = null;
       } else ok = true;
     } catch {
@@ -388,6 +389,7 @@ export class ProjectMembersController {
       actions: m.active ? ["update", "remove"] : [],
     }));
     const status = l.error !== null && l.items.length === 0 ? "error" : this.etag !== null || l.items.length > 0 ? "ready" : l.loading ? "loading" : "idle";
+    const pagingFailed = l.error !== null && l.items.length > 0;
     return {
       status,
       rows,
@@ -399,8 +401,8 @@ export class ProjectMembersController {
       fieldErrors: { ...this.serverErrors, ...this.clientErrors() },
       submitting: this.submitting,
       canSubmit: this.computeCanSubmit(),
-      message: this.message ?? (status === "error" ? msg.membersLoadFailed : null),
-      retryable: this.retryable,
+      message: this.message ?? (status === "error" ? msg.membersLoadFailed : pagingFailed ? msg.membersLoadMoreFailed : null),
+      retryable: this.retryable || pagingFailed,
     };
   }
 
