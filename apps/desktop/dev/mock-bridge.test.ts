@@ -959,7 +959,7 @@ describe("project detail, clone and members", () => {
     expect((await get(bridge)).etag).toBe(updated.ok ? updated.etag : "");
     const stale = await update(bridge, etag, { name: "Lại" });
     expectValid(stale);
-    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE", details: { currentRevision: updated.ok ? updated.result.revision : 0 } } });
     const missing = await update(bridge, undefined, { name: "Lại" });
     expectValid(missing);
     expect(missing).toMatchObject({ ok: false, statusCode: 428 });
@@ -998,6 +998,34 @@ describe("project detail, clone and members", () => {
     expect(cloned).toMatchObject({ ok: true, statusCode: 201, result: { code: "ARCHIVE-CLONE", archived: false } });
   });
 
+  it("rejects an invalid archive body without changing the project or etag", async () => {
+    const bridge = make();
+    const before = await get(bridge);
+    const frame = await Reflect.apply(bridge.shared.archiveProject, undefined, [{
+      path: { projectId: activeId }, header: { "If-Match": before.etag }, body: { reason: "" },
+    }]);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED", fieldErrors: [{ path: "/body/reason" }] } });
+    expect(await get(bridge)).toEqual(before);
+  });
+
+  it.each([
+    { newCode: "X".repeat(41), newName: "Clone", field: "newCode" },
+    { newCode: "LONG-NAME", newName: "X".repeat(201), field: "newName" },
+  ])("rejects a clone with an overlong $field before registering it", async ({ newCode, newName, field }) => {
+    const bridge = make();
+    const before = await get(bridge);
+    const frame = await Reflect.apply(bridge.shared.cloneProject, undefined, [{
+      path: { projectId: activeId }, header: { "If-Match": before.etag },
+      body: { newCode, newName, copyConfig: true, copyTemplates: false },
+    }]);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED", fieldErrors: [{ path: `/body/${field}` }] } });
+    const listed = await bridge.shared.listProjects({ query: { q: newCode } });
+    expect(listed).toMatchObject({ ok: true, result: { items: [] } });
+    expect(await get(bridge)).toEqual(before);
+  });
+
   it("lists a clone, makes the caller its manager, and rejects duplicate codes", async () => {
     const bridge = make();
     const { etag, project } = await get(bridge);
@@ -1005,7 +1033,7 @@ describe("project detail, clone and members", () => {
     expectValid(dup);
     expect(dup).toMatchObject({ ok: false, statusCode: 409, error: { code: "PROJECT_CODE_CONFLICT" } });
     const stale = await clone(bridge, "W/\"p-old\"", "NEW-1");
-    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE", details: { currentRevision: project.revision } } });
     const cloned = await clone(bridge, etag, "NEW-1");
     expectValid(cloned);
     if (!cloned.ok) throw new Error("clone failed");
@@ -1058,7 +1086,7 @@ describe("project detail, clone and members", () => {
     const missing = await manage(bridge, undefined, [{ action: "REMOVE", userId: uuidN(77) }]);
     expect(missing).toMatchObject({ ok: false, statusCode: 428 });
     const stale = await manage(bridge, etag, [{ action: "REMOVE", userId: uuidN(77) }]);
-    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE", details: { currentRevision: removed.ok ? removed.result.revision : 0 } } });
   });
 
   it("protects the last project manager and reports open work with counts", async () => {
@@ -1079,7 +1107,7 @@ describe("project detail, clone and members", () => {
     expect((await roster(bridge)).etag).toBe(etag);
   });
 
-  it("validates handoverUserId and lets a handover resolve open work or the last manager", async () => {
+  it("validates handoverUserId and resolves open work without implicitly granting manager roles", async () => {
     const bridge = make();
     const { etag, items } = await roster(bridge);
     const busy = items.find((m) => m.userId.startsWith("00002000-0001"))!.userId;
@@ -1092,9 +1120,13 @@ describe("project detail, clone and members", () => {
     const handed = await manage(bridge, etag, [{ action: "REMOVE", userId: busy, handoverUserId: peer }]);
     expectValid(handed);
     expect(handed.ok && handed.result.members.find((m) => m.userId === busy)?.active).toBe(false);
-    const step = await manage(bridge, handed.ok ? handed.etag : undefined, [{ action: "REMOVE", userId: MOCK_USER_ID, handoverUserId: peer }]);
-    expectValid(step);
-    expect(step.ok && step.result.members.find((m) => m.userId === peer)?.roles).toContain("PROJECT_MANAGER");
+    const before = await roster(bridge);
+    for (const action of ["REMOVE", "UPDATE"] as const) {
+      const step = await manage(bridge, before.etag, [{ action, userId: MOCK_USER_ID, roles: ["VIEWER"], handoverUserId: peer }]);
+      expectValid(step);
+      expect(step).toMatchObject({ ok: false, statusCode: 409, error: { code: "LAST_PROJECT_MANAGER" } });
+      expect(await roster(bridge)).toEqual(before);
+    }
   });
 
   it("replays mutations by intentId without an Idempotency-Key", async () => {

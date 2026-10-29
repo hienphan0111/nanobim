@@ -662,10 +662,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const archivedProject = <M extends BridgeMethod>(method: M) =>
     fail(method, 409, "PROJECT_ARCHIVED", "The project is archived and takes no new writes (mock).");
   /** Missing If-Match -> 428, stale -> 409. */
-  const checkEtag = <M extends BridgeMethod>(method: M, header: { "If-Match"?: string } | undefined, current: string): BridgeResponse<M> | null => {
+  const checkEtag = <M extends BridgeMethod>(method: M, header: { "If-Match"?: string } | undefined, current: string, currentRevision: number): BridgeResponse<M> | null => {
     const sent = header?.["If-Match"];
     if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
-    if (sent !== current) return fail(method, 409, "PRECONDITION_FAILED_STALE", "The resource changed; reload it (mock).");
+    if (sent !== current) return fail(method, 409, "PRECONDITION_FAILED_STALE", "The resource changed; reload it (mock).", false, { currentRevision });
     return null;
   };
   const bodyErrors = (errors: { path: string; code: string; message: string }[]) =>
@@ -690,7 +690,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const project = findProject(payload.path.projectId);
       if (!project) return unknownProject(method);
       if (project.archived) return archivedProject(method);
-      const rejected = checkEtag(method, payload.header, projectEtag(project));
+      const rejected = checkEtag(method, payload.header, projectEtag(project), project.revision);
       if (rejected) return rejected;
       const checked = validate("project-update", payload.body);
       if (!checked.ok) {
@@ -719,8 +719,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const project = findProject(payload.path.projectId);
       if (!project) return unknownProject(method);
       if (project.archived) return archivedProject(method);
-      const rejected = checkEtag(method, payload.header, projectEtag(project));
+      const rejected = checkEtag(method, payload.header, projectEtag(project), project.revision);
       if (rejected) return rejected;
+      const checked = validate("archive-command", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The archive body is invalid (mock).", false, undefined, bodyErrors(checked.errors));
+      }
       project.archived = true;
       project.revision += 1;
       return ok(method, { ...project }, { etag: projectEtag(project) });
@@ -736,11 +740,20 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const source = findProject(payload.path.projectId);
       if (!source) return unknownProject(method);
       // An archived source may be cloned: the clone starts active.
-      const rejected = checkEtag(method, payload.header, projectEtag(source));
+      const rejected = checkEtag(method, payload.header, projectEtag(source), source.revision);
       if (rejected) return rejected;
       const checked = validate("project-clone", payload.body);
       if (!checked.ok) {
         return fail(method, 422, "VALIDATION_FAILED", "The clone body is invalid (mock).", false, undefined, bodyErrors(checked.errors));
+      }
+      // The clone command schema has no length caps; the resulting project does.
+      const metadata = validate("project-update", { code: payload.body.newCode, name: payload.body.newName });
+      if (!metadata.ok) {
+        const errors = metadata.errors.map((error) => ({
+          ...error,
+          path: error.path === "/code" ? "/newCode" : "/newName",
+        }));
+        return fail(method, 422, "VALIDATION_FAILED", "The clone metadata is invalid (mock).", false, undefined, bodyErrors(errors));
       }
       if (projects.some((r) => r.project.code === payload.body.newCode)) {
         return fail(method, 409, "PROJECT_CODE_CONFLICT", "A project with this code already exists (mock).");
@@ -790,7 +803,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const roster = membersByProject.get(projectId);
       if (!project || !roster) return unknownProject(method);
       if (project.archived) return archivedProject(method);
-      const rejected = checkEtag(method, payload.header, membersEtag(projectId, roster.revision));
+      const rejected = checkEtag(method, payload.header, membersEtag(projectId, roster.revision), roster.revision);
       if (rejected) return rejected;
       const checked = validate("membership-update", payload.body);
       if (!checked.ok) {
@@ -827,10 +840,6 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         }
         const leavesManager = change.action === "REMOVE" || (roles !== undefined && !roles.includes("PROJECT_MANAGER"));
         if (leavesManager && target.member.roles.includes("PROJECT_MANAGER")) {
-          if (handover && !handover.member.roles.includes("PROJECT_MANAGER")) {
-            handover.member.roles.push("PROJECT_MANAGER");
-            handover.member.revision += 1;
-          }
           if (activeManagers().every((r) => r === target)) {
             return fail(method, 409, "LAST_PROJECT_MANAGER", "The last project manager cannot be removed or demoted (mock).", false, { userId: change.userId });
           }
