@@ -11,6 +11,23 @@ export const configOriginLabels = {
 } as const;
 
 export const projectSettingsMessages = {
+  title: "Cấu hình dự án",
+  selectProject: "Chọn dự án",
+  selectProjectHint: "Hãy chọn một dự án để xem cấu hình.",
+  effectiveTitle: "Cấu hình hiệu lực",
+  basisTitle: "Căn cứ dự án",
+  colKey: "Khóa",
+  colValue: "Giá trị",
+  colOrigin: "Nguồn",
+  sequence: "Phiên bản",
+  hash: "Mã băm",
+  publishTitle: "Công bố cấu hình mới",
+  reason: "Lý do",
+  submit: "Công bố",
+  saving: "Đang lưu…",
+  saved: "Đã lưu cấu hình, phiên bản",
+  defaultChosen: "Sẽ dùng giá trị mặc định",
+  unknownOrigin: "không xác định",
   useDefault: "dùng mặc định",
   stale: "cấu hình đã có phiên bản mới",
   unchanged: "không có thay đổi",
