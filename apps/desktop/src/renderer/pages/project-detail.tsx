@@ -8,6 +8,7 @@ import {
   type ProjectDetailState,
   type ProjectDto,
 } from "./project-detail-controller.js";
+import { ProjectClone } from "./project-clone.js";
 import { projectDetailMessages as m } from "./project-detail-messages.js";
 import { PROJECT_MODES } from "./project-create-controller.js";
 import type { PageProps } from "./registry.js";
@@ -19,10 +20,11 @@ export interface ProjectDetailPanelProps {
   onClose: () => void;
   onProjectUpdated?: (project: ProjectDto) => void;
   onProjectArchived?: (project: ProjectDto) => void;
+  onProjectCloned?: (project: ProjectDto) => void;
   onNotFound?: () => void;
 }
 
-type Callbacks = Pick<ProjectDetailPanelProps, "onProjectUpdated" | "onProjectArchived" | "onNotFound">;
+type Callbacks = Pick<ProjectDetailPanelProps, "onProjectUpdated" | "onProjectArchived" | "onProjectCloned" | "onNotFound">;
 
 /** Details of one project. Mount it with `key={projectId}`: each panel owns one controller. */
 export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
@@ -54,11 +56,15 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
   }, [session, blocked]);
   if (session === null || session.projectId !== projectId) return <p>{desktopMessages.loading}</p>;
   return (
-    <PanelContent controller={session.controller} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
+    <PanelContent api={api} controller={session.controller} canSubmit={canSubmit} onCloned={(p) => callbacks.current.onProjectCloned?.(p)} onNotFound={() => callbacks.current.onNotFound?.()} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
   );
 }
 
-function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
+function PanelContent({ api, controller, canSubmit, onCloned, onNotFound, blocked, saved, clearSaved, onClose }: {
+  api: ProjectDetailApi;
+  canSubmit: () => boolean;
+  onCloned: (project: ProjectDto) => void;
+  onNotFound: () => void;
   controller: ProjectDetailController;
   blocked: boolean;
   saved: string | null;
@@ -179,6 +185,16 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
               <button type="submit" disabled={!state.canArchive}>{m.confirmArchive}</button>
             </form>
           )}
+          <ProjectClone
+            api={api}
+            projectId={project.id}
+            getEtag={() => controller.getState().etag}
+            canSubmit={canSubmit}
+            blocked={blocked}
+            onStale={() => void controller.load()}
+            onCloned={onCloned}
+            onNotFound={onNotFound}
+          />
         </>
       )}
       <button type="button" onClick={onClose}>{m.close}</button>

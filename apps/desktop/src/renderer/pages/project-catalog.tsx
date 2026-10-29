@@ -4,6 +4,7 @@ import { desktopMessages } from "../messages.js";
 import { ProjectCatalogController } from "./project-catalog-controller.js";
 import { ProjectCreateForm } from "./project-create.js";
 import { projectCreateMessages } from "./project-create-messages.js";
+import { projectDetailMessages } from "./project-detail-messages.js";
 import { ProjectDetailPanel } from "./project-detail.js";
 import type { PageProps } from "./registry.js";
 
@@ -20,9 +21,13 @@ export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }:
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [clonedNotice, setClonedNotice] = useState<string | null>(null);
   // Sign-out removes the panel (and with it the controller).
   useEffect(() => {
-    if (bootstrap.authState !== "SIGNED_IN") setOpenId(null);
+    if (bootstrap.authState !== "SIGNED_IN") {
+      setOpenId(null);
+      setClonedNotice(null);
+    }
   }, [bootstrap.authState]);
   const canCreate = bootstrap.enabledMethods.includes("shared.createProject");
   const { list, filters } = state;
@@ -80,6 +85,7 @@ export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }:
           {t.reload}
         </button>
       )}
+      {clonedNotice !== null && <p role="status">{clonedNotice}</p>}
       {list.notice !== null && <p role="status">{list.notice}</p>}
       <table>
         <thead>
@@ -128,6 +134,10 @@ export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }:
           onProjectArchived={(updated) => {
             controller.patchItem(updated);
             if (project.getState()?.projectId === updated.id) project.clear();
+          }}
+          onProjectCloned={(created) => {
+            setClonedNotice(projectDetailMessages.cloned(created.code));
+            void controller.reload();
           }}
           onNotFound={() => {
             setOpenId(null);

@@ -4,7 +4,7 @@ import { buildArchiveProjectPayload, isValidCalendarDate } from "@mach-bim/proje
 import { isValidTimezone } from "@mach-bim/settings-core";
 import { projectDetailMessages as msg } from "./project-detail-messages.js";
 
-export type ProjectDetailApi = { shared: Pick<BridgeApi["shared"], "getProject" | "updateProject" | "archiveProject"> };
+export type ProjectDetailApi = { shared: Pick<BridgeApi["shared"], "getProject" | "updateProject" | "archiveProject" | "cloneProject"> };
 
 export type ProjectDto = BridgeResult<"shared.getProject">;
 
