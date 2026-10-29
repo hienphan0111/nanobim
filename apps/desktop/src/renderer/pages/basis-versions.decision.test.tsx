@@ -97,7 +97,7 @@ describe("basis decision actions", () => {
     await click(btn("duyệt"));
     await type("abc");
     await click(btn("từ chối"));
-    expect(container.querySelector("tbody textarea")!.value).toBe("");
+    expect(container.querySelector<HTMLTextAreaElement>("tbody textarea")!.value).toBe("");
     expect(btn("Xác nhận từ chối")).toBeDefined();
     expect(container.querySelectorAll("tbody textarea")).toHaveLength(1);
   });
