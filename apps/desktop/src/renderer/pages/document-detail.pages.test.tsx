@@ -125,4 +125,43 @@ describe("document detail pages section", () => {
     await settle();
     expect(container.querySelectorAll("tbody tr").length).toBe(3);
   });
+
+  it("reloads for the new currentRevisionId after onRevised and drops the old revision's late reply", async () => {
+    const rm = documentDetailMessages.revision;
+    let resolveOld!: (v: unknown) => void;
+    const getDocumentPages = vi.fn()
+      .mockReturnValueOnce(new Promise((r) => { resolveOld = r; }))
+      .mockResolvedValueOnce(manifest("r2", many(3)));
+    const getDocument = vi.fn()
+      .mockResolvedValueOnce(ok(doc(), 'W/"e1"'))
+      .mockResolvedValue(ok(doc({ currentRevisionId: "r2", revision: 2 }), 'W/"e2"'));
+    const onRevised = vi.fn();
+    const api = {
+      assets: {
+        pick: vi.fn().mockResolvedValue(ok({ cancelled: false, file: { handleId: "h1", name: "a.pdf", mimeType: "application/pdf", sizeBytes: 3 } })),
+        upload: vi.fn().mockResolvedValue(ok({ uploadId: "u1", sha256: "abc", sizeBytes: 3 })),
+      },
+      shared: {
+        getDocument, getDocumentPages, getJob: vi.fn(),
+        finalizeUpload: vi.fn().mockResolvedValue(ok({ assetId: "a1", sourceRevisionId: "s1", sha256: "abc", state: "READY", jobId: "j1" })),
+        createDocumentRevision: vi.fn().mockResolvedValue(ok({ id: "r2" })),
+      },
+    };
+    await act(async () => root.render(<DocumentDetailPanel api={api as never} projectId={P} documentId="d1" canRevise onRevised={onRevised} onClose={() => undefined} />));
+    await settle();
+    await act(async () => button(rm.open)!.click());
+    const label = [...container.querySelectorAll("label")].find((l) => l.textContent?.startsWith(rm.fieldLabel))!.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(label, "B");
+      label.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => container.querySelector("form[aria-label]")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    await settle();
+    expect(onRevised).toHaveBeenCalledOnce();
+    expect(getDocumentPages).toHaveBeenCalledTimes(2);
+    expect(getDocumentPages).toHaveBeenLastCalledWith({ path: { projectId: P, revisionId: "r2" } });
+    await act(async () => resolveOld(manifest("r1", many(7))));
+    await settle();
+    expect(container.querySelectorAll("tbody tr").length).toBe(3);
+  });
 });
