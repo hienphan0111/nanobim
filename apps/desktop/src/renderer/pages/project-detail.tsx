@@ -8,6 +8,7 @@ import {
   type ProjectDetailState,
   type ProjectDto,
 } from "./project-detail-controller.js";
+import { ProjectClone } from "./project-clone.js";
 import { projectDetailMessages as m } from "./project-detail-messages.js";
 import type { ProjectMembersApi } from "./project-members-controller.js";
 import { ProjectMembersSection } from "./project-members.js";
@@ -22,10 +23,11 @@ export interface ProjectDetailPanelProps {
   onClose: () => void;
   onProjectUpdated?: (project: ProjectDto) => void;
   onProjectArchived?: (project: ProjectDto) => void;
+  onProjectCloned?: (project: ProjectDto) => void;
   onNotFound?: () => void;
 }
 
-type Callbacks = Pick<ProjectDetailPanelProps, "onProjectUpdated" | "onProjectArchived" | "onNotFound">;
+type Callbacks = Pick<ProjectDetailPanelProps, "onProjectUpdated" | "onProjectArchived" | "onProjectCloned" | "onNotFound">;
 
 /** Details of one project. Mount it with `key={projectId}`: each panel owns one controller. */
 export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
@@ -35,9 +37,13 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
   callbacks.current = props;
   const [session, setSession] = useState<{ controller: ProjectDetailController; projectId: string } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  // Clone and metadata writes are serialized: a source reload must never discard a pending save reply.
+  const [cloneBusy, setCloneBusy] = useState(false);
+  const cloneBusyRef = useRef(false);
+  cloneBusyRef.current = cloneBusy;
   useEffect(() => {
     const controller = new ProjectDetailController(api, projectId, {
-      canSubmit,
+      canSubmit: () => canSubmit() && !cloneBusyRef.current,
       onProjectUpdated: (p) => {
         setSaved(m.saved);
         callbacks.current.onProjectUpdated?.(p);
@@ -54,18 +60,21 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
   }, [api, projectId, canSubmit]);
   useEffect(() => {
     session?.controller.refreshAvailability();
-  }, [session, blocked]);
+  }, [session, blocked, cloneBusy]);
   if (session === null || session.projectId !== projectId) return <p>{desktopMessages.loading}</p>;
   return (
-    <PanelContent api={api} projectId={projectId} selfUserId={props.selfUserId ?? null} canSubmit={canSubmit} controller={session.controller} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
+    <PanelContent api={api} projectId={projectId} selfUserId={props.selfUserId ?? null} canSubmit={canSubmit} controller={session.controller} onCloned={(p) => callbacks.current.onProjectCloned?.(p)} onCloneBusy={setCloneBusy} onNotFound={() => callbacks.current.onNotFound?.()} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
   );
 }
 
-function PanelContent({ api, projectId, selfUserId, canSubmit, controller, blocked, saved, clearSaved, onClose }: {
-  api: ProjectMembersApi;
+function PanelContent({ api, projectId, selfUserId, canSubmit, controller, onCloned, onCloneBusy, onNotFound, blocked, saved, clearSaved, onClose }: {
+  api: ProjectDetailApi & ProjectMembersApi;
   projectId: string;
   selfUserId: string | null;
   canSubmit: () => boolean;
+  onCloned: (project: ProjectDto) => void;
+  onCloneBusy: (busy: boolean) => void;
+  onNotFound: () => void;
   controller: ProjectDetailController;
   blocked: boolean;
   saved: string | null;
@@ -81,6 +90,9 @@ function PanelContent({ api, projectId, selfUserId, canSubmit, controller, block
     heading.current?.focus();
   }, []);
   const { archived, draft, project } = state;
+  // Once loaded, the clone form stays mounted through a failed reload so its draft survives.
+  const everLoaded = useRef(false);
+  if (project !== null) everLoaded.current = true;
   useEffect(() => {
     if (archived) setConfirming(false);
   }, [archived]);
@@ -118,6 +130,9 @@ function PanelContent({ api, projectId, selfUserId, canSubmit, controller, block
       {archived && <p>{m.archivedBadge}</p>}
       <div role="status" aria-live="polite">{status}</div>
       {state.status === "loading" && project === null && <p>{m.loading}</p>}
+      {project === null && state.status === "error" && (
+        <button type="button" onClick={() => void controller.load()}>{m.reload}</button>
+      )}
       {project !== null && (
         <>
           <form
@@ -195,6 +210,24 @@ function PanelContent({ api, projectId, selfUserId, canSubmit, controller, block
             onProjectArchived={() => void controller.load()}
           />
         </>
+      )}
+      {everLoaded.current && (
+        <ProjectClone
+          api={api}
+          projectId={projectId}
+          getEtag={() => controller.getState().etag}
+          // The loaded ETag is only trusted while no reload or save is in flight.
+          canSubmit={() => {
+            const s = controller.getState();
+            return canSubmit() && s.status === "ready" && !s.saving;
+          }}
+          sourceReady={ready && !state.saving}
+          onBusyChange={onCloneBusy}
+          blocked={blocked}
+          onStale={() => void controller.load()}
+          onCloned={onCloned}
+          onNotFound={onNotFound}
+        />
       )}
       <button type="button" onClick={onClose}>{m.close}</button>
     </section>
