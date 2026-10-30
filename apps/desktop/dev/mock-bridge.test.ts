@@ -1435,3 +1435,119 @@ describe("reference lifecycle", () => {
     }
   });
 });
+
+describe("mock scan jobs and document pages", () => {
+  const fixtures = createFixtures();
+  const projectId = [...fixtures.documentsByProject.keys()][0]!;
+  const docs = fixtures.documentsByProject.get(projectId)!;
+  const ownerId = MOCK_USER_ID;
+
+  const upload = async (bridge: ReturnType<typeof make>) => {
+    const frame = await bridge.shared.finalizeUpload(
+      { path: { projectId, uploadId: "00000000-0000-4000-8000-0000000000ff" }, body: { sha256: "0".repeat(64), sizeBytes: 1024 } },
+      { intentId: "up-1" },
+    );
+    if (!frame.ok) throw new Error("upload failed");
+    return frame.result;
+  };
+  const poll = async (bridge: ReturnType<typeof make>, jobId: string) => {
+    const frame = await bridge.shared.getJob({ path: { projectId, jobId } });
+    expectValid(frame);
+    if (!frame.ok) throw new Error("getJob failed");
+    return frame;
+  };
+  const cancel = (bridge: ReturnType<typeof make>, jobId: string, ifMatch?: string, intentId = "c-1") =>
+    bridge.shared.cancelJob(
+      { path: { projectId, jobId }, header: { ...(ifMatch !== undefined ? { "If-Match": ifMatch } : {}) } as { "Idempotency-Key": string; "If-Match": string }, body: { reason: "test" } },
+      { intentId },
+    );
+  const create = (bridge: ReturnType<typeof make>, sourceRevisionId: string) =>
+    bridge.shared.createDocument({ path: { projectId }, body: { code: "NEW-1", name: "n", kind: "PDF", sourceRevisionId, calcRunId: null, ownerId } });
+
+  it("keeps a scan job RUNNING for the configured polls, then SUCCEEDED with revised etags", async () => {
+    const bridge = make({ scanPolls: 2 });
+    const { jobId } = await upload(bridge);
+    const first = await poll(bridge, jobId);
+    expect(first.result.state).toBe("RUNNING");
+    expect(first.etag).toBeTruthy();
+    expect((await poll(bridge, jobId)).result.state).toBe("RUNNING");
+    const done = await poll(bridge, jobId);
+    expect(done.result.state).toBe("SUCCEEDED");
+    expect(done.etag).not.toBe(first.etag);
+    expect((await poll(bridge, "00000000-0000-4000-8000-0000000000aa")).result.state).toBe("SUCCEEDED");
+  });
+
+  it("defaults to three RUNNING polls", async () => {
+    const bridge = make();
+    const { jobId } = await upload(bridge);
+    for (let i = 0; i < 3; i += 1) expect((await poll(bridge, jobId)).result.state).toBe("RUNNING");
+    expect((await poll(bridge, jobId)).result.state).toBe("SUCCEEDED");
+  });
+
+  it("cancels a running job, rejects its source and replays by intent", async () => {
+    const bridge = make();
+    const { jobId, sourceRevisionId } = await upload(bridge);
+    const running = await poll(bridge, jobId);
+    const frame = await cancel(bridge, jobId, running.etag);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: true, statusCode: 202, result: { jobId, state: "CANCELLED" } });
+    if (!frame.ok) throw new Error("cancel failed");
+    expect(frame.etag).toBeTruthy();
+    expect(frame.etag).not.toBe(running.etag);
+    const after = await poll(bridge, jobId);
+    expect(after.result.state).toBe("CANCELLED");
+    expect(after.etag).toBe(frame.etag);
+    expect(await cancel(bridge, jobId, running.etag)).toEqual(frame);
+    expect(await create(bridge, sourceRevisionId)).toMatchObject({ ok: false, statusCode: 409, error: { code: "SOURCE_NOT_READY" } });
+  });
+
+  it("guards cancel with If-Match, staleness and terminal state", async () => {
+    const bridge = make();
+    const { jobId } = await upload(bridge);
+    const running = await poll(bridge, jobId);
+    expect(await cancel(bridge, jobId, undefined, "c-a")).toMatchObject({ ok: false, statusCode: 428 });
+    await poll(bridge, jobId);
+    await poll(bridge, jobId);
+    await poll(bridge, jobId);
+    const done = await poll(bridge, jobId);
+    expect(done.result.state).toBe("SUCCEEDED");
+    expect(await cancel(bridge, jobId, running.etag, "c-b")).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    expect(await cancel(bridge, jobId, done.etag, "c-c")).toMatchObject({
+      ok: false,
+      statusCode: 409,
+      error: { code: "JOB_ALREADY_TERMINAL", details: { job: { state: "SUCCEEDED" } } },
+    });
+    expect(await cancel(bridge, "00000000-0000-4000-8000-0000000000aa", "x", "c-d")).toMatchObject({ ok: false, statusCode: 404 });
+  });
+
+  const pages = (bridge: ReturnType<typeof make>, revisionId: string) =>
+    bridge.shared.getDocumentPages({ path: { projectId, revisionId } });
+
+  it("serves page manifests by document kind", async () => {
+    const bridge = make();
+    const large = docs[0]!;
+    const largeFrame = await pages(bridge, large.currentRevisionId);
+    expectValid(largeFrame);
+    expect(largeFrame.ok && largeFrame.result.pages.length).toBeGreaterThan(200);
+    expect(largeFrame.ok && largeFrame.result.documentRevisionId).toBe(large.currentRevisionId);
+
+    const pdf = docs.find((d) => d !== large && d.state === "READY" && d.kind !== "DRAWING")!;
+    const pdfFrame = await pages(bridge, pdf.currentRevisionId);
+    expectValid(pdfFrame);
+    if (!pdfFrame.ok) throw new Error("pages failed");
+    expect(pdfFrame.result.pages.some((p) => p.state === "NOT_EVALUATED")).toBe(true);
+    expect(pdfFrame.result.pages.some((p) => p.rotation === 90)).toBe(true);
+
+    const drawing = docs.find((d) => d.state === "READY" && d.kind === "DRAWING")!;
+    const drawingFrame = await pages(bridge, drawing.currentRevisionId);
+    expectValid(drawingFrame);
+    expect(drawingFrame.ok && drawingFrame.result.pages).toEqual([]);
+  });
+
+  it("reports non-ready and unknown revisions", async () => {
+    const bridge = make();
+    const pending = docs.find((d) => d.state !== "READY")!;
+    expect(await pages(bridge, pending.currentRevisionId)).toMatchObject({ ok: false, statusCode: 409, error: { code: "SOURCE_NOT_READY" } });
+    expect(await pages(bridge, "00000000-0000-4000-8000-0000000000aa")).toMatchObject({ ok: false, statusCode: 404 });
+  });
+});
