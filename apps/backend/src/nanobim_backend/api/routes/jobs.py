@@ -16,6 +16,8 @@ from nanobim_backend.api.idempotency import idempotency_key
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
+from nanobim_backend.app.job_cancel_hooks import run_post_commit
+from nanobim_backend.app.job_cancel_types import CancelSettlement
 from nanobim_backend.app.jobs import cancel_job_in_uow, to_public_job
 from nanobim_backend.app.messages import NOT_FOUND, VALIDATION_FAILED
 from nanobim_backend.domain.capabilities import MEMBER_WRITE, PROJECT_READ
@@ -83,13 +85,21 @@ async def cancel_job(
         raise AppError(400, VALIDATION_FAILED, "invalid request body", False, tuple(errors))
     reason = str(body["reason"])
     uow = request.app.state.uow_factory()
+    settlements: list[CancelSettlement] = []
 
     def execute() -> StoredResponse:
         def precondition(row: Mapping[str, Any]) -> None:
             check_precondition(if_match, make_etag("job", str(job_id), int(str(row["revision"]))))
 
         updated = cancel_job_in_uow(
-            uow, scope.tenant_id, scope.project_id, job_id, reason, precondition
+            uow,
+            scope.tenant_id,
+            scope.project_id,
+            job_id,
+            reason,
+            precondition,
+            actor_id=scope.user_id,
+            settlements=settlements,
         )
         return StoredResponse(
             202,
@@ -115,4 +125,5 @@ async def cancel_job(
         body,
         execute,
     )
+    run_post_commit(request.app.state.object_store, settlements)
     return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
