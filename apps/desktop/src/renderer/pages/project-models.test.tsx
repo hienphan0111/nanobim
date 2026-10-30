@@ -33,7 +33,7 @@ describe("project models markup", () => {
   });
 
   it("makes no model request without a selected project", () => {
-    const api = { shared: { listDocuments: vi.fn(), getDocument: vi.fn(), listModels: vi.fn(), listReferences: vi.fn(), finalizeUpload: vi.fn(), getJob: vi.fn(), cancelJob: vi.fn(), createDocument: vi.fn(), createDocumentRevision: vi.fn(), createReference: vi.fn(), approveReference: vi.fn(), archiveReference: vi.fn(), listMembers: vi.fn() }, assets: { export: vi.fn(), pick: vi.fn(), upload: vi.fn() } };
+    const api = { shared: { listDocuments: vi.fn(), getDocument: vi.fn(), listModels: vi.fn(), listReferences: vi.fn(), finalizeUpload: vi.fn(), getJob: vi.fn(), cancelJob: vi.fn(), createDocument: vi.fn(), createDocumentRevision: vi.fn(), createReference: vi.fn(), approveReference: vi.fn(), archiveReference: vi.fn(), listMembers: vi.fn(), getDocumentPages: vi.fn() }, assets: { export: vi.fn(), pick: vi.fn(), upload: vi.fn() } };
     const html = renderToStaticMarkup(<ProjectDocumentsPage api={api} events={fakeEvents()} project={new CurrentProjectStore()} />);
     expect(html).toContain("Chọn dự án");
     expect(api.shared.listModels).not.toHaveBeenCalled();
