@@ -163,11 +163,9 @@ export class SourceUploadController {
       if ("error" in frame) {
         const { statusCode } = frame;
         const code = frame.error.code;
-        const details = frame.error.details as { job?: { state?: unknown } } | undefined;
         if (statusCode === 409 && code === "JOB_ALREADY_TERMINAL") {
           this.intent = null;
-          const state = details?.job?.state;
-          if (typeof state === "string" && isTerminalState(state as never)) return this.finishWith(state, true);
+          if (this.applyCancelReplyJob(frame.error.details?.job)) return { ok: true };
           this.refreshEtag(run);
         } else if ((statusCode === 409 && code === "PRECONDITION_FAILED_STALE") || statusCode === 428) {
           this.intent = null;
@@ -188,12 +186,7 @@ export class SourceUploadController {
       } else {
         this.intent = null;
         if (typeof frame.etag === "string") this.etag = frame.etag;
-        const tracker = this.tracker;
-        if (tracker !== null && tracker.accept(tracker.beginPoll(), frame.result)) {
-          const job = tracker.current();
-          if (job !== undefined && isTerminalState(job.state)) return this.finishWith(job.state, true);
-          this.jobCancelRequested = job?.state === "CANCEL_REQUESTED";
-        }
+        if (this.applyCancelReplyJob(frame.result)) return { ok: true };
       }
     } catch {
       if (!this.current(run)) return { ok: true };
@@ -324,7 +317,7 @@ export class SourceUploadController {
     if (!this.current(run)) return;
     this.polling = false;
     if (failure !== null) return this.fail(failure);
-    if (terminal) return void this.finishWith(finalState ?? "SUCCEEDED", false);
+    if (terminal) return this.finishWith(finalState ?? "SUCCEEDED", false);
     this.publishScan(this.state.error);
     if (this.repoll) {
       this.clearPollTimer();
@@ -335,7 +328,7 @@ export class SourceUploadController {
   }
 
   /** Ends the run on a terminal job state; only CANCELLED, or a cancel's FAILED/PARTIAL, leave `ready`. */
-  private finishWith(jobState: string, cancelReply: boolean): CancelProcessingResult {
+  private finishWith(jobState: string, cancelReply: boolean): void {
     const asset = this.state.asset;
     const keep = asset ? { asset } : {};
     this.begin();
@@ -343,7 +336,22 @@ export class SourceUploadController {
     else if (cancelReply && (jobState === "FAILED" || jobState === "PARTIAL")) {
       this.set({ step: "failed", error: { code: `JOB_${jobState}`, message: `JOB_${jobState}` }, ...keep });
     } else this.set({ step: "ready", ...keep, ...(cancelReply && jobState === "SUCCEEDED" ? { notice: "CANCEL_TOO_LATE" as const } : {}) });
-    return { ok: true };
+  }
+
+  /**
+   * Feeds the job carried by a cancel reply through the tracker (schema and jobId checked).
+   * Returns true when it was terminal and the run has ended.
+   */
+  private applyCancelReplyJob(reply: unknown): boolean {
+    const tracker = this.tracker;
+    if (tracker === null || !tracker.accept(tracker.beginPoll(), reply)) return false;
+    const job = tracker.current();
+    if (job !== undefined && isTerminalState(job.state)) {
+      this.finishWith(job.state, true);
+      return true;
+    }
+    this.jobCancelRequested = job?.state === "CANCEL_REQUESTED";
+    return false;
   }
 
   /** One extra getJob for a fresh etag; polling then carries on at its normal pace. */

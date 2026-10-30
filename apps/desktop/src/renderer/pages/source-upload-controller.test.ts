@@ -379,6 +379,17 @@ describe("SourceUploadController", () => {
       expect(api.shared.getJob).toHaveBeenCalledTimes(calls);
     });
 
+    it("ignores a JOB_ALREADY_TERMINAL job for another jobId and refreshes the etag instead", async () => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      api.shared.cancelJob.mockResolvedValueOnce(fail(409, "JOB_ALREADY_TERMINAL", { job: { ...job("SUCCEEDED"), jobId: UUID(9) } }));
+      const before = api.shared.getJob.mock.calls.length;
+      await c.cancelProcessing("r");
+      await flush();
+      expect(c.getState()).toMatchObject({ step: "scanning" });
+      expect(api.shared.getJob).toHaveBeenCalledTimes(before + 1);
+    });
+
     it("maps 403 to CANCEL_FORBIDDEN and stays scanning", async () => {
       const { api, c } = await scanning();
       await firstPoll();
