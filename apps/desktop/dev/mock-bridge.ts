@@ -175,6 +175,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   );
   /** Mock-private creator per reference id (not part of the served item); fixture rows have none. */
   const referenceCreators = new Map<string, string>();
+  // References pin source revisions even after a document moves to its next revision.
+  const referenceSourcesByProject = new Map(
+    [...data.documentsByProject].map(([id, rows]) => [id, new Map(rows.map((r) => [r.sourceRevisionId.toLowerCase(), r.state]))]),
+  );
   let createdReferenceCount = 0;
   let referenceApprovalCount = 0;
   const auditByProject = new Map(data.auditByProject);
@@ -1329,6 +1333,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       row.etag = referenceEtag(row);
       rows.push(row);
       referenceCreators.set(row.id, MOCK_USER_ID);
+      const referenceSources = referenceSourcesByProject.get(project.id) ?? new Map<string, MockDocument["state"]>();
+      referenceSources.set(sourceId, document.state);
+      referenceSourcesByProject.set(project.id, referenceSources);
       return ok(method, { ...row }, { statusCode: 201, etag: row.etag });
     });
   };
@@ -1361,6 +1368,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         return fail(method, 409, "REFERENCE_REVISION_MISMATCH", "revisionId is not the reference source revision (mock).");
       }
       if (decision === "APPROVE") {
+        const sourceId = row.sourceRevisionId.toLowerCase();
+        const sourceState = (documentsByProject.get(project.id) ?? []).find((d) => d.sourceRevisionId.toLowerCase() === sourceId)?.state
+          ?? referenceSourcesByProject.get(project.id)?.get(sourceId);
+        if (sourceState !== "READY") {
+          return fail(method, 409, "SOURCE_NOT_READY", "The source revision is not ready (mock).", false, { state: sourceState ?? null });
+        }
         for (const previous of referencesByProject.get(project.id) ?? []) {
           if (previous.id !== row.id && previous.code === row.code && previous.state === "APPROVED_ACTIVE") bumpReference(previous, "SUPERSEDED");
         }

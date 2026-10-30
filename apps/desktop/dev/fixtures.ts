@@ -308,7 +308,9 @@ export function createFixtures(seed = 143): Fixtures {
     const references: MockReference[] = Array.from({ length: REFERENCE_STATES.length + (i % 5) * 14 }, (_, k) => ({
       id: uuid(0x15000 + i, k),
       projectId: project.id,
-      sourceRevisionId: uuid(0x16000 + i, k),
+      sourceRevisionId: REFERENCE_STATES[k % REFERENCE_STATES.length] === "IN_REVIEW"
+        ? documentsByProject.get(project.id)![0]!.sourceRevisionId
+        : uuid(0x16000 + i, k),
       // The IN_REVIEW row (k = 1) revises the APPROVED_ACTIVE one (k = 2): same code.
       code: `REF-${String(i + 1).padStart(3, "0")}-${String((k === 1 ? 2 : k) + 1).padStart(2, "0")}`,
       title: `Tài liệu tham chiếu mẫu ${i + 1}-${k + 1}`,

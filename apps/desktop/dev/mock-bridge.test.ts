@@ -1192,7 +1192,11 @@ describe("reference lifecycle", () => {
     const open = refs.find((r) => r.state === "IN_REVIEW" && r.ownerId !== MOCK_USER_ID)!;
     expect(refs.some((r) => r.state === "APPROVED_ACTIVE" && r.code === open.code)).toBe(true);
     for (const p of fixtures.projects) {
-      expect(fixtures.documentsByProject.get(p.project.id)!.some((d) => d.state === "READY")).toBe(true);
+      const documents = fixtures.documentsByProject.get(p.project.id)!;
+      expect(documents.some((d) => d.state === "READY")).toBe(true);
+      for (const reference of fixtures.referencesByProject.get(p.project.id)!.filter((r) => r.state === "IN_REVIEW")) {
+        expect(documents.find((d) => d.sourceRevisionId === reference.sourceRevisionId)?.state).toBe("READY");
+      }
     }
   });
 
@@ -1278,6 +1282,43 @@ describe("reference lifecycle", () => {
     const reject = await decide(other, row, "REJECT");
     expect(reject).toMatchObject({ ok: true, result: { decision: "REJECT" } });
     expect((await list(other)).find((r) => r.id === row.id)!.state).toBe("DRAFT");
+  });
+
+  it.each(["PROCESSING", "REJECTED", null] as const)("refuses approval without a READY source (%s), preserving both references", async (state) => {
+    const data = createFixtures();
+    const row = data.referencesByProject.get(projectId)!.find((r) => r.state === "IN_REVIEW")!;
+    const document = data.documentsByProject.get(projectId)!.find((d) => d.sourceRevisionId === row.sourceRevisionId)!;
+    if (state === null) row.sourceRevisionId = "00000000-0000-4000-8000-0000000000ff";
+    else document.state = state;
+    const bridge = make({ fixtures: data });
+    const before = await list(bridge);
+    expect(errorOf(await decide(bridge, row))).toMatchObject({
+      statusCode: 409, error: { code: "SOURCE_NOT_READY", details: { state } },
+    });
+    expect(await list(bridge)).toEqual(before);
+    // Rejecting an unusable source remains possible.
+    expect(await decide(bridge, row, "REJECT")).toMatchObject({ ok: true, statusCode: 201 });
+    expect((await list(bridge)).find((r) => r.id === row.id)!.state).toBe("DRAFT");
+  });
+
+  it("approves the pinned READY source after its document receives a newer revision", async () => {
+    const bridge = make();
+    const row = (await list(bridge)).find((r) => r.state === "IN_REVIEW")!;
+    const document = await bridge.shared.getDocument({ path: { projectId, documentId: ready.id } });
+    if (!document.ok || !document.etag) throw new Error("missing document");
+    const upload = await bridge.shared.finalizeUpload({
+      path: { projectId, uploadId: "00000000-0000-4000-8000-0000000000ff" },
+      body: { sha256: "0".repeat(64), sizeBytes: 1024 },
+    });
+    if (!upload.ok) throw new Error("upload failed");
+    expect(await bridge.shared.createDocumentRevision({
+      path: { projectId },
+      header: { "If-Match": document.etag },
+      body: { documentId: ready.id, assetId: upload.result.assetId, revisionLabel: "new", ownerId },
+    })).toMatchObject({ ok: true, statusCode: 201 });
+    expect(await decide(bridge, row)).toMatchObject({
+      ok: true, statusCode: 201, result: { revisionId: row.sourceRevisionId },
+    });
   });
 
   it("enforces dual control for the owner and the creator", async () => {
