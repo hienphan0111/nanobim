@@ -1501,6 +1501,20 @@ describe("mock scan jobs and document pages", () => {
     expect(await create(bridge, sourceRevisionId)).toMatchObject({ ok: false, statusCode: 409, error: { code: "SOURCE_NOT_READY" } });
   });
 
+  it("rejects a new document revision from a cancelled upload's asset", async () => {
+    const bridge = make();
+    const { jobId, assetId } = await upload(bridge);
+    const running = await poll(bridge, jobId);
+    expect(await cancel(bridge, jobId, running.etag)).toMatchObject({ ok: true, statusCode: 202 });
+    const target = docs.find((d) => d.state === "READY")!;
+    const document = await bridge.shared.getDocument({ path: { projectId, documentId: target.id } });
+    if (!document.ok || !document.etag) throw new Error("missing document");
+    expect(await bridge.shared.createDocumentRevision(
+      { path: { projectId }, header: { "If-Match": document.etag }, body: { documentId: target.id, assetId, revisionLabel: "cancelled", ownerId } },
+      { intentId: "rev-1" },
+    )).toMatchObject({ ok: false, statusCode: 409, error: { code: "SOURCE_NOT_READY" } });
+  });
+
   it("guards cancel with If-Match, staleness and terminal state", async () => {
     const bridge = make();
     const { jobId } = await upload(bridge);

@@ -969,7 +969,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (job === undefined) return ok(method, { jobId, state: "SUCCEEDED", progress: 1, correlationId: randomUUID() });
     if (job.state === "RUNNING" || job.state === "QUEUED") {
       if (job.polls >= scanPolls) {
-        // The scan finishes: a source the upload did not reject becomes READY.
+        // The scan finishes; the source was already recorded READY at finalize, so only the job moves.
         job.state = "SUCCEEDED";
         job.progress = 1;
         job.revision += 1;
@@ -1002,6 +1002,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       job.state = "CANCELLED";
       job.revision += 1;
       sources.set(job.sourceRevisionId, "REJECTED");
+      // createDocumentRevision reads the asset's own copy of the source state.
+      for (const source of assetSources.values()) {
+        if (source.sourceRevisionId === job.sourceRevisionId) source.state = "REJECTED";
+      }
       return ok(method, jobBody(jobId, job), { statusCode: 202, etag: jobEtag(jobId, job) });
     });
   };
