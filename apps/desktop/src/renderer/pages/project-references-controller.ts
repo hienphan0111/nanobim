@@ -4,7 +4,7 @@ import { KeysetListController, type KeysetFrame, type KeysetListState } from "..
 
 export type ReferenceItem = BridgeResult<"shared.listReferences">["items"][number];
 export type ProjectReferencesApi = {
-  shared: Pick<BridgeApi["shared"], "listReferences" | "createReference" | "listDocuments" | "listMembers">;
+  shared: Pick<BridgeApi["shared"], "listReferences" | "createReference" | "approveReference" | "listDocuments" | "listMembers">;
 };
 
 export const REFERENCE_PAGE_SIZE = 50;

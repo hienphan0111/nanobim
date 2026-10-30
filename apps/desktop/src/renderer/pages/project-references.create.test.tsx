@@ -33,7 +33,7 @@ async function mount(createReference = vi.fn().mockResolvedValue({ result: { id:
     { userId: ME, roles: ["ENGINEER"], active: true, revision: 1 },
     { userId: "viewer", roles: ["VIEWER"], active: true, revision: 1 },
   ]));
-  const api = { shared: { listReferences, listDocuments, listMembers, createReference } };
+  const api = { shared: { listReferences, listDocuments, listMembers, createReference, approveReference: vi.fn() } };
   await act(async () => root.render(<ProjectReferencesView api={api} projectId={P} userId={ME} />));
   return { api, createReference, listReferences, listDocuments };
 }

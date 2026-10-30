@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { knowledgeBadge } from "@mach-bim/document-core";
 import { desktopMessages } from "../messages.js";
 import {
@@ -7,7 +7,14 @@ import {
   type ProjectReferencesApi,
   type ReferenceItem,
 } from "./project-references-controller.js";
+import type { ReferenceListSink } from "./reference-create-controller.js";
 import { ReferenceCreateForm } from "./reference-create.js";
+import {
+  ReferenceDecisionController,
+  type ReferenceDecision,
+  type ReferenceDecisionApi,
+  type ReferenceDecisionRow,
+} from "./reference-decision-controller.js";
 import { projectReferencesMessages as m } from "./project-references-messages.js";
 
 /** Label text (never colour alone); unknown future states render raw with a neutral suffix. */
@@ -52,6 +59,8 @@ function ProjectReferencesContent({ controller, api, projectId, userId }: {
   const { list, searchTooLong, status, notice } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
+  // One row form at a time; a changed project or unmount discards it with its controller.
+  const [open, setOpen] = useState<{ id: string; decision: ReferenceDecision } | null>(null);
   return (
     <section>
       <h2>{m.title}</h2>
@@ -102,7 +111,10 @@ function ProjectReferencesContent({ controller, api, projectId, userId }: {
       )}
       {!searchTooLong && (
         <>
-          <ReferenceTable items={list.items} />
+          <ReferenceTable
+            items={list.items}
+            decisions={{ api, projectId, userId, references: controller, open, setOpen }}
+          />
           {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
           {list.notice !== null && <p>{list.notice}</p>}
           {list.loading && <p>{desktopMessages.loading}</p>}
@@ -117,7 +129,16 @@ function ProjectReferencesContent({ controller, api, projectId, userId }: {
   );
 }
 
-export function ReferenceTable({ items }: { items: readonly ReferenceItem[] }) {
+export interface ReferenceDecisionContext {
+  api: ReferenceDecisionApi;
+  projectId: string;
+  userId: string | null;
+  references: ReferenceListSink;
+  open: { id: string; decision: ReferenceDecision } | null;
+  setOpen: (open: { id: string; decision: ReferenceDecision } | null) => void;
+}
+
+export function ReferenceTable({ items, decisions }: { items: readonly ReferenceItem[]; decisions?: ReferenceDecisionContext }) {
   return (
     <table>
       <thead>
@@ -129,21 +150,92 @@ export function ReferenceTable({ items }: { items: readonly ReferenceItem[] }) {
           <th scope="col">{m.colEffectiveDate}</th>
           <th scope="col">{m.colState}</th>
           <th scope="col">{m.colKnowledge}</th>
+          {decisions && <th scope="col">{m.colActions}</th>}
         </tr>
       </thead>
       <tbody>
-        {items.map((r) => (
-          <tr key={r.id}>
-            <td>{r.code}</td>
-            <td>{r.title}</td>
-            <td>{referenceCategoryLabel(r.category)}</td>
-            <td>{formatOptional(r.discipline)}</td>
-            <td>{formatOptional(r.effectiveDate)}</td>
-            <td>{referenceStateLabel(r.state)}</td>
-            <td>{m[knowledgeBadge(r)]}</td>
-          </tr>
-        ))}
+        {items.map((r) => {
+          // UI convenience only: the server enforces dual control (the list has no createdBy).
+          const canDecide = decisions !== undefined && r.state === "IN_REVIEW" && !(decisions.userId !== null && r.ownerId === decisions.userId);
+          const decision = canDecide && decisions.open?.id === r.id ? decisions.open.decision : null;
+          return (
+            <Fragment key={r.id}>
+              <tr>
+                <td>{r.code}</td>
+                <td>{r.title}</td>
+                <td>{referenceCategoryLabel(r.category)}</td>
+                <td>{formatOptional(r.discipline)}</td>
+                <td>{formatOptional(r.effectiveDate)}</td>
+                <td>{referenceStateLabel(r.state)}</td>
+                <td>{m[knowledgeBadge(r)]}</td>
+                {decisions && (
+                  <td>
+                    {canDecide && (
+                      <>
+                        <button type="button" aria-pressed={decision === "APPROVE"} onClick={() => decisions.setOpen({ id: r.id, decision: "APPROVE" })}>{m.approve}</button>
+                        {" "}
+                        <button type="button" aria-pressed={decision === "REJECT"} onClick={() => decisions.setOpen({ id: r.id, decision: "REJECT" })}>{m.reject}</button>
+                      </>
+                    )}
+                  </td>
+                )}
+              </tr>
+              {decisions && decision !== null && (
+                <tr>
+                  <td colSpan={8}>
+                    {/* keyed by decision: switching decision discards the note and the intent */}
+                    <DecisionForm key={decision} ctx={decisions} row={r} decision={decision} />
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          );
+        })}
       </tbody>
     </table>
+  );
+}
+
+function DecisionForm({ ctx, row, decision }: { ctx: ReferenceDecisionContext; row: ReferenceDecisionRow; decision: ReferenceDecision }) {
+  const [controller, setController] = useState<ReferenceDecisionController | null>(null);
+  const { api, projectId, references } = ctx;
+  const { id, code, etag, sourceRevisionId, ownerId } = row;
+  useEffect(() => {
+    const c = new ReferenceDecisionController(api, projectId, { id, code, etag, sourceRevisionId, ownerId }, decision, references);
+    setController(c);
+    return () => c.dispose();
+  }, [api, projectId, id, code, etag, sourceRevisionId, ownerId, decision, references]);
+  if (controller === null) return <p>{desktopMessages.loading}</p>;
+  return <DecisionContent controller={controller} decision={decision} />;
+}
+
+function DecisionContent({ controller, decision }: { controller: ReferenceDecisionController; decision: ReferenceDecision }) {
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const id = useId();
+  const errorId = `${id}-note-error`;
+  const status = state.message ?? (state.saving ? m.decisionSaving : "");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void controller.submit();
+      }}
+    >
+      <div role="status" aria-live="polite">{status}</div>
+      <label>
+        {m.decisionNote}{" "}
+        <textarea
+          value={state.note}
+          disabled={state.saving || state.done}
+          aria-invalid={state.noteError !== null}
+          aria-describedby={state.noteError !== null ? errorId : undefined}
+          onChange={(e) => controller.setNote(e.target.value)}
+        />
+      </label>
+      {state.noteError !== null && <span id={errorId}>{state.noteError}</span>}
+      <button type="submit" disabled={!state.canSubmit}>
+        {decision === "APPROVE" ? m.decisionConfirmApprove : m.decisionConfirmReject}
+      </button>
+    </form>
   );
 }
