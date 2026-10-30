@@ -54,7 +54,8 @@ describe("reference decisions", () => {
   });
 
   it("approves, reloads, and announces after the form unmounts", async () => {
-    const { approveReference, listReferences } = await mount([[ref("1", "IN_REVIEW")], [ref("1", "APPROVED_ACTIVE")]]);
+    const superseded = ref("0", "SUPERSEDED", { code: "C-1" });
+    const { approveReference, listReferences } = await mount([[ref("1", "IN_REVIEW"), ref("0", "APPROVED_ACTIVE", { code: "C-1" })], [ref("1", "APPROVED_ACTIVE"), superseded]]);
     await act(async () => button("duyệt")!.click());
     expect((button("Xác nhận duyệt") as HTMLButtonElement).disabled).toBe(true);
     await typeNote("đạt");
@@ -66,6 +67,7 @@ describe("reference decisions", () => {
     expect(container.querySelector("textarea")).toBeNull();
     expect(container.querySelector('[role="status"]')!.textContent).toBe("đã duyệt C-1");
     expect(container.textContent).toContain("Đã duyệt, đang áp dụng");
+    expect(container.textContent).toContain("Đã thay thế");
   });
 
   it("shows a stale message, reloads, and the next submit uses a new intent", async () => {
