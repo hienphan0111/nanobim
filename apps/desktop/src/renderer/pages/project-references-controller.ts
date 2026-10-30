@@ -3,7 +3,9 @@ import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-regi
 import { KeysetListController, type KeysetFrame, type KeysetListState } from "../keyset-list.js";
 
 export type ReferenceItem = BridgeResult<"shared.listReferences">["items"][number];
-export type ProjectReferencesApi = { shared: Pick<BridgeApi["shared"], "listReferences"> };
+export type ProjectReferencesApi = {
+  shared: Pick<BridgeApi["shared"], "listReferences" | "createReference" | "approveReference" | "archiveReference" | "listDocuments" | "listMembers">;
+};
 
 export const REFERENCE_PAGE_SIZE = 50;
 export const MAX_SEARCH_LENGTH = 200;
@@ -22,6 +24,8 @@ export interface ProjectReferencesState {
   status: string;
   /** True when the search text exceeds MAX_SEARCH_LENGTH; no request is sent while it is set. */
   searchTooLong: boolean;
+  /** Status announcement that survives list reloads; cleared on the next filter or search change. */
+  notice: string | null;
   list: KeysetListState<ReferenceItem>;
 }
 
@@ -34,6 +38,7 @@ export class ProjectReferencesController {
   private q = "";
   private status = "";
   private searchTooLong = false;
+  private notice: string | null = null;
   private readonly list: KeysetListController<ReferenceItem, ProjectReferencesPayload>;
   private readonly listeners = new Set<() => void>();
   private state: ProjectReferencesState;
@@ -75,18 +80,21 @@ export class ProjectReferencesController {
   }
 
   /** Explicit recovery after a rejected cursor (422); restarts without a cursor. */
-  reload(): Promise<void> {
+  reload(notice?: string): Promise<void> {
+    if (notice !== undefined) this.notice = notice;
     return this.apply();
   }
 
   setSearch(q: string): Promise<void> {
     this.q = q.trim();
+    this.notice = null;
     return this.apply();
   }
 
   /** "" selects all states. */
   setStatus(status: string): Promise<void> {
     this.status = status;
+    this.notice = null;
     return this.apply();
   }
 
@@ -112,7 +120,7 @@ export class ProjectReferencesController {
   }
 
   private snapshot(): ProjectReferencesState {
-    return { q: this.q, status: this.status, searchTooLong: this.searchTooLong, list: this.list.getState() };
+    return { q: this.q, status: this.status, searchTooLong: this.searchTooLong, notice: this.notice, list: this.list.getState() };
   }
 
   private publish(): void {

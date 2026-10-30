@@ -20,11 +20,26 @@ const ok = (items: ReferenceItem[], nextCursor: string | null = null) => ({ resu
 
 function setup(projectId = P) {
   const listReferences = vi.fn();
-  const c = new ProjectReferencesController({ shared: { listReferences } }, projectId);
+  const c = new ProjectReferencesController({ shared: { listReferences, createReference: vi.fn(), approveReference: vi.fn(), archiveReference: vi.fn(), listDocuments: vi.fn(), listMembers: vi.fn() } }, projectId);
   return { c, listReferences };
 }
 
 describe("ProjectReferencesController", () => {
+  it("keeps the create notice through reloads and clears it on search or status changes", async () => {
+    const { c, listReferences } = setup();
+    listReferences.mockResolvedValue(ok([]));
+    const pending = c.reload("đã gửi duyệt TCVN-1");
+    expect(c.getState().notice).toBe("đã gửi duyệt TCVN-1");
+    await pending;
+    await c.reload();
+    expect(c.getState().notice).toBe("đã gửi duyệt TCVN-1");
+    await c.setSearch("TCVN");
+    expect(c.getState().notice).toBeNull();
+    await c.reload("đã gửi duyệt TCVN-2");
+    await c.setStatus("IN_REVIEW");
+    expect(c.getState().notice).toBeNull();
+  });
+
   it("sends limit 50 first, passes nextCursor verbatim, null ends the list", async () => {
     const { c, listReferences } = setup();
     listReferences.mockResolvedValueOnce(ok([ref("a")], "cur=="));
