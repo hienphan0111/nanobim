@@ -1284,7 +1284,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const problems = checked.ok ? [] : [...checked.errors];
       const body = payload.body;
       for (const field of ["code", "title"] as const) {
-        if (typeof body[field] === "string" && body[field].trim() === "" && !problems.some((e) => e.path === `/${field}`)) {
+        if (typeof body?.[field] === "string" && body[field].trim() === "" && !problems.some((e) => e.path === `/${field}`)) {
           problems.push({ path: `/${field}`, code: "minLength", message: `${field} must not be blank` });
         }
       }
