@@ -169,7 +169,14 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const projects: MockProjectRecord[] = data.projects.map((r) => ({ ...r, project: { ...r.project } }));
   const documentsByProject = new Map<string, readonly MockDocument[]>(data.documentsByProject);
   const modelsByProject = new Map<string, readonly MockModel[]>(data.modelsByProject);
-  const referencesByProject = new Map<string, readonly MockReference[]>(data.referencesByProject);
+  /** Mutable copies: create, approve and archive change rows without touching the shared fixtures. */
+  const referencesByProject = new Map<string, MockReference[]>(
+    [...data.referencesByProject].map(([id, rows]) => [id, rows.map((r) => ({ ...r }))]),
+  );
+  /** Mock-private creator per reference id (not part of the served item); fixture rows have none. */
+  const referenceCreators = new Map<string, string>();
+  let createdReferenceCount = 0;
+  let referenceApprovalCount = 0;
   const auditByProject = new Map(data.auditByProject);
   /** Mutable copies: create and approve change rows without touching the shared fixtures. */
   const basisByProject = new Map<string, MockBasisVersion[]>(
@@ -261,6 +268,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.revokeDevice",
             "shared.listModels",
             "shared.listReferences",
+            "shared.createReference",
+            "shared.approveReference",
+            "shared.archiveReference",
             "shared.getDocument",
             "shared.createProject",
             "shared.getProject",
@@ -608,7 +618,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       .filter((r) => !query["status"] || r.state === query["status"])
       .filter((r) => !query["discipline"] || r.discipline === query["discipline"]);
     const result = keysetPage(rows, query, (reference) => reference.id);
-    return result ? ok(method, result) : invalidCursor(method);
+    return result ? ok(method, { ...result, items: result.items.map((r) => ({ ...r })) }) : invalidCursor(method);
   };
 
   const mockUuid = (base: number, n: number): string => `00000000-0000-4000-8000-${(base + n).toString(16).padStart(12, "0")}`;
@@ -1251,6 +1261,154 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     });
   };
 
+  const referenceEtag = (row: MockReference): string => `W/"${row.id}-${row.revision}"`;
+  const bumpReference = (row: MockReference, state: MockReference["state"]): void => {
+    row.state = state;
+    row.revision += 1;
+    row.etag = referenceEtag(row);
+  };
+  const findReference = (projectId: string, referenceId: string): MockReference | undefined =>
+    referencesByProject.get(projectId)?.find((r) => r.id === referenceId);
+
+  const createReference = async (payload: Payload<"createReference">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createReference">> => {
+    const method = "shared.createReference";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      const project = findProject(payload.path.projectId);
+      const rows = referencesByProject.get(payload.path.projectId);
+      if (!project || !rows) return unknownProject(method);
+      if (project.archived) return archivedProject(method);
+      const checked = validate("reference-create", payload.body);
+      const problems = checked.ok ? [] : [...checked.errors];
+      const body = payload.body;
+      for (const field of ["code", "title"] as const) {
+        if (typeof body[field] === "string" && body[field].trim() === "" && !problems.some((e) => e.path === `/${field}`)) {
+          problems.push({ path: `/${field}`, code: "minLength", message: `${field} must not be blank` });
+        }
+      }
+      if (problems.length > 0) return fail(method, 422, "VALIDATION_FAILED", "The reference body is invalid (mock).", false, undefined, problems);
+      const sourceId = body.sourceRevisionId.toLowerCase();
+      const document = (documentsByProject.get(project.id) ?? []).find((d) => d.sourceRevisionId.toLowerCase() === sourceId);
+      if (!document) {
+        return fail(method, 422, "SOURCE_NOT_FOUND", "The source revision is not in this project (mock).", false, undefined, [
+          { path: "/sourceRevisionId", code: "sourceNotFound", message: "sourceNotFound (mock)" },
+        ]);
+      }
+      if (document.state !== "READY") {
+        return fail(method, 409, "SOURCE_NOT_READY", "The source document is not ready (mock).", false, { state: document.state });
+      }
+      const eligible = membersByProject
+        .get(project.id)
+        ?.rows.some((m) => m.member.userId === body.ownerId.toLowerCase() && m.member.active && m.member.roles.some((role) => role !== "VIEWER"));
+      if (!eligible) {
+        return fail(method, 422, "OWNER_NOT_ELIGIBLE", "The owner must be an active non-viewer member (mock).", false, undefined, [
+          { path: "/ownerId", code: "ownerNotEligible", message: "ownerNotEligible (mock)" },
+        ]);
+      }
+      const code = body.code.trim();
+      if (rows.some((r) => r.code === code && (r.state === "DRAFT" || r.state === "IN_REVIEW"))) {
+        return fail(method, 409, "REFERENCE_CODE_CONFLICT", "An open reference already uses this code (mock).");
+      }
+      createdReferenceCount += 1;
+      const row: MockReference = {
+        id: mockUuid(0xfb000000, createdReferenceCount),
+        projectId: project.id,
+        sourceRevisionId: body.sourceRevisionId,
+        code,
+        title: body.title.trim(),
+        category: body.category,
+        ...(body.discipline !== undefined ? { discipline: body.discipline } : {}),
+        ownerId: body.ownerId,
+        ...(body.effectiveDate !== undefined ? { effectiveDate: body.effectiveDate } : {}),
+        state: "IN_REVIEW",
+        revision: 1,
+        etag: "",
+      };
+      row.etag = referenceEtag(row);
+      rows.push(row);
+      referenceCreators.set(row.id, MOCK_USER_ID);
+      return ok(method, { ...row }, { statusCode: 201, etag: row.etag });
+    });
+  };
+
+  const approveReference = async (payload: Payload<"approveReference">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.approveReference">> => {
+    const method = "shared.approveReference";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const project = findProject(payload.path.projectId);
+      if (!project) return unknownProject(method);
+      if (project.archived) return archivedProject(method);
+      const row = findReference(payload.path.projectId, payload.path.referenceId);
+      if (!row) return fail(method, 404, "NOT_FOUND", "Unknown reference (mock).");
+      const rejected = checkEtag(method, payload.header, row.etag, row.revision);
+      if (rejected) return rejected;
+      const checked = validate("approval-decision", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The approval body is invalid (mock).", false, undefined, checked.errors);
+      }
+      if (row.ownerId === MOCK_USER_ID || referenceCreators.get(row.id) === MOCK_USER_ID) {
+        return fail(method, 403, "FORBIDDEN", "The owner or creator cannot decide this reference (mock).", false, { reason: "DUAL_CONTROL" });
+      }
+      if (row.state !== "IN_REVIEW") {
+        return fail(method, 409, "REFERENCE_STATE_INVALID", "The reference is not in review (mock).", false, { state: row.state });
+      }
+      const { decision, revisionId } = payload.body;
+      if (revisionId.toLowerCase() !== row.sourceRevisionId.toLowerCase()) {
+        return fail(method, 409, "REFERENCE_REVISION_MISMATCH", "revisionId is not the reference source revision (mock).");
+      }
+      if (decision === "APPROVE") {
+        for (const previous of referencesByProject.get(project.id) ?? []) {
+          if (previous.id !== row.id && previous.code === row.code && previous.state === "APPROVED_ACTIVE") bumpReference(previous, "SUPERSEDED");
+        }
+        bumpReference(row, "APPROVED_ACTIVE");
+      } else {
+        bumpReference(row, "DRAFT");
+      }
+      referenceApprovalCount += 1;
+      return ok(
+        method,
+        {
+          id: mockUuid(0xfc000000, referenceApprovalCount),
+          resourceId: row.id,
+          revisionId: row.sourceRevisionId,
+          decision,
+          actorId: MOCK_USER_ID,
+          createdAt: new Date().toISOString(),
+        },
+        { statusCode: 201, etag: row.etag },
+      );
+    });
+  };
+
+  const archiveReference = async (payload: Payload<"archiveReference">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.archiveReference">> => {
+    const method = "shared.archiveReference";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const project = findProject(payload.path.projectId);
+      if (!project) return unknownProject(method);
+      if (project.archived) return archivedProject(method);
+      const row = findReference(payload.path.projectId, payload.path.referenceId);
+      if (!row) return fail(method, 404, "NOT_FOUND", "Unknown reference (mock).");
+      const checked = validate("archive-command", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The archive body is invalid (mock).", false, undefined, checked.errors);
+      }
+      const rejected = checkEtag(method, payload.header, row.etag, row.revision);
+      if (rejected) return rejected;
+      if (row.state !== "DRAFT" && row.state !== "IN_REVIEW" && row.state !== "APPROVED_ACTIVE") {
+        return fail(method, 409, "REFERENCE_STATE_INVALID", "The reference cannot be archived from this state (mock).", false, { state: row.state });
+      }
+      bumpReference(row, "ARCHIVED");
+      return ok(method, { ...row }, { etag: row.etag });
+    });
+  };
+
   const events: EventApi = {
     // Mock mode never emits events; the unsubscribe function is a no-op.
     subscribe: () => Promise.resolve(() => undefined),
@@ -1281,6 +1439,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       getDocument,
       listModels,
       listReferences,
+      createReference,
+      approveReference,
+      archiveReference,
       createProject,
       getProject,
       updateProject,

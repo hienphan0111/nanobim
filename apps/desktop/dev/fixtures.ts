@@ -241,7 +241,7 @@ export function createFixtures(seed = 143): Fixtures {
     auditByProject.set(project.id, events);
 
     const docs: MockDocument[] = [];
-    const docCount = Math.floor(extra() * (MAX_DOCUMENTS + 1));
+    const docCount = Math.max(1, Math.floor(extra() * (MAX_DOCUMENTS + 1)));
     for (let k = 0; k < docCount; k += 1) {
       const kind = choose(DOCUMENT_KINDS);
       docs.push({
@@ -256,7 +256,8 @@ export function createFixtures(seed = 143): Fixtures {
         ...(extra() < 0.7 ? { pageCount: 1 + Math.floor(extra() * 60) } : {}),
         ownerId: uuid(0x2000, k % 7),
         revision: 1 + Math.floor(extra() * 4),
-        state: choose(DOCUMENT_STATES),
+        // Keep the random stream; the first document is always READY so the create form has a source.
+        state: ((state) => (k === 0 ? "READY" : state))(choose(DOCUMENT_STATES)),
       });
     }
     documentsByProject.set(project.id, docs);
@@ -308,7 +309,8 @@ export function createFixtures(seed = 143): Fixtures {
       id: uuid(0x15000 + i, k),
       projectId: project.id,
       sourceRevisionId: uuid(0x16000 + i, k),
-      code: `REF-${String(i + 1).padStart(3, "0")}-${String(k + 1).padStart(2, "0")}`,
+      // The IN_REVIEW row (k = 1) revises the APPROVED_ACTIVE one (k = 2): same code.
+      code: `REF-${String(i + 1).padStart(3, "0")}-${String((k === 1 ? 2 : k) + 1).padStart(2, "0")}`,
       title: `Tài liệu tham chiếu mẫu ${i + 1}-${k + 1}`,
       category: REFERENCE_CATEGORIES[k % REFERENCE_CATEGORIES.length]!,
       ...(k % 3 === 0 ? { discipline: DISCIPLINES[k % DISCIPLINES.length]! } : {}),

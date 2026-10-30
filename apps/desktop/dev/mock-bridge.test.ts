@@ -1143,3 +1143,193 @@ describe("project detail, clone and members", () => {
     expect(await call()).toMatchObject({ ok: false, statusCode: 409 });
   });
 });
+
+describe("reference lifecycle", () => {
+  const fixtures = createFixtures();
+  const projectId = fixtures.projects[0]!.project.id;
+  const docs = fixtures.documentsByProject.get(projectId)!;
+  const ready = docs.find((d) => d.state === "READY")!;
+  const notReady = docs.find((d) => d.state !== "READY");
+  const ownerId = fixtures.membersByProject.get(projectId)!.find((m) => m.member.roles.includes("ENGINEER"))!.member.userId;
+  const viewerId = fixtures.membersByProject.get(projectId)!.find((m) => m.member.roles.includes("VIEWER"))!.member.userId;
+  const body = (over: Record<string, unknown> = {}) => ({
+    sourceRevisionId: ready.sourceRevisionId,
+    code: "NEW-REF",
+    title: "Tham chiếu mới",
+    category: "guide" as const,
+    ownerId,
+    ...over,
+  });
+  const header = { "Idempotency-Key": "k" };
+  const list = async (bridge: ReturnType<typeof make>) => {
+    const frame = await bridge.shared.listReferences({ path: { projectId }, query: { limit: 100 } });
+    expectValid(frame);
+    if (!frame.ok) throw new Error("unexpected error frame");
+    return frame.result.items;
+  };
+  const create = async (bridge: ReturnType<typeof make>, over: Record<string, unknown> = {}, intentId?: string) =>
+    bridge.shared.createReference({ path: { projectId }, header, body: body(over) as never }, intentId ? { intentId } : undefined);
+  const decide = (bridge: ReturnType<typeof make>, row: { id: string; etag: string; sourceRevisionId: string }, decision: "APPROVE" | "REJECT" = "APPROVE", over: { ifMatch?: string | null; revisionId?: string } = {}) =>
+    bridge.shared.approveReference({
+      path: { projectId, referenceId: row.id },
+      header: { "Idempotency-Key": "k", ...(over.ifMatch === null ? {} : { "If-Match": over.ifMatch ?? row.etag }) } as never,
+      body: { decision, revisionId: over.revisionId ?? row.sourceRevisionId, note: "ok" },
+    });
+  const archive = (bridge: ReturnType<typeof make>, row: { id: string; etag: string }, reason = "no longer needed", ifMatch: string | null = row.etag) =>
+    bridge.shared.archiveReference({
+      path: { projectId, referenceId: row.id },
+      header: { "Idempotency-Key": "k", ...(ifMatch === null ? {} : { "If-Match": ifMatch }) } as never,
+      body: { reason },
+    });
+  const errorOf = (frame: { ok: boolean }) => {
+    expectValid(frame);
+    if (frame.ok) throw new Error("expected error");
+    return frame as unknown as { statusCode: number; error: { code: string; details?: Record<string, unknown>; fieldErrors?: { path: string }[] } };
+  };
+
+  it("has an in-review reference owned by another member that shares a code with an active one", () => {
+    const refs = fixtures.referencesByProject.get(projectId)!;
+    const open = refs.find((r) => r.state === "IN_REVIEW" && r.ownerId !== MOCK_USER_ID)!;
+    expect(refs.some((r) => r.state === "APPROVED_ACTIVE" && r.code === open.code)).toBe(true);
+    for (const p of fixtures.projects) {
+      expect(fixtures.documentsByProject.get(p.project.id)!.some((d) => d.state === "READY")).toBe(true);
+    }
+  });
+
+  it("creates an in-review row and refuses a duplicate open code", async () => {
+    const bridge = make();
+    const frame = await create(bridge);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: true, statusCode: 201, result: { state: "IN_REVIEW", revision: 1, code: "NEW-REF" } });
+    const items = await list(bridge);
+    expect(items.find((r) => r.code === "NEW-REF")).toMatchObject({ state: "IN_REVIEW" });
+    expect(items.find((r) => r.code === "NEW-REF")).not.toHaveProperty("createdBy");
+    expect(errorOf(await create(bridge))).toMatchObject({ statusCode: 409, error: { code: "REFERENCE_CODE_CONFLICT" } });
+  });
+
+  it("allows the code of an approved-active reference once no open row holds it", async () => {
+    const bridge = make();
+    const items = await list(bridge);
+    const draft = items.find((r) => r.state === "IN_REVIEW" && items.some((a) => a.state === "APPROVED_ACTIVE" && a.code === r.code))!;
+    await decide(bridge, draft, "REJECT");
+    const rejected = (await list(bridge)).find((r) => r.id === draft.id)!;
+    expect(rejected.state).toBe("DRAFT");
+    // The open duplicate blocks the code until it is archived; the active row never does.
+    expect(errorOf(await create(bridge, { code: draft.code }))).toMatchObject({ statusCode: 409 });
+    expect(await archive(bridge, rejected)).toMatchObject({ ok: true });
+    expect(await create(bridge, { code: draft.code })).toMatchObject({ ok: true, statusCode: 201 });
+  });
+
+  it("validates create bodies, source, readiness and owner", async () => {
+    const bridge = make();
+    expect(errorOf(await create(bridge, { code: "   " }))).toMatchObject({ statusCode: 422, error: { code: "VALIDATION_FAILED", fieldErrors: [{ path: "/code" }] } });
+    expect(errorOf(await create(bridge, { title: "" }))).toMatchObject({ statusCode: 422, error: { code: "VALIDATION_FAILED" } });
+    expect(errorOf(await create(bridge, { sourceRevisionId: "00000000-0000-4000-8000-0000000000ff" }))).toMatchObject({
+      statusCode: 422,
+      error: { code: "SOURCE_NOT_FOUND", fieldErrors: [{ path: "/sourceRevisionId" }] },
+    });
+    if (notReady) {
+      expect(errorOf(await create(bridge, { sourceRevisionId: notReady.sourceRevisionId }))).toMatchObject({
+        statusCode: 409,
+        error: { code: "SOURCE_NOT_READY", details: { state: notReady.state } },
+      });
+    }
+    expect(errorOf(await create(bridge, { ownerId: viewerId }))).toMatchObject({ statusCode: 422, error: { code: "OWNER_NOT_ELIGIBLE" } });
+    expect(errorOf(await create(bridge, { ownerId: "00000000-0000-4000-8000-0000000000fe" }))).toMatchObject({ statusCode: 422, error: { code: "OWNER_NOT_ELIGIBLE" } });
+  });
+
+  it("approves a same-code pair, superseding the old row, and rejects to draft", async () => {
+    const bridge = make();
+    const items = await list(bridge);
+    const row = items.find((r) => r.state === "IN_REVIEW" && r.ownerId !== MOCK_USER_ID && items.some((a) => a.state === "APPROVED_ACTIVE" && a.code === r.code))!;
+    const old = items.find((r) => r.state === "APPROVED_ACTIVE" && r.code === row.code)!;
+    const frame = await decide(bridge, row);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: true, statusCode: 201, result: { resourceId: row.id, decision: "APPROVE", actorId: MOCK_USER_ID } });
+    const after = await list(bridge);
+    expect(after.find((r) => r.id === row.id)).toMatchObject({ state: "APPROVED_ACTIVE", revision: row.revision + 1 });
+    expect(after.find((r) => r.id === row.id)!.etag).not.toBe(row.etag);
+    expect(after.find((r) => r.id === old.id)).toMatchObject({ state: "SUPERSEDED", revision: old.revision + 1 });
+    expect(after.find((r) => r.id === old.id)!.etag).not.toBe(old.etag);
+
+    const other = make();
+    const reject = await decide(other, row, "REJECT");
+    expect(reject).toMatchObject({ ok: true, result: { decision: "REJECT" } });
+    expect((await list(other)).find((r) => r.id === row.id)!.state).toBe("DRAFT");
+  });
+
+  it("enforces dual control for the owner and the creator", async () => {
+    const bridge = make();
+    const items = await list(bridge);
+    const own = items.find((r) => r.state === "IN_REVIEW" && r.ownerId === MOCK_USER_ID);
+    if (own) {
+      expect(errorOf(await decide(bridge, own))).toMatchObject({ statusCode: 403, error: { code: "FORBIDDEN", details: { reason: "DUAL_CONTROL" } } });
+    }
+    const created = await create(bridge);
+    if (!created.ok) throw new Error("create failed");
+    expect(errorOf(await decide(bridge, created.result))).toMatchObject({ statusCode: 403, error: { code: "FORBIDDEN", details: { reason: "DUAL_CONTROL" } } });
+    const mine = await create(bridge, { code: "MINE", ownerId: MOCK_USER_ID });
+    if (!mine.ok) throw new Error("create failed");
+    expect(errorOf(await decide(bridge, mine.result))).toMatchObject({ statusCode: 403, error: { details: { reason: "DUAL_CONTROL" } } });
+  });
+
+  it("guards approve with If-Match, state and revision", async () => {
+    const bridge = make();
+    const items = await list(bridge);
+    const row = items.find((r) => r.state === "IN_REVIEW" && r.ownerId !== MOCK_USER_ID)!;
+    expect(errorOf(await decide(bridge, row, "APPROVE", { ifMatch: null }))).toMatchObject({ statusCode: 428, error: { code: "PRECONDITION_REQUIRED" } });
+    expect(errorOf(await decide(bridge, row, "APPROVE", { ifMatch: 'W/"stale"' }))).toMatchObject({ statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    expect(errorOf(await decide(bridge, row, "APPROVE", { revisionId: "00000000-0000-4000-8000-0000000000ff" }))).toMatchObject({
+      statusCode: 409,
+      error: { code: "REFERENCE_REVISION_MISMATCH" },
+    });
+    const draft = items.find((r) => r.state === "DRAFT" && r.ownerId !== MOCK_USER_ID)!;
+    expect(errorOf(await decide(bridge, draft))).toMatchObject({ statusCode: 409, error: { code: "REFERENCE_STATE_INVALID", details: { state: "DRAFT" } } });
+    await decide(bridge, row);
+    expect(errorOf(await decide(bridge, row))).toMatchObject({ statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+  });
+
+  it("archives open and active rows only, and guards with If-Match", async () => {
+    const bridge = make();
+    const items = await list(bridge);
+    const byState = (state: string) => items.find((r) => r.state === state)!;
+    expect(errorOf(await archive(bridge, byState("DRAFT"), "x", null))).toMatchObject({ statusCode: 428 });
+    expect(errorOf(await archive(bridge, byState("DRAFT"), "x", 'W/"stale"'))).toMatchObject({ statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    expect(errorOf(await archive(bridge, byState("DRAFT"), ""))).toMatchObject({ statusCode: 422, error: { code: "VALIDATION_FAILED" } });
+    expect(errorOf(await archive(bridge, byState("DRAFT"), "x".repeat(2001)))).toMatchObject({ statusCode: 422 });
+    for (const state of ["DRAFT", "IN_REVIEW", "APPROVED_ACTIVE"]) {
+      const row = byState(state);
+      const frame = await archive(bridge, row);
+      expectValid(frame);
+      expect(frame).toMatchObject({ ok: true, statusCode: 200, result: { state: "ARCHIVED", revision: row.revision + 1 } });
+      expect(errorOf(await archive(bridge, row))).toMatchObject({ statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+    }
+    const after = await list(bridge);
+    for (const state of ["SUPERSEDED", "ARCHIVED"]) {
+      const row = after.find((r) => r.state === state)!;
+      expect(errorOf(await archive(bridge, row))).toMatchObject({ statusCode: 409, error: { code: "REFERENCE_STATE_INVALID", details: { state } } });
+    }
+  });
+
+  it("replays by intentId and conflicts on a different body", async () => {
+    const bridge = make();
+    const first = await create(bridge, {}, "intent-1");
+    const replay = await create(bridge, {}, "intent-1");
+    expect(replay).toEqual(first);
+    expect((await list(bridge)).filter((r) => r.code === "NEW-REF")).toHaveLength(1);
+    expect(errorOf(await create(bridge, { title: "Khác" }, "intent-1"))).toMatchObject({ statusCode: 409, error: { code: "IDEMPOTENCY_CONFLICT" } });
+  });
+
+  it("refuses all three writes on an archived project", async () => {
+    const bridge = make();
+    const items = await list(bridge);
+    const row = items.find((r) => r.state === "IN_REVIEW" && r.ownerId !== MOCK_USER_ID)!;
+    const project = await bridge.shared.getProject({ path: { projectId } });
+    if (!project.ok) throw new Error("no project");
+    const archived = await bridge.shared.archiveProject({ path: { projectId }, header: { "Idempotency-Key": "p", "If-Match": project.etag } as never, body: { reason: "done" } });
+    expect(archived).toMatchObject({ ok: true });
+    for (const frame of [await create(bridge), await decide(bridge, row), await archive(bridge, row)]) {
+      expect(errorOf(frame)).toMatchObject({ statusCode: 409, error: { code: "PROJECT_ARCHIVED" } });
+    }
+  });
+});
