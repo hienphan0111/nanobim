@@ -7,6 +7,7 @@ import { documentDownloadMessages as dm } from "./document-download-messages.js"
 import { DocumentRevisionAction } from "./document-revision.js";
 import type { DocumentRevisionApi } from "./document-revision-controller.js";
 import { documentDetailMessages as m } from "./document-detail-messages.js";
+import { DocumentPagesController, type DocumentPagesApi } from "./document-pages-controller.js";
 import { documentStateLabel, formatPageCount } from "./project-documents.js";
 
 export function documentKindLabel(kind: string): string {
@@ -14,7 +15,7 @@ export function documentKindLabel(kind: string): string {
 }
 
 export function DocumentDetailPanel({ api, projectId, documentId, canExport = false, canRevise = false, reloadToken = 0, offlineDecision, onRevised, onClose }: {
-  api: DocumentDetailApi & DocumentDownloadApi & DocumentRevisionApi;
+  api: DocumentDetailApi & DocumentDownloadApi & DocumentRevisionApi & DocumentPagesApi;
   projectId: string;
   documentId: string;
   /** True when the bootstrap enables assets.export. */
@@ -48,7 +49,7 @@ export function DocumentDetailPanel({ api, projectId, documentId, canExport = fa
 
 function DetailContent({ controller, api, projectId, canExport, canRevise, offlineDecision, onRevised, onClose }: {
   controller: DocumentDetailController;
-  api: DocumentDownloadApi & DocumentRevisionApi;
+  api: DocumentDownloadApi & DocumentRevisionApi & DocumentPagesApi;
   projectId: string;
   canExport: boolean;
   canRevise: boolean;
@@ -71,6 +72,7 @@ function DetailContent({ controller, api, projectId, canExport, canRevise, offli
       {status === "ready" && document !== null && (
         <>
           <DocumentFields document={document} />
+          <DocumentPages api={api} projectId={projectId} document={document} />
           {canExport && <DocumentDownload key={document.sourceRevisionId} api={api} projectId={projectId} document={document} offlineDecision={offlineDecision} />}
         </>
       )}
@@ -137,5 +139,72 @@ export function DownloadControls({ controller, state, blocked = false }: { contr
       {status === "inProgress" && <p role="status">{dm.inProgress}</p>}
       {status === "error" && <p role="alert">{dm.failed} ({error})</p>}
     </div>
+  );
+}
+
+export function DocumentPages({ api, projectId, document }: { api: DocumentPagesApi; projectId: string; document: DocumentDto }) {
+  const [controller, setController] = useState<DocumentPagesController | null>(null);
+  const { id, currentRevisionId, state } = document;
+  useEffect(() => {
+    const next = new DocumentPagesController(api, projectId, id, currentRevisionId, state);
+    setController(next);
+    void next.load();
+    return () => next.dispose();
+  }, [api, projectId, id, currentRevisionId, state]);
+  if (controller === null) return null;
+  return <PagesSection controller={controller} />;
+}
+
+function pageStateLabel(state: string): string {
+  return Object.hasOwn(m.pages.states, state) ? m.pages.states[state]! : state;
+}
+
+function PagesSection({ controller }: { controller: DocumentPagesController }) {
+  const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const pm = m.pages;
+  const message =
+    s.status === "not-ready" ? pm.notReady
+    : s.status === "not-found" ? pm.notFound
+    : s.status === "empty" ? pm.empty
+    : s.status === "retryable-error" ? pm.retryable
+    : s.status === "loading" ? desktopMessages.loading
+    : null;
+  return (
+    <section aria-label={pm.title}>
+      <h4>{pm.title}</h4>
+      <div role="status" aria-live="polite">{message}</div>
+      {s.status === "retryable-error" && <button type="button" onClick={() => void controller.reload()}>{pm.reload}</button>}
+      {s.status === "ready" && (
+        <>
+          <table>
+            <caption>{pm.caption}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{pm.colIndex}</th>
+                <th scope="col">{pm.colSize}</th>
+                <th scope="col">{pm.colRotation}</th>
+                <th scope="col">{pm.colState}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.pages.slice(0, s.visible).map((p) => (
+                <tr key={p.pageIndex}>
+                  <td>{p.pageIndex}</td>
+                  <td>{`${p.width.toLocaleString("vi-VN")} × ${p.height.toLocaleString("vi-VN")} ${pm.unit}`}</td>
+                  <td>{`${p.rotation}°`}</td>
+                  <td>{pageStateLabel(p.state)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {s.total > s.visible && (
+            <>
+              <p>{pm.shown(s.visible, s.total)}</p>
+              <button type="button" onClick={() => controller.showMore()}>{pm.showMore}</button>
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
 }

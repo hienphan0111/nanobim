@@ -46,7 +46,7 @@ function setup(enabledMethods: string[] = []) {
   const listReferences = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
   const getDocument = vi.fn();
   const exportAsset = vi.fn();
-  const api = { shared: { listDocuments, getDocument, listModels, listReferences, finalizeUpload: vi.fn(), getJob: vi.fn(), createDocument: vi.fn(), createDocumentRevision: vi.fn(), createReference: vi.fn(), approveReference: vi.fn(), archiveReference: vi.fn(), listMembers: vi.fn() }, assets: { export: exportAsset, pick: vi.fn(), upload: vi.fn() } };
+  const api = { shared: { listDocuments, getDocument, listModels, listReferences, finalizeUpload: vi.fn(), getJob: vi.fn(), createDocument: vi.fn(), createDocumentRevision: vi.fn(), createReference: vi.fn(), approveReference: vi.fn(), archiveReference: vi.fn(), listMembers: vi.fn(), getDocumentPages: vi.fn() }, assets: { export: exportAsset, pick: vi.fn(), upload: vi.fn() } };
   const project = new CurrentProjectStore();
   const events = fakeEvents();
   const mount = () => act(async () => {
