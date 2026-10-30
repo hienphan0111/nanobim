@@ -15,6 +15,7 @@ import {
   type ReferenceDecisionApi,
   type ReferenceDecisionRow,
 } from "./reference-decision-controller.js";
+import { ReferenceArchiveController, type ReferenceArchiveApi, type ReferenceArchiveRow } from "./reference-archive-controller.js";
 import { projectReferencesMessages as m } from "./project-references-messages.js";
 
 /** Label text (never colour alone); unknown future states render raw with a neutral suffix. */
@@ -60,7 +61,7 @@ function ProjectReferencesContent({ controller, api, projectId, userId }: {
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   // One row form at a time; a changed project or unmount discards it with its controller.
-  const [open, setOpen] = useState<{ id: string; decision: ReferenceDecision } | null>(null);
+  const [open, setOpen] = useState<OpenForm | null>(null);
   return (
     <section>
       <h2>{m.title}</h2>
@@ -129,13 +130,15 @@ function ProjectReferencesContent({ controller, api, projectId, userId }: {
   );
 }
 
+export type OpenForm = { id: string; decision: ReferenceDecision | "ARCHIVE" };
+
 export interface ReferenceDecisionContext {
-  api: ReferenceDecisionApi;
+  api: ReferenceDecisionApi & ReferenceArchiveApi;
   projectId: string;
   userId: string | null;
   references: ReferenceListSink;
-  open: { id: string; decision: ReferenceDecision } | null;
-  setOpen: (open: { id: string; decision: ReferenceDecision } | null) => void;
+  open: OpenForm | null;
+  setOpen: (open: OpenForm | null) => void;
 }
 
 export function ReferenceTable({ items, decisions }: { items: readonly ReferenceItem[]; decisions?: ReferenceDecisionContext }) {
@@ -157,7 +160,10 @@ export function ReferenceTable({ items, decisions }: { items: readonly Reference
         {items.map((r) => {
           // UI convenience only: the server enforces dual control (the list has no createdBy).
           const canDecide = decisions !== undefined && r.state === "IN_REVIEW" && !(decisions.userId !== null && r.ownerId === decisions.userId);
-          const decision = canDecide && decisions.open?.id === r.id ? decisions.open.decision : null;
+          const canArchive = decisions !== undefined && ARCHIVABLE.has(r.state);
+          const open = decisions?.open?.id === r.id ? decisions.open.decision : null;
+          const decision = canDecide && open !== null && open !== "ARCHIVE" ? open : null;
+          const archiving = canArchive && open === "ARCHIVE";
           return (
             <Fragment key={r.id}>
               <tr>
@@ -177,9 +183,22 @@ export function ReferenceTable({ items, decisions }: { items: readonly Reference
                         <button type="button" aria-pressed={decision === "REJECT"} onClick={() => decisions.setOpen({ id: r.id, decision: "REJECT" })}>{m.reject}</button>
                       </>
                     )}
+                    {canArchive && (
+                      <>
+                        {canDecide && " "}
+                        <button type="button" aria-pressed={archiving} onClick={() => decisions.setOpen({ id: r.id, decision: "ARCHIVE" })}>{m.archive}</button>
+                      </>
+                    )}
                   </td>
                 )}
               </tr>
+              {decisions && archiving && (
+                <tr>
+                  <td colSpan={8}>
+                    <ArchiveForm ctx={decisions} row={r} />
+                  </td>
+                </tr>
+              )}
               {decisions && decision !== null && (
                 <tr>
                   <td colSpan={8}>
@@ -195,6 +214,8 @@ export function ReferenceTable({ items, decisions }: { items: readonly Reference
     </table>
   );
 }
+
+const ARCHIVABLE: ReadonlySet<string> = new Set(["DRAFT", "IN_REVIEW", "APPROVED_ACTIVE"]);
 
 function DecisionForm({ ctx, row, decision }: { ctx: ReferenceDecisionContext; row: ReferenceDecisionRow; decision: ReferenceDecision }) {
   const [controller, setController] = useState<ReferenceDecisionController | null>(null);
@@ -235,6 +256,51 @@ function DecisionContent({ controller, decision }: { controller: ReferenceDecisi
       {state.noteError !== null && <span id={errorId}>{state.noteError}</span>}
       <button type="submit" disabled={!state.canSubmit}>
         {decision === "APPROVE" ? m.decisionConfirmApprove : m.decisionConfirmReject}
+      </button>
+    </form>
+  );
+}
+
+function ArchiveForm({ ctx, row }: { ctx: ReferenceDecisionContext; row: ReferenceArchiveRow }) {
+  const [controller, setController] = useState<ReferenceArchiveController | null>(null);
+  const { api, projectId, references } = ctx;
+  const { id, code, etag, state } = row;
+  useEffect(() => {
+    const c = new ReferenceArchiveController(api, projectId, { id, code, etag, state }, references);
+    setController(c);
+    return () => c.dispose();
+  }, [api, projectId, id, code, etag, state, references]);
+  if (controller === null) return <p>{desktopMessages.loading}</p>;
+  return <ArchiveContent controller={controller} state={state} />;
+}
+
+function ArchiveContent({ controller, state: rowState }: { controller: ReferenceArchiveController; state: string }) {
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const id = useId();
+  const errorId = `${id}-reason-error`;
+  const status = state.message ?? (state.saving ? m.decisionSaving : "");
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void controller.submit();
+      }}
+    >
+      <div role="status" aria-live="polite">{status}</div>
+      {rowState === "APPROVED_ACTIVE" && <p>{m.archiveBasisWarning}</p>}
+      <label>
+        {m.archiveReason}{" "}
+        <textarea
+          value={state.reason}
+          disabled={state.saving || state.done}
+          aria-invalid={state.reasonError !== null}
+          aria-describedby={state.reasonError !== null ? errorId : undefined}
+          onChange={(e) => controller.setReason(e.target.value)}
+        />
+      </label>
+      {state.reasonError !== null && <span id={errorId}>{state.reasonError}</span>}
+      <button type="submit" disabled={!state.canSubmit}>
+        {m.archiveConfirm}
       </button>
     </form>
   );

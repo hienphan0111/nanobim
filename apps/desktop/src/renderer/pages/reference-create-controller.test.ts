@@ -23,7 +23,7 @@ function setup(userId: string | null = ME) {
   const references = { reload: vi.fn().mockResolvedValue(undefined) };
   let n = 0;
   const c = new ReferenceCreateController(
-    { shared: { listDocuments, listMembers, createReference, listReferences: vi.fn(), approveReference: vi.fn() } },
+    { shared: { listDocuments, listMembers, createReference, listReferences: vi.fn(), approveReference: vi.fn(), archiveReference: vi.fn() } },
     P, userId, references, { newIntentId: () => `intent-${++n}` },
   );
   return { c, listDocuments, listMembers, createReference, references };

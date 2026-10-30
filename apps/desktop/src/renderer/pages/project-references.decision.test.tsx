@@ -41,7 +41,7 @@ async function mount(items: unknown[][], approveReference = vi.fn().mockResolved
   const listReferences = vi.fn();
   for (const i of items) listReferences.mockResolvedValueOnce(page(i));
   listReferences.mockResolvedValue(page(items[items.length - 1]!));
-  const api = { shared: { listReferences, approveReference, createReference: vi.fn(), listDocuments: vi.fn(), listMembers: vi.fn() } };
+  const api = { shared: { listReferences, approveReference, archiveReference: vi.fn(), createReference: vi.fn(), listDocuments: vi.fn(), listMembers: vi.fn() } };
   await act(async () => root.render(<ProjectReferencesView api={api} projectId={pid} userId={ME} />));
   return { api, approveReference, listReferences };
 }
