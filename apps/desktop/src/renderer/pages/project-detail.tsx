@@ -9,13 +9,16 @@ import {
   type ProjectDto,
 } from "./project-detail-controller.js";
 import { projectDetailMessages as m } from "./project-detail-messages.js";
+import type { ProjectMembersApi } from "./project-members-controller.js";
+import { ProjectMembersSection } from "./project-members.js";
 import { PROJECT_MODES } from "./project-create-controller.js";
 import type { PageProps } from "./registry.js";
 
 export interface ProjectDetailPanelProps {
-  api: ProjectDetailApi;
+  api: ProjectDetailApi & ProjectMembersApi;
   projectId: string;
   offlineDecision?: PageProps["offlineDecision"];
+  selfUserId?: string | null;
   onClose: () => void;
   onProjectUpdated?: (project: ProjectDto) => void;
   onProjectArchived?: (project: ProjectDto) => void;
@@ -54,11 +57,15 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
   }, [session, blocked]);
   if (session === null || session.projectId !== projectId) return <p>{desktopMessages.loading}</p>;
   return (
-    <PanelContent controller={session.controller} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
+    <PanelContent api={api} projectId={projectId} selfUserId={props.selfUserId ?? null} canSubmit={canSubmit} controller={session.controller} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
   );
 }
 
-function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
+function PanelContent({ api, projectId, selfUserId, canSubmit, controller, blocked, saved, clearSaved, onClose }: {
+  api: ProjectMembersApi;
+  projectId: string;
+  selfUserId: string | null;
+  canSubmit: () => boolean;
   controller: ProjectDetailController;
   blocked: boolean;
   saved: string | null;
@@ -179,6 +186,14 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
               <button type="submit" disabled={!state.canArchive}>{m.confirmArchive}</button>
             </form>
           )}
+          <ProjectMembersSection
+            api={api}
+            projectId={projectId}
+            selfUserId={selfUserId}
+            canSubmit={canSubmit}
+            disabled={archived || blocked}
+            onProjectArchived={() => void controller.load()}
+          />
         </>
       )}
       <button type="button" onClick={onClose}>{m.close}</button>

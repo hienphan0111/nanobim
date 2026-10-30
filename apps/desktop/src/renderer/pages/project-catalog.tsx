@@ -117,6 +117,7 @@ export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }:
           key={openId}
           api={api}
           projectId={openId}
+          selfUserId={bootstrap.userId}
           offlineDecision={offlineDecision}
           onClose={() => setOpenId(null)}
           onProjectUpdated={(updated) => {
