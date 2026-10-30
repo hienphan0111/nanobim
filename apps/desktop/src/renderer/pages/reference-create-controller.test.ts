@@ -23,7 +23,7 @@ function setup(userId: string | null = ME) {
   const references = { reload: vi.fn().mockResolvedValue(undefined) };
   let n = 0;
   const c = new ReferenceCreateController(
-    { shared: { listDocuments, listMembers, createReference, listReferences: vi.fn() } } as never,
+    { shared: { listDocuments, listMembers, createReference, listReferences: vi.fn() } },
     P, userId, references, { newIntentId: () => `intent-${++n}` },
   );
   return { c, listDocuments, listMembers, createReference, references };
@@ -189,6 +189,48 @@ describe("ReferenceCreateController", () => {
     s.createReference.mockResolvedValueOnce(fail(422, "SOURCE_NOT_FOUND"));
     await s.c.submit();
     expect(s.c.getState().sourceRevisionId).toBe("s1");
+  });
+
+  it("keeps the chosen source when error recovery cannot reload documents", async () => {
+    const s = await filled();
+    s.listDocuments.mockResolvedValueOnce(page([doc(2)]));
+    await s.c.setDocumentSearch("D2");
+    s.createReference.mockResolvedValueOnce(fail(409, "SOURCE_NOT_READY"));
+    s.listDocuments.mockRejectedValueOnce(new Error("offline"));
+    await s.c.submit();
+    expect(s.c.getState().sourcesError).toBe(true);
+    expect(s.c.getState().sourceRevisionId).toBe("s1");
+  });
+
+  it("an obsolete error-recovery reload cannot clear a source retained across searches", async () => {
+    const s = await filled();
+    let release!: (v: ReturnType<typeof page>) => void;
+    s.createReference.mockResolvedValueOnce(fail(409, "SOURCE_NOT_READY"));
+    s.listDocuments.mockReturnValueOnce(new Promise((r) => (release = r)));
+    const pending = s.c.submit();
+    await Promise.resolve();
+    s.listDocuments.mockResolvedValueOnce(page([doc(2)]));
+    await s.c.setDocumentSearch("D2");
+    release(page([]));
+    await pending;
+    expect(s.c.getState().sources.map((source) => source.sourceRevisionId)).toEqual(["s2"]);
+    expect(s.c.getState().sourceRevisionId).toBe("s1");
+  });
+
+  it("error recovery does not clear a new selection made while the reload is pending", async () => {
+    const s = await filled();
+    let release!: (v: ReturnType<typeof page>) => void;
+    s.createReference.mockResolvedValueOnce(fail(409, "SOURCE_NOT_READY"));
+    s.listDocuments.mockReturnValueOnce(new Promise((r) => (release = r)));
+    const pending = s.c.submit();
+    await Promise.resolve();
+    s.c.setSource("s2");
+    release(page([doc(1)]));
+    await pending;
+    expect(s.c.getState().sourceRevisionId).toBe("s2");
+    await s.c.submit();
+    expect(s.createReference.mock.calls[1]![0].body.sourceRevisionId).toBe("s2");
+    expect(s.createReference.mock.calls[1]![1].intentId).toBe("intent-2");
   });
 
   it("PROJECT_ARCHIVED disables the form for good", async () => {

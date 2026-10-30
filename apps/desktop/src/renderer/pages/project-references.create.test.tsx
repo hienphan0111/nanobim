@@ -33,9 +33,9 @@ async function mount(createReference = vi.fn().mockResolvedValue({ result: { id:
     { userId: ME, roles: ["ENGINEER"], active: true, revision: 1 },
     { userId: "viewer", roles: ["VIEWER"], active: true, revision: 1 },
   ]));
-  const api = { shared: { listReferences, listDocuments, listMembers, createReference } } as never;
+  const api = { shared: { listReferences, listDocuments, listMembers, createReference } };
   await act(async () => root.render(<ProjectReferencesView api={api} projectId={P} userId={ME} />));
-  return { createReference, listReferences, listDocuments };
+  return { api, createReference, listReferences, listDocuments };
 }
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text)!;
 const field = <T extends HTMLElement>(label: string) =>
@@ -135,5 +135,20 @@ describe("create reference form", () => {
     await act(async () => root.render(<div />));
     await act(async () => release({ result: { id: "r", projectId: P } }));
     expect(listReferences).toHaveBeenCalledTimes(1);
+  });
+
+  it("changing project discards the form and ignores its pending create reply", async () => {
+    let release!: (v: unknown) => void;
+    const createReference = vi.fn().mockReturnValue(new Promise((r) => (release = r)));
+    const { api, listReferences } = await mount(createReference);
+    await open();
+    await fillForm();
+    await act(async () => submit().click());
+    await act(async () => root.render(<ProjectReferencesView api={api} projectId={ME} userId={ME} />));
+    expect(container.querySelector("form[aria-label='Thêm tài liệu căn cứ']")).toBeNull();
+    expect(listReferences).toHaveBeenCalledTimes(2);
+    await act(async () => release({ result: { id: "r", projectId: P } }));
+    expect(listReferences).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="status"]')!.textContent).toBe("");
   });
 });

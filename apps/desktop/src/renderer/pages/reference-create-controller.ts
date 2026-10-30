@@ -235,13 +235,7 @@ export class ReferenceCreateController {
     if (archived) this.archived = true;
     this.publish();
     if (reloadDocuments) {
-      await this.loadDocuments();
-      if (this.disposed) return;
-      if (this.sourceRevisionId !== "" && !this.sources.some((s) => s.sourceRevisionId === this.sourceRevisionId)) {
-        this.sourceRevisionId = "";
-        this.chosen = null;
-        this.publish();
-      }
+      await this.loadDocuments(body.sourceRevisionId);
     }
   }
 
@@ -250,7 +244,7 @@ export class ReferenceCreateController {
     this.listeners.clear();
   }
 
-  private async loadDocuments(): Promise<void> {
+  private async loadDocuments(rejectedSource?: string): Promise<void> {
     if (this.disposed) return;
     const epoch = ++this.documentsEpoch;
     this.sourcesLoading = true;
@@ -277,6 +271,13 @@ export class ReferenceCreateController {
     else {
       this.sources = sources;
       this.documentsTruncated = truncated;
+      // Only the accepted recovery response can clear the source that was rejected.
+      // Failed or superseded requests, and newer user selections, keep the draft.
+      if (rejectedSource !== undefined && this.sourceRevisionId === rejectedSource &&
+          !sources.some((s) => s.sourceRevisionId === rejectedSource)) {
+        this.sourceRevisionId = "";
+        this.chosen = null;
+      }
     }
     this.publish();
   }
