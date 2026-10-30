@@ -1160,7 +1160,6 @@ describe("reference lifecycle", () => {
     ownerId,
     ...over,
   });
-  const header = { "Idempotency-Key": "k" };
   const list = async (bridge: ReturnType<typeof make>) => {
     const frame = await bridge.shared.listReferences({ path: { projectId }, query: { limit: 100 } });
     expectValid(frame);
@@ -1168,7 +1167,7 @@ describe("reference lifecycle", () => {
     return frame.result.items;
   };
   const create = async (bridge: ReturnType<typeof make>, over: Record<string, unknown> = {}, intentId?: string) =>
-    bridge.shared.createReference({ path: { projectId }, header, body: body(over) as never }, intentId ? { intentId } : undefined);
+    bridge.shared.createReference({ path: { projectId }, body: body(over) as never }, intentId ? { intentId } : undefined);
   const decide = (bridge: ReturnType<typeof make>, row: { id: string; etag: string; sourceRevisionId: string }, decision: "APPROVE" | "REJECT" = "APPROVE", over: { ifMatch?: string | null; revisionId?: string } = {}) =>
     bridge.shared.approveReference({
       path: { projectId, referenceId: row.id },
