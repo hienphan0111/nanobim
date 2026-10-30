@@ -76,10 +76,22 @@ function UploadDocumentForm({ api, events, projectId, userId, onCreated, onClose
 
 function stepLabel(state: DocumentUploadState): string {
   if (state.creating) return m.steps["creating"]!;
-  const { step, notice, error } = state.upload;
-  const base = step === "ready" ? (state.created ? m.created : m.steps["ready"]!) : Object.hasOwn(m.steps, step) ? m.steps[step]! : "";
-  const extra = notice !== undefined && step === "ready" ? m.cancelNotices[notice] : step === "scanning" && error !== undefined ? m.cancelErrors[error.code] : undefined;
+  const base = baseStepLabel(state);
+  const extra = cancelOutcomeLabel(state.upload);
   return extra === undefined ? base : `${base} ${extra}`;
+}
+
+function baseStepLabel(state: DocumentUploadState): string {
+  const { step } = state.upload;
+  if (step === "ready") return state.created ? m.created : m.steps["ready"]!;
+  return Object.hasOwn(m.steps, step) ? m.steps[step]! : "";
+}
+
+/** The too-late notice after `ready`, or a cancel error while still `scanning`; server text is never used. */
+function cancelOutcomeLabel({ step, notice, error }: DocumentUploadState["upload"]): string | undefined {
+  if (step === "ready" && notice !== undefined && Object.hasOwn(m.cancelNotices, notice)) return m.cancelNotices[notice];
+  if (step === "scanning" && error !== undefined && Object.hasOwn(m.cancelErrors, error.code)) return m.cancelErrors[error.code];
+  return undefined;
 }
 
 function FormContent({ controller, blocked, onClose }: { controller: DocumentUploadController; blocked: boolean; onClose: () => void }) {
