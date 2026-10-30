@@ -40,6 +40,19 @@ export const projectDocumentsMessages = {
       ready: "Tệp đã sẵn sàng.",
       creating: "Đang tạo tài liệu…",
       cancelled: "Đã hủy tải lên.",
+      "cancelled-remote": "đã huỷ xử lý tệp",
+    } as Readonly<Record<string, string>>,
+    cancelProcessing: "huỷ xử lý",
+    cancelReason: "Lý do huỷ",
+    defaultCancelReason: "người dùng huỷ",
+    cancelReasonInvalid: "Lý do huỷ không hợp lệ (1–2000 ký tự).",
+    cancelNotices: {
+      CANCEL_TOO_LATE: "tệp đã xử lý xong, không huỷ được",
+    } as Readonly<Record<string, string>>,
+    cancelErrors: {
+      CANCEL_FORBIDDEN: "cần quyền ghi trong dự án",
+      CANCEL_RETRYABLE: "Chưa huỷ được do lỗi kết nối hoặc máy chủ. Hãy thử lại.",
+      CANCEL_FAILED: "Không huỷ xử lý được tệp.",
     } as Readonly<Record<string, string>>,
     kinds: {
       DRAWING: "Bản vẽ",
@@ -61,6 +74,7 @@ export const projectDocumentsMessages = {
       SOURCE_REJECTED: "Tệp bị từ chối.",
       SOURCE_NOT_READY: "Tệp chưa sẵn sàng. Hãy thử lại sau ít phút.",
       NOT_SIGNED_IN: "Bạn cần đăng nhập để tải tài liệu lên.",
+      JOB_NOT_FOUND: "không tìm thấy job",
     } as Readonly<Record<string, string>>,
     rejectedBy: {
       UPLOAD_TOO_LARGE: "Tệp vượt quá dung lượng cho phép.",

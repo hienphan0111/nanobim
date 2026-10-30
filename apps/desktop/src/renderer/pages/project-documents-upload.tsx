@@ -10,7 +10,7 @@ import {
   type DocumentUploadApi,
   type DocumentUploadState,
 } from "./document-upload-controller.js";
-import { isUploadActive } from "./source-upload-controller.js";
+import { isUploadActive, MAX_REASON_LENGTH } from "./source-upload-controller.js";
 import { projectDocumentsMessages as pm, uploadErrorMessage } from "./project-documents-messages.js";
 
 const m = pm.upload;
@@ -76,9 +76,10 @@ function UploadDocumentForm({ api, events, projectId, userId, onCreated, onClose
 
 function stepLabel(state: DocumentUploadState): string {
   if (state.creating) return m.steps["creating"]!;
-  const { step } = state.upload;
-  if (step === "ready") return state.created ? m.created : m.steps["ready"]!;
-  return Object.hasOwn(m.steps, step) ? m.steps[step]! : "";
+  const { step, notice, error } = state.upload;
+  const base = step === "ready" ? (state.created ? m.created : m.steps["ready"]!) : Object.hasOwn(m.steps, step) ? m.steps[step]! : "";
+  const extra = notice !== undefined && step === "ready" ? m.cancelNotices[notice] : step === "scanning" && error !== undefined ? m.cancelErrors[error.code] : undefined;
+  return extra === undefined ? base : `${base} ${extra}`;
 }
 
 function FormContent({ controller, blocked, onClose }: { controller: DocumentUploadController; blocked: boolean; onClose: () => void }) {
@@ -86,6 +87,9 @@ function FormContent({ controller, blocked, onClose }: { controller: DocumentUpl
   const { values, fieldErrors, error, upload } = state;
   const active = isUploadActive(upload.step);
   const busy = active || state.creating;
+  const scanning = upload.step === "scanning";
+  const [reason, setReason] = useState<string>(m.defaultCancelReason);
+  const [reasonInvalid, setReasonInvalid] = useState(false);
   const fieldError = (path: string) =>
     fieldErrors[path] === undefined ? null : <p role="alert">{m.fieldErrors[fieldErrors[path]!] ?? m.invalidField}</p>;
   return (
@@ -123,7 +127,32 @@ function FormContent({ controller, blocked, onClose }: { controller: DocumentUpl
       {error?.code === "UPLOAD_TRANSPORT_FAILED" && (
         <button type="button" disabled={busy || blocked} onClick={() => controller.retryUpload()}>{m.retry}</button>
       )}
-      {active && <button type="button" onClick={() => controller.cancel()}>{m.cancel}</button>}
+      {scanning && (
+        <>
+          <label>
+            {m.cancelReason}
+            <input
+              value={reason}
+              maxLength={MAX_REASON_LENGTH}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setReasonInvalid(false);
+              }}
+            />
+          </label>
+          {reasonInvalid && <p role="alert">{m.cancelReasonInvalid}</p>}
+          <button
+            type="button"
+            disabled={blocked || upload.canCancelRemote !== true || reason.trim() === ""}
+            onClick={() => {
+              void controller.upload.cancelProcessing(reason).then((r) => setReasonInvalid(!r.ok));
+            }}
+          >
+            {m.cancelProcessing}
+          </button>
+        </>
+      )}
+      {active && !scanning && <button type="button" onClick={() => controller.cancel()}>{m.cancel}</button>}
       <button type="button" disabled={busy} onClick={onClose}>{m.close}</button>
     </form>
   );

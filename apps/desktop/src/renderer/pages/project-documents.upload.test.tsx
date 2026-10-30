@@ -19,6 +19,7 @@ const err = (statusCode: number, code: string, details?: Record<string, unknown>
   ok: false, statusCode, error: { code, message: `raw ${code}`, retryable: false, ...(details ? { details } : {}) },
 });
 const asset = (state: string) => ({ assetId: REV, sourceRevisionId: REV, sha256: "x", state, jobId: JOB });
+const job = (state: string) => ({ jobId: JOB, state, progress: 0, correlationId: P });
 const created = {
   id: P, projectId: P, code: "NEW-1", name: "Mới", kind: "DRAWING", sourceRevisionId: REV,
   currentRevisionId: REV, calcRunId: null, ownerId: MOCK_USER_ID, revision: 1, state: "READY",
@@ -60,12 +61,13 @@ function fakeApi(over: Record<string, unknown> = {}) {
     finalizeUpload: vi.fn().mockResolvedValue(ok(asset("READY"))),
     getJob: vi.fn().mockResolvedValue(ok({ jobId: JOB, state: "RUNNING", progress: 0, correlationId: P })),
     createDocument: vi.fn().mockResolvedValue(ok(created)),
+    cancelJob: vi.fn().mockResolvedValue({ ...ok(job("CANCEL_REQUESTED")), statusCode: 202, etag: '"e2"' }),
     ...over,
     api() {
       return {
         shared: {
           listDocuments, getDocument: vi.fn(), listModels: vi.fn().mockResolvedValue(list), listReferences: vi.fn().mockResolvedValue(list),
-          finalizeUpload: this.finalizeUpload, getJob: this.getJob, createDocument: this.createDocument, createDocumentRevision: vi.fn(),
+          finalizeUpload: this.finalizeUpload, getJob: this.getJob, cancelJob: this.cancelJob, createDocument: this.createDocument, createDocumentRevision: vi.fn(),
         },
         assets: { export: vi.fn(), pick: this.pick, upload: this.upload },
       } as never;
@@ -263,5 +265,109 @@ describe("upload document form", () => {
     const calls = f.getJob.mock.calls.length;
     await act(async () => { await new Promise((r) => setTimeout(r, 1200)); });
     expect(f.getJob).toHaveBeenCalledTimes(calls);
+  });
+
+  describe("cancel processing", () => {
+    const scanningApi = (over: Record<string, unknown> = {}) => fakeApi({
+      finalizeUpload: vi.fn().mockResolvedValue(ok(asset("PROCESSING"))),
+      getJob: vi.fn().mockResolvedValue({ ...ok(job("RUNNING")), etag: '"e1"' }),
+      ...over,
+    });
+    const status = () => container.querySelector("[role=status][aria-live=polite]")!.textContent;
+    const cancelBtn = () => button(m.cancelProcessing);
+    async function toScanning(f: ReturnType<typeof fakeApi>, poll = true) {
+      await mount(f);
+      await fill();
+      await submit();
+      if (poll) await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+    }
+
+    it("is disabled without an etag, enabled after the first frame, and replaces the local cancel", async () => {
+      await toScanning(scanningApi({ getJob: vi.fn().mockReturnValue(new Promise(() => undefined)) }), false);
+      await settle();
+      expect(cancelBtn().disabled).toBe(true);
+      expect(container.querySelector(`label input[maxlength="2000"]`)).not.toBeNull();
+      expect(button(m.cancel)).toBeUndefined();
+      expect(input(m.cancelReason).value).toBe(m.defaultCancelReason);
+    });
+
+    it("sends cancelJob once with the default reason and announces the cancelled job", async () => {
+      const f = scanningApi({
+        cancelJob: vi.fn().mockResolvedValue({ ...ok(job("CANCELLED")), statusCode: 200, etag: '"e2"' }),
+      });
+      await toScanning(f);
+      await settle();
+      expect(cancelBtn().disabled).toBe(false);
+      await act(async () => cancelBtn().click());
+      await settle();
+      expect(f.cancelJob).toHaveBeenCalledTimes(1);
+      expect(f.cancelJob.mock.calls[0]![0].body).toEqual({ reason: m.defaultCancelReason });
+      expect(status()).toBe(m.steps["cancelled-remote"]);
+      expect(container.textContent).not.toContain(m.steps["ready"]!);
+      expect(f.createDocument).not.toHaveBeenCalled();
+    });
+
+    it("shows the ready result plus the too-late notice for an already-succeeded job", async () => {
+      const f = scanningApi({
+        cancelJob: vi.fn().mockResolvedValue(err(409, "JOB_ALREADY_TERMINAL", { job: job("SUCCEEDED") })),
+      });
+      await toScanning(f);
+      await act(async () => cancelBtn().click());
+      await settle();
+      expect(status()).toContain(m.cancelNotices["CANCEL_TOO_LATE"]!);
+      expect(status()).toContain(m.created);
+    });
+
+    it.each([
+      [403, "FORBIDDEN", m.cancelErrors["CANCEL_FORBIDDEN"]],
+      [404, "NOT_FOUND", m.errors["JOB_NOT_FOUND"]],
+    ])("shows a Vietnamese message for %s and no server text", async (statusCode, code, message) => {
+      const f = scanningApi({ cancelJob: vi.fn().mockResolvedValue(err(statusCode, code)) });
+      await toScanning(f);
+      await act(async () => cancelBtn().click());
+      await settle();
+      expect(container.textContent).toContain(message);
+      expect(container.textContent).not.toContain("raw ");
+    });
+
+    it("keeps the button enabled after a 5xx and shows the retryable message", async () => {
+      const f = scanningApi({ cancelJob: vi.fn().mockResolvedValue(err(503, "UNAVAILABLE")) });
+      await toScanning(f);
+      await act(async () => cancelBtn().click());
+      await settle();
+      expect(status()).toContain(m.cancelErrors["CANCEL_RETRYABLE"]!);
+      expect(cancelBtn().disabled).toBe(false);
+      expect(container.textContent).not.toContain("raw ");
+    });
+
+    it("disables the button for an empty reason and sends nothing", async () => {
+      const f = scanningApi();
+      await toScanning(f);
+      await type(input(m.cancelReason), "");
+      expect(cancelBtn().disabled).toBe(true);
+      await act(async () => cancelBtn().click());
+      expect(f.cancelJob).not.toHaveBeenCalled();
+    });
+
+    it("disables the button while offline", async () => {
+      const net = fakeSource(true);
+      const store = new NetworkStatusStore(net.source);
+      const f = scanningApi();
+      const api = f.api();
+      const events = fakeEvents();
+      function Gate() {
+        const d = useOfflineDecision(store, "SIGNED_IN");
+        return <ProjectDocumentsView api={api} events={events} projectId={P} canUpload userId={MOCK_USER_ID} offlineDecision={d} />;
+      }
+      await act(async () => root.render(<Gate />));
+      await act(async () => button(m.open).click());
+      await fill();
+      await submit();
+      await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+      expect(cancelBtn().disabled).toBe(false);
+      await act(async () => net.fire("offline"));
+      expect(cancelBtn().disabled).toBe(true);
+      store.dispose();
+    });
   });
 });
