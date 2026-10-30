@@ -57,17 +57,29 @@ function CreateContent({ controller, userId, onClose }: { controller: ReferenceC
       <p>
         <label>
           {m.createSourceSearch}{" "}
-          <input type="search" value={search} disabled={disabled} onChange={(e) => setSearch(e.target.value)} />
+          <input
+            type="search"
+            value={search}
+            disabled={disabled}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              // Search must not implicitly submit a completed create form.
+              e.preventDefault();
+              void controller.setDocumentSearch(search);
+            }}
+          />
         </label>
         <button type="button" disabled={disabled} onClick={() => void controller.setDocumentSearch(search)}>
           {m.createSourceSearchAction}
         </button>
       </p>
       {state.documentsTruncated && <p>{m.createSourcesTruncated}</p>}
+      {state.sourcesLoading && <p>{m.createSourcesLoading}</p>}
       {state.sourcesError && (
         <p role="alert">
           {m.createSourcesLoadFailed}{" "}
-          <button type="button" onClick={() => void controller.setDocumentSearch(search)}>{m.createReload}</button>
+          <button type="button" disabled={disabled} onClick={() => void controller.setDocumentSearch(search)}>{m.createReload}</button>
         </p>
       )}
       <p>
@@ -141,8 +153,12 @@ function CreateContent({ controller, userId, onClose }: { controller: ReferenceC
         {note("/ownerId", "owner")}
       </p>
       {state.ownersTruncated && <p>{m.createOwnersTruncated}</p>}
+      {state.ownersLoading && <p>{m.createOwnersLoading}</p>}
       {state.ownersError && (
-        <p role="alert">{m.createOwnersLoadFailed}</p>
+        <p role="alert">
+          {m.createOwnersLoadFailed}{" "}
+          <button type="button" disabled={disabled} onClick={() => void controller.loadOwners()}>{m.createReload}</button>
+        </p>
       )}
       <p>{m.createDualControl}</p>
       <button type="submit" disabled={!state.canSubmit}>{state.saving ? m.createSubmitting : m.createSubmit}</button>{" "}

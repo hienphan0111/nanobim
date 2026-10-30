@@ -85,6 +85,60 @@ describe("create reference form", () => {
     expect(listDocuments.mock.calls.at(-1)![0].query).toEqual({ status: "READY", limit: 100, q: "abc" });
   });
 
+  it("Enter in source search searches without submitting the completed create form", async () => {
+    const { listDocuments, createReference } = await mount();
+    await open();
+    await fillForm();
+    const search = field<HTMLInputElement>("Tìm tài liệu nguồn");
+    await type(search, "abc");
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    await act(async () => { search.dispatchEvent(enter); });
+    expect(enter.defaultPrevented).toBe(true);
+    expect(listDocuments.mock.calls.at(-1)![0].query.q).toBe("abc");
+    expect(createReference).not.toHaveBeenCalled();
+  });
+
+  it("lets IME confirmation finish without starting a source search", async () => {
+    const { listDocuments, createReference } = await mount();
+    await open();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true });
+    await act(async () => { field("Tìm tài liệu nguồn").dispatchEvent(enter); });
+    expect(enter.defaultPrevented).toBe(false);
+    expect(listDocuments).toHaveBeenCalledTimes(1);
+    expect(createReference).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed owner lookup without discarding the draft and shows loading", async () => {
+    const { api, listDocuments } = await mount();
+    api.shared.listMembers.mockRejectedValueOnce(new Error("offline"));
+    await open();
+    await fillForm();
+    expect(submit().disabled).toBe(true);
+    expect(container.textContent).toContain("Không tải được danh sách thành viên.");
+    let release!: (value: ReturnType<typeof page>) => void;
+    api.shared.listMembers.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    await act(async () => button("Tải lại").click());
+    expect(container.textContent).toContain("Đang tải thành viên…");
+    await act(async () => release(page([{ userId: ME, roles: ["ENGINEER"], active: true, revision: 1 }])));
+    expect(field<HTMLInputElement>("Mã").value).toBe("TCVN-1");
+    expect(field<HTMLSelectElement>("Người phụ trách").value).toBe(ME);
+    expect(submit().disabled).toBe(false);
+    expect(container.textContent).not.toContain("Đang tải thành viên…");
+    expect(listDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows loading while a source search is pending", async () => {
+    const { listDocuments } = await mount();
+    await open();
+    let release!: (value: ReturnType<typeof page>) => void;
+    listDocuments.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    await act(async () => button("Tìm tài liệu").click());
+    expect(container.textContent).toContain("Đang tải tài liệu nguồn…");
+    await act(async () => release(page([])));
+    expect(container.textContent).not.toContain("Đang tải tài liệu nguồn…");
+    expect(container.textContent).toContain("Không có tài liệu nguồn sẵn sàng.");
+  });
+
   it("closes on success and announces the notice after the reload", async () => {
     const { createReference, listReferences } = await mount();
     await open();

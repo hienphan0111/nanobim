@@ -282,7 +282,7 @@ export class ReferenceCreateController {
     this.publish();
   }
 
-  private async loadOwners(): Promise<void> {
+  async loadOwners(): Promise<void> {
     if (this.disposed) return;
     this.ownersLoading = true;
     this.ownersError = false;
