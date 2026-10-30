@@ -7,6 +7,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from nanobim_backend.app.errors import AppError, FieldError
+from nanobim_backend.app.job_cancel_hooks import settle_cancel
+from nanobim_backend.app.job_cancel_types import CancelContext, CancelSettlement
 from nanobim_backend.app.job_events import append_job_completed, append_job_progressed
 from nanobim_backend.app.messages import (
     JOB_ALREADY_TERMINAL,
@@ -79,6 +81,7 @@ def request_job_cancel(
     project_id: uuid.UUID,
     job_id: uuid.UUID,
     reason: str,
+    settlements: list[CancelSettlement] | None = None,
 ) -> dict[str, Any]:
     """Record a cancel request and return the public job.
 
@@ -87,7 +90,9 @@ def request_job_cancel(
     A finished job is ``409 JOB_ALREADY_TERMINAL`` carrying the unchanged job in ``details``.
     """
     with uow:
-        return to_public_job(cancel_job_in_uow(uow, tenant_id, project_id, job_id, reason))
+        return to_public_job(
+            cancel_job_in_uow(uow, tenant_id, project_id, job_id, reason, settlements=settlements)
+        )
 
 
 def cancel_job_in_uow(
@@ -97,11 +102,16 @@ def cancel_job_in_uow(
     job_id: uuid.UUID,
     reason: str,
     precondition: Callable[[Mapping[str, Any]], None] | None = None,
+    actor_id: uuid.UUID | None = None,
+    settlements: list[CancelSettlement] | None = None,
 ) -> Mapping[str, Any]:
     """``request_job_cancel`` inside the caller's open uow; returns the resulting job row.
 
     ``precondition`` runs on the locked row before any decision, so an ETag check made there
     is serialised against concurrent writers.
+
+    A directly cancelled job is settled by its kind hook in the same transaction; ``actor_id``
+    audits it (default the job's requester) and post-commit work is appended to ``settlements``.
     """
     if not reason:
         raise AppError(
@@ -142,6 +152,20 @@ def cancel_job_in_uow(
         JOB_CANCELLED_TOPIC if direct else JOB_CANCEL_REQUESTED_TOPIC,
         {"jobId": str(job_id), "kind": str(row["kind"])},
     )
+    if direct:
+        settlement = settle_cancel(
+            uow,
+            str(row["kind"]),
+            CancelContext(
+                tenant_id,
+                project_id,
+                job_id,
+                actor_id or uuid.UUID(str(row["requested_by"])),
+                uuid.UUID(str(row["correlation_id"])),
+            ),
+        )
+        if settlement is not None and settlements is not None:
+            settlements.append(settlement)
     return updated
 
 
