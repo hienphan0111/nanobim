@@ -2,7 +2,7 @@ import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generat
 import { validate } from "@mach-bim/contracts/browser";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
-import { CONFIG_DEFAULTS, createFixtures, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
+import { CONFIG_DEFAULTS, createFixtures, PDF_DOCUMENT_KINDS, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
 import type { Fixtures, MockMemberRecord, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
@@ -30,6 +30,8 @@ export interface MockBridgeOptions {
   readErrorOptions?: () => Pick<MockBridgeOptions, "errorStatus" | "errorMethod">;
   /** When it returns true, finalizeUpload reports the new source as REJECTED instead of READY. */
   rejectUploads?: () => boolean;
+  /** Polls a scan job reports RUNNING before it SUCCEEDS (default 3). */
+  scanPolls?: number;
   /** Start in SIGNED_OUT instead of SIGNED_IN. */
   signedOut?: boolean;
   rendererSessionId?: string;
@@ -285,6 +287,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.manageMembers",
             "shared.finalizeUpload",
             "shared.getJob",
+            "shared.cancelJob",
+            "shared.getDocumentPages",
             "shared.createDocument",
             "shared.createDocumentRevision",
             "shared.getConfigVersion",
@@ -903,6 +907,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   /** assetId -> source chosen at finalize, used by the current document revision. */
   const assetSources = new Map<string, { sourceRevisionId: string; state: "READY" | "REJECTED" }>();
   let createdRevisionCount = 0;
+  type ScanJob = { state: BridgeResult<"shared.getJob">["state"]; revision: number; sourceRevisionId: string; polls: number; progress: number };
+  /** jobId -> scan job created by finalizeUpload; unknown jobs report SUCCEEDED. */
+  const scanJobs = new Map<string, ScanJob>();
+  const scanPolls = options.scanPolls ?? 3;
+  const jobEtag = (jobId: string, job: ScanJob): string => `W/"${jobId}-${job.revision}"`;
+  const jobBody = (jobId: string, job: ScanJob): BridgeResult<"shared.getJob"> => ({ jobId, state: job.state, progress: job.progress, correlationId: randomUUID() });
 
   const pickAsset = async (_payload: Parameters<BridgeApi["assets"]["pick"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.pick">> => {
     const method = "assets.pick";
@@ -934,12 +944,17 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const sourceRevisionId = mockUuid(0xf2000000, sources.size + 1);
       sources.set(sourceRevisionId, state);
       assetSources.set(mockUuid(0xf3000000, sources.size), { sourceRevisionId, state });
+      const jobId = mockUuid(0xf4000000, sources.size);
+      // A rejected upload keeps today's instant verdict: its job is already finished.
+      scanJobs.set(jobId, state === "REJECTED"
+        ? { state: "SUCCEEDED", revision: 1, sourceRevisionId, polls: 0, progress: 1 }
+        : { state: "RUNNING", revision: 1, sourceRevisionId, polls: 0, progress: 0 });
       return ok(method, {
         assetId: mockUuid(0xf3000000, sources.size),
         sourceRevisionId,
         sha256: payload.body.sha256,
         state,
-        jobId: mockUuid(0xf4000000, sources.size),
+        jobId,
       }, { statusCode: 202 });
     });
   };
@@ -949,7 +964,74 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     await delay();
     const denied = unauthenticated(method);
     if (denied) return denied;
-    return ok(method, { jobId: payload.path.jobId, state: "SUCCEEDED", progress: 1, correlationId: randomUUID() });
+    const { jobId } = payload.path;
+    const job = scanJobs.get(jobId);
+    if (job === undefined) return ok(method, { jobId, state: "SUCCEEDED", progress: 1, correlationId: randomUUID() });
+    if (job.state === "RUNNING" || job.state === "QUEUED") {
+      if (job.polls >= scanPolls) {
+        // The scan finishes; the source was already recorded READY at finalize, so only the job moves.
+        job.state = "SUCCEEDED";
+        job.progress = 1;
+        job.revision += 1;
+      } else {
+        job.polls += 1;
+        job.progress = Math.min(0.9, job.polls / (scanPolls + 1));
+      }
+    }
+    return ok(method, jobBody(jobId, job), { etag: jobEtag(jobId, job) });
+  };
+
+  const cancelJob = async (payload: Payload<"cancelJob">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.cancelJob">> => {
+    const method = "shared.cancelJob";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const { jobId } = payload.path;
+      const job = scanJobs.get(jobId);
+      if (job === undefined) return fail(method, 404, "NOT_FOUND", "Unknown job (mock).");
+      const sent = payload.header?.["If-Match"];
+      if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
+      if (sent !== jobEtag(jobId, job)) {
+        return fail(method, 409, "PRECONDITION_FAILED_STALE", "The job changed; reload it (mock).", false, { currentRevision: job.revision });
+      }
+      if (job.state === "CANCEL_REQUESTED") return ok(method, jobBody(jobId, job), { statusCode: 202, etag: jobEtag(jobId, job) });
+      if (job.state !== "RUNNING" && job.state !== "QUEUED") {
+        return fail(method, 409, "JOB_ALREADY_TERMINAL", "The job already finished (mock).", false, { job: jobBody(jobId, job) });
+      }
+      job.state = "CANCELLED";
+      job.revision += 1;
+      sources.set(job.sourceRevisionId, "REJECTED");
+      // createDocumentRevision reads the asset's own copy of the source state.
+      for (const source of assetSources.values()) {
+        if (source.sourceRevisionId === job.sourceRevisionId) source.state = "REJECTED";
+      }
+      return ok(method, jobBody(jobId, job), { statusCode: 202, etag: jobEtag(jobId, job) });
+    });
+  };
+
+  const getDocumentPages = async (payload: Payload<"getDocumentPages">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getDocumentPages">> => {
+    const method = "shared.getDocumentPages";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { projectId, revisionId } = payload.path;
+    const docs = documentsByProject.get(projectId);
+    if (!docs) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    const id = revisionId.toLowerCase();
+    const document = docs.find((d) => d.currentRevisionId.toLowerCase() === id || d.sourceRevisionId.toLowerCase() === id);
+    if (document === undefined) return fail(method, 404, "NOT_FOUND", "Unknown document revision (mock).");
+    if (document.state !== "READY") return fail(method, 409, "SOURCE_NOT_READY", "The revision is not ready (mock).", false, { state: document.state });
+    if (!PDF_DOCUMENT_KINDS.includes(document.kind)) return ok(method, { documentRevisionId: revisionId, pages: [] });
+    const count = Math.max(document.pageCount ?? 4, 4);
+    const pages = Array.from({ length: count }, (_, k) => ({
+      pageIndex: k + 1,
+      width: 595,
+      height: 842,
+      rotation: k === 1 ? (90 as const) : (0 as const),
+      state: k === 2 ? ("NOT_EVALUATED" as const) : ("READY" as const),
+    }));
+    return ok(method, { documentRevisionId: revisionId, pages });
   };
 
   const createDocument = async (payload: Payload<"createDocument">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createDocument">> => {
@@ -1464,6 +1546,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       manageMembers,
       finalizeUpload,
       getJob,
+      cancelJob,
+      getDocumentPages,
       createDocument,
       createDocumentRevision,
       getConfigVersion,

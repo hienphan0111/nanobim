@@ -117,6 +117,10 @@ const AUDIT_OUTCOMES = ["SUCCESS", "SUCCESS", "SUCCESS", "DENIED", "FAILED"] as 
 const FAMILY_CATEGORIES = ["Doors", "Windows", "Walls", "Pipes", "Ducts", "Columns"] as const;
 const FAMILY_QA = ["PENDING", "APPROVED", "REJECTED"] as const;
 const DOCUMENT_KINDS = ["DRAWING", "PDF", "STATIC_REPORT", "CALCULATION_REPORT"] as const;
+/** Mock-only: the document kinds that are PDFs and so have a page manifest. */
+export const PDF_DOCUMENT_KINDS: readonly string[] = ["PDF", "STATIC_REPORT", "CALCULATION_REPORT"];
+/** Mock-only: the first document of the first project is a PDF this long, to exercise "show more". */
+export const MOCK_LARGE_PDF_PAGES = 240;
 const DOCUMENT_STATES = ["PROCESSING", "READY", "REJECTED"] as const;
 const DEVICE_STATUSES = ["ACTIVE", "EXPIRED", "REVOKED"] as const;
 const MODEL_STATES = ["UNBOUND", "CLOSED", "MATCHED", "MISMATCH", "AMBIGUOUS", "STALE"] as const;
@@ -260,6 +264,8 @@ export function createFixtures(seed = 143): Fixtures {
         state: ((state) => (k === 0 ? "READY" : state))(choose(DOCUMENT_STATES)),
       });
     }
+    const first = docs[0];
+    if (i === 0 && first) docs[0] = { ...first, kind: "PDF", pageCount: MOCK_LARGE_PDF_PAGES, state: "READY" };
     documentsByProject.set(project.id, docs);
   });
 
