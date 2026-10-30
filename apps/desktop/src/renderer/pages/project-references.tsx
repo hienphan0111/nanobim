@@ -7,6 +7,7 @@ import {
   type ProjectReferencesApi,
   type ReferenceItem,
 } from "./project-references-controller.js";
+import { ReferenceCreateForm } from "./reference-create.js";
 import { projectReferencesMessages as m } from "./project-references-messages.js";
 
 /** Label text (never colour alone); unknown future states render raw with a neutral suffix. */
@@ -24,7 +25,7 @@ export function formatOptional(value: string | undefined | null): string {
   return value === undefined || value === null || value === "" ? m.noValue : value;
 }
 
-export function ProjectReferencesView({ api, projectId }: { api: ProjectReferencesApi; projectId: string }) {
+export function ProjectReferencesView({ api, projectId, userId = null }: { api: ProjectReferencesApi; projectId: string; userId?: string | null }) {
   const [session, setSession] = useState<{
     api: ProjectReferencesApi;
     projectId: string;
@@ -39,15 +40,36 @@ export function ProjectReferencesView({ api, projectId }: { api: ProjectReferenc
   if (session === null || session.api !== api || session.projectId !== projectId) {
     return <p>{desktopMessages.loading}</p>;
   }
-  return <ProjectReferencesContent controller={session.controller} />;
+  return <ProjectReferencesContent controller={session.controller} api={api} projectId={projectId} userId={userId} />;
 }
 
-function ProjectReferencesContent({ controller }: { controller: ProjectReferencesController }) {
-  const { list, searchTooLong, status } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+function ProjectReferencesContent({ controller, api, projectId, userId }: {
+  controller: ProjectReferencesController;
+  api: ProjectReferencesApi;
+  projectId: string;
+  userId: string | null;
+}) {
+  const { list, searchTooLong, status, notice } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [q, setQ] = useState("");
+  const [creating, setCreating] = useState(false);
   return (
     <section>
       <h2>{m.title}</h2>
+      <div role="status" aria-live="polite">{notice ?? ""}</div>
+      {!creating && (
+        <button type="button" onClick={() => setCreating(true)}>
+          {m.create}
+        </button>
+      )}
+      {creating && (
+        <ReferenceCreateForm
+          api={api}
+          projectId={projectId}
+          userId={userId}
+          references={controller}
+          onClose={() => setCreating(false)}
+        />
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();

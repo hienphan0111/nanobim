@@ -77,7 +77,7 @@ export function ProjectDocumentsView({ api, events, projectId, canExport = false
     <>
       <ProjectModelsView api={api} projectId={projectId} />
       <ProjectDocumentsContent controller={session.controller} live={live} api={api} events={events} projectId={projectId} canExport={canExport} canUpload={canUpload} userId={userId} offlineDecision={offlineDecision} />
-      <ProjectReferencesView api={api} projectId={projectId} />
+      <ProjectReferencesView api={api} projectId={projectId} userId={userId} />
     </>
   );
 }

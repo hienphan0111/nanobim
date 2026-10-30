@@ -20,7 +20,7 @@ const ok = (items: ReferenceItem[], nextCursor: string | null = null) => ({ resu
 
 function setup(projectId = P) {
   const listReferences = vi.fn();
-  const c = new ProjectReferencesController({ shared: { listReferences } }, projectId);
+  const c = new ProjectReferencesController({ shared: { listReferences, createReference: vi.fn(), listDocuments: vi.fn(), listMembers: vi.fn() } }, projectId);
   return { c, listReferences };
 }
 
