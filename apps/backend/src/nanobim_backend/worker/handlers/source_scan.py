@@ -21,7 +21,9 @@ from nanobim_backend.app.ports import (
     UploadIntentRow,
 )
 from nanobim_backend.app.source_scan import (
+    AUDIT_REJECTED,
     PREFIX_BYTES,
+    PROCESSING,
     SIZE_LIMIT_EXCEEDED,
     PdfFailure,
     PdfInspector,
@@ -33,11 +35,9 @@ from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.pdf_inspector import PypdfInspector
 from nanobim_backend.worker.runner import Handler, JobContext, UnitOfWorkFactory
 
-PROCESSING = "PROCESSING"
 READY = "READY"
 REJECTED = "REJECTED"
 AUDIT_READY = "source.ready"
-AUDIT_REJECTED = "source.rejected"
 EVENT_READY = "source.ready"
 PDF = "application/pdf"
 SPOOL_BYTES = 16 * 1024 * 1024

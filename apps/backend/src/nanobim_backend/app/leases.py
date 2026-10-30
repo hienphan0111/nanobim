@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import uuid
 
+from nanobim_backend.app.job_cancel_hooks import settle_cancel
+from nanobim_backend.app.job_cancel_types import CancelContext, CancelSettlement
 from nanobim_backend.app.job_events import append_job_completed, append_job_progressed
 from nanobim_backend.app.messages import JOB_AUTHORIZATION_REVOKED, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, UnitOfWork
@@ -114,9 +116,16 @@ def _fenced_update_in_uow(uow: UnitOfWork, lease: Lease, **changes: object) -> N
         append_job_progressed(uow, row)
 
 
-def finish(uow: UnitOfWork, lease: Lease, state: JobState, topic: str) -> None:
-    """Fenced terminal transition plus its single outbox row, in one transaction (DATA-4)."""
+def finish(uow: UnitOfWork, lease: Lease, state: JobState, topic: str) -> CancelSettlement | None:
+    """Fenced terminal transition plus its single outbox row, in one transaction (DATA-4).
+
+    A ``CANCELLED`` finish also runs the kind's cancel hook in that transaction, after the job
+    row lock; its post-commit work is returned.
+    """
     with uow:
+        owner = uow.leases.lock_job(lease) if state is JobState.CANCELLED else None
+        if owner is not None and not owner.holds_lease:
+            raise LeaseLost(lease.job_id)
         _fenced_update_in_uow(uow, lease, state=state.value)
         uow.outbox.insert_outbox(
             uuid.uuid4(),
@@ -124,4 +133,17 @@ def finish(uow: UnitOfWork, lease: Lease, state: JobState, topic: str) -> None:
             lease.project_id,
             topic,
             {"jobId": str(lease.job_id), "kind": lease.kind},
+        )
+        if owner is None:
+            return None
+        return settle_cancel(
+            uow,
+            lease.kind,
+            CancelContext(
+                lease.tenant_id,
+                lease.project_id,
+                lease.job_id,
+                owner.requested_by,
+                lease.correlation_id,
+            ),
         )

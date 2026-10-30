@@ -7,8 +7,8 @@ import {
   type SourceUploadApi,
 } from "./source-upload-controller.js";
 
-const P = "p1";
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const P = UUID(100);
 const JOB = UUID(1);
 const REV = UUID(2);
 const file = { handleId: "h1", name: "a.pdf", mimeType: "application/pdf", sizeBytes: 3 };
@@ -19,7 +19,7 @@ const fail = (statusCode: number, code: string, details?: Record<string, unknown
 });
 const ok = (result: unknown) => ({ ok: true, statusCode: 200, result });
 
-function setup(over: { pick?: unknown; upload?: unknown; finalize?: unknown; getJob?: unknown } = {}) {
+function setup(over: { pick?: unknown; upload?: unknown; finalize?: unknown; getJob?: unknown; cancelJob?: unknown } = {}) {
   const api = {
     assets: {
       pick: vi.fn().mockResolvedValue(over.pick ?? ok({ cancelled: false, file })),
@@ -28,6 +28,7 @@ function setup(over: { pick?: unknown; upload?: unknown; finalize?: unknown; get
     shared: {
       finalizeUpload: vi.fn().mockResolvedValue(over.finalize ?? ok(asset("PROCESSING"))),
       getJob: vi.fn().mockResolvedValue(over.getJob ?? ok(job("RUNNING"))),
+      cancelJob: vi.fn().mockResolvedValue(over.cancelJob ?? { ...ok(job("CANCEL_REQUESTED")), statusCode: 202, etag: '"e2"' }),
     },
   };
   let n = 0;
@@ -244,5 +245,202 @@ describe("SourceUploadController", () => {
     await flush();
     expect(c.getState().step).toBe("ready");
     expect(api.assets.pick).toHaveBeenCalledTimes(2);
+  });
+
+  describe("remote cancel", () => {
+    const withEtag = (state: string, etag = '"e1"') => ({ ...ok(job(state)), etag });
+    const stale = () => fail(409, "PRECONDITION_FAILED_STALE");
+    const terminal409 = (state: string) => fail(409, "JOB_ALREADY_TERMINAL", { job: job(state) });
+    const scanning = async (over: Parameters<typeof setup>[0] = {}) => {
+      const t = setup({ getJob: withEtag("RUNNING"), ...over });
+      t.c.start();
+      await flush();
+      return t;
+    };
+    const firstPoll = () => vi.advanceTimersByTimeAsync(POLL_START_MS);
+
+    it("enables canCancelRemote only once a getJob etag is known", async () => {
+      const { c } = await scanning();
+      expect(c.getState().canCancelRemote).toBe(false);
+      await firstPoll();
+      expect(c.getState().canCancelRemote).toBe(true);
+    });
+
+    it("sends the etag, body and one intentId, with no Idempotency-Key", async () => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      await c.cancelProcessing("wrong file");
+      expect(api.shared.cancelJob).toHaveBeenCalledWith(
+        { path: { projectId: P, jobId: JOB }, header: { "If-Match": '"e1"' }, body: { reason: "wrong file" } },
+        { intentId: "intent-2" },
+      );
+      expect(JSON.stringify(api.shared.cancelJob.mock.calls[0])).not.toMatch(/Idempotency-Key/);
+    });
+
+    it.each([[""], ["   "], ["x".repeat(2001)]])("rejects reason %#", async (reason) => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      const r = await c.cancelProcessing(reason);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.errors.length).toBeGreaterThan(0);
+      expect(api.shared.cancelJob).not.toHaveBeenCalled();
+    });
+
+    it("ignores cancel before an etag is known and a second press while in flight", async () => {
+      const t = await scanning();
+      await t.c.cancelProcessing("r");
+      expect(t.api.shared.cancelJob).not.toHaveBeenCalled();
+      await firstPoll();
+      let resolve!: (v: unknown) => void;
+      t.api.shared.cancelJob.mockReturnValue(new Promise((r) => { resolve = r; }));
+      const first = t.c.cancelProcessing("r");
+      expect(t.c.getState().canCancelRemote).toBe(false);
+      await t.c.cancelProcessing("r");
+      expect(t.api.shared.cancelJob).toHaveBeenCalledTimes(1);
+      resolve({ ...ok(job("CANCEL_REQUESTED")), etag: '"e2"' });
+      await first;
+    });
+
+    it("keeps polling after 202 and ends in cancelled-remote on CANCELLED", async () => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      await c.cancelProcessing("r");
+      expect(c.getState()).toMatchObject({ step: "scanning", canCancelRemote: false });
+      api.shared.getJob.mockResolvedValue(withEtag("CANCELLED", '"e3"'));
+      await vi.advanceTimersByTimeAsync(POLL_MAX_MS);
+      expect(c.getState()).toMatchObject({ step: "cancelled-remote", asset: { jobId: JOB } });
+    });
+
+    it("keeps canCancelRemote false while CANCEL_REQUESTED is polled", async () => {
+      const { c } = await scanning({ getJob: withEtag("CANCEL_REQUESTED") });
+      await firstPoll();
+      expect(c.getState()).toMatchObject({ step: "scanning", canCancelRemote: false });
+    });
+
+    it("still times out after a 202", async () => {
+      const { c } = await scanning();
+      await firstPoll();
+      await c.cancelProcessing("r");
+      await vi.advanceTimersByTimeAsync(SCAN_TIMEOUT_MS);
+      expect(c.getState()).toMatchObject({ step: "failed", error: { code: "SCAN_TIMEOUT" } });
+    });
+
+    it.each([[503, "UNAVAILABLE"], [0, "OFFLINE"]])("reuses the intent after a retryable %s", async (status, code) => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      api.shared.cancelJob.mockResolvedValueOnce(fail(status, code));
+      await c.cancelProcessing("r");
+      expect(c.getState()).toMatchObject({ step: "scanning", canCancelRemote: true, error: { code: "CANCEL_RETRYABLE", retryable: true } });
+      await c.cancelProcessing("r");
+      const ids = api.shared.cancelJob.mock.calls.map((x) => x[1].intentId);
+      expect(ids[1]).toBe(ids[0]);
+      await vi.advanceTimersByTimeAsync(POLL_MAX_MS);
+      expect(api.shared.getJob.mock.calls.length).toBeGreaterThan(1);
+    });
+
+    it("uses a new intent for a different reason", async () => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      api.shared.cancelJob.mockResolvedValue(fail(503, "UNAVAILABLE"));
+      await c.cancelProcessing("a");
+      await c.cancelProcessing("b");
+      const ids = api.shared.cancelJob.mock.calls.map((x) => x[1].intentId);
+      expect(ids[1]).not.toBe(ids[0]);
+    });
+
+    it.each([[409, stale()], [428, fail(428, "PRECONDITION_REQUIRED")]])("refreshes the etag once after %s", async (_s, reply) => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      api.shared.cancelJob.mockResolvedValueOnce(reply);
+      api.shared.getJob.mockResolvedValue(withEtag("RUNNING", '"e9"'));
+      const before = api.shared.getJob.mock.calls.length;
+      await c.cancelProcessing("r");
+      await flush();
+      expect(api.shared.getJob).toHaveBeenCalledTimes(before + 1);
+      expect(c.getState()).toMatchObject({ step: "scanning", canCancelRemote: true });
+      await c.cancelProcessing("r");
+      expect(api.shared.cancelJob.mock.calls[1]![0].header).toEqual({ "If-Match": '"e9"' });
+      expect(api.shared.cancelJob.mock.calls[1]![1].intentId).not.toBe(api.shared.cancelJob.mock.calls[0]![1].intentId);
+    });
+
+    it.each([
+      ["SUCCEEDED", "ready", { notice: "CANCEL_TOO_LATE" }],
+      ["CANCELLED", "cancelled-remote", {}],
+      ["FAILED", "failed", { error: { code: "JOB_FAILED" } }],
+      ["PARTIAL", "failed", { error: { code: "JOB_PARTIAL" } }],
+    ])("ends on JOB_ALREADY_TERMINAL %s", async (state, step, extra) => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      api.shared.cancelJob.mockResolvedValueOnce(terminal409(state));
+      await c.cancelProcessing("r");
+      expect(c.getState()).toMatchObject({ step, ...extra });
+      const calls = api.shared.getJob.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(api.shared.getJob).toHaveBeenCalledTimes(calls);
+    });
+
+    it("ignores a JOB_ALREADY_TERMINAL job for another jobId and refreshes the etag instead", async () => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      api.shared.cancelJob.mockResolvedValueOnce(fail(409, "JOB_ALREADY_TERMINAL", { job: { ...job("SUCCEEDED"), jobId: UUID(9) } }));
+      const before = api.shared.getJob.mock.calls.length;
+      await c.cancelProcessing("r");
+      await flush();
+      expect(c.getState()).toMatchObject({ step: "scanning" });
+      expect(api.shared.getJob).toHaveBeenCalledTimes(before + 1);
+    });
+
+    it("maps 403 to CANCEL_FORBIDDEN and stays scanning", async () => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      api.shared.cancelJob.mockResolvedValueOnce(fail(403, "FORBIDDEN"));
+      await c.cancelProcessing("r");
+      expect(c.getState()).toMatchObject({ step: "scanning", error: { code: "CANCEL_FORBIDDEN" } });
+    });
+
+    it("maps 404 to failed JOB_NOT_FOUND", async () => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      api.shared.cancelJob.mockResolvedValueOnce(fail(404, "NOT_FOUND"));
+      await c.cancelProcessing("r");
+      expect(c.getState()).toMatchObject({ step: "failed", error: { code: "JOB_NOT_FOUND" } });
+    });
+
+    it("copies no server message into state", async () => {
+      const { api, c } = await scanning();
+      await firstPoll();
+      api.shared.cancelJob.mockResolvedValueOnce(fail(403, "FORBIDDEN"));
+      await c.cancelProcessing("r");
+      expect(JSON.stringify(c.getState())).not.toMatch(/msg /);
+    });
+
+    it("drops a cancel reply that arrives after cancel() or a new start()", async () => {
+      for (const act of ["cancel", "start"] as const) {
+        const { api, c } = await scanning();
+        await firstPoll();
+        let resolve!: (v: unknown) => void;
+        api.shared.cancelJob.mockReturnValue(new Promise((r) => { resolve = r; }));
+        const pending = c.cancelProcessing("r");
+        c.cancel();
+        if (act === "start") {
+          api.shared.finalizeUpload.mockResolvedValue(ok(asset("READY")));
+          c.start();
+          await flush();
+        }
+        const before = c.getState();
+        resolve(terminal409("SUCCEEDED"));
+        await pending;
+        expect(c.getState()).toBe(before);
+      }
+    });
+
+    it("clears the etag on a new run", async () => {
+      const { c } = await scanning();
+      await firstPoll();
+      c.cancel();
+      c.start();
+      await flush();
+      expect(c.getState().canCancelRemote).toBe(false);
+    });
   });
 });

@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 from nanobim_backend.app import idempotency, lease_sweeper, leases, upload_sweeper
+from nanobim_backend.app.job_cancel_hooks import run_post_commit
 from nanobim_backend.app.messages import INTERNAL_ERROR, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, ObjectStore, UnitOfWork
 from nanobim_backend.domain.jobs import JobState
@@ -273,9 +274,14 @@ class JobRunner:
     def _finish(self, context: JobContext, lease: Lease, state: JobState) -> None:
         log.info("job %s ends %s, token %d", lease.job_id, state.value, lease.fencing_token)
         try:
-            leases.finish(self._uow_factory(), context.lease, state, _OUTCOME_TOPICS[state])
+            settlement = leases.finish(
+                self._uow_factory(), context.lease, state, _OUTCOME_TOPICS[state]
+            )
         except LeaseLost:
             log.warning("lease lost for job %s while recording %s", lease.job_id, state.value)
+            return
+        if settlement is not None:
+            run_post_commit(self._object_store, [settlement])
 
     def _fail(self, context: JobContext, lease: Lease, exc_class: str) -> None:
         log.error(
