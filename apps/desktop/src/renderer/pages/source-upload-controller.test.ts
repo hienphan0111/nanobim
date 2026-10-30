@@ -277,7 +277,7 @@ describe("SourceUploadController", () => {
       expect(JSON.stringify(api.shared.cancelJob.mock.calls[0])).not.toMatch(/Idempotency-Key/);
     });
 
-    it.each([["", "required"], ["   ", "required"], ["x".repeat(2001), undefined]])("rejects reason %#", async (reason) => {
+    it.each([[""], ["   "], ["x".repeat(2001)]])("rejects reason %#", async (reason) => {
       const { api, c } = await scanning();
       await firstPoll();
       const r = await c.cancelProcessing(reason);
