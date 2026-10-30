@@ -208,6 +208,37 @@ describe("project members section", () => {
     for (const b of [...buttons(m.memberChangeRoles), ...buttons(m.memberRemove)]) expect(b.disabled).toBe(true);
   });
 
+  it("disables the open form and paging when going offline, preserving the draft", async () => {
+    const api = makeApi({ list: [page([member(SELF), member(U2)], "c1")] });
+    await render(api);
+    await click(button(m.memberRemove));
+    await type(field(m.memberFieldReason) as HTMLTextAreaElement, "giữ bản nháp");
+    await render(api, { offlineDecision: offline });
+    for (const control of membersSection().querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>("input, textarea, select, button")) {
+      expect(control.disabled).toBe(true);
+    }
+    await render(api);
+    expect(field(m.memberFieldReason).value).toBe("giữ bản nháp");
+    expect(api.shared.listMembers).toHaveBeenCalledTimes(1);
+    expect(api.shared.manageMembers).not.toHaveBeenCalled();
+  });
+
+  it("reloads the panel after PROJECT_ARCHIVED and disables the open member form", async () => {
+    const api = makeApi({ manage: fail(409, "PROJECT_ARCHIVED") });
+    await render(api);
+    api.shared.getProject.mockResolvedValue({ ok: true, statusCode: 200, result: project({ archived: true }), etag: 'W/"e2"' });
+    await click(button(m.memberRemove));
+    await type(field(m.memberFieldReason) as HTMLTextAreaElement, "x");
+    await click(button(m.memberSubmit));
+    expect(api.shared.getProject).toHaveBeenCalledTimes(2);
+    expect(api.shared.manageMembers).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain(m.archivedBadge);
+    expect(status()).toBe(m.archived);
+    for (const control of membersSection().querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>("input, textarea, select, button")) {
+      expect(control.disabled).toBe(true);
+    }
+  });
+
   it("drops late replies after switching to another project", async () => {
     const api = makeApi();
     let resolve!: (v: unknown) => void;
@@ -215,8 +246,34 @@ describe("project members section", () => {
     api.shared.listMembers.mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
     api.shared.listMembers.mockResolvedValue(page([member(U3)]));
     await render(api);
-    await render(api, { projectId: "99999999-9999-4999-8999-999999999999" });
+    const nextId = "99999999-9999-4999-8999-999999999999";
+    api.shared.getProject.mockResolvedValue({ ok: true, statusCode: 200, result: project({ id: nextId }), etag: 'W/"e2"' });
+    await render(api, { projectId: nextId });
+    expect(api.shared.listMembers).toHaveBeenCalledTimes(2);
+    expect(api.shared.listMembers.mock.calls[1]?.[0].path.projectId).toBe(nextId);
     await act(async () => resolve(first()));
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]!.textContent).toContain(U3);
     expect(container.textContent).not.toContain(SELF);
+  });
+
+  it("disposes the members controller before a late mutation reply", async () => {
+    const api = makeApi();
+    let resolve!: (v: unknown) => void;
+    api.shared.manageMembers.mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
+    await render(api);
+    await click(button(m.memberRemove));
+    await type(field(m.memberFieldReason) as HTMLTextAreaElement, "x");
+    await click(button(m.memberSubmit));
+    expect(api.shared.manageMembers).toHaveBeenCalledTimes(1);
+    const nextId = "99999999-9999-4999-8999-999999999999";
+    api.shared.getProject.mockResolvedValue({ ok: true, statusCode: 200, result: project({ id: nextId }), etag: 'W/"e2"' });
+    api.shared.listMembers.mockResolvedValue(page([member(U3)]));
+    await render(api, { projectId: nextId });
+    await act(async () => resolve(okManage));
+    expect(api.shared.listMembers).toHaveBeenCalledTimes(2);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]!.textContent).toContain(U3);
+    expect(status()).toBe("");
   });
 });

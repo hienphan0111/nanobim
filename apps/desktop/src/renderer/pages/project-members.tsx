@@ -8,6 +8,12 @@ import {
 } from "./project-members-controller.js";
 import { projectDetailMessages as m } from "./project-detail-messages.js";
 
+const FORM_LABELS = {
+  add: m.memberAdd,
+  update: m.memberChangeRoles,
+  remove: m.memberRemove,
+};
+
 export interface ProjectMembersSectionProps {
   api: ProjectMembersApi;
   projectId: string;
@@ -98,7 +104,7 @@ function MembersContent({ controller, disabled }: { controller: ProjectMembersCo
       )}
       {form !== null && (
         <form
-          aria-label={form.kind === "add" ? m.memberAdd : form.kind === "update" ? m.memberChangeRoles : m.memberRemove}
+          aria-label={FORM_LABELS[form.kind]}
           onSubmit={(e) => {
             e.preventDefault();
             void controller.submit();
@@ -169,7 +175,7 @@ function MembersContent({ controller, disabled }: { controller: ProjectMembersCo
           </label>
           {error("reason")}
           <button type="submit" disabled={disabled || !state.canSubmit}>{state.submitting ? m.memberSending : m.memberSubmit}</button>
-          <button type="button" disabled={state.submitting} onClick={() => controller.closeForm()}>{m.memberCancel}</button>
+          <button type="button" disabled={locked} onClick={() => controller.closeForm()}>{m.memberCancel}</button>
         </form>
       )}
     </section>
