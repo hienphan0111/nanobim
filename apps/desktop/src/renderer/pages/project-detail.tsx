@@ -34,9 +34,13 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
   callbacks.current = props;
   const [session, setSession] = useState<{ controller: ProjectDetailController; projectId: string } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  // Clone and metadata writes are serialized: a source reload must never discard a pending save reply.
+  const [cloneBusy, setCloneBusy] = useState(false);
+  const cloneBusyRef = useRef(false);
+  cloneBusyRef.current = cloneBusy;
   useEffect(() => {
     const controller = new ProjectDetailController(api, projectId, {
-      canSubmit,
+      canSubmit: () => canSubmit() && !cloneBusyRef.current,
       onProjectUpdated: (p) => {
         setSaved(m.saved);
         callbacks.current.onProjectUpdated?.(p);
@@ -53,18 +57,19 @@ export function ProjectDetailPanel(props: ProjectDetailPanelProps) {
   }, [api, projectId, canSubmit]);
   useEffect(() => {
     session?.controller.refreshAvailability();
-  }, [session, blocked]);
+  }, [session, blocked, cloneBusy]);
   if (session === null || session.projectId !== projectId) return <p>{desktopMessages.loading}</p>;
   return (
-    <PanelContent api={api} projectId={projectId} controller={session.controller} canSubmit={canSubmit} onCloned={(p) => callbacks.current.onProjectCloned?.(p)} onNotFound={() => callbacks.current.onNotFound?.()} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
+    <PanelContent api={api} projectId={projectId} controller={session.controller} canSubmit={canSubmit} onCloned={(p) => callbacks.current.onProjectCloned?.(p)} onCloneBusy={setCloneBusy} onNotFound={() => callbacks.current.onNotFound?.()} blocked={blocked} saved={saved} clearSaved={() => setSaved(null)} onClose={props.onClose} />
   );
 }
 
-function PanelContent({ api, projectId, controller, canSubmit, onCloned, onNotFound, blocked, saved, clearSaved, onClose }: {
+function PanelContent({ api, projectId, controller, canSubmit, onCloned, onCloneBusy, onNotFound, blocked, saved, clearSaved, onClose }: {
   api: ProjectDetailApi;
   projectId: string;
   canSubmit: () => boolean;
   onCloned: (project: ProjectDto) => void;
+  onCloneBusy: (busy: boolean) => void;
   onNotFound: () => void;
   controller: ProjectDetailController;
   blocked: boolean;
@@ -199,7 +204,13 @@ function PanelContent({ api, projectId, controller, canSubmit, onCloned, onNotFo
           api={api}
           projectId={projectId}
           getEtag={() => controller.getState().etag}
-          canSubmit={canSubmit}
+          // The loaded ETag is only trusted while no reload or save is in flight.
+          canSubmit={() => {
+            const s = controller.getState();
+            return canSubmit() && s.status === "ready" && !s.saving;
+          }}
+          sourceReady={ready && !state.saving}
+          onBusyChange={onCloneBusy}
           blocked={blocked}
           onStale={() => void controller.load()}
           onCloned={onCloned}

@@ -27,6 +27,8 @@ export interface ProjectCloneOptions {
   canSubmit?: () => boolean;
   /** ETag of the source project as currently loaded by the panel; read at submit time. */
   getEtag: () => string | null;
+  /** Fires when a submit starts and ends, so the panel can hold back other writes. */
+  onSubmittingChange?: (submitting: boolean) => void;
   /** The source is stale: the panel should reload `getProject`. */
   onStale?: () => void;
   onCloned?: (project: ProjectDto) => void;
@@ -112,6 +114,7 @@ export class ProjectCloneController {
     this.retryable = false;
     this.serverErrors = {};
     this.publish();
+    this.options.onSubmittingChange?.(true);
     let cloned: ProjectDto | null = null;
     let stale = false;
     let notFound = false;
@@ -150,6 +153,7 @@ export class ProjectCloneController {
     }
     if (this.disposed || seq !== this.seq) return;
     this.submitting = false;
+    this.options.onSubmittingChange?.(false);
     if (cloned !== null) {
       this.draft = { ...INITIAL };
       this.touched = new Set();

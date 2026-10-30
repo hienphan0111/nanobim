@@ -46,6 +46,7 @@ async function setup(over: { project?: ProjectDto; clone?: unknown } = {}) {
     shared: {
       ...base.shared,
       listProjects,
+      updateProject: vi.fn(),
       getProject: vi.fn().mockResolvedValue(ok(source)),
       cloneProject: vi.fn().mockResolvedValue(over.clone ?? ok(created, 'W/"n1"', 201)),
     },
@@ -202,5 +203,35 @@ describe("ProjectClone", () => {
     await submit();
     expect(cloneForm()).toBeNull();
     expect(listProjects.mock.calls.length - before).toBe(1);
+  });
+
+  const detailForm = () => container.querySelector<HTMLFormElement>(`form[aria-label="${m.title}"]`)!;
+  const detailName = () =>
+    [...detailForm().querySelectorAll("label")].find((l) => l.textContent?.startsWith(m.fieldName))!.querySelector("input")!;
+  const saveBtn = () => detailForm().querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+  it("holds back metadata save while a clone is in flight", async () => {
+    const { api } = await setup();
+    let release!: (v: unknown) => void;
+    (api.shared.cloneProject as ReturnType<typeof vi.fn>).mockReturnValue(new Promise((r) => { release = r; }));
+    await type(detailName(), "Alpha 2");
+    expect(saveBtn().disabled).toBe(false);
+    await fill();
+    await submit();
+    expect(saveBtn().disabled).toBe(true);
+    await act(async () => release(ok(created, 'W/"n1"', 201)));
+    expect(saveBtn().disabled).toBe(false);
+  });
+
+  it("holds back clone submit while a metadata save is in flight", async () => {
+    const { api } = await setup();
+    let release!: (v: unknown) => void;
+    (api.shared.updateProject as ReturnType<typeof vi.fn>).mockReturnValue(new Promise((r) => { release = r; }));
+    await fill();
+    await type(detailName(), "Alpha 2");
+    await act(async () => saveBtn().click());
+    expect(submitBtn().disabled).toBe(true);
+    await act(async () => release(ok(full({ name: "Alpha 2" }), 'W/"e2"')));
+    expect(submitBtn().disabled).toBe(false);
   });
 });

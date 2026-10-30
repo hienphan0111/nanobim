@@ -10,6 +10,9 @@ export interface ProjectCloneProps {
   getEtag: () => string | null;
   canSubmit: () => boolean;
   blocked: boolean;
+  /** False while the source is reloading or being saved; re-evaluates `canSubmit`. */
+  sourceReady: boolean;
+  onBusyChange: (busy: boolean) => void;
   onStale: () => void;
   onCloned: (project: ProjectDto) => void;
   onNotFound: () => void;
@@ -17,7 +20,7 @@ export interface ProjectCloneProps {
 
 /** Clone form of the source project; also available when the source is archived. */
 export function ProjectClone(props: ProjectCloneProps) {
-  const { api, projectId, blocked } = props;
+  const { api, projectId, blocked, sourceReady } = props;
   const latest = useRef(props);
   latest.current = props;
   const [session, setSession] = useState<{ controller: ProjectCloneController; projectId: string } | null>(null);
@@ -25,6 +28,7 @@ export function ProjectClone(props: ProjectCloneProps) {
     const controller = new ProjectCloneController(api, projectId, {
       getEtag: () => latest.current.getEtag(),
       canSubmit: () => latest.current.canSubmit(),
+      onSubmittingChange: (b) => latest.current.onBusyChange(b),
       onStale: () => latest.current.onStale(),
       onCloned: (p) => latest.current.onCloned(p),
       onNotFound: () => latest.current.onNotFound(),
@@ -34,7 +38,7 @@ export function ProjectClone(props: ProjectCloneProps) {
   }, [api, projectId]);
   useEffect(() => {
     session?.controller.refreshAvailability();
-  }, [session, blocked]);
+  }, [session, blocked, sourceReady]);
   if (session === null || session.projectId !== projectId) return null;
   return <CloneForm controller={session.controller} blocked={blocked} />;
 }
