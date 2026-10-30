@@ -1,9 +1,15 @@
 import type { BridgeApi } from "@mach-bim/desktop-preload";
-import { createJobTracker, isTerminalState, type JobTracker } from "@mach-bim/job-core";
+import {
+  buildCancelJobPayload,
+  createJobTracker,
+  isTerminalState,
+  type JobTracker,
+  type PayloadFieldError,
+} from "@mach-bim/job-core";
 
 export type SourceUploadApi = {
   assets: Pick<BridgeApi["assets"], "pick" | "upload">;
-  shared: Pick<BridgeApi["shared"], "finalizeUpload" | "getJob">;
+  shared: Pick<BridgeApi["shared"], "finalizeUpload" | "getJob" | "cancelJob">;
 };
 
 export type SourceUploadStep =
@@ -14,7 +20,9 @@ export type SourceUploadStep =
   | "scanning"
   | "ready"
   | "failed"
-  | "cancelled";
+  | "cancelled"
+  /** The backend cancelled the scan job (not the local `cancelled`). */
+  | "cancelled-remote";
 
 /** The finalized asset; deliberately has no upload URL or file path. */
 export interface UploadedAsset {
@@ -31,17 +39,26 @@ export interface SourceUploadError {
   message: string;
   /** `details.backendCode` of UPLOAD_REJECTED, when main supplied one. */
   backendCode?: string;
+  /** Cancel errors only: the same press may be repeated. */
+  retryable?: boolean;
 }
 
 export interface SourceUploadState {
   step: SourceUploadStep;
   error?: SourceUploadError;
   asset?: UploadedAsset;
+  /** In `scanning`: a cancel can be sent now (etag known, none in flight, not yet requested). */
+  canCancelRemote?: boolean;
+  /** The job finished before the cancel landed. */
+  notice?: "CANCEL_TOO_LATE";
 }
+
+export type CancelProcessingResult = { ok: true } | { ok: false; errors: PayloadFieldError[] };
 
 export const POLL_START_MS = 1_000;
 export const POLL_MAX_MS = 5_000;
 export const SCAN_TIMEOUT_MS = 5 * 60_000;
+export const MAX_REASON_LENGTH = 2000;
 
 export interface SourceUploadOptions {
   newIntentId?: () => string;
@@ -69,6 +86,10 @@ export class SourceUploadController {
   private polling = false;
   private repoll = false;
   private delayMs = POLL_START_MS;
+  private etag: string | null = null;
+  private cancelInFlight = false;
+  private jobCancelRequested = false;
+  private intent: { id: string; key: string } | null = null;
   private readonly newIntentId: () => string;
 
   constructor(
@@ -115,6 +136,74 @@ export class SourceUploadController {
     void this.poll(this.run);
   }
 
+  /**
+   * Asks the backend to cancel the scan job. Ignored outside `scanning`, before an etag is known, or
+   * while another cancel is in flight. The run keeps polling; the job's terminal state ends it.
+   */
+  async cancelProcessing(reason: string): Promise<CancelProcessingResult> {
+    const run = this.run;
+    const asset = this.state.asset;
+    const etag = this.etag;
+    if (this.state.step !== "scanning" || asset === undefined || etag === null || this.cancelInFlight) return { ok: true };
+    // The job-cancel schema only sets minLength; the 2000-char cap is enforced here.
+    if (reason.length > MAX_REASON_LENGTH) return { ok: false, errors: [{ path: "/body/reason", code: "maxLength" }] };
+    const built = buildCancelJobPayload({ projectId: this.projectId, jobId: asset.jobId, reason, ifMatch: etag });
+    if (!built.ok) return built;
+    // Same body and ETag => same intent, so a retry after a lost reply is deduped by the server.
+    const key = JSON.stringify({ body: built.payload.body, etag });
+    if (this.intent === null || this.intent.key !== key) this.intent = { id: this.newIntentId(), key };
+    const intentId = this.intent.id;
+    this.cancelInFlight = true;
+    this.publishScan(undefined);
+    let error: SourceUploadError | undefined;
+    try {
+      const frame = await this.api.shared.cancelJob(built.payload, { intentId });
+      if (!this.current(run)) return { ok: true };
+      this.cancelInFlight = false;
+      if ("error" in frame) {
+        const { statusCode } = frame;
+        const code = frame.error.code;
+        const details = frame.error.details as { job?: { state?: unknown } } | undefined;
+        if (statusCode === 409 && code === "JOB_ALREADY_TERMINAL") {
+          this.intent = null;
+          const state = details?.job?.state;
+          if (typeof state === "string" && isTerminalState(state as never)) return this.finishWith(state, true);
+          this.refreshEtag(run);
+        } else if ((statusCode === 409 && code === "PRECONDITION_FAILED_STALE") || statusCode === 428) {
+          this.intent = null;
+          this.refreshEtag(run);
+        } else if (statusCode === 404) {
+          this.intent = null;
+          this.fail({ code: "JOB_NOT_FOUND" });
+          return { ok: true };
+        } else if (statusCode === 403) {
+          this.intent = null;
+          error = { code: "CANCEL_FORBIDDEN", message: "CANCEL_FORBIDDEN" };
+        } else if (statusCode >= 500 || statusCode === 429 || code === "OFFLINE" || code === "DEADLINE_EXCEEDED" || frame.error.retryable) {
+          error = retryableCancelError();
+        } else {
+          this.intent = null;
+          error = { code: "CANCEL_FAILED", message: "CANCEL_FAILED" };
+        }
+      } else {
+        this.intent = null;
+        if (typeof frame.etag === "string") this.etag = frame.etag;
+        const tracker = this.tracker;
+        if (tracker !== null && tracker.accept(tracker.beginPoll(), frame.result)) {
+          const job = tracker.current();
+          if (job !== undefined && isTerminalState(job.state)) return this.finishWith(job.state, true);
+          this.jobCancelRequested = job?.state === "CANCEL_REQUESTED";
+        }
+      }
+    } catch {
+      if (!this.current(run)) return { ok: true };
+      this.cancelInFlight = false;
+      error = retryableCancelError();
+    }
+    this.publishScan(error);
+    return { ok: true };
+  }
+
   cancel(): void {
     if (!isUploadActive(this.state.step)) return;
     this.begin();
@@ -133,6 +222,10 @@ export class SourceUploadController {
     this.tracker = null;
     this.polling = false;
     this.repoll = false;
+    this.etag = null;
+    this.cancelInFlight = false;
+    this.jobCancelRequested = false;
+    this.intent = null;
     return ++this.run;
   }
 
@@ -188,7 +281,7 @@ export class SourceUploadController {
   private startScan(run: number, asset: UploadedAsset): void {
     this.tracker = createJobTracker(asset.jobId);
     this.delayMs = POLL_START_MS;
-    this.set({ step: "scanning", asset });
+    this.set({ step: "scanning", asset, canCancelRemote: false });
     this.deadlineTimer = setTimeout(() => {
       if (!this.current(run)) return;
       this.begin();
@@ -210,6 +303,7 @@ export class SourceUploadController {
     this.repoll = false;
     const token = tracker.beginPoll();
     let terminal = false;
+    let finalState: string | undefined;
     let failure: SourceUploadError | null = null;
     try {
       const frame = await this.api.shared.getJob({ path: { projectId: this.projectId, jobId: tracker.jobId } });
@@ -220,6 +314,9 @@ export class SourceUploadController {
       } else if (tracker.accept(token, frame.result)) {
         const job = tracker.current();
         terminal = job !== undefined && isTerminalState(job.state);
+        finalState = job?.state;
+        if (typeof frame.etag === "string") this.etag = frame.etag;
+        this.jobCancelRequested = job?.state === "CANCEL_REQUESTED";
       }
     } catch {
       // A thrown transport error is transient: keep polling until the cap.
@@ -227,18 +324,47 @@ export class SourceUploadController {
     if (!this.current(run)) return;
     this.polling = false;
     if (failure !== null) return this.fail(failure);
-    if (terminal) {
-      this.begin();
-      const asset = this.state.asset;
-      this.set({ step: "ready", ...(asset ? { asset } : {}) });
-      return;
-    }
+    if (terminal) return void this.finishWith(finalState ?? "SUCCEEDED", false);
+    this.publishScan(this.state.error);
     if (this.repoll) {
       this.clearPollTimer();
       void this.poll(run);
       return;
     }
     this.schedule(run);
+  }
+
+  /** Ends the run on a terminal job state; only CANCELLED, or a cancel's FAILED/PARTIAL, leave `ready`. */
+  private finishWith(jobState: string, cancelReply: boolean): CancelProcessingResult {
+    const asset = this.state.asset;
+    const keep = asset ? { asset } : {};
+    this.begin();
+    if (jobState === "CANCELLED") this.set({ step: "cancelled-remote", ...keep });
+    else if (cancelReply && (jobState === "FAILED" || jobState === "PARTIAL")) {
+      this.set({ step: "failed", error: { code: `JOB_${jobState}`, message: `JOB_${jobState}` }, ...keep });
+    } else this.set({ step: "ready", ...keep, ...(cancelReply && jobState === "SUCCEEDED" ? { notice: "CANCEL_TOO_LATE" as const } : {}) });
+    return { ok: true };
+  }
+
+  /** One extra getJob for a fresh etag; polling then carries on at its normal pace. */
+  private refreshEtag(run: number): void {
+    if (this.polling) {
+      this.repoll = true;
+      return;
+    }
+    this.clearPollTimer();
+    void this.poll(run);
+  }
+
+  private publishScan(error: SourceUploadError | undefined): void {
+    const asset = this.state.asset;
+    if (this.state.step !== "scanning" || asset === undefined) return;
+    this.set({
+      step: "scanning",
+      asset,
+      canCancelRemote: this.etag !== null && !this.cancelInFlight && !this.jobCancelRequested,
+      ...(error ? { error } : {}),
+    });
   }
 
   private fail(source: unknown): void {
@@ -262,6 +388,10 @@ export class SourceUploadController {
     this.state = next;
     for (const l of [...this.listeners]) l();
   }
+}
+
+function retryableCancelError(): SourceUploadError {
+  return { code: "CANCEL_RETRYABLE", message: "CANCEL_RETRYABLE", retryable: true };
 }
 
 function errorOf(source: unknown): SourceUploadError {
