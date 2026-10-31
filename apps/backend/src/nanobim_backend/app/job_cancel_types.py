@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+from nanobim_backend.domain.jobs import JobState
+
 
 @dataclass(frozen=True)
 class CancelContext:
@@ -13,6 +15,7 @@ class CancelContext:
     job_id: uuid.UUID
     actor_id: uuid.UUID
     correlation_id: uuid.UUID
+    terminal_state: JobState = JobState.CANCELLED
 
 
 @dataclass(frozen=True)

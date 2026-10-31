@@ -1,4 +1,4 @@
-"""Cancel hook for ``source.scan``: reject the scanned revision when its job is cancelled."""
+"""Terminal hook for ``source.scan``: reject the revision of a cancelled or failed job."""
 
 from __future__ import annotations
 
@@ -15,7 +15,9 @@ from nanobim_backend.app.source_scan import (
     QUARANTINED,
     REJECTED,
     SCAN_CANCELLED,
+    SCAN_FAILED,
 )
+from nanobim_backend.domain.jobs import JobState
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +29,7 @@ def settle_cancelled_scan(
 
     Called after the job row is locked, so the lock order is job row, then source revision.
     """
+    reason = SCAN_FAILED if context.terminal_state is JobState.FAILED else SCAN_CANCELLED
     revision_ref = payload.get("sourceRevisionId")
     try:
         revision_id = uuid.UUID(str(revision_ref))
@@ -39,7 +42,7 @@ def settle_cancelled_scan(
         return None
     if row.state not in (QUARANTINED, PROCESSING):
         return None
-    if not uow.sources.set_source_state(row.id, row.revision, REJECTED, SCAN_CANCELLED, None, None):
+    if not uow.sources.set_source_state(row.id, row.revision, REJECTED, reason, None, None):
         return None
     record_audit(
         uow,
@@ -48,6 +51,6 @@ def settle_cancelled_scan(
         entity_id=revision_id,
         entity_revision=row.revision + 1,
         correlation_id=context.correlation_id,
-        reason=SCAN_CANCELLED,
+        reason=reason,
     )
     return CancelSettlement(delete_object_key=row.object_key)
