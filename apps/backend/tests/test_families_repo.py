@@ -100,11 +100,11 @@ def test_migration_roundtrip(pg_server: str) -> None:
         engine.dispose()
 
 
-@pytest.mark.parametrize("override", [{"qa_state": "DONE"}, {"revit_major": 2019}])
-def test_check_constraints(db_engine: Engine, override: dict[str, object]) -> None:
+@pytest.mark.parametrize(("qa_state", "revit_major"), [("DONE", 2024), ("APPROVED", 2019)])
+def test_check_constraints(db_engine: Engine, qa_state: str, revit_major: int) -> None:
     t = _tenant(db_engine)
     with pytest.raises(IntegrityError):
-        _rev(db_engine, t, "X", **override)  # type: ignore[arg-type]
+        _rev(db_engine, t, "X", qa_state=qa_state, revit_major=revit_major)
 
 
 def test_single_current_revision_per_family(db_engine: Engine) -> None:
@@ -145,17 +145,17 @@ def test_each_filter_and_combination(db_engine: Engine) -> None:
     b = _rev(db_engine, t, "Door B", catalog_id=other_cat, qa_state="PENDING", discipline="mep")
     c = _rev(db_engine, t, "Window", catalog_id=cat)
 
-    def ids(**kw: object) -> set[uuid.UUID]:
-        return _ids(_list(db_engine, t, FamilyFilters(**kw)))  # type: ignore[arg-type]
+    def ids(filters: FamilyFilters) -> set[uuid.UUID]:
+        return _ids(_list(db_engine, t, filters))
 
-    assert ids(q="door") == {a, b}
-    assert ids(status="PENDING") == {b}
-    assert ids(discipline="mep") == {b}
-    assert ids(discipline="MEP") == set()
-    assert ids(catalog_id=cat) == {a, c}
-    assert ids(type_id=ty) == {a}
-    assert ids(catalog_id=cat, type_id=ty, q="DOOR") == {a}
-    assert ids(catalog_id=other_cat, type_id=ty, q="door") == set()
+    assert ids(FamilyFilters(q="door")) == {a, b}
+    assert ids(FamilyFilters(status="PENDING")) == {b}
+    assert ids(FamilyFilters(discipline="mep")) == {b}
+    assert ids(FamilyFilters(discipline="MEP")) == set()
+    assert ids(FamilyFilters(catalog_id=cat)) == {a, c}
+    assert ids(FamilyFilters(type_id=ty)) == {a}
+    assert ids(FamilyFilters(catalog_id=cat, type_id=ty, q="DOOR")) == {a}
+    assert ids(FamilyFilters(catalog_id=other_cat, type_id=ty, q="door")) == set()
 
 
 def test_type_id_other_tenant_or_non_current(db_engine: Engine) -> None:
