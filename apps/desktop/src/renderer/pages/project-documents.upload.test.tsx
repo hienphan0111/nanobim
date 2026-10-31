@@ -307,6 +307,18 @@ describe("upload document form", () => {
       expect(f.createDocument).not.toHaveBeenCalled();
     });
 
+    it.each(["FAILED", "PARTIAL"])("shows the catalog text for a polled %s scan and never creates the document", async (state) => {
+      const f = scanningApi({
+        getJob: vi.fn().mockResolvedValue({ ...ok({ ...job(state), error: { code: "X", message: "server secret text", correlationId: P, retryable: false } }), etag: '"e1"' }),
+      });
+      await toScanning(f);
+      await settle();
+      expect(container.querySelector("[role=alert]")!.textContent).toBe("Xử lý tệp thất bại. Hãy tải tệp lên lại.");
+      expect(container.textContent).not.toContain("server secret text");
+      expect(container.textContent).not.toContain(m.steps["ready"]!);
+      expect(f.createDocument).not.toHaveBeenCalled();
+    });
+
     it("shows the ready result plus the too-late notice for an already-succeeded job", async () => {
       const f = scanningApi({
         cancelJob: vi.fn().mockResolvedValue(err(409, "JOB_ALREADY_TERMINAL", { job: job("SUCCEEDED") })),

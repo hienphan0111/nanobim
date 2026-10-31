@@ -327,13 +327,16 @@ export class SourceUploadController {
     this.schedule(run);
   }
 
-  /** Ends the run on a terminal job state; only CANCELLED, or a cancel's FAILED/PARTIAL, leave `ready`. */
+  /**
+   * Ends the run on a terminal job state: CANCELLED -> `cancelled-remote`; FAILED/PARTIAL (polled or
+   * from a cancel reply) -> `failed` with JOB_FAILED / JOB_PARTIAL; SUCCEEDED -> `ready`.
+   */
   private finishWith(jobState: string, cancelReply: boolean): void {
     const asset = this.state.asset;
     const keep = asset ? { asset } : {};
     this.begin();
     if (jobState === "CANCELLED") this.set({ step: "cancelled-remote", ...keep });
-    else if (cancelReply && (jobState === "FAILED" || jobState === "PARTIAL")) {
+    else if ((jobState === "FAILED" || jobState === "PARTIAL")) {
       this.set({ step: "failed", error: { code: `JOB_${jobState}`, message: `JOB_${jobState}` }, ...keep });
     } else this.set({ step: "ready", ...keep, ...(cancelReply && jobState === "SUCCEEDED" ? { notice: "CANCEL_TOO_LATE" as const } : {}) });
   }
