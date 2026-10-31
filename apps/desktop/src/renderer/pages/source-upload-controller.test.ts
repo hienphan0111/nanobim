@@ -164,10 +164,19 @@ describe("SourceUploadController", () => {
     expect(api.shared.getJob).toHaveBeenCalledTimes(5);
     api.shared.getJob.mockResolvedValue(ok(job("FAILED")));
     await vi.advanceTimersByTimeAsync(POLL_MAX_MS);
-    expect(c.getState().step).toBe("ready");
+    expect(c.getState()).toMatchObject({ step: "failed", error: { code: "JOB_FAILED" }, asset: expect.anything() });
     const calls = api.shared.getJob.mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(api.shared.getJob).toHaveBeenCalledTimes(calls);
+  });
+
+  it("ends a polled PARTIAL job as failed with JOB_PARTIAL", async () => {
+    const { api, c } = setup();
+    api.shared.getJob.mockResolvedValue(ok(job("PARTIAL")));
+    c.start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_START_MS);
+    expect(c.getState()).toMatchObject({ step: "failed", error: { code: "JOB_PARTIAL" }, asset: expect.anything() });
   });
 
   it("re-polls at once for source.ready of the same revision and ignores others", async () => {

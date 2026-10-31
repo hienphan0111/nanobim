@@ -40,7 +40,7 @@ const type = (el: HTMLInputElement, value: string) =>
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 const submit = () => act(async () => container.querySelector("form[aria-label]")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
 
-async function mount(over: { getDocument?: ReturnType<typeof vi.fn>; create?: ReturnType<typeof vi.fn>; blocked?: boolean } = {}) {
+async function mount(over: { scanState?: string; getDocument?: ReturnType<typeof vi.fn>; create?: ReturnType<typeof vi.fn>; blocked?: boolean } = {}) {
   const api = {
     assets: {
       pick: vi.fn().mockResolvedValue(ok({ cancelled: false, file })),
@@ -48,8 +48,8 @@ async function mount(over: { getDocument?: ReturnType<typeof vi.fn>; create?: Re
     },
     shared: {
       getDocument: over.getDocument ?? vi.fn().mockResolvedValue(ok(doc, 200, 'W/"e1"')),
-      finalizeUpload: vi.fn().mockResolvedValue(ok(asset, 202)),
-      getJob: vi.fn(),
+      finalizeUpload: vi.fn().mockResolvedValue(ok(over.scanState ? { ...asset, assetId: "00000000-0000-4000-8000-000000000003", sourceRevisionId: "00000000-0000-4000-8000-000000000002", jobId: "00000000-0000-4000-8000-000000000001", state: "PROCESSING" } : asset, 202)),
+      getJob: vi.fn().mockResolvedValue(ok({ jobId: "00000000-0000-4000-8000-000000000001", state: over.scanState ?? "RUNNING", progress: 0, correlationId: "00000000-0000-4000-8000-000000000009", error: { code: "X", message: "server secret text", correlationId: "00000000-0000-4000-8000-000000000009", retryable: false } })),
       createDocumentRevision: over.create ?? vi.fn().mockResolvedValue(ok({ id: "rev2" }, 201)),
     },
   };
@@ -131,5 +131,18 @@ describe("document detail new revision form", () => {
     await act(async () => finishReload(ok({ ...doc, revision: 2 }, 200, 'W/"e2"')));
     expect(button(m.submit).disabled).toBe(false);
     expect(input(m.fieldLabel).value).toBe("B");
+  });
+
+  it.each(["FAILED", "PARTIAL"])("announces the catalog text for a %s scan and never creates the revision", async (scanState) => {
+    const create = vi.fn();
+    await mount({ scanState, create });
+    await act(async () => button(m.open).click());
+    await type(input(m.fieldLabel), "B");
+    await submit();
+    await act(async () => { await new Promise((r) => setTimeout(r, 1200)); });
+    const text = [...container.querySelectorAll("[role=status],[role=alert]")].map((n) => n.textContent).join("|");
+    expect(text).toContain("Xử lý tệp thất bại. Hãy tải tệp lên lại.");
+    expect(container.textContent).not.toContain("server secret text");
+    expect(create).not.toHaveBeenCalled();
   });
 });
