@@ -1477,6 +1477,32 @@ describe("mock scan jobs and document pages", () => {
     expect((await poll(bridge, "00000000-0000-4000-8000-0000000000aa")).result.state).toBe("SUCCEEDED");
   });
 
+  it("ends a scan job FAILED and rejects its source when scanFails is set at finalize", async () => {
+    let fails = true;
+    const bridge = make({ scanPolls: 2, scanFails: () => fails });
+    const { jobId, sourceRevisionId, assetId } = await upload(bridge);
+    fails = false;
+    const first = await poll(bridge, jobId);
+    expect(first.result.state).toBe("RUNNING");
+    expect((await poll(bridge, jobId)).result.state).toBe("RUNNING");
+    const failed = await poll(bridge, jobId);
+    expect(failed.result.state).toBe("FAILED");
+    expect(failed.result.error).toMatchObject({ code: "JOB_RETRY_EXHAUSTED", retryable: false });
+    expect(failed.etag).not.toBe(first.etag);
+    const again = await poll(bridge, jobId);
+    expect(again.result.state).toBe("FAILED");
+    expect(again.etag).toBe(failed.etag);
+    expect(await create(bridge, sourceRevisionId)).toMatchObject({ ok: false, statusCode: 409, error: { code: "SOURCE_NOT_READY" } });
+    const target = docs.find((d) => d.state === "READY")!;
+    const document = await bridge.shared.getDocument({ path: { projectId, documentId: target.id } });
+    if (!document.ok || !document.etag) throw new Error("missing document");
+    expect(await bridge.shared.createDocumentRevision(
+      { path: { projectId }, header: { "If-Match": document.etag }, body: { documentId: target.id, assetId, revisionLabel: "failed", ownerId } },
+      { intentId: "rev-f" },
+    )).toMatchObject({ ok: false, statusCode: 409, error: { code: "SOURCE_NOT_READY" } });
+    expect(await cancel(bridge, jobId, failed.etag, "c-f")).toMatchObject({ ok: false, statusCode: 409, error: { code: "JOB_ALREADY_TERMINAL" } });
+  });
+
   it("defaults to three RUNNING polls", async () => {
     const bridge = make();
     const { jobId } = await upload(bridge);
