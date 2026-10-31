@@ -194,6 +194,24 @@ describe("DocumentRevisionController", () => {
     expect(api.shared.createDocumentRevision).not.toHaveBeenCalled();
   });
 
+  it.each(["FAILED", "PARTIAL"])("ends failed and never creates a revision when the scan job is %s", async (state) => {
+    vi.useFakeTimers();
+    try {
+      const { api, c } = setup();
+      const jobId = "00000000-0000-4000-8000-000000000001";
+      api.shared.finalizeUpload.mockResolvedValue(ok({ ...asset, assetId: "00000000-0000-4000-8000-000000000003", sourceRevisionId: "00000000-0000-4000-8000-000000000002", jobId, state: "PROCESSING" }, 202));
+      api.shared.getJob.mockResolvedValue(ok({ jobId, state, progress: 0, correlationId: "00000000-0000-4000-8000-000000000009", error: { code: "X", message: "m", correlationId: "00000000-0000-4000-8000-000000000009", retryable: false } }));
+      c.setField("revisionLabel", "v2");
+      c.submit();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(c.getState().error).toEqual({ code: `JOB_${state}` });
+      expect(c.getState().upload.step).toBe("failed");
+      expect(api.shared.createDocumentRevision).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("sends one request on a double submit and respects canSubmit", async () => {
     const d = deferred();
     const { api, c } = setup({ create: d.promise });

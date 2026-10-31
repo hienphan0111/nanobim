@@ -85,6 +85,7 @@ class ExpiredJob:
     job_id: uuid.UUID
     tenant_id: uuid.UUID
     project_id: uuid.UUID
+    requested_by: uuid.UUID
     kind: str
     correlation_id: uuid.UUID
     state: str

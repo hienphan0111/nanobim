@@ -17,6 +17,7 @@ __all__ = [
     "Lease",
     "LeaseLost",
     "claim_next",
+    "fail",
     "fenced_update",
     "finish",
     "heartbeat",
@@ -31,12 +32,15 @@ def claim_next(
     worker_id: uuid.UUID,
     lease_seconds: float,
     authorization: AuthorizationCheck,
+    settlements: list[CancelSettlement] | None = None,
 ) -> Lease | None:
     """Lease at most one due job in one transaction; ``None`` when nothing is handed out.
 
     A job whose requester is no longer allowed is committed as ``FAILED`` with
     ``JOB_AUTHORIZATION_REVOKED`` and ``None`` is returned: one candidate per transaction, so a
     slow check can never run down the lease of a later candidate. The caller simply claims again.
+    The revoked job's hook settlement, if any, is appended to ``settlements`` for the caller to
+    run after this transaction commits.
     """
     with uow:
         claimed = uow.leases.claim_candidate(worker_id, lease_seconds)
@@ -49,7 +53,9 @@ def claim_next(
             # mark_authorized touches no client-visible column, so the claim's revision stands.
             append_job_progressed(uow, _event_row(claimed, claimed.revision, JobState.RUNNING))
             return lease
-        _revoke(uow, claimed)
+        settlement = _revoke(uow, claimed)
+        if settlement is not None and settlements is not None:
+            settlements.append(settlement)
         return None
 
 
@@ -64,7 +70,7 @@ def _event_row(claimed: ClaimedJob, revision: int, state: JobState) -> dict[str,
     }
 
 
-def _revoke(uow: UnitOfWork, claimed: ClaimedJob) -> None:
+def _revoke(uow: UnitOfWork, claimed: ClaimedJob) -> CancelSettlement | None:
     error = {
         "code": JOB_AUTHORIZATION_REVOKED,
         "message": message_for(JOB_AUTHORIZATION_REVOKED),
@@ -79,6 +85,18 @@ def _revoke(uow: UnitOfWork, claimed: ClaimedJob) -> None:
         claimed.project_id,
         JOB_FAILED_TOPIC,
         {"jobId": str(claimed.job_id), "kind": claimed.kind, "error": error},
+    )
+    return settle_cancel(
+        uow,
+        claimed.kind,
+        CancelContext(
+            claimed.tenant_id,
+            claimed.project_id,
+            claimed.job_id,
+            claimed.requested_by,
+            claimed.correlation_id,
+            JobState.FAILED,
+        ),
     )
 
 
@@ -145,5 +163,30 @@ def finish(uow: UnitOfWork, lease: Lease, state: JobState, topic: str) -> Cancel
                 lease.job_id,
                 owner.requested_by,
                 lease.correlation_id,
+            ),
+        )
+
+
+def fail(uow: UnitOfWork, lease: Lease, error: dict[str, object]) -> CancelSettlement | None:
+    """Fenced ``FAILED`` transition plus the kind's hook, in one transaction.
+
+    The job row is locked through the lease first, then the hook locks what the job owned. A
+    lost fence raises ``LeaseLost`` before anything is written or settled.
+    """
+    with uow:
+        owner = uow.leases.lock_job(lease)
+        if not owner.holds_lease:
+            raise LeaseLost(lease.job_id)
+        _fenced_update_in_uow(uow, lease, state=JobState.FAILED.value, error=error)
+        return settle_cancel(
+            uow,
+            lease.kind,
+            CancelContext(
+                lease.tenant_id,
+                lease.project_id,
+                lease.job_id,
+                owner.requested_by,
+                lease.correlation_id,
+                JobState.FAILED,
             ),
         )

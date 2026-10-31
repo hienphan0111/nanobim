@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 
 from nanobim_backend.app import idempotency, lease_sweeper, leases, upload_sweeper
 from nanobim_backend.app.job_cancel_hooks import run_post_commit
+from nanobim_backend.app.job_cancel_types import CancelSettlement
 from nanobim_backend.app.messages import INTERNAL_ERROR, message_for
 from nanobim_backend.app.ports import AuthorizationCheck, ObjectStore, UnitOfWork
 from nanobim_backend.domain.jobs import JobState
@@ -136,6 +137,7 @@ class JobRunner:
         except Exception as exc:
             log.error("lease sweep failed: %s (%s)", type(exc).__name__, INTERNAL_ERROR)
             return None
+        run_post_commit(self._object_store, list(result.settlements))
         if result.total:
             log.info(
                 "swept expired leases: requeued=%d failed=%d reconcile=%d cancelled=%d",
@@ -201,12 +203,15 @@ class JobRunner:
         self.sweep_if_due()
         self.purge_idempotency_if_due()
         self.sweep_uploads_if_due()
+        revoked: list[CancelSettlement] = []
         lease = leases.claim_next(
             self._uow_factory(),
             self.worker_id,
             self._settings.job_lease_seconds,
             self._authorization,
+            revoked,
         )
+        run_post_commit(self._object_store, revoked)
         if lease is None:
             return False
         handler = handler_registry.get(lease.kind)
@@ -299,6 +304,9 @@ class JobRunner:
             "retryable": False,
         }
         try:
-            context.fenced_update(state="FAILED", error=error)
+            settlement = leases.fail(self._uow_factory(), context.lease, error)
         except LeaseLost:
             log.warning("lease lost for job %s while recording failure", lease.job_id)
+            return
+        if settlement is not None:
+            run_post_commit(self._object_store, [settlement])

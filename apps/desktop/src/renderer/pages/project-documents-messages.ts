@@ -75,6 +75,8 @@ export const projectDocumentsMessages = {
       SOURCE_NOT_READY: "Tệp chưa sẵn sàng. Hãy thử lại sau ít phút.",
       NOT_SIGNED_IN: "Bạn cần đăng nhập để tải tài liệu lên.",
       JOB_NOT_FOUND: "không tìm thấy job",
+      JOB_FAILED: "Xử lý tệp thất bại. Hãy tải tệp lên lại.",
+      JOB_PARTIAL: "Xử lý tệp thất bại. Hãy tải tệp lên lại.",
     } as Readonly<Record<string, string>>,
     rejectedBy: {
       UPLOAD_TOO_LARGE: "Tệp vượt quá dung lượng cho phép.",
