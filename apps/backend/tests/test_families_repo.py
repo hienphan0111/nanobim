@@ -116,6 +116,19 @@ def test_single_current_revision_per_family(db_engine: Engine) -> None:
         _rev(db_engine, t, "A", family_id=fam)
 
 
+def test_type_cannot_reference_other_tenant_revision(db_engine: Engine) -> None:
+    t, other = _tenant(db_engine), _tenant(db_engine)
+    rid = _rev(db_engine, t, "Mine")
+    with pytest.raises(IntegrityError), db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO family_types (tenant_id, id, family_revision_id, name) "
+                "VALUES (:t, :id, :r, 'x')"
+            ),
+            {"t": other, "id": uuid.uuid4(), "r": rid},
+        )
+
+
 def test_isolation_and_non_current(db_engine: Engine) -> None:
     t, other = _tenant(db_engine), _tenant(db_engine)
     mine = _rev(db_engine, t, "Mine")

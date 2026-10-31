@@ -47,6 +47,7 @@ def upgrade() -> None:
             "qa_state IN ('PENDING','APPROVED','REJECTED')", name="ck_family_revisions_qa_state"
         ),
         sa.CheckConstraint("revit_major >= 2020", name="ck_family_revisions_revit_major"),
+        sa.UniqueConstraint("tenant_id", "id", name="uq_family_revisions_tenant_id"),
     )
     op.create_index(
         "uq_family_revisions_current",
@@ -67,7 +68,9 @@ def upgrade() -> None:
         sa.Column("name", sa.Text(), nullable=False),
         sa.ForeignKeyConstraint(["tenant_id"], ["tenants.id"], name="fk_family_types_tenant"),
         sa.ForeignKeyConstraint(
-            ["family_revision_id"], ["family_revisions.id"], name="fk_family_types_revision"
+            ["tenant_id", "family_revision_id"],
+            ["family_revisions.tenant_id", "family_revisions.id"],
+            name="fk_family_types_revision",
         ),
     )
     op.create_index("ix_family_types_revision", "family_types", ["family_revision_id"])
