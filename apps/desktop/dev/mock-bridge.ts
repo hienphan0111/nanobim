@@ -30,7 +30,9 @@ export interface MockBridgeOptions {
   readErrorOptions?: () => Pick<MockBridgeOptions, "errorStatus" | "errorMethod">;
   /** When it returns true, finalizeUpload reports the new source as REJECTED instead of READY. */
   rejectUploads?: () => boolean;
-  /** Polls a scan job reports RUNNING before it SUCCEEDS (default 3). */
+  /** When it returns true at finalize, that upload's scan job ends FAILED (JOB_RETRY_EXHAUSTED) and its source REJECTED after `scanPolls` polls. */
+  scanFails?: () => boolean;
+  /** Polls a scan job reports RUNNING before it SUCCEEDS or FAILS (default 3). */
   scanPolls?: number;
   /** Start in SIGNED_OUT instead of SIGNED_IN. */
   signedOut?: boolean;
@@ -901,18 +903,34 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   };
 
   const shouldReject = (): boolean => options.rejectUploads?.() === true;
+  const shouldFail = (): boolean => options.scanFails?.() === true;
   const uploadSeq = { n: 0 };
   /** sourceRevisionId -> terminal state chosen at finalize; the mock scan is instant. */
   const sources = new Map<string, "READY" | "REJECTED">();
   /** assetId -> source chosen at finalize, used by the current document revision. */
   const assetSources = new Map<string, { sourceRevisionId: string; state: "READY" | "REJECTED" }>();
   let createdRevisionCount = 0;
-  type ScanJob = { state: BridgeResult<"shared.getJob">["state"]; revision: number; sourceRevisionId: string; polls: number; progress: number };
+  type ScanJob = { state: BridgeResult<"shared.getJob">["state"]; revision: number; sourceRevisionId: string; polls: number; progress: number; fails: boolean };
   /** jobId -> scan job created by finalizeUpload; unknown jobs report SUCCEEDED. */
   const scanJobs = new Map<string, ScanJob>();
   const scanPolls = options.scanPolls ?? 3;
   const jobEtag = (jobId: string, job: ScanJob): string => `W/"${jobId}-${job.revision}"`;
-  const jobBody = (jobId: string, job: ScanJob): BridgeResult<"shared.getJob"> => ({ jobId, state: job.state, progress: job.progress, correlationId: randomUUID() });
+  const jobBody = (jobId: string, job: ScanJob): BridgeResult<"shared.getJob"> => ({
+    jobId,
+    state: job.state,
+    progress: job.progress,
+    correlationId: randomUUID(),
+    ...(job.state === "FAILED"
+      ? { error: { code: "JOB_RETRY_EXHAUSTED", message: "The source scan failed after bounded retries (mock).", correlationId: randomUUID(), retryable: false } }
+      : {}),
+  });
+  const rejectSource = (sourceRevisionId: string): void => {
+    sources.set(sourceRevisionId, "REJECTED");
+    // createDocumentRevision reads the asset's own copy of the source state.
+    for (const source of assetSources.values()) {
+      if (source.sourceRevisionId === sourceRevisionId) source.state = "REJECTED";
+    }
+  };
 
   const pickAsset = async (_payload: Parameters<BridgeApi["assets"]["pick"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.pick">> => {
     const method = "assets.pick";
@@ -947,8 +965,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const jobId = mockUuid(0xf4000000, sources.size);
       // A rejected upload keeps today's instant verdict: its job is already finished.
       scanJobs.set(jobId, state === "REJECTED"
-        ? { state: "SUCCEEDED", revision: 1, sourceRevisionId, polls: 0, progress: 1 }
-        : { state: "RUNNING", revision: 1, sourceRevisionId, polls: 0, progress: 0 });
+        ? { state: "SUCCEEDED", revision: 1, sourceRevisionId, polls: 0, progress: 1, fails: false }
+        : { state: "RUNNING", revision: 1, sourceRevisionId, polls: 0, progress: 0, fails: shouldFail() });
       return ok(method, {
         assetId: mockUuid(0xf3000000, sources.size),
         sourceRevisionId,
@@ -969,10 +987,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (job === undefined) return ok(method, { jobId, state: "SUCCEEDED", progress: 1, correlationId: randomUUID() });
     if (job.state === "RUNNING" || job.state === "QUEUED") {
       if (job.polls >= scanPolls) {
-        // The scan finishes; the source was already recorded READY at finalize, so only the job moves.
-        job.state = "SUCCEEDED";
-        job.progress = 1;
+        // A passing scan only moves the job (the source was recorded READY at finalize); a failing one also rejects the source.
+        job.state = job.fails ? "FAILED" : "SUCCEEDED";
+        job.progress = job.fails ? job.progress : 1;
         job.revision += 1;
+        if (job.fails) rejectSource(job.sourceRevisionId);
       } else {
         job.polls += 1;
         job.progress = Math.min(0.9, job.polls / (scanPolls + 1));
@@ -1001,11 +1020,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       }
       job.state = "CANCELLED";
       job.revision += 1;
-      sources.set(job.sourceRevisionId, "REJECTED");
-      // createDocumentRevision reads the asset's own copy of the source state.
-      for (const source of assetSources.values()) {
-        if (source.sourceRevisionId === job.sourceRevisionId) source.state = "REJECTED";
-      }
+      rejectSource(job.sourceRevisionId);
       return ok(method, jobBody(jobId, job), { statusCode: 202, etag: jobEtag(jobId, job) });
     });
   };
