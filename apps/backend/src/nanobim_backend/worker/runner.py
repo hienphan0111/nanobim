@@ -137,6 +137,7 @@ class JobRunner:
         except Exception as exc:
             log.error("lease sweep failed: %s (%s)", type(exc).__name__, INTERNAL_ERROR)
             return None
+        run_post_commit(self._object_store, list(result.settlements))
         if result.total:
             log.info(
                 "swept expired leases: requeued=%d failed=%d reconcile=%d cancelled=%d",

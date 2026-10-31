@@ -14,8 +14,8 @@ from nanobim_backend.domain.leases import ExpiredJob
 
 _LOCK_EXPIRED = text(
     """
-    SELECT id, tenant_id, project_id, kind, correlation_id, state, attempt, max_attempts,
-           retry_class, fencing_token
+    SELECT id, tenant_id, project_id, requested_by, kind, correlation_id, state, attempt,
+           max_attempts, retry_class, fencing_token
     FROM jobs
     WHERE state IN ('RUNNING','CANCEL_REQUESTED') AND lease_until < clock_timestamp()
     ORDER BY lease_until
@@ -69,6 +69,7 @@ class SqlSweepRepository:
                 job_id=r["id"],
                 tenant_id=r["tenant_id"],
                 project_id=r["project_id"],
+                requested_by=r["requested_by"],
                 kind=r["kind"],
                 correlation_id=r["correlation_id"],
                 state=r["state"],
