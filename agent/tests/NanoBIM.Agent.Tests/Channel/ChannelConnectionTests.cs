@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Json.Schema;
 using NanoBIM.Agent.Channel;
 using NanoBIM.Agent.Logging;
 using Xunit;
@@ -315,17 +316,31 @@ public class ChannelConnectionTests
         Assert.True((await h.Reply())["ok"]!.GetValue<bool>());
     }
 
-    [Fact]
-    public async Task Handler_throwing_channel_error_replies_with_that_code_non_retryable()
+    [Theory]
+    [InlineData("AGENT_BUILD_HASH_MISMATCH")]
+    [InlineData("LOCAL_HANDSHAKE_REQUIRED")]
+    [InlineData("DEVICE_NOT_ENROLLED")]
+    public async Task Handler_throwing_channel_error_replies_with_that_code_non_retryable(string code)
     {
         await using var h = new Harness();
-        h.Registry.Register("agent.ping", (_, _) => throw new ChannelErrorException("LOCAL_HANDSHAKE_REQUIRED"));
+        h.Registry.Register("agent.ping", (_, _) => throw new ChannelErrorException(code));
         await h.HandshakeAsync();
         await h.Send(Request(2, "agent.ping", new JsonObject()));
         var reply = await h.Reply();
-        Assert.Equal("LOCAL_HANDSHAKE_REQUIRED", ErrorCode(reply));
+        Assert.Equal(code, ErrorCode(reply));
         Assert.False(reply["error"]!["retryable"]!.GetValue<bool>());
-        // agent-channel-reply.json (oneOf error branch) + common.json#/$defs/error: shape check
+        var schemas = Path.Combine(Handshake.Fixtures.ContractsDir, "schemas");
+        var options = new EvaluationOptions { RequireFormatValidation = true, OutputFormat = OutputFormat.List };
+        // Resolve the contract's references locally so validation never needs network access.
+        var baseUri = new Uri("https://contracts.test/");
+        foreach (var name in new[] { "agent-channel-reply.json", "error.json", "common.json" })
+        {
+            var contract = JsonSchema.FromText(File.ReadAllText(Path.Combine(schemas, name)));
+            options.SchemaRegistry.Register(new Uri(baseUri, name), contract);
+        }
+        var schema = (JsonSchema)options.SchemaRegistry.Get(new Uri(baseUri, "agent-channel-reply.json"));
+        var validation = schema.Evaluate(reply, options);
+        Assert.True(validation.IsValid, System.Text.Json.JsonSerializer.Serialize(validation));
         Assert.Equal(new[] { "error", "ok", "requestId" }, reply.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal));
         Assert.False(reply["ok"]!.GetValue<bool>());
         Assert.Equal(2, reply["requestId"]!.GetValue<long>());
