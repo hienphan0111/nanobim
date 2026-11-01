@@ -12,6 +12,7 @@ from nanobim_backend.api.routes.basis import router as basis_router
 from nanobim_backend.api.routes.devices import router as devices_router
 from nanobim_backend.api.routes.documents import router as documents_router
 from nanobim_backend.api.routes.events import router as events_router
+from nanobim_backend.api.routes.families import router as families_router
 from nanobim_backend.api.routes.issues import router as issues_router
 from nanobim_backend.api.routes.jobs import router as jobs_router
 from nanobim_backend.api.routes.me import router as me_router
@@ -70,6 +71,7 @@ def create_app(
     app.include_router(members_router)
     app.include_router(me_router)
     app.include_router(projects_router)
+    app.include_router(families_router)
     app.include_router(project_config_router)
     app.include_router(basis_router)
     app.include_router(issues_router)
