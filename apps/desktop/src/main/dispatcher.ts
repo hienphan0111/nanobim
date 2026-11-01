@@ -29,6 +29,8 @@ import { createIntentHashInput } from "./intent-hash.js";
 import { SettingsScopeHolder } from "./settings-scopes.js";
 import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
+import { createLocalForwarder } from "./local-forwarder.js";
+import type { LocalAgentChannel } from "./agent-link.js";
 
 /** Signed-out P0 policy: only the methods usable before sign-in are enabled. */
 export function signedOutPolicy(enabledPhases: ReadonlySet<ReleasePhase> = new Set(RELEASE_PHASES)): CapabilityPolicy {
@@ -102,6 +104,8 @@ export const FORWARDED_MUTATIONS = [
 const ENTITLEMENTS_METHOD = "shared.getEntitlements" satisfies BridgeMethod;
 /** Mutation forwarded through a handler that cleans up when the revoked device is this machine. */
 const REVOKE_DEVICE_METHOD = "shared.revokeDevice" satisfies BridgeMethod;
+/** Agent-served methods, enabled only when signed in (the mutation path needs an actor). */
+const LOCAL_METHODS = ["local.localHandshake", "local.localContext"] as const satisfies readonly BridgeMethod[];
 const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, ENTITLEMENTS_METHOD];
 
 /**
@@ -150,6 +154,8 @@ export interface AppDispatcherDeps {
   /** Live agent state for `desktop.bootstrap`; independent of authState. Defaults to OFFLINE. */
   agentState?: () => AgentState;
   /** With `auth` and `backend`, enables `shared.revokeDevice` (signed-in only) and cleans up when this device is revoked. */
+  /** Registers `local.localHandshake`/`local.localContext` (signed-in only), served by the agent link. */
+  local?: { agentState(): AgentState; channel(): LocalAgentChannel | undefined };
   device?: { vault: CredentialVault; onThisDeviceRevoked(): Promise<"OK" | "CLEANUP_FAILED"> };
 }
 
@@ -206,6 +212,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     if (forwarding && authState === "SIGNED_IN") methods.push(...ALL_FORWARDED);
     if (forwarding && deps.device && authState === "SIGNED_IN") methods.push(REVOKE_DEVICE_METHOD);
     if (forwarding && deps.events && authState === "SIGNED_IN") methods.push("shared.getEvents");
+    if (deps.local && authState === "SIGNED_IN") methods.push(...LOCAL_METHODS);
     if (exportHandler && authState === "SIGNED_IN") methods.push("assets.export");
     if (uploadHandler && authState === "SIGNED_IN") methods.push("assets.upload");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
@@ -295,6 +302,13 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           return outcome;
         }
       : undefined;
+  const localForwarder: BridgeHandler | undefined = deps.local
+    ? createLocalForwarder({
+        agentState: deps.local.agentState,
+        channel: deps.local.channel,
+        log: (line) => deps.log?.(line),
+      })
+    : undefined;
   return createDispatcher({
     policy,
     intentStore: openIntentStore(deps.createIntentStore, deps.log),
@@ -315,6 +329,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
         openExternal: deps.openExternal ?? unavailableOpenExternal,
         allowedHosts: deps.allowedHosts,
       }),
+      ...(localForwarder ? Object.fromEntries(LOCAL_METHODS.map((m) => [m, localForwarder])) : {}),
       ...(forwarding && deps.events ? { "shared.getEvents": createGetEventsHandler(deps.events) } : {}),
       ...(exportHandler ? { "assets.export": exportHandler } : {}),
       ...(uploadHandler ? { "assets.upload": uploadHandler } : {}),

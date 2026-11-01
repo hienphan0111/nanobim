@@ -14,6 +14,7 @@ import { AuthSession } from "@mach-bim/desktop-auth";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
 import { createAgentLink } from "./agent-link.js";
+import type { LocalAgentChannel } from "./agent-link.js";
 import { createWillQuitHandler, memoizeSuccess } from "./agent-lifecycle.js";
 import { AgentSupervisor } from "./agent-supervisor.js";
 import { APP_SCHEME, resolveAppFile } from "./app-protocol.js";
@@ -90,6 +91,7 @@ if (!app.requestSingleInstanceLock()) {
     // Both are bound below, once AuthSession exists; agent callbacks can only fire after start().
     let deviceSync: DeviceAgentSync | undefined;
     let verifiedAgentBuildHash = "";
+    let localChannel: LocalAgentChannel | undefined;
     const agentLink = createAgentLink({
       connect: (pipePath) => netConnect(pipePath),
       clock: systemClock,
@@ -97,8 +99,14 @@ if (!app.requestSingleInstanceLock()) {
       clientBuildHash,
       clientProcessId: process.pid,
       log: (line) => console.warn(line),
-      onReady: (channel) => deviceSync?.agentReady(channel),
-      onClosed: () => deviceSync?.agentGone(),
+      onReady: (channel, local) => {
+        localChannel = local;
+        deviceSync?.agentReady(channel);
+      },
+      onClosed: () => {
+        localChannel = undefined;
+        deviceSync?.agentGone();
+      },
     });
     const supervisor = new AgentSupervisor({
       platform: process.platform,
@@ -217,6 +225,7 @@ if (!app.requestSingleInstanceLock()) {
           }
         : {}),
       agentState: () => supervisor.state(),
+      local: { agentState: () => supervisor.state(), channel: () => localChannel },
       ...(eventSource ? { events: eventSource } : {}),
       ...(config
         ? {

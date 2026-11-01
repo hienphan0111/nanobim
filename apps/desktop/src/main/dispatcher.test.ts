@@ -1425,3 +1425,76 @@ describe("shared.revokeDevice", () => {
     expect(await t.send(method, {}, 20)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
   });
 });
+
+describe("local.* forwarding through the app dispatcher", () => {
+  const INTENT = "00000000-0000-4000-8000-0000000000f1";
+  const PROJECT = "00000000-0000-4000-8000-000000000101";
+  const NONCE = "SENTINEL-NONCE-0123456789";
+  const HS_BODY = {
+    workerBuildHash: "d".repeat(64),
+    expectedAdapterBuildHash: "e".repeat(64),
+    adapterContractVersion: "2.1",
+    nonce: NONCE,
+    projectId: PROJECT,
+  };
+  const RESULT = {
+    contractVersion: "2.1",
+    deviceId: "00000000-0000-4000-8000-000000000011",
+    state: "NO_REVIT",
+    contexts: [],
+    capabilities: [],
+    checkedAt: "2026-10-14T10:00:00Z",
+    workerBuildHash: "d".repeat(64),
+    expectedAdapterBuildHash: "e".repeat(64),
+    adapterBuildHash: null,
+    adapterContractVersion: "2.1",
+    processId: null,
+  };
+  const commandFrame = (method: string, payload: Record<string, unknown>, n: number) =>
+    JSON.stringify({
+      bridgeVersion: BRIDGE_VERSION,
+      requestId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      rendererSessionId: SESSION,
+      method,
+      timeoutMs: 1000,
+      intentId: INTENT,
+      payload,
+    });
+  const harness = () => {
+    const request = vi.fn(async (_m: string, _p: object) => ({ kind: "OK" as const, result: RESULT }));
+    const logs: string[] = [];
+    const t = setup({
+      extra: { local: { agentState: () => "READY", channel: () => ({ request }) }, log: (l) => logs.push(l) },
+    });
+    return { t, request, logs };
+  };
+  const handshakePayload = { body: HS_BODY };
+  const contextPayload = { path: { projectId: PROJECT }, body: { projectId: PROJECT } };
+
+  it.each([
+    ["local.localHandshake", handshakePayload],
+    ["local.localContext", contextPayload],
+  ] as const)("%s answers CAPABILITY_NOT_ENABLED signed out", async (method, payload) => {
+    const { t, request } = harness();
+    expect(await t.dispatch(commandFrame(method, payload, 5))).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["local.localHandshake", handshakePayload, HS_BODY],
+    ["local.localContext", contextPayload, { projectId: PROJECT }],
+  ] as const)("%s signed in reaches the agent with the body and returns a valid desktop-result", async (method, payload, body) => {
+    const { t, request, logs } = harness();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    const res = await t.dispatch(commandFrame(method, payload, 5));
+    expect(res).toMatchObject({ ok: true, statusCode: 200, result: RESULT });
+    expect(validate("desktop-result", res)).toEqual({ ok: true });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(method, body);
+    expect(logs).toContain(`local.forward ${method} OK`);
+    const joined = logs.join("\n");
+    for (const secret of [NONCE, HS_BODY.workerBuildHash, HS_BODY.expectedAdapterBuildHash, PROJECT]) expect(joined).not.toContain(secret);
+  });
+});
