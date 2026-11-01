@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>NanoBIM.RevitAddin.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\..\agent\src\NanoBIM.Agent\Channel\FrameCodec.cs" Link="Linked\FrameCodec.cs" />
+    <Compile Include="..\..\..\agent\src\NanoBIM.Agent\Identity\PipeNames.cs" Link="Linked\PipeNames.cs" />
+  </ItemGroup>
+</Project>
