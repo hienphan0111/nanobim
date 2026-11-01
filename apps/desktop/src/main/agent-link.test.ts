@@ -1,7 +1,7 @@
 import { Duplex, PassThrough } from "node:stream";
 import { FrameDecoder, encodeFrame, type ChannelClock } from "@mach-bim/agent-channel";
 import { describe, expect, it } from "vitest";
-import { createAgentLink, type AgentLinkDeps, type DeviceCredentialChannel } from "./agent-link";
+import { createAgentLink, type AgentLinkDeps, type DeviceCredentialChannel, type LocalAgentChannel } from "./agent-link";
 import type { ListeningContext } from "./agent-supervisor";
 
 interface Timer {
@@ -51,6 +51,7 @@ const PIPE = "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32);
 const ctx: ListeningContext = { pipePath: PIPE, expectedAgentBuildHash: AGENT_HASH, childPid: 1 };
 
 const BOTH = ["agent.ping", "agent.setDeviceCredential", "agent.clearDeviceCredential"];
+const LOCALS = ["local.localHandshake", "local.localContext"];
 const CRED = {
   deviceId: "00000000-0000-4000-8000-0000000000d1",
   token: "SENTINEL-TOKEN-xyz",
@@ -63,6 +64,7 @@ function setup(opts: {
   onClosed?: () => void;
 } = {}) {
   const channels: DeviceCredentialChannel[] = [];
+  const locals: LocalAgentChannel[] = [];
   let closed = 0;
   const clock = new FakeClock();
   const toAgent = new PassThrough();
@@ -90,7 +92,10 @@ function setup(opts: {
     clientBuildHash: opts.clientBuildHash ?? (async () => CLIENT_HASH),
     clientProcessId: 42,
     log: (l) => logs.push(l),
-    onReady: (ch) => channels.push(ch),
+    onReady: (ch, local) => {
+      channels.push(ch);
+      locals.push(local);
+    },
     onClosed: () => {
       closed++;
       opts.onClosed?.();
@@ -116,7 +121,7 @@ function setup(opts: {
     ok: true,
     result,
   });
-  return { channels, closed: () => closed, clock, received, logs, calls, handle, send, ack, errReply, okReply, stream, fromAgent };
+  return { channels, locals, closed: () => closed, clock, received, logs, calls, handle, send, ack, errReply, okReply, stream, fromAgent };
 }
 
 async function ready(capabilities: string[] = ["agent.ping"]) {
@@ -154,7 +159,7 @@ describe("createAgentLink", () => {
         "requestedCapabilities",
       ].sort(),
     );
-    expect(m.payload.requestedCapabilities).toEqual(BOTH);
+    expect(m.payload.requestedCapabilities).toEqual([...BOTH, ...LOCALS]);
     expect(m.payload.clientBuildHash).toBe(CLIENT_HASH);
     expect(m.payload.expectedAgentBuildHash).toBe(AGENT_HASH);
     expect(m.payload.clientProcessId).toBe(42);
@@ -410,6 +415,105 @@ describe("createAgentLink", () => {
     }
     const c = setup({ connectThrows: true });
     expect(c.logs.join("\n")).not.toContain("mach-bim-agent");
+  });
+
+  describe("local channel", () => {
+    const NONCE = "SENTINEL-NONCE-0123456789";
+    const HS = {
+      workerBuildHash: "d".repeat(64),
+      expectedAdapterBuildHash: "e".repeat(64),
+      adapterContractVersion: "2.1",
+      nonce: NONCE,
+      projectId: "00000000-0000-4000-8000-000000000101",
+    };
+    const CTX_REQ = { projectId: "00000000-0000-4000-8000-000000000007" };
+    const RESULT = {
+      contractVersion: "2.1",
+      deviceId: "00000000-0000-4000-8000-000000000011",
+      state: "NO_REVIT",
+      contexts: [],
+      capabilities: [],
+      checkedAt: "2026-10-14T10:00:00Z",
+      workerBuildHash: "d".repeat(64),
+      expectedAdapterBuildHash: "e".repeat(64),
+      adapterBuildHash: null,
+      adapterContractVersion: "2.1",
+      processId: null,
+    };
+    const ALL = [...BOTH, ...LOCALS];
+
+    it("is UNSUPPORTED without sending when the ack omits the capability", async () => {
+      const t = await ready([...BOTH, "local.localHandshake"]);
+      await expect(t.locals[0]!.request("local.localContext", CTX_REQ)).resolves.toEqual({ kind: "UNSUPPORTED" });
+      expect(t.received).toHaveLength(1);
+    });
+
+    it("is UNAVAILABLE before ready and after close without sending", async () => {
+      const t = await ready(ALL);
+      t.handle.close();
+      await expect(t.locals[0]!.request("local.localContext", CTX_REQ)).resolves.toEqual({ kind: "UNAVAILABLE" });
+      expect(t.received).toHaveLength(1);
+    });
+
+    it("is UNAVAILABLE without sending for an invalid payload", async () => {
+      const t = await ready(ALL);
+      await expect(t.locals[0]!.request("local.localContext", { projectId: "no" })).resolves.toEqual({
+        kind: "UNAVAILABLE",
+      });
+      expect(t.received).toHaveLength(1);
+    });
+
+    it("sends exactly {method,payload} with a 5000 ms deadline and returns OK", async () => {
+      const t = await ready(ALL);
+      const p = t.locals[0]!.request("local.localHandshake", HS);
+      await tick();
+      expect(t.received[1]).toMatchObject({ method: "local.localHandshake", payload: HS });
+      expect(Object.keys(t.received[1]!).sort()).toEqual(["method", "payload", "requestId"]);
+      t.send(t.okReply(RESULT));
+      await expect(p).resolves.toEqual({ kind: "OK", result: RESULT });
+      const joined = t.logs.join("\n");
+      expect(joined).toContain("agent.link local local.localHandshake OK");
+      expect(joined).not.toContain(NONCE);
+      expect(joined).not.toContain(HS.workerBuildHash);
+      expect(joined).not.toContain(HS.projectId);
+    });
+
+    it("maps an agent error reply and a client deadline to AGENT_ERROR", async () => {
+      const t = await ready(ALL);
+      const p = t.locals[0]!.request("local.localContext", CTX_REQ);
+      await tick();
+      t.send(t.errReply("LOCAL_HANDSHAKE_REQUIRED"));
+      await expect(p).resolves.toEqual({ kind: "AGENT_ERROR", code: "LOCAL_HANDSHAKE_REQUIRED" });
+      expect(t.logs).toContain("agent.link local local.localContext AGENT_ERROR LOCAL_HANDSHAKE_REQUIRED");
+      const q = t.locals[0]!.request("local.localContext", CTX_REQ);
+      await tick();
+      await t.clock.advance(5_000);
+      await expect(q).resolves.toEqual({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" });
+    });
+
+    it("fails the link on a result lacking deviceId", async () => {
+      const t = await ready(ALL);
+      const { deviceId: _d, ...bad } = RESULT;
+      const p = t.locals[0]!.request("local.localContext", CTX_REQ);
+      await tick();
+      t.send(t.okReply(bad));
+      await expect(p).resolves.toEqual({ kind: "PROTOCOL_VIOLATION" });
+      await tick();
+      expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+      expect(t.closed()).toBe(1);
+    });
+
+    it("resolves UNAVAILABLE for a reply delivered after close, with no second report", async () => {
+      const t = await ready(ALL);
+      const p = t.locals[0]!.request("local.localContext", CTX_REQ);
+      await tick();
+      const reply = t.okReply(RESULT);
+      t.handle.close();
+      t.send(reply);
+      await expect(p).resolves.toEqual({ kind: "UNAVAILABLE" });
+      await tick();
+      expect(t.calls).toEqual(["ready"]);
+    });
   });
 
   describe("device credential channel", () => {

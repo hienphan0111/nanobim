@@ -14,6 +14,7 @@ export const HELLO_DEADLINE_MS = 10_000;
 export const PING_INTERVAL_MS = 30_000;
 export const PING_DEADLINE_MS = 5_000;
 export const CREDENTIAL_DEADLINE_MS = 5_000;
+export const LOCAL_DEADLINE_MS = 5_000;
 
 const SET_CAPABILITY = "agent.setDeviceCredential";
 const CLEAR_CAPABILITY = "agent.clearDeviceCredential";
@@ -25,6 +26,25 @@ export interface DeviceCredentialChannel {
   clear(): Promise<DeviceCredentialResult>;
 }
 
+export type LocalMethod = "local.localHandshake" | "local.localContext";
+
+export type LocalRequestOutcome =
+  | { kind: "OK"; result: unknown } // already validated against context-result
+  | { kind: "UNSUPPORTED" } // capability not in the ack
+  | { kind: "UNAVAILABLE" } // link not ready/ended, channel closed, invalid payload, late reply
+  | { kind: "AGENT_ERROR"; code: string } // agent error reply code, or client-side DEADLINE_EXCEEDED/BACKPRESSURE
+  | { kind: "PROTOCOL_VIOLATION" }; // link has been failed as incompatible
+
+export interface LocalAgentChannel {
+  request(method: LocalMethod, payload: object): Promise<LocalRequestOutcome>;
+}
+
+const LOCAL_METHODS: readonly LocalMethod[] = ["local.localHandshake", "local.localContext"];
+const LOCAL_REQUEST_SCHEMA: Record<LocalMethod, string> = {
+  "local.localHandshake": "bridge-handshake-request",
+  "local.localContext": "context-request",
+};
+
 export interface AgentLinkDeps {
   connect(pipePath: string): Duplex;
   clock: ChannelClock;
@@ -33,7 +53,7 @@ export interface AgentLinkDeps {
   clientProcessId: number;
   log(line: string): void;
   /** Called right after report.ready() on each new verified hello, while the link is ready. */
-  onReady?(channel: DeviceCredentialChannel): void;
+  onReady?(channel: DeviceCredentialChannel, local: LocalAgentChannel): void;
   /** Called once when a ready link ends (offline, incompatible or close()). */
   onClosed?(): void;
 }
@@ -62,6 +82,7 @@ export function createAgentLink(
     let pingTimer: unknown;
     let stream: Duplex | undefined;
     let granted = { set: false, clear: false };
+    const grantedLocal = new Set<LocalMethod>();
 
     const clearPing = () => {
       if (pingTimer !== undefined) deps.clock.clearTimeout(pingTimer);
@@ -151,6 +172,48 @@ export function createAgentLink(
       };
     };
 
+    const localChannel = (c: AgentChannelClient): LocalAgentChannel => {
+      const done = (method: LocalMethod, outcome: LocalRequestOutcome): LocalRequestOutcome => {
+        const code = outcome.kind === "AGENT_ERROR" ? ` ${outcome.code}` : "";
+        deps.log(`agent.link local ${method} ${outcome.kind}${code}`);
+        return outcome;
+      };
+      const violation = (method: LocalMethod): LocalRequestOutcome => {
+        fail("incompatible", "PROTOCOL_VIOLATION");
+        return done(method, { kind: "PROTOCOL_VIOLATION" });
+      };
+      return {
+        request: async (method, payload) => {
+          if (phase !== "ready") return done(method, { kind: "UNAVAILABLE" });
+          if (!grantedLocal.has(method)) return done(method, { kind: "UNSUPPORTED" });
+          if (!validate(LOCAL_REQUEST_SCHEMA[method], payload).ok) {
+            return done(method, { kind: "UNAVAILABLE" });
+          }
+          let res;
+          try {
+            res = await c.request({ method, payload }, LOCAL_DEADLINE_MS);
+          } catch (err) {
+            if (phase === "ready" && isViolation(err)) return violation(method);
+            if (
+              err instanceof AgentChannelError &&
+              (err.code === "DEADLINE_EXCEEDED" || err.code === "BACKPRESSURE")
+            ) {
+              return done(method, { kind: "AGENT_ERROR", code: err.code });
+            }
+            return done(method, { kind: "UNAVAILABLE" });
+          }
+          // A late reply after the link left ready is ignored.
+          if (phase !== "ready") return done(method, { kind: "UNAVAILABLE" });
+          const error = replyError(res.reply);
+          if (error === undefined) return violation(method);
+          const reply = res.reply as { ok: boolean; result?: unknown };
+          if (!reply.ok) return done(method, { kind: "AGENT_ERROR", code: error });
+          if (!validate("context-result", reply.result).ok) return violation(method);
+          return done(method, { kind: "OK", result: reply.result });
+        },
+      };
+    };
+
     const schedulePing = (c: AgentChannelClient) => {
       pingTimer = deps.clock.setTimeout(() => sendPing(c), PING_INTERVAL_MS);
     };
@@ -189,7 +252,7 @@ export function createAgentLink(
         clientBuildHash: hash,
         expectedAgentBuildHash: ctx.expectedAgentBuildHash,
         clientProcessId: deps.clientProcessId,
-        requestedCapabilities: ["agent.ping", SET_CAPABILITY, CLEAR_CAPABILITY],
+        requestedCapabilities: ["agent.ping", SET_CAPABILITY, CLEAR_CAPABILITY, ...LOCAL_METHODS],
       });
       let res;
       try {
@@ -217,11 +280,15 @@ export function createAgentLink(
           set: verdict.ack.capabilities.includes(SET_CAPABILITY),
           clear: verdict.ack.capabilities.includes(CLEAR_CAPABILITY),
         };
+        grantedLocal.clear();
+        for (const m of LOCAL_METHODS) {
+          if (verdict.ack.capabilities.includes(m)) grantedLocal.add(m);
+        }
         report.ready();
         // report.ready() may have re-entered close().
         if (phase === "ready") {
           try {
-            deps.onReady?.(credentialChannel(c));
+            deps.onReady?.(credentialChannel(c), localChannel(c));
           } catch {
             // A consumer failure must not tear down the link.
           }
