@@ -225,7 +225,7 @@ public class LocalContextMethodsTests
         yield return new object[] { "15-code-point nonce", With("nonce", new string('a', 14) + "\U0001F512") };
         yield return new object[] { "uppercase uuid", With("projectId", "AAAAAAAA-1111-4111-8111-111111111111") };
         yield return new object[] { "braced uuid", With("projectId", "{" + Project + "}") };
-        yield return new object[] { "hash trailing newline", With("workerBuildHash", AgentHash[..63] + "\n") };
+        yield return new object[] { "hash trailing newline", With("workerBuildHash", AgentHash + "\n") };
         yield return new object[] { "expected hash trailing newline", With("expectedAdapterBuildHash", AdapterHash + "\n") };
         yield return new object[] { "uppercase hex", With("expectedAdapterBuildHash", new string('A', 64)) };
         yield return new object[] { "non-string", With("adapterContractVersion", 1) };
