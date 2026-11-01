@@ -11,14 +11,14 @@ public sealed class PipeNameInUseException(Exception? inner = null)
     : Exception("pipe name is already in use", inner);
 
 /// <summary>
-/// Accept loop over a pool of at most <see cref="MaxConnections"/> + 1 instances (up to 4 served, 1 listening or held).
+/// Accept loop over a pool of at most <see cref="MaxConnections"/> (default; configurable 1..64) + 1 instances (up to the cap served, 1 listening or held).
 /// Semantics (same on Linux and Windows):
 /// <list type="bullet">
 /// <item>Ownership: the first instance is created at startup (<c>FirstPipeInstance</c> on Windows; failure ends the run
 /// with <see cref="PipeNameInUseException"/>, exit code 3). Instances are recycled: a finished connection's instance is
 /// <c>Disconnect()</c>ed and reused (idle pool). Instances are disposed only at shutdown, plus broken ones (Disconnect
 /// threw) once another instance is open; the last open handle is never disposed while the server runs.</item>
-/// <item>The cap of <see cref="MaxConnections"/> counts connections that are <b>served</b>, not OS-level connects.
+/// <item>The cap (constructor <c>maxConnections</c>, default <see cref="MaxConnections"/>) counts connections that are <b>served</b>, not OS-level connects.
 /// A further client's connect may complete (Linux socket backlog, Windows listener instance), but its frames are not
 /// read until a served connection closes; exactly one such connection is held, and no new listener is created while
 /// it is held, so later clients wait in the OS backlog or block. The client's own hello deadline still applies.</item>
@@ -39,13 +39,17 @@ public sealed class PipeServer
     private readonly Action<NamedPipeServerStream> _disconnect;
     private readonly Action<NamedPipeServerStream> _dispose;
     private readonly Func<bool>? _onFirstInstance;
+    private readonly int _maxConnections;
+    private readonly Action<ConnectionContext>? _onConnectionClosed;
 
     /// <param name="disconnect">Seam for tests (<c>NamedPipeServerStream</c> is sealed); defaults to <c>stream.Disconnect()</c>.</param>
     /// <param name="dispose">Seam for tests to record real disposals; defaults to <c>stream.Dispose()</c>.</param>
     /// <param name="onFirstInstance">Called once, after the first instance exists; returning false stops the server (run ends normally).</param>
+    /// <param name="maxConnections">Served-connection cap, 1..64; defaults to <see cref="MaxConnections"/>.</param>
+    /// <param name="onConnectionClosed">Invoked once per served connection after it ends (even on throw/cancel), before the instance is recycled. Exceptions are logged and swallowed.</param>
     public PipeServer(IPipeFactory factory, IPeerProcessIdProvider peers, ChannelConnection connection, IChannelLog log,
         TimeSpan? initialBackoff = null, Action<NamedPipeServerStream>? disconnect = null, Action<NamedPipeServerStream>? dispose = null,
-        Func<bool>? onFirstInstance = null)
+        Func<bool>? onFirstInstance = null, int maxConnections = MaxConnections, Action<ConnectionContext>? onConnectionClosed = null)
     {
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _peers = peers ?? throw new ArgumentNullException(nameof(peers));
@@ -55,6 +59,9 @@ public sealed class PipeServer
         _disconnect = disconnect ?? (s => s.Disconnect());
         _dispose = dispose ?? (s => s.Dispose());
         _onFirstInstance = onFirstInstance;
+        if (maxConnections < 1 || maxConnections > 64) throw new ArgumentOutOfRangeException(nameof(maxConnections), maxConnections, "must be in 1..64");
+        _maxConnections = maxConnections;
+        _onConnectionClosed = onConnectionClosed;
     }
 
     public async Task RunAsync(string pipeShortName, CancellationToken ct)
@@ -64,7 +71,7 @@ public sealed class PipeServer
         var finished = System.Threading.Channels.Channel.CreateUnbounded<NamedPipeServerStream>();
         var running = new ConcurrentDictionary<Task, byte>();
         var idle = new Stack<NamedPipeServerStream>();      // disconnected, healthy, not listening
-        var served = new HashSet<NamedPipeServerStream>();  // <= MaxConnections, each running a ChannelConnection
+        var served = new HashSet<NamedPipeServerStream>();  // <= _maxConnections, each running a ChannelConnection
         var broken = new List<NamedPipeServerStream>();     // Disconnect() threw; kept open only for ownership
         NamedPipeServerStream? listening = null;
         Task? listenTask = null;
@@ -112,7 +119,7 @@ public sealed class PipeServer
                 catch (Exception ex) { SafeLog(ex.GetType().Name, reset: true); broken.Add(next); EnsureListener(); }
                 return;
             }
-            if (backoff is not null || Total() - broken.Count >= MaxConnections + 1) return; // backoff gates growth only
+            if (backoff is not null || Total() - broken.Count >= _maxConnections + 1) return; // backoff gates growth only
             try
             {
                 var created = _factory.Create(pipeShortName, false);
@@ -190,7 +197,7 @@ public sealed class PipeServer
                     listening = null;
                     listenTask = null;
                     if (!ok) Reset(accepted); // a client that vanished while connecting
-                    else if (served.Count < MaxConnections) Serve(accepted);
+                    else if (served.Count < _maxConnections) Serve(accepted);
                     else held = accepted;
                 }
 
@@ -247,6 +254,11 @@ public sealed class PipeServer
         }
         finally
         {
+            if (_onConnectionClosed is not null)
+            {
+                try { _onConnectionClosed(ctx); }
+                catch (Exception ex) { SafeLog(ex.GetType().Name, reset: false); }
+            }
             // The accept loop recycles the instance (Disconnect + listen again); it is disposed only at shutdown.
             finished.TryWrite(stream);
         }

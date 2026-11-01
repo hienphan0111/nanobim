@@ -14,14 +14,28 @@ public class PipeServerTests
 {
     private static string RandomSid() => $"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}";
 
-    private sealed class AcceptHello : IHelloHandler
+    internal sealed class AcceptHello : IHelloHandler
     {
         public int? LastPeer;
+        public string? LastId;
 
         public ValueTask<HelloOutcome> HandleAsync(JsonNode payload, ConnectionContext ctx, CancellationToken ct)
         {
             LastPeer = ctx.PeerProcessId;
+            LastId = ctx.ConnectionId;
             return new(HelloOutcome.Accept(new JsonObject { ["ok"] = "fake" }));
+        }
+    }
+
+    private sealed class StuckHello : IHelloHandler
+    {
+        public string? LastId;
+
+        public async ValueTask<HelloOutcome> HandleAsync(JsonNode payload, ConnectionContext ctx, CancellationToken ct)
+        {
+            LastId = ctx.ConnectionId;
+            await Task.Delay(Timeout.Infinite, ct);
+            return HelloOutcome.Accept(new JsonObject());
         }
     }
 
@@ -94,13 +108,15 @@ public class PipeServerTests
         public Task Run { get; }
         public SyncStringWriter LogText { get; } = new();
 
-        public Harness(IPipeFactory? factory = null, Action<NamedPipeServerStream>? disconnect = null)
+        public Harness(IPipeFactory? factory = null, Action<NamedPipeServerStream>? disconnect = null,
+            int maxConnections = PipeServer.MaxConnections, Action<ConnectionContext>? onClosed = null,
+            ChannelConnectionOptions? options = null, IHelloHandler? hello = null)
         {
             var dispose = (factory as RecordingFactory) is { } rf ? (Action<NamedPipeServerStream>)rf.Dispose : null;
             var log = new JsonLineChannelLog(LogText);
-            var conn = new ChannelConnection(new AcceptHello(), new MethodRegistry(), log);
+            var conn = new ChannelConnection(hello ?? new AcceptHello(), new MethodRegistry(), log, options);
             var server = new PipeServer(factory ?? new DefaultPipeFactory(), new NullPeerProcessIdProvider(), conn, log,
-                TimeSpan.FromMilliseconds(20), disconnect, dispose);
+                TimeSpan.FromMilliseconds(20), disconnect, dispose, null, maxConnections, onClosed);
             Run = server.RunAsync(Name, _cts.Token);
         }
 
@@ -208,6 +224,101 @@ public class PipeServerTests
         var reply = await fifthServed.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(reply!["ok"]!.GetValue<bool>());
         foreach (var c in first.Skip(1)) c.Dispose();
+    }
+
+    private static async Task<bool> WaitUntilAsync(Func<bool> cond)
+    {
+        for (var i = 0; i < 200 && !cond(); i++) await Task.Delay(50);
+        return cond();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(65)]
+    public void Max_connections_out_of_range_throws(int n)
+    {
+        var log = new JsonLineChannelLog(new StringWriter());
+        var conn = new ChannelConnection(new AcceptHello(), new MethodRegistry(), log);
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), conn, log, maxConnections: n));
+    }
+
+    [Fact]
+    public async Task Eight_connections_served_and_ninth_waits_when_cap_is_eight()
+    {
+        await using var h = new Harness(maxConnections: 8);
+        var first = new List<NamedPipeClientStream>();
+        for (var i = 0; i < 8; i++)
+        {
+            var c = await h.ConnectAsync();
+            await FrameCodec.WriteAsync(c, Hello(), h.Deadline.Token);
+            Assert.NotNull(await FrameCodec.ReadAsync(c, h.Deadline.Token));
+            first.Add(c);
+        }
+        var ninth = new NamedPipeClientStream(".", h.Name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await using var _ = ninth;
+        var ninthServed = Task.Run(async () =>
+        {
+            await ninth.ConnectAsync(h.Deadline.Token);
+            await FrameCodec.WriteAsync(ninth, Hello(), h.Deadline.Token);
+            return await FrameCodec.ReadAsync(ninth, h.Deadline.Token);
+        });
+        Assert.NotSame(ninthServed, await Task.WhenAny(ninthServed, Task.Delay(500)));
+        first[0].Dispose();
+        Assert.True((await ninthServed.WaitAsync(TimeSpan.FromSeconds(10)))!["ok"]!.GetValue<bool>());
+        foreach (var c in first.Skip(1)) c.Dispose();
+    }
+
+    [Fact]
+    public async Task Closed_callback_fires_once_with_handler_connection_id_on_client_disconnect()
+    {
+        var closed = new List<string>();
+        var hello = new AcceptHello();
+        await using var h = new Harness(onClosed: ctx => { lock (closed) closed.Add(ctx.ConnectionId); }, hello: hello);
+        await h.AssertHelloWorksAsync();
+        Assert.True(await WaitUntilAsync(() => { lock (closed) return closed.Count > 0; }));
+        await Task.Delay(300);
+        lock (closed) Assert.Equal(new[] { hello.LastId! }, closed);
+    }
+
+    [Fact]
+    public async Task Closed_callback_fires_once_on_hello_timeout()
+    {
+        var closed = new List<string>();
+        var hello = new StuckHello();
+        await using var h = new Harness(onClosed: ctx => { lock (closed) closed.Add(ctx.ConnectionId); }, hello: hello,
+            options: new ChannelConnectionOptions { HelloTimeout = TimeSpan.FromMilliseconds(100) });
+        await using var client = await h.ConnectAsync();
+        await FrameCodec.WriteAsync(client, Hello(), h.Deadline.Token);
+        var reply = await FrameCodec.ReadAsync(client, h.Deadline.Token);
+        Assert.Equal("DEADLINE_EXCEEDED", reply!["error"]!["code"]!.GetValue<string>());
+        Assert.True(await WaitUntilAsync(() => { lock (closed) return closed.Count > 0; }));
+        await Task.Delay(300);
+        lock (closed) Assert.Equal(new[] { hello.LastId! }, closed);
+    }
+
+    [Fact]
+    public async Task Closed_callback_fires_once_on_shutdown_cancellation()
+    {
+        var closed = new List<string>();
+        var hello = new AcceptHello();
+        var h = new Harness(onClosed: ctx => { lock (closed) closed.Add(ctx.ConnectionId); }, hello: hello);
+        await using var client = await h.ConnectAsync();
+        await FrameCodec.WriteAsync(client, Hello(), h.Deadline.Token);
+        Assert.NotNull(await FrameCodec.ReadAsync(client, h.Deadline.Token));
+        await h.DisposeAsync();
+        lock (closed) Assert.Equal(new[] { hello.LastId! }, closed);
+    }
+
+    [Fact]
+    public async Task Throwing_closed_callback_does_not_stop_the_server()
+    {
+        var calls = 0;
+        await using var h = new Harness(onClosed: _ => { Interlocked.Increment(ref calls); throw new InvalidOperationException("boom"); });
+        await h.AssertHelloWorksAsync();
+        Assert.True(await WaitUntilAsync(() => Volatile.Read(ref calls) >= 1));
+        await h.AssertHelloWorksAsync();
+        Assert.True(await WaitUntilAsync(() => Volatile.Read(ref calls) >= 2));
     }
 
     [Fact]
