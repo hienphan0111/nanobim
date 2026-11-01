@@ -16,12 +16,12 @@ const fail = (statusCode: number, code: string, message: string, retryable: bool
 
 const unavailable = (retryable: boolean) => fail(503, "AGENT_UNAVAILABLE", "Local agent is unavailable", retryable);
 
-const CONFLICT_CODES = new Set(["AGENT_BUILD_HASH_MISMATCH", "LOCAL_HANDSHAKE_REQUIRED", "DEVICE_NOT_ENROLLED"]);
-const CONFLICT_MESSAGES: Record<string, string> = {
-  AGENT_BUILD_HASH_MISMATCH: "Local agent build does not match",
-  LOCAL_HANDSHAKE_REQUIRED: "Local handshake is required",
-  DEVICE_NOT_ENROLLED: "Device is not enrolled",
-};
+/** Agent error codes surfaced to the renderer as 409 with the same code. */
+const CONFLICT_MESSAGES = new Map([
+  ["AGENT_BUILD_HASH_MISMATCH", "Local agent build does not match"],
+  ["LOCAL_HANDSHAKE_REQUIRED", "Local handshake is required"],
+  ["DEVICE_NOT_ENROLLED", "Device is not enrolled"],
+]);
 
 function isLocalMethod(method: string): method is LocalMethod {
   return method === "local.localHandshake" || method === "local.localContext";
@@ -63,7 +63,8 @@ export function createLocalForwarder(options: LocalForwarderOptions): BridgeHand
         return logged(outcome.kind, unavailable(false));
       case "AGENT_ERROR": {
         const code = outcome.code;
-        if (CONFLICT_CODES.has(code)) return logged(code, fail(409, code, CONFLICT_MESSAGES[code] ?? "Conflict", false));
+        const conflict = CONFLICT_MESSAGES.get(code);
+        if (conflict !== undefined) return logged(code, fail(409, code, conflict, false));
         if (code === "INVALID_REQUEST") return logged(code, fail(400, "VALIDATION_FAILED", "Request is invalid", false));
         return logged(code, unavailable(code === "DEADLINE_EXCEEDED" || code === "BACKPRESSURE"));
       }
