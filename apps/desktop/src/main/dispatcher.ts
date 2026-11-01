@@ -153,9 +153,9 @@ export interface AppDispatcherDeps {
   backend?: { baseUrl: string; fetch: BackendFetch; allowInsecureLoopback?: boolean };
   /** Live agent state for `desktop.bootstrap`; independent of authState. Defaults to OFFLINE. */
   agentState?: () => AgentState;
-  /** With `auth` and `backend`, enables `shared.revokeDevice` (signed-in only) and cleans up when this device is revoked. */
   /** Registers `local.localHandshake`/`local.localContext` (signed-in only), served by the agent link. */
   local?: { agentState(): AgentState; channel(): LocalAgentChannel | undefined };
+  /** With `auth` and `backend`, enables `shared.revokeDevice` (signed-in only) and cleans up when this device is revoked. */
   device?: { vault: CredentialVault; onThisDeviceRevoked(): Promise<"OK" | "CLEANUP_FAILED"> };
 }
 
