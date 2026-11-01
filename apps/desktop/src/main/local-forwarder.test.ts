@@ -1,0 +1,232 @@
+import { Duplex, PassThrough } from "node:stream";
+import { FrameDecoder, encodeFrame, type ChannelClock } from "@mach-bim/agent-channel";
+import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
+import type { AgentState, BridgeCommand } from "@mach-bim/bridge-core";
+import { describe, expect, it } from "vitest";
+import { createAgentLink } from "./agent-link";
+import type { LocalAgentChannel, LocalMethod, LocalRequestOutcome } from "./agent-link";
+import { createLocalForwarder } from "./local-forwarder";
+
+const NONCE = "SENTINEL-NONCE-0123456789";
+const PROJECT = "00000000-0000-4000-8000-000000000101";
+const OTHER = "00000000-0000-4000-8000-000000000202";
+const BODY = {
+  workerBuildHash: "d".repeat(64),
+  expectedAdapterBuildHash: "e".repeat(64),
+  adapterContractVersion: "2.1",
+  nonce: NONCE,
+  projectId: PROJECT,
+};
+const KEY = "SENTINEL-IDEMPOTENCY-KEY";
+const RESULT = {
+  contractVersion: "2.1",
+  deviceId: "00000000-0000-4000-8000-000000000011",
+  state: "NO_REVIT",
+  contexts: [],
+  capabilities: [],
+  checkedAt: "2026-10-14T10:00:00Z",
+  workerBuildHash: "d".repeat(64),
+  expectedAdapterBuildHash: "e".repeat(64),
+  adapterBuildHash: null,
+  adapterContractVersion: "2.1",
+  processId: null,
+};
+
+const command = (method: LocalMethod, payload: Record<string, unknown>): BridgeCommand => ({
+  bridgeVersion: BRIDGE_VERSION,
+  requestId: "00000000-0000-4000-8000-000000000001",
+  rendererSessionId: "00000000-0000-4000-8000-000000000002",
+  method,
+  timeoutMs: 1000,
+  payload,
+});
+const handshake = () => command("local.localHandshake", { header: { "Idempotency-Key": KEY }, body: BODY });
+const context = (pathProject = PROJECT) =>
+  command("local.localContext", {
+    path: { projectId: pathProject },
+    header: { "Idempotency-Key": KEY },
+    body: { projectId: PROJECT },
+  });
+
+function setup(outcome: LocalRequestOutcome | (() => Promise<LocalRequestOutcome>), state: AgentState = "READY", hasChannel = true) {
+  const calls: { method: LocalMethod; payload: object }[] = [];
+  const channel: LocalAgentChannel = {
+    request: async (method, payload) => {
+      calls.push({ method, payload });
+      return typeof outcome === "function" ? outcome() : outcome;
+    },
+  };
+  const logs: string[] = [];
+  const handler = createLocalForwarder({
+    agentState: () => state,
+    channel: () => (hasChannel ? channel : undefined),
+    log: (l) => logs.push(l),
+  });
+  return { calls, logs, handler };
+}
+
+const fail = (statusCode: number, code: string, retryable: boolean) => ({ ok: false, statusCode, error: { code, retryable } });
+
+describe("createLocalForwarder", () => {
+  it("forwards exactly body for a handshake, with no header or key", async () => {
+    const t = setup({ kind: "OK", result: RESULT });
+    await t.handler(handshake());
+    expect(t.calls).toHaveLength(1);
+    expect(t.calls[0]!.method).toBe("local.localHandshake");
+    expect(t.calls[0]!.payload).toEqual(BODY);
+    expect(JSON.stringify(t.calls)).not.toContain(KEY);
+    expect(JSON.stringify(t.calls)).not.toContain("header");
+  });
+
+  it("forwards exactly body for a context", async () => {
+    const t = setup({ kind: "OK", result: RESULT });
+    await t.handler(context());
+    expect(t.calls).toEqual([{ method: "local.localContext", payload: { projectId: PROJECT } }]);
+  });
+
+  it("answers 400 on a projectId mismatch without calling the channel", async () => {
+    const t = setup({ kind: "OK", result: RESULT });
+    const out = await t.handler(context(OTHER));
+    expect(out).toMatchObject({
+      ok: false,
+      statusCode: 400,
+      error: { code: "VALIDATION_FAILED", retryable: false, fieldErrors: [{ path: "/body/projectId", code: "mismatch" }] },
+    });
+    expect(t.calls).toEqual([]);
+  });
+
+  it("answers 500 INTERNAL for any other method", async () => {
+    const t = setup({ kind: "OK", result: RESULT });
+    const out = await t.handler({ ...handshake(), method: "shared.listProjects" });
+    expect(out).toMatchObject(fail(500, "INTERNAL", false));
+    expect(t.calls).toEqual([]);
+  });
+
+  it.each(["STARTING", "OFFLINE", "INCOMPATIBLE"] as const)("503 retryable when agentState is %s", async (state) => {
+    const t = setup({ kind: "OK", result: RESULT }, state);
+    expect(await t.handler(handshake())).toMatchObject(fail(503, "AGENT_UNAVAILABLE", true));
+    expect(t.calls).toEqual([]);
+  });
+
+  it("503 retryable when there is no channel", async () => {
+    const t = setup({ kind: "OK", result: RESULT }, "READY", false);
+    expect(await t.handler(handshake())).toMatchObject(fail(503, "AGENT_UNAVAILABLE", true));
+  });
+
+  it.each([
+    [{ kind: "UNSUPPORTED" }, 503, "AGENT_UNAVAILABLE", true],
+    [{ kind: "UNAVAILABLE" }, 503, "AGENT_UNAVAILABLE", true],
+    [{ kind: "PROTOCOL_VIOLATION" }, 503, "AGENT_UNAVAILABLE", false],
+    [{ kind: "AGENT_ERROR", code: "AGENT_BUILD_HASH_MISMATCH" }, 409, "AGENT_BUILD_HASH_MISMATCH", false],
+    [{ kind: "AGENT_ERROR", code: "LOCAL_HANDSHAKE_REQUIRED" }, 409, "LOCAL_HANDSHAKE_REQUIRED", false],
+    [{ kind: "AGENT_ERROR", code: "DEVICE_NOT_ENROLLED" }, 409, "DEVICE_NOT_ENROLLED", false],
+    [{ kind: "AGENT_ERROR", code: "INVALID_REQUEST" }, 400, "VALIDATION_FAILED", false],
+    [{ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" }, 503, "AGENT_UNAVAILABLE", true],
+    [{ kind: "AGENT_ERROR", code: "BACKPRESSURE" }, 503, "AGENT_UNAVAILABLE", true],
+    [{ kind: "AGENT_ERROR", code: "INTERNAL" }, 503, "AGENT_UNAVAILABLE", false],
+  ] as [LocalRequestOutcome, number, string, boolean][])("maps %j to %i %s retryable=%s", async (outcome, status, code, retryable) => {
+    const t = setup(outcome);
+    expect(await t.handler(handshake())).toMatchObject(fail(status, code, retryable));
+  });
+
+  it("maps OK to 200 with the agent result", async () => {
+    const t = setup({ kind: "OK", result: RESULT });
+    expect(await t.handler(context())).toEqual({ ok: true, statusCode: 200, result: RESULT });
+  });
+
+  it("logs only the method and the outcome code", async () => {
+    const t = setup({ kind: "AGENT_ERROR", code: "LOCAL_HANDSHAKE_REQUIRED" });
+    await t.handler(handshake());
+    await t.handler(context(OTHER));
+    const ok = setup({ kind: "OK", result: RESULT });
+    await ok.handler(context());
+    expect(t.logs).toEqual([
+      "local.forward local.localHandshake LOCAL_HANDSHAKE_REQUIRED",
+      "local.forward local.localContext VALIDATION_FAILED",
+    ]);
+    expect(ok.logs).toEqual(["local.forward local.localContext OK"]);
+    const all = [...t.logs, ...ok.logs].join("\n");
+    for (const secret of [NONCE, BODY.workerBuildHash, BODY.expectedAdapterBuildHash, PROJECT, KEY]) expect(all).not.toContain(secret);
+  });
+});
+
+describe("createLocalForwarder over a real agent link", () => {
+  class Clock implements ChannelClock {
+    setTimeout(): unknown {
+      return {};
+    }
+    clearTimeout(): void {}
+  }
+  const tick = async () => {
+    for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
+  };
+
+  it("an invalid success result makes the link incompatible and the bridge answer 503", async () => {
+    const AGENT_HASH = "a".repeat(64);
+    const toAgent = new PassThrough();
+    const fromAgent = new PassThrough();
+    const stream = Duplex.from({ readable: fromAgent, writable: toAgent });
+    const decoder = new FrameDecoder();
+    const received: { method: string; requestId: number; payload: Record<string, unknown> }[] = [];
+    toAgent.on("data", (c: Buffer) => {
+      for (const m of decoder.push(c)) received.push(m as (typeof received)[number]);
+    });
+    const calls: string[] = [];
+    const logs: string[] = [];
+    let local: LocalAgentChannel | undefined;
+    let state: AgentState = "STARTING";
+    const handle = createAgentLink({
+      connect: () => stream,
+      clock: new Clock(),
+      clientInstanceId: "11111111-1111-4111-8111-111111111111",
+      clientBuildHash: async () => "b".repeat(64),
+      clientProcessId: 1,
+      log: (l) => logs.push(l),
+      onReady: (_c, l) => {
+        local = l;
+        state = "READY";
+      },
+      onClosed: () => {
+        local = undefined;
+      },
+    })(
+      { pipePath: "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32), expectedAgentBuildHash: AGENT_HASH, childPid: 1 },
+      {
+        ready: () => calls.push("ready"),
+        offline: (r: string) => calls.push(`offline:${r}`),
+        incompatible: (r: string) => {
+          calls.push(`incompatible:${r}`);
+          state = "INCOMPATIBLE";
+        },
+      },
+    );
+    await tick();
+    fromAgent.write(
+      encodeFrame({
+        requestId: received[0]!.requestId,
+        ok: true,
+        result: {
+          bridgeVersion: 1,
+          nonce: received[0]!.payload["nonce"],
+          agentBuildHash: AGENT_HASH,
+          capabilities: ["agent.ping", "local.localHandshake", "local.localContext"],
+          acceptedAt: "2026-10-26T00:00:00Z",
+        },
+      }),
+    );
+    await tick();
+    expect(calls).toEqual(["ready"]);
+
+    const handler = createLocalForwarder({ agentState: () => state, channel: () => local, log: (l) => logs.push(l) });
+    const pending = handler(handshake());
+    await tick();
+    const { deviceId: _d, ...invalid } = RESULT;
+    fromAgent.write(encodeFrame({ requestId: received[1]!.requestId, ok: true, result: invalid }));
+    expect(await pending).toMatchObject(fail(503, "AGENT_UNAVAILABLE", false));
+    await tick();
+    expect(calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+    expect(logs).toContain("local.forward local.localHandshake PROTOCOL_VIOLATION");
+    expect(logs.join("\n")).not.toContain(NONCE);
+    handle.close();
+  });
+});

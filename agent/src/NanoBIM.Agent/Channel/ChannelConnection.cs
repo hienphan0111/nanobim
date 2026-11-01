@@ -436,6 +436,10 @@ public sealed partial class ChannelConnection
                 {
                     return new HandlerOutcome(false, null, "INVALID_REQUEST");
                 }
+                catch (ChannelErrorException e)
+                {
+                    return new HandlerOutcome(false, null, e.Code);
+                }
                 catch (Exception)
                 {
                     return new HandlerOutcome(false, null);

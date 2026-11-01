@@ -1,0 +1,20 @@
+namespace NanoBIM.Agent.Channel;
+
+/// <summary>Thrown by a method handler to reply with a specific non-retryable error code. Only allowlisted codes are accepted; the message is fixed and carries no payload data.</summary>
+public sealed class ChannelErrorException : Exception
+{
+    private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
+    {
+        "AGENT_BUILD_HASH_MISMATCH",
+        "LOCAL_HANDSHAKE_REQUIRED",
+        "DEVICE_NOT_ENROLLED",
+    };
+
+    public string Code { get; }
+
+    public ChannelErrorException(string code) : base("Channel error")
+    {
+        if (code is null || !Allowed.Contains(code)) throw new ArgumentException("Unsupported channel error code", nameof(code));
+        Code = code;
+    }
+}
