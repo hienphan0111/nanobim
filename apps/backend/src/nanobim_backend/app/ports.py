@@ -1190,6 +1190,56 @@ class ModelBindingRepository(Protocol):
 
 
 @dataclass(frozen=True)
+class FamilyTypeRow:
+    id: uuid.UUID
+    name: str
+
+
+@dataclass(frozen=True)
+class FamilyRow:
+    id: uuid.UUID  # the revisionId
+    tenant_id: uuid.UUID
+    family_id: uuid.UUID
+    catalog_id: uuid.UUID
+    name: str
+    category: str
+    discipline: str | None
+    qa_state: str  # PENDING | APPROVED | REJECTED
+    revit_major: int
+    is_current: bool
+    revision: int
+    created_at: datetime
+    types: tuple[FamilyTypeRow, ...]
+
+
+@dataclass(frozen=True)
+class FamilyFilters:
+    q: str | None = None
+    status: str | None = None
+    discipline: str | None = None
+    catalog_id: uuid.UUID | None = None
+    type_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True)
+class FamilyPage:
+    rows: tuple[FamilyRow, ...]
+    next_position: tuple[str, uuid.UUID] | None  # (lower(name), family_id) of the last row
+
+
+class FamilyRepository(Protocol):
+    def list_page(
+        self,
+        tenant_id: uuid.UUID,
+        filters: FamilyFilters,
+        after: tuple[str, uuid.UUID] | None,
+        limit: int,
+    ) -> FamilyPage:
+        """Current revisions ordered by (lower(name), family_id), at most ``limit`` rows."""
+        ...
+
+
+@dataclass(frozen=True)
 class DeviceRow:
     device_id: uuid.UUID
     tenant_id: uuid.UUID
@@ -1569,6 +1619,9 @@ class UnitOfWork(Protocol):
 
     @property
     def model_bindings(self) -> ModelBindingRepository: ...
+
+    @property
+    def families(self) -> FamilyRepository: ...
 
     @property
     def provider_credentials(self) -> ProviderCredentialRepository: ...

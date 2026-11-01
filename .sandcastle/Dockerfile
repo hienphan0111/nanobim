@@ -14,6 +14,14 @@ RUN apt-get update && apt-get install -y \
 RUN pip3 install --no-cache-dir --break-system-packages \
   "jsonschema>=4.26,<5" "openapi-spec-validator>=0.8,<1" "PyYAML>=6,<7" "rfc3986-validator>=0.1.1,<1"
 
+# Extra root CAs from certs/*.crt (host-local, gitignored): this host's antivirus
+# HTTPS scanning (Kaspersky/Bkav) re-signs API traffic and broke agents with
+# SELF_SIGNED_CERT_IN_CHAIN. The system bundle then covers curl/git/gh/python,
+# and NODE_EXTRA_CA_CERTS covers the Claude Code and Node clients.
+COPY certs/ /usr/local/share/ca-certificates/extra/
+RUN update-ca-certificates
+ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+
 # Install GitHub CLI
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
   | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \

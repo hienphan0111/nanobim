@@ -1,0 +1,239 @@
+[
+  {
+    "familyId": "b0bfea97-af6a-55ed-a951-33b15207227d",
+    "revisionId": "46cf8bdc-6b08-563e-b30f-aa597e5d6f00",
+    "catalogId": "5558a618-bfff-58c2-bd8d-165e5497834c",
+    "name": "Single Flush Door",
+    "category": "Doors",
+    "discipline": "Architecture",
+    "qaState": "APPROVED",
+    "revitMajor": 2024,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "c149ac33-234e-590d-a16a-6e3c2b0a2d30",
+        "name": "900 x 2100mm"
+      },
+      {
+        "id": "1918a37a-c453-5e56-8f39-1174ba20af33",
+        "name": "800 x 2100mm"
+      }
+    ]
+  },
+  {
+    "familyId": "b0bfea97-af6a-55ed-a951-33b15207227d",
+    "revisionId": "08c90f10-9274-5553-ad3a-21637f3491e5",
+    "catalogId": "5558a618-bfff-58c2-bd8d-165e5497834c",
+    "name": "Single Flush Door",
+    "category": "Doors",
+    "discipline": "Architecture",
+    "qaState": "APPROVED",
+    "revitMajor": 2022,
+    "isCurrent": false,
+    "types": [
+      {
+        "id": "537b2127-92d7-5bb6-a2b1-072bf8df3e54",
+        "name": "900 x 2100mm"
+      }
+    ]
+  },
+  {
+    "familyId": "5fb9d73b-d187-5e1e-9b4f-1bd08a47e32e",
+    "revisionId": "d6bf044a-5f87-5157-860b-62fbf4c44367",
+    "catalogId": "5558a618-bfff-58c2-bd8d-165e5497834c",
+    "name": "Double Door",
+    "category": "Doors",
+    "discipline": "Architecture",
+    "qaState": "APPROVED",
+    "revitMajor": 2024,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "46b10b15-23b4-5a97-8d37-c6559e1f8fdb",
+        "name": "1800 x 2100mm"
+      }
+    ]
+  },
+  {
+    "familyId": "92bf93a7-897c-552e-8694-c47ebf27ac91",
+    "revisionId": "2c6e9a33-708c-5493-9d34-f7afd3794614",
+    "catalogId": "5558a618-bfff-58c2-bd8d-165e5497834c",
+    "name": "Sliding Window",
+    "category": "Windows",
+    "discipline": "Architecture",
+    "qaState": "PENDING",
+    "revitMajor": 2023,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "c18236b6-550b-5edd-91c7-c834920a9c04",
+        "name": "1200 x 1500mm"
+      }
+    ]
+  },
+  {
+    "familyId": "c4759190-0447-5295-ab82-a6d8a5bca9b9",
+    "revisionId": "4699e31a-4128-59b2-baed-5e548c02ed81",
+    "catalogId": "5558a618-bfff-58c2-bd8d-165e5497834c",
+    "name": "Fixed Window",
+    "category": "Windows",
+    "discipline": "Architecture",
+    "qaState": "APPROVED",
+    "revitMajor": 2025,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "23b9e6e4-5593-58f6-aecf-91d9454b47c6",
+        "name": "600 x 900mm"
+      }
+    ]
+  },
+  {
+    "familyId": "94276d45-14e1-5726-b7ad-16a94ee2b66c",
+    "revisionId": "0b9b26b7-9b22-5fdd-abd7-0b52b59b4251",
+    "catalogId": "5558a618-bfff-58c2-bd8d-165e5497834c",
+    "name": "Basic Wall Sleeve",
+    "category": "Generic Models",
+    "discipline": null,
+    "qaState": "REJECTED",
+    "revitMajor": 2022,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "4a5d7a8d-fcc7-537b-ab3b-b6cc3171abf7",
+        "name": "Standard"
+      }
+    ]
+  },
+  {
+    "familyId": "505df764-954c-5e77-b543-91254f54826a",
+    "revisionId": "36de1af4-e032-5457-9999-b73df486a174",
+    "catalogId": "5558a618-bfff-58c2-bd8d-165e5497834c",
+    "name": "Round Duct Elbow",
+    "category": "Duct Fittings",
+    "discipline": "Mechanical",
+    "qaState": "APPROVED",
+    "revitMajor": 2024,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "01dd28c2-8765-5de1-bcd3-f7d088563bd5",
+        "name": "200 mm"
+      },
+      {
+        "id": "d0f1156c-41d0-513b-9bd9-40ce20e40d5e",
+        "name": "300 mm"
+      }
+    ]
+  },
+  {
+    "familyId": "470b36ab-1417-546f-857d-960e21285034",
+    "revisionId": "9e90dab0-32bb-5d77-93db-25951245ba04",
+    "catalogId": "74315040-ec64-56b5-af5f-77fc1bd1d87f",
+    "name": "Rectangular Duct Tee",
+    "category": "Duct Fittings",
+    "discipline": "Mechanical",
+    "qaState": "PENDING",
+    "revitMajor": 2024,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "6e2f9db2-fdc2-54a2-8e9a-10abe6a0dd01",
+        "name": "300 x 200mm"
+      }
+    ]
+  },
+  {
+    "familyId": "63fb4416-7a18-57b3-a907-be18c450d4c7",
+    "revisionId": "f7fc6d4a-ac10-5ec3-9657-c3e90f58851c",
+    "catalogId": "74315040-ec64-56b5-af5f-77fc1bd1d87f",
+    "name": "Pipe Tee",
+    "category": "Pipe Fittings",
+    "discipline": "Piping",
+    "qaState": "APPROVED",
+    "revitMajor": 2023,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "61b53792-456b-5620-8e59-cbd4243f7db9",
+        "name": "DN50"
+      },
+      {
+        "id": "bb16e1a1-f437-5275-afd8-f0931a1b182d",
+        "name": "DN100"
+      }
+    ]
+  },
+  {
+    "familyId": "7e3e56c7-962d-552e-99db-6c3573753022",
+    "revisionId": "3ef920b8-ac44-5b54-badb-3312791b2a13",
+    "catalogId": "74315040-ec64-56b5-af5f-77fc1bd1d87f",
+    "name": "Ceiling Light",
+    "category": "Lighting Fixtures",
+    "discipline": "Electrical",
+    "qaState": "APPROVED",
+    "revitMajor": 2025,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "90837688-b972-5dfe-b39c-a797b84aff7c",
+        "name": "600 x 600mm"
+      }
+    ]
+  },
+  {
+    "familyId": "89dd3a61-ab1a-55d5-a947-6f0de64822ae",
+    "revisionId": "5701cf6e-cebc-5fac-8e62-d2cdcbea8c1c",
+    "catalogId": "74315040-ec64-56b5-af5f-77fc1bd1d87f",
+    "name": "Wall Socket",
+    "category": "Electrical Fixtures",
+    "discipline": "Electrical",
+    "qaState": "REJECTED",
+    "revitMajor": 2021,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "c6228df4-a365-5380-a4a5-fde9b75e2212",
+        "name": "Single"
+      },
+      {
+        "id": "55ac0fe8-324d-5659-81e2-eb825f63f977",
+        "name": "Double"
+      }
+    ]
+  },
+  {
+    "familyId": "76dd432d-3f4c-5a33-a599-95af92810943",
+    "revisionId": "6149d9e8-638b-5201-a7f9-5f27b652ebd2",
+    "catalogId": "74315040-ec64-56b5-af5f-77fc1bd1d87f",
+    "name": "Wash Basin",
+    "category": "Plumbing Fixtures",
+    "discipline": "Plumbing",
+    "qaState": "APPROVED",
+    "revitMajor": 2024,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "f146d9f8-35b2-5141-bc0d-57bb6d674ae0",
+        "name": "500 x 400mm"
+      }
+    ]
+  },
+  {
+    "familyId": "a88e715f-063b-5e29-b4cc-fcf85e693b63",
+    "revisionId": "8a1074e4-d356-509e-92a2-96c0dc7f01fd",
+    "catalogId": "74315040-ec64-56b5-af5f-77fc1bd1d87f",
+    "name": "Fire Door",
+    "category": "Doors",
+    "discipline": "Architecture",
+    "qaState": "PENDING",
+    "revitMajor": 2024,
+    "isCurrent": true,
+    "types": [
+      {
+        "id": "f2c7b9bd-7c3e-5791-8de1-5f7e39fd381c",
+        "name": "900 x 2100mm"
+      }
+    ]
+  }
+]

@@ -14,6 +14,7 @@ from nanobim_backend.infra.basis_repo import SqlBasisRepository
 from nanobim_backend.infra.devices_repo import SqlDevicesRepository
 from nanobim_backend.infra.documents_repo import SqlDocumentsRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
+from nanobim_backend.infra.families_repo import SqlFamilyRepository
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
 from nanobim_backend.infra.issues_repo import SqlIssueRepository
 from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepository
@@ -137,6 +138,10 @@ class SqlUnitOfWork:
     @property
     def model_bindings(self) -> SqlModelBindingRepository:
         return SqlModelBindingRepository(self.session)
+
+    @property
+    def families(self) -> SqlFamilyRepository:
+        return SqlFamilyRepository(self.session)
 
     @property
     def provider_credentials(self) -> SqlProviderCredentialRepository:
