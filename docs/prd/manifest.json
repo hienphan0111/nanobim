@@ -646,8 +646,8 @@
     },
     {
       "path": "contracts/schemas/agent-channel-reply.json",
-      "bytes": 1571,
-      "sha256": "e2bbf534304e14eadeb491c0488f0326e435f8a40a936192d263f3609dae5524"
+      "bytes": 1719,
+      "sha256": "1fcd1aa7638ab2af55f8c7d7793d8e2b5d64db38ab97677ce4b09230f001cbb6"
     },
     {
       "path": "contracts/schemas/agent-channel-request.json",
