@@ -7,7 +7,7 @@ namespace NanoBIM.Agent.Handshake;
 
 public sealed class HelloHandler : IHelloHandler
 {
-    public static readonly IReadOnlyList<string> SupportedCapabilities = new[] { "agent.ping", "agent.setDeviceCredential", "agent.clearDeviceCredential" };
+    public static readonly IReadOnlyList<string> SupportedCapabilities = new[] { "agent.ping", "agent.setDeviceCredential", "agent.clearDeviceCredential", "local.localHandshake", "local.localContext" };
 
     private readonly IBuildHashProvider _buildHash;
     private readonly IPeerProcessCheck _peer;
