@@ -448,7 +448,8 @@ describe("createAgentLink", () => {
       expect(t.received).toHaveLength(1);
     });
 
-    it("is UNAVAILABLE before ready and after close without sending", async () => {
+    // The channel is only handed out by onReady, so "before the ack" is unreachable by construction.
+    it("is UNAVAILABLE after close without sending", async () => {
       const t = await ready(ALL);
       t.handle.close();
       await expect(t.locals[0]!.request("local.localContext", CTX_REQ)).resolves.toEqual({ kind: "UNAVAILABLE" });
@@ -486,9 +487,27 @@ describe("createAgentLink", () => {
       await expect(p).resolves.toEqual({ kind: "AGENT_ERROR", code: "LOCAL_HANDSHAKE_REQUIRED" });
       expect(t.logs).toContain("agent.link local local.localContext AGENT_ERROR LOCAL_HANDSHAKE_REQUIRED");
       const q = t.locals[0]!.request("local.localContext", CTX_REQ);
+      let settled = false;
+      void q.then(() => (settled = true));
       await tick();
-      await t.clock.advance(5_000);
+      await t.clock.advance(4_999);
+      expect(settled).toBe(false);
+      await t.clock.advance(1);
       await expect(q).resolves.toEqual({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" });
+      expect(t.calls).toEqual(["ready"]);
+    });
+
+    it("fails the link on a malformed reply envelope", async () => {
+      const t = await ready(ALL);
+      const p = t.locals[0]!.request("local.localHandshake", HS);
+      await tick();
+      // Without the envelope check this would surface as AGENT_ERROR, not a violation.
+      t.send({ requestId: t.received[1]!.requestId, ok: false, error: { code: 5 } });
+      await expect(p).resolves.toEqual({ kind: "PROTOCOL_VIOLATION" });
+      await tick();
+      expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+      expect(t.closed()).toBe(1);
+      expect(t.logs.join("\n")).not.toContain(NONCE);
     });
 
     it("fails the link on a result lacking deviceId", async () => {
