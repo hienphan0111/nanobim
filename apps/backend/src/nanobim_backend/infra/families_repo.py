@@ -28,6 +28,18 @@ class SqlFamilyRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    def current_sort_key(
+        self, tenant_id: uuid.UUID, family_id: uuid.UUID
+    ) -> tuple[str, uuid.UUID] | None:
+        row = self._session.execute(
+            text(
+                "SELECT lower(name) AS sort_name, family_id FROM family_revisions "
+                "WHERE tenant_id = :tenant AND family_id = :family AND is_current"
+            ),
+            {"tenant": tenant_id, "family": family_id},
+        ).first()
+        return None if row is None else (row.sort_name, row.family_id)
+
     def list_page(
         self,
         tenant_id: uuid.UUID,

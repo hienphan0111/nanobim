@@ -12,6 +12,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.families import build_filters, filter_hash
+from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
@@ -201,3 +203,52 @@ def test_etag_changes_with_revision(client: TestClient, db_engine: Engine) -> No
         )
     second = get(client, sub)
     assert first.headers["ETag"] != second.headers["ETag"]
+
+
+def test_long_names_page_via_anchor_cursor(client: TestClient, db_engine: Engine) -> None:
+    t, sub = setup(db_engine)
+    _rev(db_engine, t, "門" * 121)
+    _rev(db_engine, t, "門" * 121)
+    first = get(client, sub, limit=1)
+    conforms(client, first)
+    cursor = first.json()["nextCursor"]
+    assert cursor and len(cursor) <= 1024
+    second = get(client, sub, limit=1, cursor=cursor)
+    conforms(client, second)
+    assert names(second) == ["門" * 121]
+    assert second.json()["nextCursor"] is None
+    assert first.json()["items"][0]["id"] != second.json()["items"][0]["id"]
+
+
+def _forged_cursor(client: TestClient, db_engine: Engine, sub: str, anchor: str) -> str:
+    # Same binding as a real page-1 cursor of this caller, but with an arbitrary anchor.
+    real = get(client, sub, limit=1).json()["nextCursor"]
+    assert real
+    with db_engine.begin() as conn:
+        uid, tid = conn.execute(
+            text("SELECT id, tenant_id FROM users WHERE oidc_subject = :s"), {"s": sub}
+        ).one()
+    assert isinstance(client.app, FastAPI)
+    binding = CursorBinding(
+        "listFamilies",
+        str(tid),
+        str(uid),
+        str(uid),
+        filter_hash(build_filters(None, None, None, None, None)),
+        None,
+    )
+    return encode_cursor(client.app.state.settings.cursor_secret, binding, (anchor,))
+
+
+def test_cursor_anchor_must_be_current_in_tenant(client: TestClient, db_engine: Engine) -> None:
+    t, sub = setup(db_engine)
+    _rev(db_engine, t, "A")
+    _rev(db_engine, t, "B")
+    other = tenant(db_engine)
+    foreign = uuid.uuid4()
+    _rev(db_engine, other, "Z", family_id=foreign)
+    stale = uuid.uuid4()
+    _rev(db_engine, t, "old", family_id=stale, is_current=False)
+    for anchor in (str(foreign), str(uuid.uuid4()), str(stale)):
+        resp = get(client, sub, cursor=_forged_cursor(client, db_engine, sub, anchor))
+        assert resp.status_code == 422 and resp.json()["code"] == "CURSOR_INVALID", resp.text

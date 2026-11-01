@@ -1238,6 +1238,12 @@ class FamilyRepository(Protocol):
         """Current revisions ordered by (lower(name), family_id), at most ``limit`` rows."""
         ...
 
+    def current_sort_key(
+        self, tenant_id: uuid.UUID, family_id: uuid.UUID
+    ) -> tuple[str, uuid.UUID] | None:
+        """``(lower(name), family_id)`` of the tenant's current revision, or None."""
+        ...
+
 
 @dataclass(frozen=True)
 class DeviceRow:

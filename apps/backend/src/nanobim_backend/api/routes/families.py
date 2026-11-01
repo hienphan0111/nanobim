@@ -51,21 +51,20 @@ def list_families_route(
     )
     secret = request.app.state.settings.cursor_secret
     position = decode_page_cursor(secret, params, binding)
-    after = None if position is None else _after(position)
+    after = None if position is None else _anchor(position)
     page = list_families(uow, user.tenant_id, filters, after, params.limit)
     revision = max((r.revision for r in page.rows), default=0)
     response.headers["ETag"] = make_etag("family-list", str(user.tenant_id), revision)
     next_cursor = None
     if page.next_position is not None:
-        name, family_id = page.next_position
-        next_cursor = encode_cursor(secret, binding, (name, str(family_id)))
+        next_cursor = encode_cursor(secret, binding, (str(page.next_position[1]),))
     return {"items": [to_public_family(r) for r in page.rows], "nextCursor": next_cursor}
 
 
-def _after(position: tuple[str, ...]) -> tuple[str, uuid.UUID]:
+def _anchor(position: tuple[str, ...]) -> uuid.UUID:
     try:
-        if len(position) != 2:
+        if len(position) != 1:
             raise ValueError(position)
-        return position[0], uuid.UUID(position[1])
+        return uuid.UUID(position[0])
     except ValueError:
         raise AppError(422, CURSOR_INVALID, "cursor is invalid", False) from None
