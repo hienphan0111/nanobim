@@ -80,6 +80,47 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm migrate \
   sh -c 'python -m nanobim_backend.infra.seed seed-tenant --issuer https://localhost:8443/realms/nanobim-dev --name Dev'
 ```
 
+## Family catalog seed
+
+There is no family import pipeline yet, so `listFamilies` is empty on a dev stack. `seed-families`
+loads families from a JSON file into the tenant of an issuer. Compose never runs it automatically.
+
+It requires the tenant to exist: run `seed-tenant` first (the `migrate` service does this for
+`OIDC_ISSUER`). An issuer with no tenant row exits 2 and writes nothing.
+
+**Format**: a JSON array with one record per family revision (all keys required, no others):
+
+```json
+{"familyId": "uuid", "revisionId": "uuid", "catalogId": "uuid", "name": "str", "category": "str",
+ "discipline": "str|null", "qaState": "PENDING|APPROVED|REJECTED", "revitMajor": 2024,
+ "isCurrent": true, "types": [{"id": "uuid", "name": "str"}]}
+```
+
+A sample with 12 current families over 2 catalogs is in `deploy/seed/families.sample.json`. Type
+names may repeat across families; type ids and revision ids must be unique.
+
+**Validation** covers the whole file before any write. The first invalid record exits 2 with a
+message on stderr naming the array index and field, and nothing is written. Invalid: a record that
+is not an object or has unknown/missing keys; a malformed uuid; an empty or non-string
+`name`/`category`; `qaState` outside the enum; `revitMajor` not an integer (or a bool) or below
+2020; `isCurrent` not a bool. The file is also refused for invalid JSON, a non-array top level, a
+duplicated `revisionId` or type `id`, or more than one `isCurrent: true` record per `familyId`.
+
+**Semantics**: one transaction, `INSERT ... ON CONFLICT (id) DO NOTHING` on both tables, with the
+tenant taken from the issuer. Rerunning is idempotent (exit 0, unchanged row counts); an existing
+id with different content is left untouched, not updated. A `revisionId` owned by another tenant is
+skipped and its types are not inserted. If a current revision conflicts with a *different* current
+revision already stored for that `familyId`, the whole transaction rolls back and the command exits
+1 with a message on stderr. On success it prints the counts of inserted revisions and types.
+
+Run it with the file bind-mounted into the one-shot container:
+
+```sh
+docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm \
+  -v "$PWD/deploy/seed/families.sample.json:/seed/families.json:ro" migrate \
+  sh -c 'python -m nanobim_backend.infra.seed seed-families --issuer "$NANOBIM_OIDC_ISSUER" --file /seed/families.json'
+```
+
 ## Desktop `desktop-config.json`
 
 ```json

@@ -1,10 +1,17 @@
+import json
 import threading
 import uuid
+from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
+from sqlalchemy.orm import Session
 
+from nanobim_backend.app.ports import FamilyFilters
 from nanobim_backend.infra import seed
+from nanobim_backend.infra.families_repo import SqlFamilyRepository
+from tests.test_scopes_repo import _tenant
 
 ISSUER = "https://localhost:8443/realms/nanobim-dev"
 
@@ -100,3 +107,227 @@ def test_invalid_issuer_exits_2_and_writes_nothing(
 def test_missing_issuer_exits_2(db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _run(db_url, monkeypatch, "seed-tenant") == 2
     assert _run(db_url, monkeypatch, "nope") == 2
+
+
+# --- seed-families -----------------------------------------------------------------------------
+
+SAMPLE = Path(__file__).resolve().parents[3] / "deploy" / "seed" / "families.sample.json"
+
+
+def _record(**over: Any) -> dict[str, Any]:
+    rec: dict[str, Any] = {
+        "familyId": str(uuid.uuid4()),
+        "revisionId": str(uuid.uuid4()),
+        "catalogId": str(uuid.uuid4()),
+        "name": "Door",
+        "category": "Doors",
+        "discipline": None,
+        "qaState": "APPROVED",
+        "revitMajor": 2024,
+        "isCurrent": True,
+        "types": [{"id": str(uuid.uuid4()), "name": "900 x 2100mm"}],
+    }
+    rec.update(over)
+    return rec
+
+
+def _file(tmp_path: Path, content: object) -> str:
+    path = tmp_path / "families.json"
+    path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+    return str(path)
+
+
+def _fam_counts(engine: Engine) -> tuple[int, int]:
+    with engine.connect() as conn:
+        revs = int(conn.execute(text("SELECT count(*) FROM family_revisions")).scalar_one())
+        types = int(conn.execute(text("SELECT count(*) FROM family_types")).scalar_one())
+    return revs, types
+
+
+def _seed_families(
+    db_url: str, monkeypatch: pytest.MonkeyPatch, path: str, issuer: str = ISSUER
+) -> int:
+    return _run(db_url, monkeypatch, "seed-families", "--issuer", issuer, "--file", path)
+
+
+@pytest.fixture
+def tenant(db_url: str, db_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> uuid.UUID:
+    assert _run(db_url, monkeypatch, "seed-tenant", "--issuer", ISSUER) == 0
+    with db_engine.connect() as conn:
+        return uuid.UUID(str(conn.execute(text("SELECT id FROM tenants")).scalar_one()))
+
+
+def test_sample_loads_and_lists_only_current(
+    db_url: str,
+    db_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    records = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    assert _seed_families(db_url, monkeypatch, str(SAMPLE)) == 0
+    assert "inserted" in capsys.readouterr().out
+    assert _fam_counts(db_engine)[0] == len(records)
+    with Session(db_engine) as session:
+        page = SqlFamilyRepository(session).list_page(tenant, FamilyFilters(), None, 100)
+    current = [r for r in records if r["isCurrent"]]
+    assert len(page.rows) == len(current) >= 12
+    assert all(row.is_current for row in page.rows)
+    shared = [row.name for row in page.rows if any(t.name == "900 x 2100mm" for t in row.types)]
+    assert len(shared) == 2
+
+
+def test_rerun_keeps_counts(
+    db_url: str, db_engine: Engine, tenant: uuid.UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _seed_families(db_url, monkeypatch, str(SAMPLE)) == 0
+    first = _fam_counts(db_engine)
+    assert _seed_families(db_url, monkeypatch, str(SAMPLE)) == 0
+    assert _fam_counts(db_engine) == first
+
+
+def _third_2019() -> list[dict[str, Any]]:
+    return [_record(), _record(), _record(revitMajor=2019)]
+
+
+def _dup_type() -> list[dict[str, Any]]:
+    tid = str(uuid.uuid4())
+    return [
+        _record(types=[{"id": tid, "name": "a"}]),
+        _record(types=[{"id": tid, "name": "b"}]),
+    ]
+
+
+def _two_current() -> list[dict[str, Any]]:
+    fid = str(uuid.uuid4())
+    return [_record(familyId=fid), _record(familyId=fid)]
+
+
+def _missing_category() -> list[dict[str, Any]]:
+    rec = _record()
+    del rec["category"]
+    return [rec]
+
+
+@pytest.mark.parametrize(
+    ("content", "needle"),
+    [
+        (_third_2019(), "[2].revitMajor"),
+        ([_record(qaState="DRAFT")], "[0].qaState"),
+        (_missing_category(), "[0].category"),
+        (_dup_type(), "[1].types[0].id"),
+        (_two_current(), "[1].isCurrent"),
+        ({"a": 1}, "array"),
+        ("{not json", "JSON"),
+        ([_record(revitMajor=True)], "revitMajor"),
+        ([_record(isCurrent="yes")], "isCurrent"),
+        ([_record(name="")], "name"),
+        ([_record(familyId="nope")], "familyId"),
+        ([_record(extra=1)], "extra"),
+        (["x"], "[0]"),
+    ],
+)
+def test_invalid_file_exits_2_and_writes_nothing(
+    db_url: str,
+    db_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    content: object,
+    needle: str,
+) -> None:
+    assert _seed_families(db_url, monkeypatch, _file(tmp_path, content)) == 2
+    assert needle in capsys.readouterr().err
+    assert _fam_counts(db_engine) == (0, 0)
+
+
+def test_duplicate_revision_id_is_refused(
+    db_url: str,
+    db_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    rid = str(uuid.uuid4())
+    content = [_record(revisionId=rid), _record(revisionId=rid)]
+    assert _seed_families(db_url, monkeypatch, _file(tmp_path, content)) == 2
+    assert _fam_counts(db_engine) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "issuer", ["https://other.example/realms/x", "https://localhost:8443/realms/nanobim-dev/"]
+)
+def test_bad_issuer_writes_nothing(
+    db_url: str,
+    db_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    issuer: str,
+) -> None:
+    path = _file(tmp_path, [_record()])
+    assert _seed_families(db_url, monkeypatch, path, issuer) == 2
+    assert _fam_counts(db_engine) == (0, 0)
+
+
+def test_missing_tenant_says_run_seed_tenant(
+    db_url: str,
+    db_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    assert _seed_families(db_url, monkeypatch, _file(tmp_path, [_record()])) == 2
+    assert "seed-tenant" in capsys.readouterr().err
+    assert _fam_counts(db_engine) == (0, 0)
+
+
+def test_conflicting_current_revision_rolls_back(
+    db_url: str,
+    db_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    fid = str(uuid.uuid4())
+    assert _seed_families(db_url, monkeypatch, _file(tmp_path, [_record(familyId=fid)])) == 0
+    content = [_record(), _record(familyId=fid)]
+    assert _seed_families(db_url, monkeypatch, _file(tmp_path, content)) == 1
+    assert _fam_counts(db_engine) == (1, 1)
+
+
+def test_existing_id_with_different_content_is_untouched(
+    db_url: str,
+    db_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    rec = _record()
+    assert _seed_families(db_url, monkeypatch, _file(tmp_path, [rec])) == 0
+    assert _seed_families(db_url, monkeypatch, _file(tmp_path, [{**rec, "name": "Changed"}])) == 0
+    with db_engine.connect() as conn:
+        assert conn.execute(text("SELECT name FROM family_revisions")).scalar_one() == "Door"
+
+
+def test_revision_owned_by_other_tenant_is_skipped_with_its_types(
+    db_url: str,
+    db_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    other = _tenant(db_engine, "https://other.example/realms/x")
+    rec = _record()
+    with db_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO family_revisions (tenant_id, id, family_id, catalog_id, name, "
+                "category, qa_state, revit_major, is_current) VALUES "
+                "(:t, :id, :f, :c, 'X', 'Y', 'APPROVED', 2024, true)"
+            ),
+            {"t": other, "id": rec["revisionId"], "f": rec["familyId"], "c": rec["catalogId"]},
+        )
+    assert _seed_families(db_url, monkeypatch, _file(tmp_path, [rec])) == 0
+    assert _fam_counts(db_engine) == (1, 0)

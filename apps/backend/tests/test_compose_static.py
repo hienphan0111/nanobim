@@ -245,3 +245,7 @@ def test_api_signs_presigned_urls_for_the_public_endpoint(compose: dict[str, Any
     assert env["NANOBIM_OBJECT_STORE_ENDPOINT"] == "http://rustfs:9000"
     lines = (DEPLOY / ".env.example").read_text(encoding="utf-8").splitlines()
     assert "NANOBIM_S3_PUBLIC_ENDPOINT=http://localhost:9000" in lines
+
+
+def test_compose_does_not_run_seed_families() -> None:
+    assert "seed-families" not in (DEPLOY / "compose.yaml").read_text(encoding="utf-8")
