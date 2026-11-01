@@ -62,7 +62,7 @@
     {
       "path": "contracts/counts.json",
       "bytes": 349,
-      "sha256": "a58d566621ae8261a0c058f3444ed4d2904e2c99fc9f9a15af7027651d91909e"
+      "sha256": "3028d6b860b29b4388df032c516fa55cf7eec603cc636fa1b128afe5a7d8693a"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
@@ -73,6 +73,11 @@
       "path": "contracts/desktop-bridge.json",
       "bytes": 99018,
       "sha256": "4ca4a380fc577cae547176991ea7ca6564b300aff462fdd352ca47fc2697f077"
+    },
+    {
+      "path": "contracts/examples/addin-channel-hello.json",
+      "bytes": 366,
+      "sha256": "242bdf6cb11409898a34dcaf2ad964df0a4b336e0fb1b4dc3228af2d38a8a9a4"
     },
     {
       "path": "contracts/examples/agent-channel-hello-ack.json",
@@ -396,8 +401,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 17175,
-      "sha256": "a2d4bff5b2053bcdab660696328cffb249db92ec0bc4749d9a51e67775ac774d"
+      "bytes": 17342,
+      "sha256": "0d2ebd97b23ba77cebbf84dc0d7d29f426ba50dc624add9574cd5e37de468f71"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -633,6 +638,11 @@
       "path": "contracts/operation-catalog.csv",
       "bytes": 21706,
       "sha256": "9f149f71b1433a29b46e2524a8cc82baf9b05562378e6cf1179128b75ed661b5"
+    },
+    {
+      "path": "contracts/schemas/addin-channel-hello.json",
+      "bytes": 1462,
+      "sha256": "487da1950a121766447076fd85631bbebc772bf125ad3253685f86d657c81da3"
     },
     {
       "path": "contracts/schemas/agent-channel-hello-ack.json",
@@ -1497,12 +1507,12 @@
     {
       "path": "validation/report.json",
       "bytes": 4774,
-      "sha256": "f9831494ee340366a4eff45ff26de93c378295bf74c18599fe50fbf7fe86df11"
+      "sha256": "f3624fcd2c3dc55e434cc52b6704e231bc0deb116d49c072df71eb1b2845e1f4"
     },
     {
       "path": "validation/report.md",
       "bytes": 2146,
-      "sha256": "defba5c5664b100c0f2ab9fceaf4f365e84071b839eb509807a3fd55f7514c53"
+      "sha256": "9e79a0c79ca71c446ebc3465aeb106b6a240704f2a0c4b9db6461b5ee59e611e"
     },
     {
       "path": "validation/requirements.txt",
@@ -1521,8 +1531,8 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 13932,
-      "sha256": "7f145ef3c23aca498ba88789ff62f93d6af9f20ad044dff91d55cae16111ff28"
+      "bytes": 14295,
+      "sha256": "df855df78e31e028099bcb34968c39193b0ae3eb4baa9dd39a10a33bdc1e9ae4"
     }
   ]
 }
