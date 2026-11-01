@@ -163,11 +163,12 @@ def parse_family_file(content: str) -> list[_RevisionRecord]:
         raise FamilyFileError(f"invalid JSON: {exc}") from exc
     if not isinstance(data, list):
         raise FamilyFileError("top level must be an array")
-    records = [_parse_record(i, raw) for i, raw in enumerate(data)]
+    records: list[_RevisionRecord] = []
     revisions: set[uuid.UUID] = set()
     type_ids: set[uuid.UUID] = set()
     current: set[uuid.UUID] = set()
-    for i, rec in enumerate(records):
+    for i, raw in enumerate(data):
+        rec = _parse_record(i, raw)
         if rec.revision_id in revisions:
             raise FamilyFileError(f"[{i}].revisionId: duplicate within the file")
         revisions.add(rec.revision_id)
@@ -179,6 +180,7 @@ def parse_family_file(content: str) -> list[_RevisionRecord]:
             if rec.family_id in current:
                 raise FamilyFileError(f"[{i}].isCurrent: more than one current revision of family")
             current.add(rec.family_id)
+        records.append(rec)
     return records
 
 

@@ -255,6 +255,31 @@ def test_duplicate_revision_id_is_refused(
     assert _fam_counts(db_engine) == (0, 0)
 
 
+@pytest.mark.parametrize("duplicate", ["revisionId", "typeId", "isCurrent"])
+def test_earlier_duplicate_is_reported_before_later_invalid_record(
+    db_url: str,
+    db_engine: Engine,
+    tenant: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    duplicate: str,
+) -> None:
+    first, second = _record(), _record()
+    field = duplicate
+    if duplicate == "typeId":
+        second["types"] = first["types"]
+        field = "types[0].id"
+    elif duplicate == "isCurrent":
+        second["familyId"] = first["familyId"]
+    else:
+        second["revisionId"] = first["revisionId"]
+    content = [first, second, _record(revitMajor=2019)]
+    assert _seed_families(db_url, monkeypatch, _file(tmp_path, content)) == 2
+    assert f"[1].{field}:" in capsys.readouterr().err
+    assert _fam_counts(db_engine) == (0, 0)
+
+
 @pytest.mark.parametrize(
     "issuer", ["https://other.example/realms/x", "https://localhost:8443/realms/nanobim-dev/"]
 )
