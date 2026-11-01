@@ -316,6 +316,34 @@ public class ChannelConnectionTests
     }
 
     [Fact]
+    public async Task Handler_throwing_channel_error_replies_with_that_code_non_retryable()
+    {
+        await using var h = new Harness();
+        h.Registry.Register("agent.ping", (_, _) => throw new ChannelErrorException("LOCAL_HANDSHAKE_REQUIRED"));
+        await h.HandshakeAsync();
+        await h.Send(Request(2, "agent.ping", new JsonObject()));
+        var reply = await h.Reply();
+        Assert.Equal("LOCAL_HANDSHAKE_REQUIRED", ErrorCode(reply));
+        Assert.False(reply["error"]!["retryable"]!.GetValue<bool>());
+        // agent-channel-reply.json (oneOf error branch) + common.json#/$defs/error: shape check
+        Assert.Equal(new[] { "error", "ok", "requestId" }, reply.Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal));
+        Assert.False(reply["ok"]!.GetValue<bool>());
+        Assert.Equal(2, reply["requestId"]!.GetValue<long>());
+        var err = (JsonObject)reply["error"]!;
+        Assert.All(err.Select(kv => kv.Key), k => Assert.Contains(k, new[] { "code", "message", "correlationId", "retryable", "fieldErrors", "details" }));
+        Assert.True(Guid.TryParse(err["correlationId"]!.GetValue<string>(), out _));
+        Assert.False(string.IsNullOrEmpty(err["message"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void Channel_error_rejects_codes_outside_the_allowlist()
+    {
+        Assert.Throws<ArgumentException>(() => new ChannelErrorException("FOO"));
+        Assert.Throws<ArgumentException>(() => new ChannelErrorException("INTERNAL"));
+        Assert.Equal("DEVICE_NOT_ENROLLED", new ChannelErrorException("DEVICE_NOT_ENROLLED").Code);
+    }
+
+    [Fact]
     public async Task Invalid_request_with_readable_id_after_hello_keeps_connection_open()
     {
         await using var h = new Harness();
