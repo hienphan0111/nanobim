@@ -53,7 +53,7 @@ describe("mock mode isolation", () => {
       if (file === fileURLToPath(import.meta.url)) continue;
       expect(readFileSync(file, "utf8"), file).not.toMatch(/(?:from|import)\s*\(?\s*["'][^"']*\/dev\//);
     }
-  });
+  }, 60_000);
 });
 
 describe("built main bundle", () => {

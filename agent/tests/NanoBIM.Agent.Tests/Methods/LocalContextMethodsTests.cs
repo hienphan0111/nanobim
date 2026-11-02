@@ -353,7 +353,7 @@ public class LocalContextMethodsTests
     {
         using var d = Deadline();
         await using var h = await StartAsync(d.Token);
-        Assert.True(h.Sessions.TryAdd("c1", Session(2026, AdapterHash, 77)));
+        Assert.True(h.Sessions.TryAdd("c1", Session(2023, AdapterHash, 77)));
         AssertState(await QueryAsync(h, method, d.Token), "UNSUPPORTED", AdapterHash, 77);
     }
 
@@ -363,7 +363,7 @@ public class LocalContextMethodsTests
     {
         using var d = Deadline();
         await using var h = await StartAsync(d.Token);
-        Assert.True(h.Sessions.TryAdd("c1", Session(2026, OtherHash, 77)));
+        Assert.True(h.Sessions.TryAdd("c1", Session(2023, OtherHash, 77)));
         AssertState(await QueryAsync(h, method, d.Token), "UNSUPPORTED", OtherHash, 77);
     }
 
@@ -386,6 +386,38 @@ public class LocalContextMethodsTests
         Assert.True(h.Sessions.TryAdd("c1", Session(2025, AdapterHash, 55)));
         AssertState(await QueryAsync(h, method, d.Token), "READY", AdapterHash, 55);
     }
+
+    public static IEnumerable<object[]> MethodsByYear(int[] years) =>
+        years.SelectMany(y => new[] { LocalContextMethods.HandshakeName, LocalContextMethods.ContextName }, (y, m) => new object[] { m, y });
+
+    public static IEnumerable<object[]> SupportedYears => MethodsByYear(new[] { 2022, 2024, 2025, 2026, 2027 });
+    public static IEnumerable<object[]> UnsupportedYears => MethodsByYear(new[] { 2023, 2028 });
+
+    [Theory]
+    [MemberData(nameof(SupportedYears))]
+    public async Task Matching_supported_session_is_READY(string method, int year)
+    {
+        using var d = Deadline();
+        await using var h = await StartAsync(d.Token);
+        Assert.True(h.Sessions.TryAdd("c1", Session(year, AdapterHash, 55)));
+        AssertState(await QueryAsync(h, method, d.Token), "READY", AdapterHash, 55);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnsupportedYears))]
+    public async Task Unsupported_year_is_UNSUPPORTED_even_with_hash_mismatch(string method, int year)
+    {
+        using var d = Deadline();
+        await using var h = await StartAsync(d.Token);
+        Assert.True(h.Sessions.TryAdd("c1", Session(year, AdapterHash, 55)));
+        AssertState(await QueryAsync(h, method, d.Token), "UNSUPPORTED", AdapterHash, 55);
+        Assert.True(h.Sessions.TryAdd("c2", Session(year, OtherHash, 56)));
+        AssertState(await QueryAsync(h, method, d.Token), "UNSUPPORTED", OtherHash, 56);
+    }
+
+    [Fact]
+    public void SupportedRevitMajors_is_exactly_the_shipped_lanes() =>
+        Assert.True(LocalContextMethods.SupportedRevitMajors.SetEquals(new[] { 2022, 2024, 2025, 2026, 2027 }));
 
     [Theory]
     [MemberData(nameof(Methods))]
@@ -433,7 +465,8 @@ public class LocalContextMethodsTests
             if (!File.Exists(f)) continue;
             var text = File.ReadAllText(f);
             Assert.Contains("// shortcut: most recently connected session wins; multi-session selection comes with listModels/bindModel.", text);
-            Assert.Contains("// shortcut: only the Revit 2025 lane; other lanes need their own add-in build.", text);
+            Assert.DoesNotContain("only the Revit 2025 lane", text);
+            Assert.DoesNotContain("SupportedRevitMajor =", text);
             return;
         }
         Assert.Fail("source not found");
