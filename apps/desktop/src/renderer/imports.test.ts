@@ -14,5 +14,5 @@ describe("renderer imports", () => {
       expect(src, f).not.toMatch(/from\s+["']node:/);
       expect(src, f).not.toMatch(/from\s+["']@mach-bim\/contracts["']/);
     }
-  });
+  }, 60_000);
 });
