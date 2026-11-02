@@ -11,6 +11,8 @@ public static class LocalContextMethods
 {
     public const string HandshakeName = "local.localHandshake";
     public const string ContextName = "local.localContext";
+    // shortcut: only the Revit 2025 lane; other lanes need their own add-in build.
+    private const int SupportedRevitMajor = 2025;
     private const int MinNonceCodePoints = 16;
     private static readonly Regex Hash = new(@"^[a-f0-9]{64}\z", RegexOptions.CultureInvariant);
     private static readonly string[] HandshakeKeys =
@@ -21,6 +23,7 @@ public static class LocalContextMethods
         IBuildHashProvider buildHash,
         DeviceCredentialStore credentials,
         LocalHandshakeStore handshakes,
+        AdapterSessionRegistry sessions,
         TimeProvider time)
     {
         registry.Register(HandshakeName, (payload, _) =>
@@ -29,35 +32,40 @@ public static class LocalContextMethods
             if (!string.Equals(workerHash, buildHash.BuildHash, StringComparison.Ordinal)) throw new ChannelErrorException("AGENT_BUILD_HASH_MISMATCH");
             if (!credentials.TryGet(out var credential)) throw new ChannelErrorException("DEVICE_NOT_ENROLLED");
             handshakes.Put(projectId, new StoredHandshake(expectedHash, contractVersion));
-            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, time, expectedHash, contractVersion));
+            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, time, expectedHash, contractVersion));
         });
         registry.Register(ContextName, (payload, _) =>
         {
             var projectId = ParseContext(payload);
             if (!handshakes.TryGet(projectId, out var stored)) throw new ChannelErrorException("LOCAL_HANDSHAKE_REQUIRED");
             if (!credentials.TryGet(out var credential)) throw new ChannelErrorException("DEVICE_NOT_ENROLLED");
-            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, time, stored.ExpectedAdapterBuildHash, stored.AdapterContractVersion));
+            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, time, stored.ExpectedAdapterBuildHash, stored.AdapterContractVersion));
         });
     }
 
     private static JsonNode BuildResult(
-        IBuildHashProvider buildHash, DeviceCredentialStore.Credential credential, TimeProvider time,
+        IBuildHashProvider buildHash, DeviceCredentialStore.Credential credential, AdapterSessionRegistry sessions, TimeProvider time,
         string expectedAdapterBuildHash, string adapterContractVersion)
     {
-        // shortcut: no Revit add-in yet, always NO_REVIT; replace when the add-in pipe lands.
+        // shortcut: most recently connected session wins; multi-session selection comes with listModels/bindModel.
+        var found = sessions.TryGetLatest(out var session);
+        var state = !found ? "NO_REVIT"
+            : session.RevitMajor != SupportedRevitMajor ? "UNSUPPORTED"
+            : !string.Equals(session.AdapterBuildHash, expectedAdapterBuildHash, StringComparison.Ordinal) ? "RESTART_REVIT_REQUIRED"
+            : "READY";
         return new JsonObject
         {
             ["contractVersion"] = "2.1",
             ["deviceId"] = credential.DeviceId.ToString("D"),
-            ["state"] = "NO_REVIT",
+            ["state"] = state,
             ["contexts"] = new JsonArray(),
             ["capabilities"] = new JsonArray(),
             ["checkedAt"] = time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             ["workerBuildHash"] = buildHash.BuildHash,
             ["expectedAdapterBuildHash"] = expectedAdapterBuildHash,
-            ["adapterBuildHash"] = null,
+            ["adapterBuildHash"] = found ? session.AdapterBuildHash : null,
             ["adapterContractVersion"] = adapterContractVersion,
-            ["processId"] = null,
+            ["processId"] = found ? session.ProcessId : null,
         };
     }
 

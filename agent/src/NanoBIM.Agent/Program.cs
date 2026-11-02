@@ -91,8 +91,9 @@ internal static class Program
         PingMethod.Register(registry);
         var credentials = new DeviceCredentialStore();
         var handshakes = new LocalHandshakeStore();
+        var adapterSessions = new AdapterSessionRegistry();
         DeviceCredentialMethods.Register(registry, credentials);
-        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, TimeProvider.System);
+        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, adapterSessions, TimeProvider.System);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
