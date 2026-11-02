@@ -102,7 +102,10 @@ internal static class Program
         var addinRegistry = new MethodRegistry();
         PingMethod.Register(addinRegistry);
         var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions), addinRegistry, log);
-        var addinServer = new PipeServer(factory, peers, addinConnection, log, maxConnections: AdapterSessionRegistry.MaxSessions,
+        var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var addinServer = new PipeServer(factory, peers, addinConnection, log,
+            onFirstInstance: () => { addinListening.TrySetResult(); return true; },
+            maxConnections: AdapterSessionRegistry.MaxSessions,
             onConnectionClosed: ctx => adapterSessions.Remove(ctx.ConnectionId));
         var addinName = PipeNames.AddinPipeShortName(identity.GetUserSid());
 
@@ -110,7 +113,7 @@ internal static class Program
             new AgentHostOptions(),
             identity,
             name => new NamedMutexSingletonLock(name),
-            (name, token) => DualPipeRunner.RunAsync(name, addinName, server.RunAsync, addinServer.RunAsync, token),
+            (name, token) => DualPipeRunner.RunAsync(name, addinName, server.RunAsync, addinServer.RunAsync, addinListening.Task, token),
             Console.Error,
             cts.Token,
             guard);

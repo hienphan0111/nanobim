@@ -211,17 +211,72 @@ public class AddinPipeTests
         finally { foreach (var c in clients) c.Dispose(); }
     }
 
-    [Fact]
-    public async Task Dual_runner_fails_the_whole_run_when_the_addin_server_fails()
+    private sealed class ThrowingFactory : IPipeFactory
     {
+        public NamedPipeServerStream Create(string pipeShortName, bool first) => throw new IOException("taken");
+    }
+
+    [Fact]
+    public async Task Taken_addin_pipe_name_exits_3_with_empty_stdout_like_a_taken_desktop_name()
+    {
+        var sid = $"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}";
+        var stdout = new StringWriter();
+        var log = new JsonLineChannelLog(new StringWriter());
+        var ready = new ReadySignal(stdout, new StringWriter(), PipeNames.PipePath(sid));
+        var desktop = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(),
+            new ChannelConnection(new HelloHandler(new FixedHash(Fixtures.ExpectedHash), new FakePeer(true)), new MethodRegistry(), log),
+            log, onFirstInstance: ready.Signal);
+        var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var addin = new PipeServer(new ThrowingFactory(), new NullPeerProcessIdProvider(),
+            new ChannelConnection(new AdapterHelloHandler(new FixedHash(Fixtures.ExpectedHash), new FakePeer(true), new AdapterSessionRegistry()), new MethodRegistry(), log),
+            log, onFirstInstance: () => { addinListening.TrySetResult(); return true; });
+
+        var exit = await AgentHost.RunAsync(new AgentHostOptions(), new FixedUserIdentity(sid), n => new NamedMutexSingletonLock(n),
+            (name, token) => DualPipeRunner.RunAsync(name, PipeNames.AddinPipeShortName(sid), desktop.RunAsync, addin.RunAsync, addinListening.Task, token),
+            new StringWriter(), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(AgentHost.ExitAlreadyRunning, exit);
+        Assert.Equal("", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task Dual_runner_starts_the_desktop_server_only_after_the_addin_pipe_listens()
+    {
+        var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktopStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Desktop(string _, CancellationToken t) { desktopStarted.TrySetResult(); return Task.Delay(Timeout.Infinite, t); }
+        Task Addin(string _, CancellationToken t) => Task.Delay(Timeout.Infinite, t);
+        using var cts = new CancellationTokenSource();
+        var run = DualPipeRunner.RunAsync("d", "a", Desktop, Addin, listening.Task, cts.Token);
+
+        await Task.Delay(200);
+        Assert.False(desktopStarted.Task.IsCompleted);
+        listening.SetResult();
+        await desktopStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        cts.Cancel();
+        await run.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Dual_runner_fails_the_whole_run_when_the_addin_server_fails_after_listening()
+    {
+        var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktopStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var desktopStopped = new TaskCompletionSource();
         var desktop = async (string _, CancellationToken t) =>
         {
+            desktopStarted.SetResult();
             try { await Task.Delay(Timeout.Infinite, t); }
             catch (OperationCanceledException) { desktopStopped.SetResult(); }
         };
-        var addin = (string _, CancellationToken __) => Task.FromException(new PipeNameInUseException());
-        await Assert.ThrowsAsync<PipeNameInUseException>(() => DualPipeRunner.RunAsync("d", "a", desktop, addin, CancellationToken.None));
+        var addin = async (string _, CancellationToken __) =>
+        {
+            listening.SetResult();
+            await desktopStarted.Task;
+            throw new PipeNameInUseException();
+        };
+        await Assert.ThrowsAsync<PipeNameInUseException>(() => DualPipeRunner.RunAsync("d", "a", desktop, addin, listening.Task, CancellationToken.None));
         await desktopStopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
@@ -235,12 +290,12 @@ public class AddinPipeTests
             catch (OperationCanceledException) { addinStopped.SetResult(); }
         };
         var desktop = (string _, CancellationToken __) => Task.FromException(new PipeNameInUseException());
-        await Assert.ThrowsAsync<PipeNameInUseException>(() => DualPipeRunner.RunAsync("d", "a", desktop, addin, CancellationToken.None));
+        await Assert.ThrowsAsync<PipeNameInUseException>(() => DualPipeRunner.RunAsync("d", "a", desktop, addin, Task.CompletedTask, CancellationToken.None));
         await addinStopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         using var cts = new CancellationTokenSource();
         Task Idle(string _, CancellationToken t) => Task.Delay(Timeout.Infinite, t);
-        var run = DualPipeRunner.RunAsync("d", "a", Idle, Idle, cts.Token);
+        var run = DualPipeRunner.RunAsync("d", "a", Idle, Idle, Task.CompletedTask, cts.Token);
         cts.Cancel();
         await run.WaitAsync(TimeSpan.FromSeconds(5));
     }

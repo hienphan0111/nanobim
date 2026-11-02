@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+
 namespace NanoBIM.Agent.Hosting;
 
 /// <summary>
@@ -7,16 +9,27 @@ namespace NanoBIM.Agent.Hosting;
 /// </summary>
 public static class DualPipeRunner
 {
+    /// <param name="addinListening">Completes once the add-in server's first instance exists (its <c>onFirstInstance</c>).</param>
     public static async Task RunAsync(
         string desktopName,
         string addinName,
         Func<string, CancellationToken, Task> desktop,
         Func<string, CancellationToken, Task> addin,
+        Task addinListening,
         CancellationToken ct)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        // The add-in server starts first so a taken add-in name is found before the desktop ready line is signalled.
         var addinTask = Task.Run(() => addin(addinName, linked.Token));
+
+        // The desktop server, and with it the ready line, starts only once the add-in pipe exists, so a taken
+        // add-in name ends the run exactly like a taken desktop name: exit code 3 and nothing on stdout.
+        await Task.WhenAny(addinListening, addinTask).ConfigureAwait(false);
+        if (addinTask.IsCompleted)
+        {
+            await addinTask.ConfigureAwait(false);
+            return;
+        }
+
         var desktopTask = Task.Run(() => desktop(desktopName, linked.Token));
         var tasks = new[] { addinTask, desktopTask };
 
@@ -28,7 +41,7 @@ public static class DualPipeRunner
         {
             // Prefer the failure of the server that ended first; ignore cancellation fallout from the other.
             var failed = first.IsFaulted ? first : tasks.FirstOrDefault(t => t.IsFaulted);
-            if (failed is not null) throw failed.Exception!.GetBaseException();
+            if (failed is not null) ExceptionDispatchInfo.Throw(failed.Exception!.GetBaseException());
             if (!ct.IsCancellationRequested) throw;
         }
     }
