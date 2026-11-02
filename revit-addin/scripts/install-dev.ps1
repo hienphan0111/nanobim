@@ -72,7 +72,7 @@ if ($Uninstall) {
         if (@(Get-ChildItem -LiteralPath $installDir -Force).Count -eq 0) {
             Remove-Item -LiteralPath $installDir -Force
         } else {
-            Write-Host "Kept $installDir: it still contains files that are not NanoBIM's."
+            Write-Host "Kept ${installDir}: it still contains files that are not NanoBIM's."
         }
     }
     Write-Host "Uninstalled NanoBIM add-in for Revit $Year."

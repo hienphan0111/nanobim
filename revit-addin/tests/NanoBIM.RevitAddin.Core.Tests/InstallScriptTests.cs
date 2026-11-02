@@ -54,6 +54,12 @@ public class InstallScriptTests
     public void Script_checks_running_revit_path() =>
         Assert.Contains(@"Program Files\Autodesk\Revit ", Script(), StringComparison.Ordinal);
 
+    // The sandbox has no PowerShell, so guard the one parse error a text check can catch:
+    // "$name:" followed by a non-name character is an invalid scope-qualified reference and stops the whole script.
+    [Fact]
+    public void Script_has_no_colon_terminated_variable_reference() =>
+        Assert.DoesNotMatch(@"\$[A-Za-z_]\w*:(?![\w{])", Script());
+
     [Fact]
     public void Readme_mentions_every_year_and_script()
     {
