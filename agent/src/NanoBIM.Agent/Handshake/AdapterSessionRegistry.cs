@@ -1,0 +1,64 @@
+namespace NanoBIM.Agent.Handshake;
+
+public sealed record AdapterSession(
+    Guid SessionId,
+    int ProcessId,
+    int RevitMajor,
+    string RevitBuild,
+    string AdapterBuildHash,
+    string AdapterContractVersion,
+    DateTimeOffset ConnectedAt);
+
+/// <summary>Thread-safe registry of connected Revit sessions. "Latest" is insertion order, never ConnectedAt.</summary>
+public sealed class AdapterSessionRegistry
+{
+    public const int MaxSessions = 8;
+
+    private readonly object _gate = new();
+    private readonly Dictionary<string, (long Seq, AdapterSession Session)> _byConnection = new(StringComparer.Ordinal);
+    private readonly HashSet<Guid> _sessionIds = new();
+    private long _seq;
+
+    public int Count
+    {
+        get { lock (_gate) return _byConnection.Count; }
+    }
+
+    public bool TryAdd(string connectionId, AdapterSession session)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(session);
+        lock (_gate)
+        {
+            if (_byConnection.Count >= MaxSessions) return false;
+            if (_byConnection.ContainsKey(connectionId)) return false;
+            if (!_sessionIds.Add(session.SessionId)) return false;
+            _byConnection[connectionId] = (++_seq, session);
+            return true;
+        }
+    }
+
+    public void Remove(string connectionId)
+    {
+        if (connectionId is null) return;
+        lock (_gate)
+        {
+            if (_byConnection.Remove(connectionId, out var entry)) _sessionIds.Remove(entry.Session.SessionId);
+        }
+    }
+
+    public bool TryGetLatest(out AdapterSession session)
+    {
+        lock (_gate)
+        {
+            var found = false;
+            long best = -1;
+            session = null!;
+            foreach (var (seq, s) in _byConnection.Values)
+            {
+                if (seq > best) { best = seq; session = s; found = true; }
+            }
+            return found;
+        }
+    }
+}
