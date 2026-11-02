@@ -2,7 +2,6 @@
 using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Tasks;
 
 namespace System.Runtime.CompilerServices
 {
@@ -43,12 +42,6 @@ namespace NanoBIM.RevitAddin.Core
         }
 
         public static double Clamp(double value, double min, double max) => value < min ? min : value > max ? max : value;
-
-        public static Task Delay(TimeProvider time, TimeSpan delay, System.Threading.CancellationToken ct) =>
-            TimeProviderTaskExtensions.Delay(time, delay, ct);
-
-        public static System.Threading.CancellationTokenSource TimeoutSource(TimeSpan timeout, TimeProvider time) =>
-            time.CreateCancellationTokenSource(timeout);
 
         public static byte[] RandomBytes(int count)
         {

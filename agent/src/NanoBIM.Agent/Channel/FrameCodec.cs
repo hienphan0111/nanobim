@@ -89,12 +89,9 @@ public static class FrameCodec
     {
 #if NET
         ArgumentNullException.ThrowIfNull(stream);
-#else
-        if (stream is null) throw new ArgumentNullException(nameof(stream));
-#endif
-#if NET
         await stream.WriteAsync(Encode(frame), ct).ConfigureAwait(false);
 #else
+        if (stream is null) throw new ArgumentNullException(nameof(stream));
         var encoded = Encode(frame);
         await stream.WriteAsync(encoded, 0, encoded.Length, ct).ConfigureAwait(false);
 #endif

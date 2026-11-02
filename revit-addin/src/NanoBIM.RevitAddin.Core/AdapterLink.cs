@@ -142,14 +142,14 @@ public sealed class AdapterLink
 #if NET
         Task.Delay(delay, _time, ct);
 #else
-        Net48Compat.Delay(_time, delay, ct);
+        _time.Delay(delay, ct);
 #endif
 
     private CancellationTokenSource TimeoutSource(TimeSpan timeout) =>
 #if NET
         new(timeout, _time);
 #else
-        Net48Compat.TimeoutSource(timeout, _time);
+        _time.CreateCancellationTokenSource(timeout);
 #endif
 
     private TimeSpan NextDelay(int failures)
@@ -171,6 +171,11 @@ public sealed class AdapterLink
     private async Task RunSessionAsync(Stream stream, CancellationToken ct, Action onHelloOk)
     {
         using var readerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+#if !NET
+        // .NET Framework pipe streams check the token only when a read starts; closing the stream is what
+        // aborts a pending read, so stop and session teardown cannot hang on a silent peer.
+        using var abortRead = readerCts.Token.Register(static s => ((Stream)s!).Dispose(), stream);
+#endif
         var frames = Channel.CreateUnbounded<JsonObject>();
         var readerTask = ReadLoopAsync(stream, frames.Writer, readerCts.Token);
         try
