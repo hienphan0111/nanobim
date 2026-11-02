@@ -20,6 +20,7 @@ public class AgentEndToEndTests
 {
     private const string Project = "11111111-1111-4111-8111-111111111111";
     private const string DeviceId = "00000000-0000-4000-8000-0000000000d1";
+    // agent-channel-hello.json expects this agent build hash.
     private static readonly string AgentHash = new('b', 64);
     private static readonly string AdapterHash = new('c', 64);
     private static readonly string OtherHash = new('d', 64);
@@ -37,26 +38,25 @@ public class AgentEndToEndTests
 
     private sealed class Rig : IAsyncDisposable
     {
-        private readonly CancellationTokenSource _cts = new();
+        // One SID names both pipes, as in Program.cs.
         private readonly string _sid = $"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}";
-        private readonly string _desktopName = AgentPipeNames.PipeShortName($"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}");
         private readonly IChannelLog _log = new JsonLineChannelLog(TextWriter.Null);
         private readonly AdapterSessionRegistry _sessions = new();
-        private readonly List<Task> _runs = new();
         private readonly CancellationTokenSource _desktopCts = new();
+        private readonly AdapterLink _link;
+        private Task _desktopRun = Task.CompletedTask;
         private CancellationTokenSource _addinCts = new();
         private Task _addinRun = Task.CompletedTask;
+        private CancellationTokenSource? _linkCts;
+        private Task _linkRun = Task.CompletedTask;
         private NamedPipeClientStream? _desktop;
         private long _id = 1;
 
         public AdapterIdentity Identity { get; } = AdapterIdentity.Create("2025", "25.0.0.1", Environment.ProcessId, Guid.NewGuid(), AdapterHash);
-        public AdapterLink Link { get; }
-        private CancellationTokenSource? _linkCts;
-        private Task _linkRun = Task.CompletedTask;
 
         public Rig()
         {
-            Link = new AdapterLink(Identity, () => _sid, new NamedPipeConnector(), TimeProvider.System, new NullLog(),
+            _link = new AdapterLink(Identity, () => _sid, new NamedPipeConnector(), TimeProvider.System, new NullLog(),
                 new AdapterLinkOptions
                 {
                     PingInterval = TimeSpan.FromMilliseconds(200),
@@ -68,6 +68,7 @@ public class AgentEndToEndTests
 
         public void StartAddinServer()
         {
+            _addinCts.Dispose();
             _addinCts = new CancellationTokenSource();
             var methods = new MethodRegistry();
             PingMethod.Register(methods);
@@ -88,7 +89,7 @@ public class AgentEndToEndTests
         public void StartLink()
         {
             _linkCts = new CancellationTokenSource();
-            _linkRun = Link.RunAsync(_linkCts.Token);
+            _linkRun = _link.RunAsync(_linkCts.Token);
         }
 
         public async Task StopLinkAsync()
@@ -103,10 +104,11 @@ public class AgentEndToEndTests
             var credentials = new DeviceCredentialStore();
             credentials.Set(new DeviceCredentialStore.Credential(Guid.Parse(DeviceId), "TOKEN", "2026-11-25T00:00:00Z"));
             LocalContextMethods.Register(methods, new FixedHash(AgentHash), credentials, new LocalHandshakeStore(), _sessions, TimeProvider.System);
-            var connection = new ChannelConnection(new HelloHandler(new FixedHash(DesktopAgentHash), new SkippedPeerProcessCheck()), methods, _log);
+            var connection = new ChannelConnection(new HelloHandler(new FixedHash(AgentHash), new SkippedPeerProcessCheck()), methods, _log);
             var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), connection, _log);
-            _runs.Add(server.RunAsync(_desktopName, _desktopCts.Token));
-            _desktop = new NamedPipeClientStream(".", _desktopName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            var desktopName = AgentPipeNames.PipeShortName(_sid);
+            _desktopRun = server.RunAsync(desktopName, _desktopCts.Token);
+            _desktop = new NamedPipeClientStream(".", desktopName, PipeDirection.InOut, PipeOptions.Asynchronous);
             await _desktop.ConnectAsync(ct);
             var hello = HelloExample();
             hello["requestedCapabilities"] = new JsonArray(LocalContextMethods.HandshakeName, LocalContextMethods.ContextName);
@@ -160,7 +162,7 @@ public class AgentEndToEndTests
             _desktop?.Dispose();
             _addinCts.Cancel();
             _desktopCts.Cancel();
-            try { await Task.WhenAll(_runs.Append(_addinRun)).WaitAsync(TimeSpan.FromSeconds(10)); } catch (OperationCanceledException) { }
+            try { await Task.WhenAll(_desktopRun, _addinRun).WaitAsync(TimeSpan.FromSeconds(10)); } catch (OperationCanceledException) { }
             _addinCts.Dispose();
             _desktopCts.Dispose();
         }
@@ -171,9 +173,6 @@ public class AgentEndToEndTests
         Assert.True(reply["ok"]!.GetValue<bool>(), reply.ToJsonString());
         return reply["result"]!.AsObject();
     }
-
-    // The desktop hello example expects this agent build hash.
-    private const string DesktopAgentHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
     private static string ContractsDir()
     {
