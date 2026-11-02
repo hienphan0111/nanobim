@@ -15,7 +15,11 @@ public class ShellTests
         ("2027", "net10.0-windows", "2027.3.0"),
     };
 
-    public static IEnumerable<object[]> LaneData => Lanes.Select(l => new object[] { l.Year, l.Tfm, l.Version });
+    public static IEnumerable<object[]> LaneYears => Lanes.Select(l => new object[] { l.Year });
+
+    public static IEnumerable<object[]> LaneTfms => Lanes.Select(l => new object[] { l.Year, l.Tfm });
+
+    public static IEnumerable<object[]> LaneVersions => Lanes.Select(l => new object[] { l.Year, l.Version });
 
     private static string AddinRoot()
     {
@@ -61,10 +65,9 @@ public class ShellTests
     }
 
     [Theory]
-    [MemberData(nameof(LaneData))]
-    public void Lane_project_has_expected_identity(string year, string tfm, string version)
+    [MemberData(nameof(LaneTfms))]
+    public void Lane_project_has_expected_identity(string year, string tfm)
     {
-        Assert.NotEmpty(version);
         Assert.True(File.Exists(LaneCsproj(year)));
         var project = LaneProject(year);
         Assert.Equal(tfm, Prop(project, "TargetFramework"));
@@ -74,10 +77,9 @@ public class ShellTests
     }
 
     [Theory]
-    [MemberData(nameof(LaneData))]
-    public void Lane_pins_Revit_packages_and_keeps_them_out_of_the_output(string year, string tfm, string version)
+    [MemberData(nameof(LaneVersions))]
+    public void Lane_pins_Revit_packages_and_keeps_them_out_of_the_output(string year, string version)
     {
-        Assert.NotEmpty(tfm);
         var refs = LaneProject(year).Descendants("PackageReference")
             .Where(r => ((string?)r.Attribute("Include"))!.StartsWith("Nice3point.", StringComparison.Ordinal))
             .ToList();
@@ -114,11 +116,9 @@ public class ShellTests
     }
 
     [Theory]
-    [MemberData(nameof(LaneData))]
-    public void Lane_links_shared_sources_and_owns_no_App(string year, string tfm, string version)
+    [MemberData(nameof(LaneYears))]
+    public void Lane_links_shared_sources_and_owns_no_App(string year)
     {
-        Assert.NotEmpty(tfm);
-        Assert.NotEmpty(version);
         var project = LaneProject(year);
 
         var compile = project.Descendants("Compile").Single();
@@ -134,11 +134,9 @@ public class ShellTests
     }
 
     [Theory]
-    [MemberData(nameof(LaneData))]
-    public void Lane_output_has_no_Revit_dlls(string year, string tfm, string version)
+    [MemberData(nameof(LaneYears))]
+    public void Lane_output_has_no_Revit_dlls(string year)
     {
-        Assert.NotEmpty(tfm);
-        Assert.NotEmpty(version);
         var bin = Path.Combine(LaneDir(year), "bin");
         if (!Directory.Exists(bin))
         {
