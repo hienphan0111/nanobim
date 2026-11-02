@@ -1,3 +1,7 @@
+using System;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Runtime.CompilerServices;
 using System.Security.Principal;
 using Autodesk.Revit.UI;
@@ -39,7 +43,11 @@ public sealed class App : IExternalApplication
             var identity = AdapterIdentity.Create(
                 application.ControlledApplication.VersionNumber,
                 application.ControlledApplication.VersionBuild,
+#if NET
                 Environment.ProcessId,
+#else
+                Process.GetCurrentProcess().Id,
+#endif
                 Guid.NewGuid(),
                 AdapterBuildHash.ForAssembly(typeof(App).Assembly));
             var link = new AdapterLink(

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>NanoBIM.RevitAddin</AssemblyName>
+    <RootNamespace>NanoBIM.RevitAddin</RootNamespace>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\NanoBIM.RevitAddin.Core\NanoBIM.RevitAddin.Core.csproj" />
+    <!-- Revit DLLs come from Revit itself at run time: never copy them to the output. -->
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" VersionOverride="2022.1.80" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" VersionOverride="2022.1.80" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\NanoBIM.RevitAddin.Shared\App.cs" Link="App.cs" />
+    <None Include="..\..\NanoBIM.RevitAddin.Shared\NanoBIM.RevitAddin.addin" Link="NanoBIM.RevitAddin.addin" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
