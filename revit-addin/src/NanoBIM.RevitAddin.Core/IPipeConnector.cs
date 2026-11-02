@@ -22,7 +22,11 @@ public sealed class NamedPipeConnector : IPipeConnector
         }
         catch
         {
+#if NET
             await client.DisposeAsync().ConfigureAwait(false);
+#else
+            client.Dispose();
+#endif
             throw;
         }
     }

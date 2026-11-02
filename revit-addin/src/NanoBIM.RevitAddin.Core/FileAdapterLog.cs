@@ -48,7 +48,11 @@ public sealed class FileAdapterLog : IAdapterLog
                 var existing = File.Exists(_path) ? new FileInfo(_path).Length : 0;
                 if (existing > 0 && existing + bytes.Length > _maxBytes)
                 {
+#if NET
                     File.Move(_path, _path + ".1", overwrite: true);
+#else
+                    Net48Compat.MoveOverwrite(_path, _path + ".1");
+#endif
                 }
                 using var fs = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.Read);
                 fs.Write(bytes, 0, bytes.Length);
