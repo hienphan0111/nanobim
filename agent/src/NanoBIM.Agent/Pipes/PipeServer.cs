@@ -11,7 +11,7 @@ public sealed class PipeNameInUseException(Exception? inner = null)
     : Exception("pipe name is already in use", inner);
 
 /// <summary>
-/// Accept loop over a pool of at most <see cref="MaxConnections"/> (default; configurable 1..64) + 1 instances (up to the cap served, 1 listening or held).
+/// Accept loop over a pool of at most <see cref="MaxConnections"/> (default; configurable 1..<see cref="MaxConnectionsLimit"/>) + 1 instances (up to the cap served, 1 listening or held).
 /// Semantics (same on Linux and Windows):
 /// <list type="bullet">
 /// <item>Ownership: the first instance is created at startup (<c>FirstPipeInstance</c> on Windows; failure ends the run
@@ -29,6 +29,8 @@ public sealed class PipeNameInUseException(Exception? inner = null)
 public sealed class PipeServer
 {
     public const int MaxConnections = 4;
+    /// <summary>Sanity guard on the constructor's <c>maxConnections</c> (issue #402 decision).</summary>
+    public const int MaxConnectionsLimit = 64;
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
 
     private readonly IPipeFactory _factory;
@@ -45,8 +47,8 @@ public sealed class PipeServer
     /// <param name="disconnect">Seam for tests (<c>NamedPipeServerStream</c> is sealed); defaults to <c>stream.Disconnect()</c>.</param>
     /// <param name="dispose">Seam for tests to record real disposals; defaults to <c>stream.Dispose()</c>.</param>
     /// <param name="onFirstInstance">Called once, after the first instance exists; returning false stops the server (run ends normally).</param>
-    /// <param name="maxConnections">Served-connection cap, 1..64; defaults to <see cref="MaxConnections"/>.</param>
-    /// <param name="onConnectionClosed">Invoked once per served connection after it ends (even on throw/cancel), before the instance is recycled. Exceptions are logged and swallowed.</param>
+    /// <param name="maxConnections">Served-connection cap, 1..<see cref="MaxConnectionsLimit"/>; defaults to <see cref="MaxConnections"/>.</param>
+    /// <param name="onConnectionClosed">Invoked once per served connection after it ends (even on throw/cancel), before the instance is recycled. Runs on the connection's task, so calls for different connections may overlap. Exceptions are logged (<c>pipe.instance_failed</c>) and swallowed.</param>
     public PipeServer(IPipeFactory factory, IPeerProcessIdProvider peers, ChannelConnection connection, IChannelLog log,
         TimeSpan? initialBackoff = null, Action<NamedPipeServerStream>? disconnect = null, Action<NamedPipeServerStream>? dispose = null,
         Func<bool>? onFirstInstance = null, int maxConnections = MaxConnections, Action<ConnectionContext>? onConnectionClosed = null)
@@ -59,7 +61,8 @@ public sealed class PipeServer
         _disconnect = disconnect ?? (s => s.Disconnect());
         _dispose = dispose ?? (s => s.Dispose());
         _onFirstInstance = onFirstInstance;
-        if (maxConnections < 1 || maxConnections > 64) throw new ArgumentOutOfRangeException(nameof(maxConnections), maxConnections, "must be in 1..64");
+        if (maxConnections is < 1 or > MaxConnectionsLimit)
+            throw new ArgumentOutOfRangeException(nameof(maxConnections), maxConnections, $"must be in 1..{MaxConnectionsLimit}");
         _maxConnections = maxConnections;
         _onConnectionClosed = onConnectionClosed;
     }

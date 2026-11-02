@@ -14,7 +14,7 @@ public class PipeServerTests
 {
     private static string RandomSid() => $"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}";
 
-    internal sealed class AcceptHello : IHelloHandler
+    private sealed class AcceptHello : IHelloHandler
     {
         public int? LastPeer;
         public string? LastId;
@@ -243,6 +243,16 @@ public class PipeServerTests
             new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), conn, log, maxConnections: n));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(PipeServer.MaxConnectionsLimit)]
+    public void Max_connections_at_the_bounds_is_accepted(int n)
+    {
+        var log = new JsonLineChannelLog(new StringWriter());
+        var conn = new ChannelConnection(new AcceptHello(), new MethodRegistry(), log);
+        _ = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), conn, log, maxConnections: n);
+    }
+
     [Fact]
     public async Task Eight_connections_served_and_ninth_waits_when_cap_is_eight()
     {
@@ -319,6 +329,7 @@ public class PipeServerTests
         Assert.True(await WaitUntilAsync(() => Volatile.Read(ref calls) >= 1));
         await h.AssertHelloWorksAsync();
         Assert.True(await WaitUntilAsync(() => Volatile.Read(ref calls) >= 2));
+        Assert.True(await WaitUntilAsync(() => h.LogText.ToString().Contains("InvalidOperationException")));
     }
 
     [Fact]
