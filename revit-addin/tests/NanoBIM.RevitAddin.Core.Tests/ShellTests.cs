@@ -52,6 +52,22 @@ public class ShellTests
     }
 
     [Fact]
+    public void Only_the_shell_references_the_Revit_API_packages()
+    {
+        var root = AddinRoot();
+        var shell = Path.Combine(root, "src", "NanoBIM.RevitAddin", "NanoBIM.RevitAddin.csproj");
+        var projects = Directory.GetFiles(Path.Combine(root, "src"), "*.csproj", SearchOption.AllDirectories)
+            .Concat(Directory.GetFiles(Path.Combine(root, "tests"), "*.csproj", SearchOption.AllDirectories))
+            .ToList();
+        Assert.Contains(shell, projects);
+
+        var referencing = projects
+            .Where(p => File.ReadAllText(p).Contains("Nice3point.", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(new[] { shell }, referencing);
+    }
+
+    [Fact]
     public void Shell_csproj_keeps_Revit_packages_out_of_the_output()
     {
         var text = File.ReadAllText(Path.Combine(AddinRoot(), "src", "NanoBIM.RevitAddin", "NanoBIM.RevitAddin.csproj"));

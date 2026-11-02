@@ -37,6 +37,8 @@ If startup fails the add-in logs `startup.failed`, stays loaded but idle, and ne
    (Get-FileHash -Algorithm SHA256 "$env:APPDATA\Autodesk\Revit\Addins\2025\NanoBIM.RevitAddin.dll").Hash.ToLower()
    ```
 
+   If you used a subfolder, hash `...\2025\NanoBIM\NanoBIM.RevitAddin.dll` instead.
+
 2. With the agent running and Revit open, call `local.localHandshake`, then `local.localContext`
    (the f68 path, #397–#399) with that hash as `expectedAdapterBuildHash`. The state should be `READY`.
 3. Call `local.localContext` again with a different hash: the state must be `RESTART_REVIT_REQUIRED`.
