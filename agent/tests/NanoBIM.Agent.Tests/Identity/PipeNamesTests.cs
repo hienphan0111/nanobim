@@ -43,4 +43,23 @@ public class PipeNamesTests
         Assert.Throws<ArgumentException>(() => PipeNames.PipePath(sid));
         Assert.Throws<ArgumentException>(() => PipeNames.MutexName(sid));
     }
+
+    [Theory]
+    [MemberData(nameof(FixtureCases))]
+    public void Addin_pipe_uses_same_hash_with_addin_prefix(string sid, string _)
+    {
+        var hash = PipeNames.SidHash(sid);
+        Assert.Equal("mach-bim-addin-" + hash, PipeNames.AddinPipeShortName(sid));
+        Assert.Equal(@"\\.\pipe\mach-bim-addin-" + hash, PipeNames.AddinPipePath(sid));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("s-1-5-18")]
+    [InlineData("S-1-5-18\n")]
+    public void Addin_pipe_rejects_invalid_sid(string sid)
+    {
+        Assert.Throws<ArgumentException>(() => PipeNames.AddinPipeShortName(sid));
+        Assert.Throws<ArgumentException>(() => PipeNames.AddinPipePath(sid));
+    }
 }

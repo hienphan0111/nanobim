@@ -1,5 +1,10 @@
 [
   {
+    "schema": "../schemas/addin-channel-hello.json",
+    "example": "addin-channel-hello.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
     "schema": "../schemas/agent-device-credential-set.json",
     "example": "agent-device-credential-set.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"

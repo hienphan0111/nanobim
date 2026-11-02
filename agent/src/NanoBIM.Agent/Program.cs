@@ -91,18 +91,29 @@ internal static class Program
         PingMethod.Register(registry);
         var credentials = new DeviceCredentialStore();
         var handshakes = new LocalHandshakeStore();
+        var adapterSessions = new AdapterSessionRegistry();
         DeviceCredentialMethods.Register(registry, credentials);
-        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, TimeProvider.System);
+        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, adapterSessions, TimeProvider.System);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
         var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
+        var addinRegistry = new MethodRegistry();
+        PingMethod.Register(addinRegistry);
+        var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions), addinRegistry, log);
+        var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var addinServer = new PipeServer(factory, peers, addinConnection, log,
+            onFirstInstance: () => { addinListening.TrySetResult(); return true; },
+            maxConnections: AdapterSessionRegistry.MaxSessions,
+            onConnectionClosed: ctx => adapterSessions.Remove(ctx.ConnectionId));
+        var addinName = PipeNames.AddinPipeShortName(identity.GetUserSid());
+
         return await AgentHost.RunAsync(
             new AgentHostOptions(),
             identity,
             name => new NamedMutexSingletonLock(name),
-            server.RunAsync,
+            (name, token) => DualPipeRunner.RunAsync(name, addinName, server.RunAsync, addinServer.RunAsync, addinListening.Task, token),
             Console.Error,
             cts.Token,
             guard);

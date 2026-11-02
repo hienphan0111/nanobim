@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "addin-channel-hello",
+  "description": "The channel.hello payload sent by the Revit add-in on the agent's add-in pipe mach-bim-addin-<SidHash> (the second per-user pipe; not an HTTP operation). The reply is the existing agent-channel-hello-ack.json with capabilities: [] and no signature. Requests and replies otherwise use agent-channel-request.json and agent-channel-reply.json unchanged. revitMajor has a minimum of 2020 and no maximum; the supported Revit matrix is enforced by the agent, not by this schema. No live Revit objects cross the pipe; only DTOs.",
+  "type": "object",
+  "properties": {
+    "channelVersion": {
+      "const": 1
+    },
+    "adapterBuildHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "adapterContractVersion": {
+      "const": "2.1"
+    },
+    "revitMajor": {
+      "type": "integer",
+      "minimum": 2020
+    },
+    "revitBuild": {
+      "type": "string",
+      "minLength": 1
+    },
+    "processId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "channelVersion",
+    "adapterBuildHash",
+    "adapterContractVersion",
+    "revitMajor",
+    "revitBuild",
+    "processId",
+    "sessionId",
+    "nonce"
+  ],
+  "additionalProperties": false
+}

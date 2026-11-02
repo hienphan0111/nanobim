@@ -8,6 +8,7 @@ using NanoBIM.Agent.Logging;
 using NanoBIM.Agent.Methods;
 using NanoBIM.Agent.Pipes;
 using NanoBIM.Agent.Tests.Handshake;
+using Json.Schema;
 using Xunit;
 
 namespace NanoBIM.Agent.Tests.Methods;
@@ -42,6 +43,7 @@ public class LocalContextMethodsTests
     private sealed class Harness : IAsyncDisposable
     {
         public DeviceCredentialStore Credentials { get; } = new();
+        public AdapterSessionRegistry Sessions { get; } = new();
         public SyncWriter LogText { get; } = new();
         public NamedPipeClientStream Client { get; private set; } = null!;
         private readonly CancellationTokenSource _cts = new();
@@ -57,7 +59,7 @@ public class LocalContextMethodsTests
             var registry = new MethodRegistry();
             var hash = new FixedHash(AgentHash);
             DeviceCredentialMethods.Register(registry, h.Credentials);
-            LocalContextMethods.Register(registry, hash, h.Credentials, new LocalHandshakeStore(), new FixedTime(Now));
+            LocalContextMethods.Register(registry, hash, h.Credentials, new LocalHandshakeStore(), h.Sessions, new FixedTime(Now));
             var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(),
                 new ChannelConnection(new HelloHandler(new FixedHash(Fixtures.ExpectedHash), new SkippedPeerProcessCheck()), registry, log), log);
             h._run = server.RunAsync(name, h._cts.Token);
@@ -124,7 +126,14 @@ public class LocalContextMethodsTests
 
     private static void AssertMatchesSchema(JsonObject result)
     {
-        var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(Fixtures.ContractsDir, "schemas", "context-result.json")))!.AsObject();
+        var schemasDir = Path.Combine(Fixtures.ContractsDir, "schemas");
+        var options = new EvaluationOptions { RequireFormatValidation = true, OutputFormat = OutputFormat.List };
+        var baseUri = new Uri("https://contracts.test/");
+        foreach (var name in Directory.GetFiles(schemasDir, "*.json").Select(Path.GetFileName))
+            options.SchemaRegistry.Register(new Uri(baseUri, name!), JsonSchema.FromText(File.ReadAllText(Path.Combine(schemasDir, name!))));
+        var validation = ((JsonSchema)options.SchemaRegistry.Get(new Uri(baseUri, "context-result.json"))).Evaluate(result, options);
+        Assert.True(validation.IsValid, System.Text.Json.JsonSerializer.Serialize(validation));
+        var schema = JsonNode.Parse(File.ReadAllText(Path.Combine(schemasDir, "context-result.json")))!.AsObject();
         var props = schema["properties"]!.AsObject();
         var keys = result.Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal).ToArray();
         Assert.Equal(props.Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal), keys);
@@ -300,14 +309,131 @@ public class LocalContextMethodsTests
         Assert.DoesNotContain(cap, ack["capabilities"]!.AsArray().Select(n => n!.GetValue<string>()));
     }
 
+    private static AdapterSession Session(int major, string hash, int pid) =>
+        new(Guid.NewGuid(), pid, major, "25.0.0.1", hash, "1.0", Now);
+
+    private static readonly string OtherHash = new('f', 64);
+
+    public static IEnumerable<object[]> Methods() => new[]
+    {
+        new object[] { LocalContextMethods.HandshakeName },
+        new object[] { LocalContextMethods.ContextName },
+    };
+
+    private static async Task<JsonObject> QueryAsync(Harness h, string method, CancellationToken ct)
+    {
+        if (method == LocalContextMethods.HandshakeName)
+            return Ok(await h.CallAsync(method, HandshakePayload(), ct));
+        Ok(await h.CallAsync(LocalContextMethods.HandshakeName, HandshakePayload(), ct));
+        return Ok(await h.CallAsync(method, ContextPayload(), ct));
+    }
+
+    private static void AssertState(JsonObject r, string state, string? hash, int? pid)
+    {
+        AssertMatchesSchema(r);
+        Assert.Equal(state, r["state"]!.GetValue<string>());
+        Assert.Equal(hash, r["adapterBuildHash"]?.GetValue<string>());
+        Assert.Equal(pid, r["processId"]?.GetValue<int>());
+        Assert.Empty(r["contexts"]!.AsArray());
+        Assert.Empty(r["capabilities"]!.AsArray());
+    }
+
+    [Theory]
+    [MemberData(nameof(Methods))]
+    public async Task No_session_is_NO_REVIT(string method)
+    {
+        using var d = Deadline();
+        await using var h = await StartAsync(d.Token);
+        AssertState(await QueryAsync(h, method, d.Token), "NO_REVIT", null, null);
+    }
+
+    [Theory]
+    [MemberData(nameof(Methods))]
+    public async Task Unsupported_major_wins_over_matching_hash(string method)
+    {
+        using var d = Deadline();
+        await using var h = await StartAsync(d.Token);
+        Assert.True(h.Sessions.TryAdd("c1", Session(2026, AdapterHash, 77)));
+        AssertState(await QueryAsync(h, method, d.Token), "UNSUPPORTED", AdapterHash, 77);
+    }
+
+    [Theory]
+    [MemberData(nameof(Methods))]
+    public async Task Unsupported_major_wins_over_hash_mismatch(string method)
+    {
+        using var d = Deadline();
+        await using var h = await StartAsync(d.Token);
+        Assert.True(h.Sessions.TryAdd("c1", Session(2026, OtherHash, 77)));
+        AssertState(await QueryAsync(h, method, d.Token), "UNSUPPORTED", OtherHash, 77);
+    }
+
+    [Theory]
+    [MemberData(nameof(Methods))]
+    public async Task Hash_mismatch_is_RESTART_REVIT_REQUIRED(string method)
+    {
+        using var d = Deadline();
+        await using var h = await StartAsync(d.Token);
+        Assert.True(h.Sessions.TryAdd("c1", Session(2025, OtherHash, 55)));
+        AssertState(await QueryAsync(h, method, d.Token), "RESTART_REVIT_REQUIRED", OtherHash, 55);
+    }
+
+    [Theory]
+    [MemberData(nameof(Methods))]
+    public async Task Matching_2025_session_is_READY(string method)
+    {
+        using var d = Deadline();
+        await using var h = await StartAsync(d.Token);
+        Assert.True(h.Sessions.TryAdd("c1", Session(2025, AdapterHash, 55)));
+        AssertState(await QueryAsync(h, method, d.Token), "READY", AdapterHash, 55);
+    }
+
+    [Theory]
+    [MemberData(nameof(Methods))]
+    public async Task Latest_session_wins_and_removal_falls_back(string method)
+    {
+        using var d = Deadline();
+        await using var h = await StartAsync(d.Token);
+        Assert.True(h.Sessions.TryAdd("a", Session(2025, AdapterHash, 11)));
+        Assert.True(h.Sessions.TryAdd("b", Session(2025, OtherHash, 22)));
+        AssertState(await QueryAsync(h, method, d.Token), "RESTART_REVIT_REQUIRED", OtherHash, 22);
+        h.Sessions.Remove("b");
+        AssertState(await QueryAsync(h, method, d.Token), "READY", AdapterHash, 11);
+    }
+
     [Fact]
-    public void Source_contains_shortcut_comment()
+    public async Task F68_errors_are_unchanged_with_a_session()
+    {
+        using var d = Deadline();
+        await using (var h = await StartAsync(d.Token))
+        {
+            Assert.True(h.Sessions.TryAdd("c1", Session(2025, AdapterHash, 55)));
+            var p = HandshakePayload();
+            p["workerBuildHash"] = new string('d', 64);
+            Assert.Equal("AGENT_BUILD_HASH_MISMATCH", Code(await h.CallAsync(LocalContextMethods.HandshakeName, p, d.Token)));
+            Assert.Equal("LOCAL_HANDSHAKE_REQUIRED", Code(await h.CallAsync(LocalContextMethods.ContextName, ContextPayload(), d.Token)));
+            Assert.Equal("INVALID_REQUEST", Code(await h.CallAsync(LocalContextMethods.HandshakeName, new JsonArray(), d.Token)));
+            Assert.Equal("INVALID_REQUEST", Code(await h.CallAsync(LocalContextMethods.ContextName, new JsonArray(), d.Token)));
+            Ok(await h.CallAsync(LocalContextMethods.HandshakeName, HandshakePayload(), d.Token));
+            Ok(await h.CallAsync(DeviceCredentialMethods.ClearName, new JsonObject(), d.Token));
+            Assert.Equal("DEVICE_NOT_ENROLLED", Code(await h.CallAsync(LocalContextMethods.ContextName, ContextPayload(), d.Token)));
+        }
+        await using (var h = await StartAsync(d.Token, enroll: false))
+        {
+            Assert.True(h.Sessions.TryAdd("c1", Session(2025, AdapterHash, 55)));
+            Assert.Equal("DEVICE_NOT_ENROLLED", Code(await h.CallAsync(LocalContextMethods.HandshakeName, HandshakePayload(), d.Token)));
+        }
+    }
+
+    [Fact]
+    public void Source_contains_shortcut_comments()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             var f = Path.Combine(dir.FullName, "src", "NanoBIM.Agent", "Methods", "LocalContextMethods.cs");
             if (!File.Exists(f)) continue;
-            Assert.Contains("// shortcut: no Revit add-in yet, always NO_REVIT; replace when the add-in pipe lands.", File.ReadAllText(f));
+            var text = File.ReadAllText(f);
+            Assert.Contains("// shortcut: most recently connected session wins; multi-session selection comes with listModels/bindModel.", text);
+            Assert.Contains("// shortcut: only the Revit 2025 lane; other lanes need their own add-in build.", text);
             return;
         }
         Assert.Fail("source not found");
