@@ -1,28 +1,42 @@
-# NanoBIM Revit add-in (Revit 2025 lane)
+# NanoBIM Revit add-in (one lane per Revit year)
 
-Thin Revit shell (`src/NanoBIM.RevitAddin`) over a Revit-free core (`src/NanoBIM.RevitAddin.Core`).
-The shell is only compiled in CI; it cannot run without Revit, so verify it manually as below.
-Only the **Revit 2025 (.NET 8)** lane exists; 2026+ need their own build and package pins.
+Thin Revit shell over a Revit-free core (`src/NanoBIM.RevitAddin.Core`). The shell cannot run without Revit,
+so verify it manually as below.
 
-## Build
+## Layout
+
+- `src/lanes/R<year>` — one lane project per supported Revit year (own package pin and target framework).
+- `src/NanoBIM.RevitAddin.Shared` — `App.cs` and the `.addin` manifest shared by every lane.
+- `src/NanoBIM.RevitAddin.Core` — Revit-free core (net48 + net8.0).
+- `scripts/install-dev.ps1` — dev install/uninstall of one lane.
+
+## Lanes
+
+| Revit | Runtime | Package pin | Lane TFM |
+|---|---|---|---|
+| 2022 | .NET Framework 4.8 | `2022.1.80` | net48 |
+| 2024 | .NET Framework 4.8 | `2024.3.60` | net48 |
+| 2025 | .NET 8 | `2025.4.60` | net8.0-windows |
+| 2026 | net10.0 | `2026.4.10` | net8.0-windows |
+| 2027 | net10.0 | `2027.3.0` | net10.0-windows |
+
+Install exactly **one lane per Revit year**. Revit 2023 and Revit 2028+ are unsupported (`UNSUPPORTED_VERSION`).
+Revit API packages are compile-time only; no `RevitAPI*.dll` / `AdWindows.dll` is ever copied.
+
+## Install (dev)
+
+Close Revit for that year first; the script refuses while `C:\Program Files\Autodesk\Revit <Year>\Revit.exe` is running.
 
 ```powershell
-dotnet build revit-addin/src/NanoBIM.RevitAddin -c Release
+./revit-addin/scripts/install-dev.ps1 -Year 2024              # builds Release, installs, prints the DLL sha256
+./revit-addin/scripts/install-dev.ps1 -Year 2024 -Configuration Debug
+./revit-addin/scripts/install-dev.ps1 -Year 2024 -Uninstall
 ```
 
-Revit API packages are compile-time only; no `RevitAPI*.dll` / `AdWindows.dll` is copied to the output.
-
-## Install (manual)
-
-Copy these from `revit-addin/src/NanoBIM.RevitAddin/bin/Release/net8.0-windows/` to
-`%APPDATA%\Autodesk\Revit\Addins\2025\`:
-
-- `NanoBIM.RevitAddin.dll`
-- `NanoBIM.RevitAddin.Core.dll`
-- `NanoBIM.RevitAddin.addin`
-
-Alternatively, put the two DLLs in a subfolder (e.g. `NanoBIM\`) and change the `<Assembly>` value in the
-`.addin` to `NanoBIM\NanoBIM.RevitAddin.dll`. Restart Revit.
+Install builds the lane, copies the DLLs (plus polyfill DLLs on net48 lanes) to
+`%APPDATA%\Autodesk\Revit\Addins\<Year>\NanoBIM\` and writes `Addins\<Year>\NanoBIM.RevitAddin.addin`.
+Uninstall removes only the files the install copied and the `.addin`, then removes `NanoBIM\` if it is empty
+(foreign files are kept and reported). Restart Revit afterwards.
 
 ## Log
 
@@ -31,18 +45,18 @@ If startup fails the add-in logs `startup.failed`, stays loaded but idle, and ne
 
 ## Verify READY
 
-1. Compute the add-in's own hash (lowercase):
+1. Use the lowercase `sha256:` line the install script printed, or recompute it for your year:
 
    ```powershell
-   (Get-FileHash -Algorithm SHA256 "$env:APPDATA\Autodesk\Revit\Addins\2025\NanoBIM.RevitAddin.dll").Hash.ToLower()
+   (Get-FileHash -Algorithm SHA256 "$env:APPDATA\Autodesk\Revit\Addins\<Year>\NanoBIM\NanoBIM.RevitAddin.dll").Hash.ToLower()
    ```
 
-   If you used a subfolder, hash `...\2025\NanoBIM\NanoBIM.RevitAddin.dll` instead.
-
-2. With the agent running and Revit open, call `local.localHandshake`, then `local.localContext`
+2. With the agent running and Revit `<Year>` open, call `local.localHandshake`, then `local.localContext`
    (the f68 path, #397–#399) with that hash as `expectedAdapterBuildHash`. The state should be `READY`.
 3. Call `local.localContext` again with a different hash: the state must be `RESTART_REVIT_REQUIRED`.
 
+Repeat per installed year (2022, 2024, 2026 and 2027 on the owner's machine).
+
 ## Out of scope
 
-Packaging, installer, signed manifest, updater, other Revit lanes, ribbon UI, documents and ExternalEvent.
+Installer/MSI, signed manifest, updater, ribbon UI, documents and ExternalEvent.
