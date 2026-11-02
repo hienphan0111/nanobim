@@ -99,11 +99,18 @@ internal static class Program
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
         var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
+        var addinRegistry = new MethodRegistry();
+        PingMethod.Register(addinRegistry);
+        var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions), addinRegistry, log);
+        var addinServer = new PipeServer(factory, peers, addinConnection, log, maxConnections: AdapterSessionRegistry.MaxSessions,
+            onConnectionClosed: ctx => adapterSessions.Remove(ctx.ConnectionId));
+        var addinName = PipeNames.AddinPipeShortName(identity.GetUserSid());
+
         return await AgentHost.RunAsync(
             new AgentHostOptions(),
             identity,
             name => new NamedMutexSingletonLock(name),
-            server.RunAsync,
+            (name, token) => DualPipeRunner.RunAsync(name, addinName, server.RunAsync, addinServer.RunAsync, token),
             Console.Error,
             cts.Token,
             guard);
