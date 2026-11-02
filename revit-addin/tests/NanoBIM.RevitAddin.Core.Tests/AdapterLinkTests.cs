@@ -26,6 +26,7 @@ public sealed class AdapterLinkTests : IAsyncDisposable
     private Task? _server;
     private Task? _run;
     private int _accepted;
+    private int _listening;
 
     public async ValueTask DisposeAsync()
     {
@@ -64,9 +65,9 @@ public sealed class AdapterLinkTests : IAsyncDisposable
             Task.Delay(Timeout.Infinite, ct).ContinueWith<Stream>(_ => throw new InvalidOperationException(), TaskScheduler.Default);
     }
 
-    private AdapterLink NewLink(IPipeConnector? connector = null) =>
+    private AdapterLink NewLink(IPipeConnector? connector = null, IAdapterLog? log = null) =>
         new(AdapterIdentity.Create("2025", "25.0.2.419", 4242, Guid.NewGuid(), Hash),
-            () => Sid, connector ?? new MapConnector(_pipe), _time, _log,
+            () => Sid, connector ?? new MapConnector(_pipe), _time, log ?? _log,
             new AdapterLinkOptions { Jitter = () => 1.0 });
 
     private void Start(AdapterLink link) => _run = link.RunAsync(_cts.Token);
@@ -80,6 +81,7 @@ public sealed class AdapterLinkTests : IAsyncDisposable
             while (!ct.IsCancellationRequested)
             {
                 await using var s = new NamedPipeServerStream(_pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                Interlocked.Increment(ref _listening);
                 await s.WaitForConnectionAsync(ct);
                 var n = Interlocked.Increment(ref _accepted);
                 try { await handler(s, n, ct); }
@@ -151,6 +153,12 @@ public sealed class AdapterLinkTests : IAsyncDisposable
 
     private static Task Settle() => Task.Delay(100);
 
+    /// <summary>
+    /// On Unix a client that connects while the previous server instance is still being disposed gets a dead
+    /// connection, which costs a second backoff. Wait for the next instance before advancing time to reconnect.
+    /// </summary>
+    private Task ServerListening(int instance) => Until(() => Volatile.Read(ref _listening) >= instance);
+
     private async Task WaitBackingOff(AdapterLink l, long disconnects) =>
         await Until(() => l.State == AdapterLinkState.BackingOff && l.DisconnectCount >= disconnects);
 
@@ -158,15 +166,19 @@ public sealed class AdapterLinkTests : IAsyncDisposable
     public async Task Hello_payload_matches_schema_nonces_differ_and_log_has_no_nonce()
     {
         string? seenPipe = null;
-        var link = NewLink(new MapConnector(_pipe, seen: n => seenPipe = n));
+        var logPath = Path.Combine(Path.GetTempPath(), "nb-link-" + Guid.NewGuid().ToString("N"), "revit-addin.log");
+        var link = NewLink(new MapConnector(_pipe, seen: n => seenPipe = n), new FileAdapterLog(logPath));
         Serve(async (s, n, ct) => await AckHello(s, ct));
         Start(link);
         await Until(() => link.ConnectedCount >= 1);
         await WaitBackingOff(link, 1);
+        await ServerListening(2);
         _time.Advance(TimeSpan.FromSeconds(1));
         await Until(() => link.ConnectedCount >= 2);
 
         Assert.Equal(PipeNames.AddinPipeShortName(Sid), seenPipe);
+        var logText = File.ReadAllText(logPath);
+        Directory.Delete(Path.GetDirectoryName(logPath)!, recursive: true);
         var hellos = _hellos.ToArray();
         Assert.NotEqual((string)hellos[0]["nonce"]!, (string)hellos[1]["nonce"]!);
         var schema = JsonSchema.FromText(File.ReadAllText(FindSchema()));
@@ -175,9 +187,9 @@ public sealed class AdapterLinkTests : IAsyncDisposable
             var result = schema.Evaluate(h, new EvaluationOptions { OutputFormat = OutputFormat.List });
             Assert.True(result.IsValid);
             Assert.Equal(8, h.Count);
-            Assert.DoesNotContain((string)h["nonce"]!, _log.All, StringComparison.Ordinal);
+            Assert.DoesNotContain((string)h["nonce"]!, logText, StringComparison.Ordinal);
         }
-        Assert.Contains("link.connected", _log.All);
+        Assert.Contains("link.connected", logText);
     }
 
     private static string FindSchema()
@@ -203,6 +215,7 @@ public sealed class AdapterLinkTests : IAsyncDisposable
         });
         Start(link);
         await WaitBackingOff(link, 1);
+        await ServerListening(2);
         _time.Advance(TimeSpan.FromMilliseconds(999));
         await Settle();
         Assert.Equal(1, link.ConnectAttempts);
@@ -234,6 +247,7 @@ public sealed class AdapterLinkTests : IAsyncDisposable
         Start(link);
         await WaitBackingOff(link, 1);
         Assert.Contains("warn|link.hello_rejected|HELLO_INVALID", _log.Lines);
+        await ServerListening(2);
         _time.Advance(TimeSpan.FromSeconds(1));
         await Until(() => link.ConnectedCount == 1);
     }
@@ -273,6 +287,7 @@ public sealed class AdapterLinkTests : IAsyncDisposable
         Start(link);
         await WaitBackingOff(link, 1);
         Assert.Equal(0, link.ConnectedCount);
+        await ServerListening(2);
         _time.Advance(TimeSpan.FromSeconds(1));
         await Until(() => link.ConnectedCount == 1);
     }
@@ -348,15 +363,58 @@ public sealed class AdapterLinkTests : IAsyncDisposable
         await Until(() => link.State == AdapterLinkState.Connected);
         _time.Advance(TimeSpan.FromSeconds(30));
         await Until(() => !_pings.IsEmpty);
-        await Settle();
         _time.Advance(TimeSpan.FromSeconds(9));
         await Settle();
         Assert.Equal(0, link.DisconnectCount);
         _time.Advance(TimeSpan.FromSeconds(1));
         await WaitBackingOff(link, 1);
         Assert.Contains("TimeoutException", _log.All);
+        await ServerListening(2);
         _time.Advance(TimeSpan.FromSeconds(1));
         await Until(() => link.ConnectedCount == 2);
+    }
+
+    [Fact]
+    public async Task Unanswered_hello_reconnects_after_reply_timeout()
+    {
+        var link = NewLink();
+        Serve(async (s, n, ct) =>
+        {
+            if (n == 1) { await ReadHello(s, ct); await HoldOpen(s, ct); }
+            else { await AckHello(s, ct); await HoldOpen(s, ct); }
+        });
+        Start(link);
+        await Until(() => !_hellos.IsEmpty);
+        _time.Advance(TimeSpan.FromSeconds(9));
+        await Settle();
+        Assert.Equal(0, link.DisconnectCount);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await WaitBackingOff(link, 1);
+        Assert.Contains("warn|link.disconnected|TimeoutException", _log.Lines);
+        await ServerListening(2);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await Until(() => link.ConnectedCount == 1);
+    }
+
+    [Fact]
+    public async Task Rejection_with_a_malformed_code_logs_unknown()
+    {
+        var link = NewLink();
+        Serve(async (s, n, ct) =>
+        {
+            await ReadHello(s, ct);
+            await FrameCodec.WriteAsync(s, new JsonObject
+            {
+                ["requestId"] = 1,
+                ["ok"] = false,
+                ["error"] = new JsonObject { ["code"] = "free text\nfrom the peer", ["message"] = "bad" },
+            }, ct);
+            await HoldOpen(s, ct);
+        });
+        Start(link);
+        await WaitBackingOff(link, 1);
+        Assert.Contains("warn|link.hello_rejected|unknown", _log.Lines);
+        Assert.DoesNotContain("free text", _log.All, StringComparison.Ordinal);
     }
 
     [Fact]

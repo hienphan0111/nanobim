@@ -30,6 +30,8 @@ public sealed class AdapterLink
     private const int NonceBytes = 32;
     private const int MaxBackoffShift = 30;
     private static readonly Regex HashPattern = new(@"^[a-f0-9]{64}\z", RegexOptions.CultureInvariant);
+    // The rejection code comes from the peer; only a well-formed error code may reach the log (SEC-10).
+    private static readonly Regex ErrorCodePattern = new(@"^[A-Z][A-Z0-9_]{0,63}\z", RegexOptions.CultureInvariant);
 
     private readonly AdapterIdentity _identity;
     private readonly Func<string> _currentUserSid;
@@ -149,18 +151,17 @@ public sealed class AdapterLink
         try
         {
             var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(NonceBytes)).ToLowerInvariant();
-            await FrameCodec.WriteAsync(stream, BuildRequest(1, "channel.hello", BuildHelloPayload(nonce)), ct).ConfigureAwait(false);
-            var reply = await NextReplyAsync(frames.Reader, readerTask, ct).ConfigureAwait(false);
+            var reply = await RequestAsync(stream, BuildRequest(1, "channel.hello", BuildHelloPayload(nonce)), frames.Reader, readerTask, ct).ConfigureAwait(false);
             ValidateHelloReply(reply, nonce);
             onHelloOk();
             Interlocked.Increment(ref _connectedCount);
             SafeLog("info", "link.connected", null);
 
             long nextId = 2;
+            var idle = Task.Delay(_options.PingInterval, _time, ct);
+            SetState(AdapterLinkState.Connected);
             while (true)
             {
-                var idle = Task.Delay(_options.PingInterval, _time, ct);
-                SetState(AdapterLinkState.Connected);
                 var first = await Task.WhenAny(idle, readerTask).ConfigureAwait(false);
                 if (first == readerTask)
                 {
@@ -170,12 +171,13 @@ public sealed class AdapterLink
                 await idle.ConfigureAwait(false);
 
                 var id = nextId++;
-                await FrameCodec.WriteAsync(stream, BuildRequest(id, "agent.ping", new JsonObject()), ct).ConfigureAwait(false);
-                var pong = await NextReplyAsync(frames.Reader, readerTask, ct).ConfigureAwait(false);
+                var pong = await RequestAsync(stream, BuildRequest(id, "agent.ping", new JsonObject()), frames.Reader, readerTask, ct).ConfigureAwait(false);
                 if (!IsOkReply(pong, id))
                 {
                     throw new AdapterProtocolException("ping reply invalid");
                 }
+                // Arm the next wait before counting, so an observer of PingRoundTrips can advance time safely.
+                idle = Task.Delay(_options.PingInterval, _time, ct);
                 Interlocked.Increment(ref _pingRoundTrips);
             }
         }
@@ -217,12 +219,14 @@ public sealed class AdapterLink
         }
     }
 
-    private async Task<JsonObject> NextReplyAsync(ChannelReader<JsonObject> reader, Task readerTask, CancellationToken ct)
+    /// <summary>Sends one request and returns the next non-notification frame. The ReplyTimeout deadline is armed before the write, so it covers a stalled write too.</summary>
+    private async Task<JsonObject> RequestAsync(Stream stream, JsonObject request, ChannelReader<JsonObject> reader, Task readerTask, CancellationToken ct)
     {
         using var timeout = new CancellationTokenSource(_options.ReplyTimeout, _time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         try
         {
+            await FrameCodec.WriteAsync(stream, request, linked.Token).ConfigureAwait(false);
             return await reader.ReadAsync(linked.Token).ConfigureAwait(false);
         }
         catch (ChannelClosedException)
@@ -271,7 +275,7 @@ public sealed class AdapterLink
         }
         if (!ok)
         {
-            var code = (reply["error"] as JsonObject)?["code"] is JsonValue c && c.TryGetValue<string>(out var s) ? s : "unknown";
+            var code = (reply["error"] as JsonObject)?["code"] is JsonValue c && c.TryGetValue<string>(out var s) && ErrorCodePattern.IsMatch(s) ? s : "unknown";
             SafeLog("warn", "link.hello_rejected", code);
             throw new AdapterHelloRejectedException(code);
         }
