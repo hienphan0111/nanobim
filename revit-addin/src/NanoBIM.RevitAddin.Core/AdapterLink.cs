@@ -97,7 +97,11 @@ public sealed class AdapterLink
                     }
                     finally
                     {
+#if NET
                         await stream.DisposeAsync().ConfigureAwait(false);
+#else
+                        stream.Dispose();
+#endif
                     }
                 }
                 catch (Exception) when (ct.IsCancellationRequested)
@@ -112,7 +116,7 @@ public sealed class AdapterLink
 
                 failures++;
                 var delay = NextDelay(failures);
-                var wait = Task.Delay(delay, _time, ct);
+                var wait = Delay(delay, ct);
                 SetState(AdapterLinkState.BackingOff);
                 await wait.ConfigureAwait(false);
             }
@@ -127,6 +131,27 @@ public sealed class AdapterLink
         }
     }
 
+    private static double Clamp(double value, double min, double max) =>
+#if NET
+        Math.Clamp(value, min, max);
+#else
+        Net48Compat.Clamp(value, min, max);
+#endif
+
+    private Task Delay(TimeSpan delay, CancellationToken ct) =>
+#if NET
+        Task.Delay(delay, _time, ct);
+#else
+        _time.Delay(delay, ct);
+#endif
+
+    private CancellationTokenSource TimeoutSource(TimeSpan timeout) =>
+#if NET
+        new(timeout, _time);
+#else
+        _time.CreateCancellationTokenSource(timeout);
+#endif
+
     private TimeSpan NextDelay(int failures)
     {
         var shift = Math.Min(failures - 1, MaxBackoffShift);
@@ -140,17 +165,26 @@ public sealed class AdapterLink
         {
             jitter = 1.0;
         }
-        return TimeSpan.FromSeconds(ticks * Math.Clamp(jitter, 0.8, 1.2));
+        return TimeSpan.FromSeconds(ticks * Clamp(jitter, 0.8, 1.2));
     }
 
     private async Task RunSessionAsync(Stream stream, CancellationToken ct, Action onHelloOk)
     {
         using var readerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+#if !NET
+        // .NET Framework pipe streams check the token only when a read starts; closing the stream is what
+        // aborts a pending read, so stop and session teardown cannot hang on a silent peer.
+        using var abortRead = readerCts.Token.Register(static s => ((Stream)s!).Dispose(), stream);
+#endif
         var frames = Channel.CreateUnbounded<JsonObject>();
         var readerTask = ReadLoopAsync(stream, frames.Writer, readerCts.Token);
         try
         {
+#if NET
             var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(NonceBytes)).ToLowerInvariant();
+#else
+            var nonce = Net48Compat.ToLowerHex(Net48Compat.RandomBytes(NonceBytes));
+#endif
             var reply = await RequestAsync(stream, BuildRequest(1, "channel.hello", BuildHelloPayload(nonce)), frames.Reader, readerTask, ct).ConfigureAwait(false);
             ValidateHelloReply(reply, nonce);
             onHelloOk();
@@ -158,7 +192,7 @@ public sealed class AdapterLink
             SafeLog("info", "link.connected", null);
 
             long nextId = 2;
-            var idle = Task.Delay(_options.PingInterval, _time, ct);
+            var idle = Delay(_options.PingInterval, ct);
             SetState(AdapterLinkState.Connected);
             while (true)
             {
@@ -177,7 +211,7 @@ public sealed class AdapterLink
                     throw new AdapterProtocolException("ping reply invalid");
                 }
                 // Arm the next wait before counting, so an observer of PingRoundTrips can advance time safely.
-                idle = Task.Delay(_options.PingInterval, _time, ct);
+                idle = Delay(_options.PingInterval, ct);
                 Interlocked.Increment(ref _pingRoundTrips);
             }
         }
@@ -222,7 +256,7 @@ public sealed class AdapterLink
     /// <summary>Sends one request and returns the next non-notification frame. The ReplyTimeout deadline is armed before the write, so it covers a stalled write too.</summary>
     private async Task<JsonObject> RequestAsync(Stream stream, JsonObject request, ChannelReader<JsonObject> reader, Task readerTask, CancellationToken ct)
     {
-        using var timeout = new CancellationTokenSource(_options.ReplyTimeout, _time);
+        using var timeout = TimeoutSource(_options.ReplyTimeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         try
         {

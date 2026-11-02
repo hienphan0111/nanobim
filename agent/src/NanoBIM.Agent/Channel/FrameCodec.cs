@@ -42,7 +42,11 @@ public static class FrameCodec
 
     public static byte[] Encode(JsonObject frame)
     {
+#if NET
         ArgumentNullException.ThrowIfNull(frame);
+#else
+        if (frame is null) throw new ArgumentNullException(nameof(frame));
+#endif
         var body = Encoding.UTF8.GetBytes(frame.ToJsonString(EncodeOptions));
         if (body.Length > MaxFrameBytes)
         {
@@ -56,7 +60,11 @@ public static class FrameCodec
 
     public static async ValueTask<JsonObject?> ReadAsync(Stream stream, CancellationToken ct)
     {
+#if NET
         ArgumentNullException.ThrowIfNull(stream);
+#else
+        if (stream is null) throw new ArgumentNullException(nameof(stream));
+#endif
         var header = new byte[HeaderBytes];
         var got = await ReadFullyAsync(stream, header, ct).ConfigureAwait(false);
         if (got == 0) return null;
@@ -79,8 +87,14 @@ public static class FrameCodec
 
     public static async ValueTask WriteAsync(Stream stream, JsonObject frame, CancellationToken ct)
     {
+#if NET
         ArgumentNullException.ThrowIfNull(stream);
         await stream.WriteAsync(Encode(frame), ct).ConfigureAwait(false);
+#else
+        if (stream is null) throw new ArgumentNullException(nameof(stream));
+        var encoded = Encode(frame);
+        await stream.WriteAsync(encoded, 0, encoded.Length, ct).ConfigureAwait(false);
+#endif
         await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
@@ -145,7 +159,11 @@ public static class FrameCodec
         var total = 0;
         while (total < buffer.Length)
         {
+#if NET
             var n = await stream.ReadAsync(buffer.AsMemory(total), ct).ConfigureAwait(false);
+#else
+            var n = await stream.ReadAsync(buffer, total, buffer.Length - total, ct).ConfigureAwait(false);
+#endif
             if (n == 0) break;
             total += n;
         }

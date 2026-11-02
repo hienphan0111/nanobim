@@ -42,11 +42,12 @@ RUN apt-get update && apt-get install -y postgresql \
   && rm -rf /var/lib/apt/lists/*
 ENV PATH="/usr/lib/postgresql/15/bin:$PATH"
 
-# Agent and Revit add-in (agent/): .NET 8 SDK. Windows-only targets build with
+# Agent and Revit add-in (agent/, revit-addin/): .NET 8 SDK, plus the .NET 10 SDK for the
+# Revit 2027 lane (net10.0-windows). Windows-only targets build with
 # EnableWindowsTargeting; Revit itself never runs here.
 RUN curl -fsSL https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -o /tmp/ms.deb \
   && dpkg -i /tmp/ms.deb && rm /tmp/ms.deb \
-  && apt-get update && apt-get install -y dotnet-sdk-8.0 \
+  && apt-get update && apt-get install -y dotnet-sdk-8.0 dotnet-sdk-10.0 \
   && rm -rf /var/lib/apt/lists/*
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -11,8 +12,7 @@ public static class LocalContextMethods
 {
     public const string HandshakeName = "local.localHandshake";
     public const string ContextName = "local.localContext";
-    // shortcut: only the Revit 2025 lane; other lanes need their own add-in build.
-    private const int SupportedRevitMajor = 2025;
+    public static readonly IReadOnlySet<int> SupportedRevitMajors = new[] { 2022, 2024, 2025, 2026, 2027 }.ToFrozenSet();
     private const int MinNonceCodePoints = 16;
     private static readonly Regex Hash = new(@"^[a-f0-9]{64}\z", RegexOptions.CultureInvariant);
     private static readonly string[] HandshakeKeys =
@@ -69,7 +69,7 @@ public static class LocalContextMethods
     // UNSUPPORTED wins over RESTART_REVIT_REQUIRED: restarting cannot fix an unsupported lane.
     private static string SessionState(AdapterSession session, string expectedAdapterBuildHash)
     {
-        if (session.RevitMajor != SupportedRevitMajor) return "UNSUPPORTED";
+        if (!SupportedRevitMajors.Contains(session.RevitMajor)) return "UNSUPPORTED";
         if (!string.Equals(session.AdapterBuildHash, expectedAdapterBuildHash, StringComparison.Ordinal)) return "RESTART_REVIT_REQUIRED";
         return "READY";
     }
