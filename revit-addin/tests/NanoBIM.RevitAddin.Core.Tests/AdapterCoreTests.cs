@@ -65,11 +65,20 @@ public sealed class AdapterCoreTests : IDisposable
         Assert.True(File.Exists(p));
         Assert.True(File.Exists(p + ".1"));
         Assert.True(new FileInfo(p).Length <= 300);
+        Assert.True(new FileInfo(p + ".1").Length <= 300);
         foreach (var line in File.ReadAllLines(p).Concat(File.ReadAllLines(p + ".1")))
         {
             using var doc = JsonDocument.Parse(line);
             Assert.True(doc.RootElement.TryGetProperty("ts", out _));
         }
+    }
+
+    [Fact]
+    public void Log_default_path_is_under_local_app_data()
+    {
+        var expected = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MachBIM", "logs", "revit-addin.log");
+        Assert.Equal(expected, FileAdapterLog.DefaultPath());
     }
 
     [Fact]
