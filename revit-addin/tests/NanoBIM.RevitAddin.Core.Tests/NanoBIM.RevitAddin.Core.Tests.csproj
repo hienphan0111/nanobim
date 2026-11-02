@@ -13,5 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\NanoBIM.RevitAddin.Core\NanoBIM.RevitAddin.Core.csproj" />
+    <ProjectReference Include="..\..\..\agent\src\NanoBIM.Agent\NanoBIM.Agent.csproj" Aliases="agent" />
   </ItemGroup>
 </Project>
