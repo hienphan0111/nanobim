@@ -114,4 +114,17 @@ public class AdapterHelloHandlerTests
         Assert.Equal("HELLO_INVALID", second.ErrorCode);
         Assert.Equal(1, reg.Count);
     }
+
+    [Fact]
+    public async Task Full_registry_gives_hello_invalid_and_is_unchanged()
+    {
+        var reg = new AdapterSessionRegistry();
+        for (var i = 1; i <= AdapterSessionRegistry.MaxSessions; i++)
+        {
+            Assert.True(reg.TryAdd("other" + i, new AdapterSession(new Guid(i, 0, 0, new byte[8]), i, 2025, "b", new string('a', 64), "2.1", DateTimeOffset.UnixEpoch)));
+        }
+        var (o, _) = await RunAsync(Example(), reg: reg);
+        Assert.Equal("HELLO_INVALID", o.ErrorCode);
+        Assert.Equal(AdapterSessionRegistry.MaxSessions, reg.Count);
+    }
 }

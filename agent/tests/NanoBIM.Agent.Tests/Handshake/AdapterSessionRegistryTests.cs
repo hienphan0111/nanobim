@@ -74,7 +74,8 @@ public class AdapterSessionRegistryTests
                 if (i % 3 != 0) r.Remove(id);
             }
         })));
-        Assert.InRange(r.Count, 0, 8);
+        // Each thread owns one connection id and its last iteration (i = 999) keeps its session.
+        Assert.Equal(8, r.Count);
         for (var t = 0; t < 8; t++) r.Remove("t" + t);
         Assert.Equal(0, r.Count);
         Assert.False(r.TryGetLatest(out _));

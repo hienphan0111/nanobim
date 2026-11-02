@@ -44,7 +44,8 @@ public sealed partial class AdapterHelloHandler : IHelloHandler
 
         if (!TryParse(el, out var hello, out var nonce)) return Reject("HELLO_INVALID");
         if (!_peer.Matches(hello.ProcessId, ctx)) return Reject("PEER_MISMATCH");
-        var session = hello with { ConnectedAt = _time.GetUtcNow() };
+        var now = _time.GetUtcNow();
+        var session = hello with { ConnectedAt = now };
         if (!_registry.TryAdd(ctx.ConnectionId, session)) return Reject("HELLO_INVALID");
 
         var ack = new JsonObject
@@ -53,7 +54,7 @@ public sealed partial class AdapterHelloHandler : IHelloHandler
             ["nonce"] = nonce,
             ["agentBuildHash"] = _buildHash.BuildHash,
             ["capabilities"] = new JsonArray(),
-            ["acceptedAt"] = _time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
+            ["acceptedAt"] = now.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
         };
         return new(HelloOutcome.Accept(ack));
     }
