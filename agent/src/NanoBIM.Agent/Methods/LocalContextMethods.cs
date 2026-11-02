@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -11,7 +12,7 @@ public static class LocalContextMethods
 {
     public const string HandshakeName = "local.localHandshake";
     public const string ContextName = "local.localContext";
-    public static readonly IReadOnlySet<int> SupportedRevitMajors = new HashSet<int> { 2022, 2024, 2025, 2026, 2027 };
+    public static readonly IReadOnlySet<int> SupportedRevitMajors = new[] { 2022, 2024, 2025, 2026, 2027 }.ToFrozenSet();
     private const int MinNonceCodePoints = 16;
     private static readonly Regex Hash = new(@"^[a-f0-9]{64}\z", RegexOptions.CultureInvariant);
     private static readonly string[] HandshakeKeys =
