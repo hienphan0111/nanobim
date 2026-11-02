@@ -412,6 +412,10 @@ public class LocalContextMethodsTests
             Assert.Equal("AGENT_BUILD_HASH_MISMATCH", Code(await h.CallAsync(LocalContextMethods.HandshakeName, p, d.Token)));
             Assert.Equal("LOCAL_HANDSHAKE_REQUIRED", Code(await h.CallAsync(LocalContextMethods.ContextName, ContextPayload(), d.Token)));
             Assert.Equal("INVALID_REQUEST", Code(await h.CallAsync(LocalContextMethods.HandshakeName, new JsonArray(), d.Token)));
+            Assert.Equal("INVALID_REQUEST", Code(await h.CallAsync(LocalContextMethods.ContextName, new JsonArray(), d.Token)));
+            Ok(await h.CallAsync(LocalContextMethods.HandshakeName, HandshakePayload(), d.Token));
+            Ok(await h.CallAsync(DeviceCredentialMethods.ClearName, new JsonObject(), d.Token));
+            Assert.Equal("DEVICE_NOT_ENROLLED", Code(await h.CallAsync(LocalContextMethods.ContextName, ContextPayload(), d.Token)));
         }
         await using (var h = await StartAsync(d.Token, enroll: false))
         {

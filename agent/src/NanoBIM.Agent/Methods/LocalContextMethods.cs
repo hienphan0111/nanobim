@@ -49,10 +49,7 @@ public static class LocalContextMethods
     {
         // shortcut: most recently connected session wins; multi-session selection comes with listModels/bindModel.
         var found = sessions.TryGetLatest(out var session);
-        var state = !found ? "NO_REVIT"
-            : session.RevitMajor != SupportedRevitMajor ? "UNSUPPORTED"
-            : !string.Equals(session.AdapterBuildHash, expectedAdapterBuildHash, StringComparison.Ordinal) ? "RESTART_REVIT_REQUIRED"
-            : "READY";
+        var state = found ? SessionState(session, expectedAdapterBuildHash) : "NO_REVIT";
         return new JsonObject
         {
             ["contractVersion"] = "2.1",
@@ -67,6 +64,14 @@ public static class LocalContextMethods
             ["adapterContractVersion"] = adapterContractVersion,
             ["processId"] = found ? session.ProcessId : null,
         };
+    }
+
+    // UNSUPPORTED wins over RESTART_REVIT_REQUIRED: restarting cannot fix an unsupported lane.
+    private static string SessionState(AdapterSession session, string expectedAdapterBuildHash)
+    {
+        if (session.RevitMajor != SupportedRevitMajor) return "UNSUPPORTED";
+        if (!string.Equals(session.AdapterBuildHash, expectedAdapterBuildHash, StringComparison.Ordinal)) return "RESTART_REVIT_REQUIRED";
+        return "READY";
     }
 
     private static (string WorkerHash, string ExpectedHash, string ContractVersion, Guid ProjectId) ParseHandshake(JsonNode? payload)
