@@ -50,7 +50,7 @@ public class OpenDocumentsMethodsTests
     }
 
     [Fact]
-    public async Task Non_empty_object_payloads_are_INVALID_REQUEST()
+    public async Task Payload_other_than_empty_object_is_INVALID_REQUEST()
     {
         var (m, _) = Setup();
         Assert.Equal("INVALID_REQUEST", await Code(m, new JsonObject { ["x"] = 1 }));
@@ -88,9 +88,30 @@ public class OpenDocumentsMethodsTests
         Assert.True(v.IsValid, System.Text.Json.JsonSerializer.Serialize(v));
     }
 
-    [Fact]
-    public void Hello_supports_capability()
+    private sealed class FixedHash(string hash) : IBuildHashProvider
     {
-        Assert.Contains("local.listOpenDocuments", HelloHandler.SupportedCapabilities);
+        public string BuildHash { get; } = hash;
+    }
+
+    private sealed class AnyPeer : IPeerProcessCheck
+    {
+        public bool Matches(int claimedPid, ConnectionContext ctx) => true;
+    }
+
+    private static async Task<string[]> AckedCapabilities(params string[] requested)
+    {
+        var hello = Handshake.Fixtures.HelloExample();
+        hello["requestedCapabilities"] = new JsonArray(requested.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+        var outcome = await new HelloHandler(new FixedHash(Handshake.Fixtures.ExpectedHash), new AnyPeer())
+            .HandleAsync(hello, new ConnectionContext("x"), CancellationToken.None);
+        Assert.True(outcome.Accepted);
+        return outcome.Ack!["capabilities"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+    }
+
+    [Fact]
+    public async Task Hello_acks_capability_only_when_requested()
+    {
+        Assert.Equal(new[] { OpenDocumentsMethods.Name }, await AckedCapabilities(OpenDocumentsMethods.Name));
+        Assert.DoesNotContain(OpenDocumentsMethods.Name, await AckedCapabilities("agent.ping"));
     }
 }
