@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Bootstrap } from "../auth-controller.js";
 import { ExpectedAdapterHashStore, isAdapterBuildHash } from "../expected-adapter-hash.js";
 import { formatInZone } from "../format-time.js";
@@ -105,7 +105,9 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
   depsRef.current = deps;
   const [controller, setController] = useState<RevitConnectionController | null>(null);
 
-  useEffect(() => {
+  // Layout effects: the controller is created and fed its input before the first paint, so the live
+  // region never shows (or announces) a placeholder state such as "OFFLINE" or "needs hash".
+  useLayoutEffect(() => {
     const c = new RevitConnectionController({
       api: { localHandshake, localContext },
       clock: defaultClock,
@@ -123,15 +125,14 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
   }, [localHandshake, localContext]);
 
   const { agentState, agentBuildHash } = bootstrap;
-  useEffect(() => {
+  useLayoutEffect(() => {
     controller?.update({ agentState, agentBuildHash, projectId, expectedHash: storeState.hash });
   }, [controller, agentState, agentBuildHash, projectId, storeState.hash]);
 
-  const noop = () => () => undefined;
   const view = useSyncExternalStore(
-    controller?.subscribe ?? noop,
-    controller?.getState ?? (() => INITIAL),
-    controller?.getState ?? (() => INITIAL),
+    controller?.subscribe ?? subscribeNone,
+    controller?.getState ?? initialView,
+    controller?.getState ?? initialView,
   );
 
   const draftInvalid = storeState.draft.trim() !== "" && !isAdapterBuildHash(storeState.draft);
@@ -188,6 +189,8 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
 }
 
 const INITIAL: RevitConnectionView = { kind: "NEEDS_EXPECTED_HASH" };
+const initialView = (): RevitConnectionView => INITIAL;
+const subscribeNone = () => () => undefined;
 
 /** Shown instead of the section when the local methods are not enabled. */
 export function RevitConnectionSignedOut() {

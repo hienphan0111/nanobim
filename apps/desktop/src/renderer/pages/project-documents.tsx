@@ -53,19 +53,20 @@ export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineD
       </section>
     );
   }
-  const localApi = api.local;
+  const localHandshake = api.local?.localHandshake;
+  const localContext = api.local?.localContext;
   const localEnabled =
     bootstrap !== undefined &&
     bootstrap.enabledMethods.includes("local.localHandshake") &&
     bootstrap.enabledMethods.includes("local.localContext") &&
-    localApi?.localHandshake !== undefined &&
-    localApi.localContext !== undefined;
+    localHandshake !== undefined &&
+    localContext !== undefined;
   return (
     <>
       {localEnabled ? (
         // Not keyed by projectId: project changes go through controller.update so the generation token applies.
         <RevitConnectionSection
-          api={{ localHandshake: localApi.localHandshake!, localContext: localApi.localContext! }}
+          api={{ localHandshake, localContext }}
           bootstrap={{ agentState: bootstrap.agentState ?? "OFFLINE", agentBuildHash: bootstrap.agentBuildHash ?? null }}
           projectId={current.projectId}
           timezone={current.timezone}

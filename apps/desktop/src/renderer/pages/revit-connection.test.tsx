@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, StrictMode } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
@@ -182,6 +183,39 @@ describe("RevitConnectionSection", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [400, "BAD_REQUEST", "Yêu cầu kiểm tra kết nối không hợp lệ."],
+    [409, "AGENT_BUILD_HASH_MISMATCH", "Bản dịch vụ cục bộ không khớp. Khởi động lại ứng dụng."],
+    [403, "CAPABILITY_NOT_ENABLED", "Đăng nhập để kiểm tra kết nối Revit."],
+    [409, "SOMETHING_ELSE", "Không thể kiểm tra kết nối Revit. Vui lòng thử lại."],
+  ])("error %i %s renders its catalog message inline", async (statusCode, code, text) => {
+    const alert = vi.fn();
+    vi.stubGlobal("alert", alert);
+    await mount({ hash: H, handshake: vi.fn(async () => err(statusCode, code)) });
+    expect(status()).toContain(text);
+    expect(container.querySelector('a[href="#/app-settings"]')).toBeNull();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("first committed status already reflects the input, not a placeholder state", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    const store = new ExpectedAdapterHashStore();
+    store.setDraft(H);
+    flushSync(() => {
+      root.render(
+        <RevitConnectionSection
+          api={{ localHandshake: vi.fn(() => new Promise(() => undefined)), localContext: vi.fn() } as never}
+          bootstrap={{ agentState: "READY", agentBuildHash: AGENT }}
+          projectId="p1"
+          timezone="UTC"
+          store={store}
+        />,
+      );
+    });
+    expect(status()).toContain("Đang kiểm tra kết nối Revit…");
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  });
+
   it("accessible names for input and buttons", async () => {
     await mount({ hash: H });
     expect(container.querySelector("label[for=revit-expected-hash]")).not.toBeNull();
@@ -204,6 +238,38 @@ describe("RevitConnectionSection", () => {
     });
     expect(status()).toContain("Nhập hash");
     delete (window as unknown as Record<string, unknown>).localStorage;
+  });
+});
+
+describe("RevitConnectionSection storage", () => {
+  it("localStorage methods that throw do not break rendering or checking", async () => {
+    const throwing = {
+      getItem: () => { throw new Error("denied"); },
+      setItem: () => { throw new Error("denied"); },
+      removeItem: () => { throw new Error("denied"); },
+    };
+    vi.stubGlobal("localStorage", throwing);
+    const localHandshake = vi.fn(async () => ctx());
+    await act(async () => {
+      root.render(
+        <RevitConnectionSection
+          api={{ localHandshake, localContext: vi.fn(async () => ctx()) } as never}
+          bootstrap={{ agentState: "READY", agentBuildHash: AGENT }}
+          projectId="p1"
+          timezone="UTC"
+        />,
+      );
+    });
+    expect(status()).toContain("Nhập hash");
+    const input = container.querySelector<HTMLInputElement>("#revit-expected-hash")!;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      set.call(input, H);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+    expect(localHandshake).toHaveBeenCalledTimes(1);
+    expect(status()).toContain("Revit đã kết nối (PID 42).");
   });
 });
 
