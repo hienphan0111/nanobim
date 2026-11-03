@@ -16,7 +16,7 @@ describe("ProjectCatalogPage", () => {
     <ProjectCatalogPage events={fakeEvents()} api={api} project={new CurrentProjectStore()} preferences={new PreferencesStore()} bootstrap={{
       bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "00000000-0000-4000-8000-000000000001",
       authState: "SIGNED_IN", userId: "00000000-0000-4000-8000-000000000002",
-      agentState: "OFFLINE", enabledMethods: ["shared.listProjects"],
+      agentState: "OFFLINE", agentBuildHash: null, enabledMethods: ["shared.listProjects"],
     }} />,
   );
 
@@ -33,7 +33,7 @@ describe("ProjectCatalogPage", () => {
     const boot = (enabledMethods: string[]) => ({
       bridgeVersion: 1 as const, specVersion: "2.2" as const, rendererSessionId: "00000000-0000-4000-8000-000000000001",
       authState: "SIGNED_IN" as const, userId: "00000000-0000-4000-8000-000000000002",
-      agentState: "OFFLINE" as const, enabledMethods,
+      agentState: "OFFLINE" as const, agentBuildHash: null, enabledMethods,
     });
     const render = (methods: string[]) =>
       renderToStaticMarkup(<ProjectCatalogPage events={fakeEvents()} api={api} project={new CurrentProjectStore()} preferences={new PreferencesStore()} bootstrap={boot(methods)} />);

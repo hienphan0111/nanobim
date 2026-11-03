@@ -12,7 +12,11 @@ export interface BuildBootstrapInput {
   userId: string | null;
   agentState: AgentState;
   settingsScopeIds?: { user: string; tenant: string };
+  /** Agent build hash verified by main in the hello ack. Only emitted when agentState is READY. */
+  agentBuildHash?: string | null;
 }
+
+const BUILD_HASH = /^[a-f0-9]{64}$/;
 
 /**
  * Builds the `desktop.bootstrap` payload from explicit fields only (never spreads input),
@@ -29,6 +33,11 @@ export function buildBootstrap(input: BuildBootstrapInput): DesktopBootstrap {
     authState,
     userId: authState === "SIGNED_IN" || authState === "EXPIRED" ? input.userId : null,
     agentState: input.agentState,
+    // Coerced to null (never thrown) unless the agent is READY and the hash is well formed.
+    agentBuildHash:
+      input.agentState === "READY" && typeof input.agentBuildHash === "string" && BUILD_HASH.test(input.agentBuildHash)
+        ? input.agentBuildHash
+        : null,
     enabledMethods: computeEnabledMethods(input.policy),
   };
   // Copied field by field and only while signed in, so no other key or state can carry ids out.

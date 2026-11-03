@@ -70,7 +70,7 @@ it.each([
     } },
     bootstrap: {
       bridgeVersion: 1, specVersion: "2.2", rendererSessionId: id,
-      authState: "SIGNED_IN", userId: id, agentState: "OFFLINE", enabledMethods: [],
+      authState: "SIGNED_IN", userId: id, agentState: "OFFLINE", agentBuildHash: null, enabledMethods: [],
     },
     events: fakeEvents(), project, preferences,
   };

@@ -254,6 +254,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     authState,
     userId: authState === "SIGNED_IN" ? MOCK_USER_ID : null,
     agentState: "OFFLINE",
+    agentBuildHash: null,
     ...(authState === "SIGNED_IN" ? { settingsScopeIds: MOCK_SETTINGS_SCOPE_IDS } : {}),
     enabledMethods: [
       "desktop.bootstrap",

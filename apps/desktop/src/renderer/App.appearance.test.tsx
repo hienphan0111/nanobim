@@ -10,7 +10,7 @@ const TENANT = "22222222-2222-4222-8222-222222222222";
 const bootstrap = (over: Partial<Bootstrap>): Bootstrap =>
   ({
     bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "s", authState: "SIGNED_IN", userId: "u-1",
-    agentState: "OFFLINE", enabledMethods: [], ...over,
+    agentState: "OFFLINE", agentBuildHash: null, enabledMethods: [], ...over,
   });
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 

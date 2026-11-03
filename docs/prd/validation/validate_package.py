@@ -77,7 +77,7 @@ for ex in examples:
  p=(C/'examples'/ex['schema']).resolve();s=j(p)
  try:Draft202012Validator(s,resolver=RefResolver(p.as_uri(),s),format_checker=FormatChecker()).validate(j(C/'examples'/ex['example']))
  except Exception as e:errors.append(ex['example']+': '+str(e)[:500])
-ck('107 Draft2020-12 schemas and109 examples',len(list((C/'schemas').glob('*.json')))==107 and len(examples)==109 and not errors,str(errors))
+ck('107 Draft2020-12 schemas and110 examples',len(list((C/'schemas').glob('*.json')))==107 and len(examples)==110 and not errors,str(errors))
 ck('raw MCP refs resolve after unzip',all((C/ref.split('#')[0]).resolve().exists() for ref in refs(j(C/'mcp-tools.json'))))
 mcp=j(C/'mcp-tools.bundled.json');merrs=[]
 for t in mcp['tools']:
@@ -86,12 +86,12 @@ for t in mcp['tools']:
   except Exception as e:merrs.append(str(e))
 ck('MCP bundle has no external schema refs',not list(refs(mcp)) and not merrs,str(merrs))
 # Negative shape cases validate validator behavior, not product business rules.
-neg=[('addin-channel-hello',{'sessionId':None}),('addin-channel-hello',{'extra':1}),('addin-channel-hello',{'revitMajor':2019}),('addin-channel-hello',{'adapterBuildHash':'A'*64}),('addin-channel-hello',{'adapterContractVersion':'2.0'}),('addin-channel-hello',{'processId':0}),('addin-channel-hello',{'revitBuild':''}),('agent-channel-request',{'method':'Hello'}),('agent-device-credential-set',{'token':''}),('agent-device-credential-set',{'extra':1}),('agent-device-credential-clear',{'x':1}),('issue-create',{'title':''}),('issue-create',{'severity':'X'}),('project-create',{'code':''}),('model-bind',{'identityKind':'NAME_ONLY'}),('upload-intent',{'sizeBytes':-1}),('upload-finalize',{'sha256':'bad'}),('membership-update',{'changes':[]}),('document-create',{'calcRunId':'bad-id'}),('page-manifest',{'pages':[{'pageIndex':0}]}),('focus-result',{'state':'ACCEPTED'}),('change-set',{'elementCount':501}),('operation-receipt-v1',{'SchemaVersion':2}),('geometry-estimate',{'solidCount':-1}),('context-result',{'adapterBuildHash':'bad'})];accepted=[]
+neg=[('addin-channel-hello',{'sessionId':None}),('addin-channel-hello',{'extra':1}),('addin-channel-hello',{'revitMajor':2019}),('addin-channel-hello',{'adapterBuildHash':'A'*64}),('addin-channel-hello',{'adapterContractVersion':'2.0'}),('addin-channel-hello',{'processId':0}),('addin-channel-hello',{'revitBuild':''}),('agent-channel-request',{'method':'Hello'}),('agent-device-credential-set',{'token':''}),('agent-device-credential-set',{'extra':1}),('agent-device-credential-clear',{'x':1}),('issue-create',{'title':''}),('issue-create',{'severity':'X'}),('project-create',{'code':''}),('model-bind',{'identityKind':'NAME_ONLY'}),('upload-intent',{'sizeBytes':-1}),('upload-finalize',{'sha256':'bad'}),('membership-update',{'changes':[]}),('document-create',{'calcRunId':'bad-id'}),('page-manifest',{'pages':[{'pageIndex':0}]}),('focus-result',{'state':'ACCEPTED'}),('change-set',{'elementCount':501}),('operation-receipt-v1',{'SchemaVersion':2}),('geometry-estimate',{'solidCount':-1}),('context-result',{'adapterBuildHash':'bad'}),('desktop-bootstrap',{'agentBuildHash':None}),('desktop-bootstrap',{'agentBuildHash':'A'*64}),('desktop-bootstrap',{'agentBuildHash':'a'*63}),('desktop-bootstrap',{'agentBuildHash':7})];accepted=[]
 for n,patch in neg:
  p=C/'schemas'/(n+'.json');s=j(p);x=j(C/'examples'/(n+'.json'));x.update(patch);[x.pop(k) for k,v in patch.items() if v is None]
  try:Draft202012Validator(s,resolver=RefResolver(p.as_uri(),s),format_checker=FormatChecker()).validate(x);accepted.append(n)
  except Exception:pass
-ck('25 malformed payloads rejected',not accepted,str(accepted))
+ck('29 malformed payloads rejected',not accepted,str(accepted))
 docs=list((R/'docs').glob('*.md'));missing=[]
 for p in docs:
  for link in re.findall(r'!?\[[^\]]*\]\(([^)]+)\)',p.read_text(encoding='utf-8')):

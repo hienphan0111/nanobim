@@ -64,7 +64,7 @@ async function setup(shared: Partial<BridgeApi["shared"]> = {}, current?: string
   if (current) project.select({ projectId: current, code: "A-1", name: "Alpha", timezone: "UTC" });
   const bootstrap = (state: PageProps["bootstrap"]["authState"]): PageProps["bootstrap"] => ({
     bridgeVersion: 1, specVersion: "2.2", rendererSessionId: ID, authState: state, userId: ID,
-    agentState: "OFFLINE", enabledMethods: ["shared.listProjects"],
+    agentState: "OFFLINE", agentBuildHash: null, enabledMethods: ["shared.listProjects"],
   });
   const view = (state: PageProps["bootstrap"]["authState"]) => (
     <ProjectCatalogPage events={fakeEvents()} api={api} project={project} preferences={new PreferencesStore()} bootstrap={bootstrap(state)} />

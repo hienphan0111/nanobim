@@ -86,7 +86,7 @@ describe("signed-out shell", () => {
           rendererSessionId: "s",
           authState: "SIGNED_OUT",
           userId: null,
-          agentState: "OFFLINE",
+          agentState: "OFFLINE", agentBuildHash: null,
           enabledMethods: [],
         }}
       />,

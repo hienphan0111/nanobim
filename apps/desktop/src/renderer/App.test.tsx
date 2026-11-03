@@ -31,7 +31,7 @@ describe("desktop messages", () => {
       rendererSessionId: "s",
       authState,
       userId: authState === "SIGNED_IN" ? "u-1" : null,
-      agentState: "OFFLINE" as const,
+      agentState: "OFFLINE" as const, agentBuildHash: null,
       enabledMethods: methods,
     },
     signingIn,

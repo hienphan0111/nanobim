@@ -39,7 +39,7 @@ describe("project catalog reload", () => {
         <ProjectCatalogPage events={fakeEvents()} api={api} project={project} preferences={new PreferencesStore()} bootstrap={{
           bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "00000000-0000-4000-8000-000000000001",
           authState: "SIGNED_IN", userId: "00000000-0000-4000-8000-000000000002",
-          agentState: "OFFLINE", enabledMethods: ["shared.listProjects", "shared.createProject"],
+          agentState: "OFFLINE", agentBuildHash: null, enabledMethods: ["shared.listProjects", "shared.createProject"],
         }} />
       </StrictMode>,
     ));

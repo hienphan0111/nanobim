@@ -14,7 +14,7 @@ const boot = (authState: Bootstrap["authState"]): Bootstrap => ({
   rendererSessionId: "s",
   authState,
   userId: authState === "SIGNED_IN" ? "u" : null,
-  agentState: "OFFLINE",
+  agentState: "OFFLINE", agentBuildHash: null,
   enabledMethods: [],
 });
 
