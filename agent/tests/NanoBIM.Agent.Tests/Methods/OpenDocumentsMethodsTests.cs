@@ -1,0 +1,96 @@
+using System.Text.Json.Nodes;
+using Json.Schema;
+using NanoBIM.Agent.Channel;
+using NanoBIM.Agent.Credentials;
+using NanoBIM.Agent.Handshake;
+using NanoBIM.Agent.Methods;
+using Xunit;
+
+namespace NanoBIM.Agent.Tests.Methods;
+
+public class OpenDocumentsMethodsTests
+{
+    private static readonly Guid Device = Guid.Parse("00000000-0000-4000-8000-0000000000d1");
+
+    private static AdapterSession S(int n, int major = 2025) =>
+        new(new Guid(n, 0, 0, new byte[8]), 100 + n, major, "b", new string('a', 64), "2.1", DateTimeOffset.UnixEpoch);
+
+    private static OpenDocument D(string key, string name) => new(key, "STANDALONE", name, 3, false);
+
+    private static (MethodRegistry M, AdapterSessionRegistry S) Setup(bool enroll = true)
+    {
+        var creds = new DeviceCredentialStore();
+        if (enroll) creds.Set(new DeviceCredentialStore.Credential(Device, "TOKEN", "2026-11-25T00:00:00Z"));
+        var sessions = new AdapterSessionRegistry();
+        var m = new MethodRegistry();
+        OpenDocumentsMethods.Register(m, creds, sessions);
+        return (m, sessions);
+    }
+
+    private static async Task<JsonNode?> Call(MethodRegistry m, JsonNode? payload)
+    {
+        Assert.True(m.TryGet(OpenDocumentsMethods.Name, out var r));
+        return await r.Handler(payload, new ConnectionContext("x"), CancellationToken.None);
+    }
+
+    private static async Task<string> Code(MethodRegistry m, JsonNode? payload)
+    {
+        try { await Call(m, payload); }
+        catch (InvalidPayloadException) { return "INVALID_REQUEST"; }
+        catch (ChannelErrorException e) { return e.Code; }
+        return "OK";
+    }
+
+    [Fact]
+    public async Task Not_enrolled_is_DEVICE_NOT_ENROLLED_even_with_sessions()
+    {
+        var (m, s) = Setup(enroll: false);
+        s.TryAdd("a", S(1));
+        Assert.Equal("DEVICE_NOT_ENROLLED", await Code(m, new JsonObject()));
+    }
+
+    [Fact]
+    public async Task Non_empty_object_payloads_are_INVALID_REQUEST()
+    {
+        var (m, _) = Setup();
+        Assert.Equal("INVALID_REQUEST", await Code(m, new JsonObject { ["x"] = 1 }));
+        Assert.Equal("INVALID_REQUEST", await Code(m, null));
+        Assert.Equal("INVALID_REQUEST", await Code(m, new JsonArray()));
+    }
+
+    [Fact]
+    public async Task Orders_by_session_then_title_and_drops_closed_sessions()
+    {
+        var (m, s) = Setup();
+        s.TryAdd("a", S(1, 2022));
+        s.TryAdd("b", S(2, 2099));
+        s.TryReplaceDocuments("b", new[] { D("k1", "Alpha") });
+        s.TryReplaceDocuments("a", new[] { D("k3", "Zed"), D("k2", "Beta"), D("k1", "Beta") });
+        s.TryAdd("c", S(3));
+        var r = (await Call(m, new JsonObject()))!.AsObject();
+        Assert.Equal(Device.ToString("D"), r["deviceId"]!.GetValue<string>());
+        var items = r["items"]!.AsArray();
+        Assert.Equal(new[] { "k1", "k2", "k3", "k1" }, items.Select(i => i!["documentKey"]!.GetValue<string>()));
+        Assert.Equal(new[] { 2022, 2022, 2022, 2099 }, items.Select(i => i!["revitMajor"]!.GetValue<int>()));
+        Assert.Equal(S(2).SessionId.ToString("D"), items[3]!["sessionId"]!.GetValue<string>());
+        Validate(r);
+
+        s.Remove("a");
+        var after = (await Call(m, new JsonObject()))!["items"]!.AsArray();
+        Assert.Single(after);
+    }
+
+    private static void Validate(JsonNode result)
+    {
+        var path = Path.Combine(Handshake.Fixtures.ContractsDir, "schemas", "open-document-list.json");
+        var schema = JsonSchema.FromText(File.ReadAllText(path));
+        var v = schema.Evaluate(result, new EvaluationOptions { RequireFormatValidation = true, OutputFormat = OutputFormat.List });
+        Assert.True(v.IsValid, System.Text.Json.JsonSerializer.Serialize(v));
+    }
+
+    [Fact]
+    public void Hello_supports_capability()
+    {
+        Assert.Contains("local.listOpenDocuments", HelloHandler.SupportedCapabilities);
+    }
+}

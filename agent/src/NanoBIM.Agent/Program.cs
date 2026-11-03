@@ -125,6 +125,7 @@ internal static class Program
         PingMethod.Register(registry);
         DeviceCredentialMethods.Register(registry, credentials);
         LocalContextMethods.Register(registry, buildHash, credentials, handshakes, adapterSessions, time);
+        OpenDocumentsMethods.Register(registry, credentials, adapterSessions);
         return registry;
     }
 
