@@ -75,4 +75,4 @@ Document keys and titles are never written to the add-in or agent logs. Family a
 
 ## Out of scope
 
-Installer/MSI, signed manifest, updater, ribbon UI, documents and ExternalEvent.
+Installer/MSI, signed manifest, updater, ribbon UI, binding an open document to a model, and ExternalEvent.

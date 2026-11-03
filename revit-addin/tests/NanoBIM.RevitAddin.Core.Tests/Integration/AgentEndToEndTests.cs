@@ -46,11 +46,30 @@ public class AgentEndToEndTests
         }
     }
 
+    /// <summary>A string sink that can be read while the pipe threads are still writing to it.</summary>
+    private sealed class LockedTextWriter : TextWriter
+    {
+        private readonly StringBuilder _text = new();
+        public override Encoding Encoding => Encoding.UTF8;
+        public override void Write(char value)
+        {
+            lock (_text) _text.Append(value);
+        }
+        public override void Write(string? value)
+        {
+            lock (_text) _text.Append(value);
+        }
+        public override string ToString()
+        {
+            lock (_text) return _text.ToString();
+        }
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         // One SID names both pipes, as in Program.cs.
         private readonly string _sid = $"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}";
-        private readonly StringWriter _channelText = new();
+        private readonly LockedTextWriter _channelText = new();
         private readonly MemoryAdapterLog _adapterLog = new();
         private readonly IChannelLog _log;
         private readonly List<DocumentTracker> _trackers = new();
@@ -68,17 +87,11 @@ public class AgentEndToEndTests
         public AdapterIdentity Identity { get; } = AdapterIdentity.Create("2025", "25.0.0.1", Environment.ProcessId, Guid.NewGuid(), AdapterHash);
 
         /// <summary>Everything either side logged; used to prove keys and titles never reach a log.</summary>
-        public string LogText
-        {
-            get
-            {
-                lock (_channelText) return _channelText + _adapterLog.ToString();
-            }
-        }
+        public string LogText => _channelText.ToString() + _adapterLog.ToString();
 
         public Rig()
         {
-            _log = new JsonLineChannelLog(TextWriter.Synchronized(_channelText));
+            _log = new JsonLineChannelLog(_channelText);
             _link = new AdapterLink(Identity, () => _sid, new NamedPipeConnector(), TimeProvider.System, _adapterLog,
                 new AdapterLinkOptions
                 {
@@ -200,6 +213,17 @@ public class AgentEndToEndTests
             {
                 var last = await ListAsync(ct);
                 if (predicate(last["items"]!.AsArray()) || DateTime.UtcNow > until) return last;
+                await Task.Delay(25, ct);
+            }
+        }
+
+        /// <summary>Waits until the agent store holds this many documents from the add-in, bypassing the desktop method.</summary>
+        public async Task UntilStoredDocumentsAsync(int count, CancellationToken ct)
+        {
+            var until = DateTime.UtcNow + Wait;
+            while (_sessions.Snapshot().Sum(s => s.Documents.Count) != count)
+            {
+                Assert.True(DateTime.UtcNow <= until, $"agent store never held {count} document(s)");
                 await Task.Delay(25, ct);
             }
         }
@@ -369,9 +393,13 @@ public class AgentEndToEndTests
         }
         Assert.False(Item(list, TitleSentinel)["active"]!.GetValue<bool>());
         Assert.True(Item(list, OtherTitle)["active"]!.GetValue<bool>());
+        // The sink really captures both pipes' logs, so the absence checks below are not vacuous.
+        Assert.Contains("hello.ok", rig.LogText);
         Assert.DoesNotContain("TITLESENTINEL", rig.LogText);
         Assert.DoesNotContain(OtherTitle, rig.LogText);
         Assert.DoesNotContain(CentralGuid.ToString(), rig.LogText);
+        foreach (var node in list["items"]!.AsArray())
+            Assert.DoesNotContain(node!["documentKey"]!.GetValue<string>(), rig.LogText);
     }
 
     [Fact]
@@ -443,10 +471,13 @@ public class AgentEndToEndTests
         var tracker = rig.CreateTracker();
         tracker.Upsert(1, Central(TitleSentinel));
         rig.StartLink();
+        // The documents are in the agent store, so the refusal comes from the missing credential, not an empty list.
+        await rig.UntilStoredDocumentsAsync(1, d.Token);
 
         var reply = await rig.ListRawAsync(d.Token);
 
         Assert.False(reply["ok"]!.GetValue<bool>(), reply.ToJsonString());
-        Assert.Contains("DEVICE_NOT_ENROLLED", reply.ToJsonString());
+        Assert.Equal("DEVICE_NOT_ENROLLED", reply["error"]!["code"]!.GetValue<string>());
+        Assert.DoesNotContain("TITLESENTINEL", reply.ToJsonString());
     }
 }
