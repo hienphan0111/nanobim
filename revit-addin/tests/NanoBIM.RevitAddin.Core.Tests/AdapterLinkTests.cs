@@ -205,6 +205,42 @@ public sealed class AdapterLinkTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Requests_share_the_session_stream_and_an_error_reply_reconnects_with_hello_hook()
+    {
+        var link = NewLink();
+        var hooks = 0;
+        link.HelloOk += () => Interlocked.Increment(ref hooks);
+        var methods = new ConcurrentQueue<string>();
+        Serve(async (s, n, ct) =>
+        {
+            await AckHello(s, ct);
+            var req = (await FrameCodec.ReadAsync(s, ct))!;
+            methods.Enqueue((string)req["method"]!);
+            if (n == 1)
+            {
+                await FrameCodec.WriteAsync(s, new JsonObject { ["requestId"] = req["requestId"]!.DeepClone(), ["ok"] = false, ["error"] = new JsonObject { ["code"] = "BAD", ["message"] = "x" } }, ct);
+            }
+            else
+            {
+                await FrameCodec.WriteAsync(s, new JsonObject { ["requestId"] = req["requestId"]!.DeepClone(), ["ok"] = true, ["result"] = new JsonObject() }, ct);
+            }
+            await HoldOpen(s, ct);
+        });
+        Start(link);
+        await Until(() => hooks == 1);
+        var failed = link.SendRequestAsync("adapter.documents", new JsonObject { ["documents"] = new JsonArray() });
+        await Assert.ThrowsAsync<AdapterProtocolException>(() => failed);
+        await WaitBackingOff(link, 1);
+        try { _ = link.SendRequestAsync("adapter.documents", new JsonObject()); Assert.Fail("expected throw"); } catch (InvalidOperationException) { }
+        await ServerListening(2);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await Until(() => hooks == 2);
+        var ok = await link.SendRequestAsync("adapter.documents", new JsonObject { ["documents"] = new JsonArray() });
+        Assert.True((bool)ok["ok"]!);
+        Assert.Equal(new[] { "adapter.documents", "adapter.documents" }, methods.ToArray());
+    }
+
+    [Fact]
     public async Task Wrong_nonce_reconnects_after_one_second_then_succeeds()
     {
         var link = NewLink();
