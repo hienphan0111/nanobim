@@ -202,6 +202,29 @@ public class ShellTests
     }
 
     [Fact]
+    public void Document_handles_use_Revit_document_equality_not_reference_identity()
+    {
+        // Revit returns distinct wrapper instances for one open document; only Document.Equals/GetHashCode identify it.
+        var source = DocumentEventsSource();
+        Assert.DoesNotContain("ConditionalWeakTable", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("ReferenceEquals", source, StringComparison.Ordinal);
+        Assert.Matches(@"Dictionary<Document,\s*int>\s+_handles", source);
+    }
+
+    [Fact]
+    public void Document_closed_removes_only_after_a_successful_close()
+    {
+        // DocumentClosed is raised even when the close failed or was cancelled.
+        var source = DocumentEventsSource();
+        var start = source.IndexOf("private void OnClosed(", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var body = source.Substring(start, source.IndexOf("});", start, StringComparison.Ordinal) - start);
+        var check = body.IndexOf("RevitAPIEventStatus.Succeeded", StringComparison.Ordinal);
+        Assert.True(check >= 0);
+        Assert.True(check < body.IndexOf("_tracker.Remove(", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Document_event_handlers_do_not_block_or_do_io()
     {
         var source = DocumentEventsSource();

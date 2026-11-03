@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Autodesk.Revit.ApplicationServices;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Events;
@@ -16,18 +15,17 @@ namespace NanoBIM.RevitAddin;
 /// </summary>
 internal sealed class DocumentEvents : IDisposable
 {
-    private sealed class Handle
-    {
-        public Handle(int id) => Id = id;
-        public int Id { get; }
-    }
-
     private readonly UIControlledApplication _ui;
     private readonly ControlledApplication _app;
     private readonly DocumentTracker _tracker;
     private readonly IAdapterLog _log;
-    private readonly ConditionalWeakTable<Document, Handle> _handles = new();
-    private readonly Dictionary<int, int> _closing = new(); // Revit DocumentId -> handle, between Closing and Closed
+    // Keyed by Revit's Document.Equals/GetHashCode: Revit hands out distinct wrapper instances for the same open
+    // document, so a reference-identity map would mint a new handle per event.
+    private readonly Dictionary<Document, int> _handles = new();
+
+    // Revit DocumentId -> (document, handle) between Closing and Closed. The document leaves _handles while it is
+    // still valid (Closing) and is put back only if the close did not succeed.
+    private readonly Dictionary<int, (Document Doc, int Handle)> _closing = new();
     private readonly object _gate = new();
     private int _nextHandle;
     private bool _disposed;
@@ -62,6 +60,11 @@ internal sealed class DocumentEvents : IDisposable
         _app.DocumentSavedAs -= OnSavedAs;
         _app.DocumentChanged -= OnChanged;
         _ui.ViewActivated -= OnViewActivated;
+        lock (_gate)
+        {
+            _handles.Clear();
+            _closing.Clear();
+        }
         _tracker.Dispose();
     }
 
@@ -69,37 +72,49 @@ internal sealed class DocumentEvents : IDisposable
     {
         lock (_gate)
         {
-            if (!_handles.TryGetValue(doc, out var h))
+            if (!_handles.TryGetValue(doc, out var id))
             {
-                h = new Handle(++_nextHandle);
-                _handles.Add(doc, h);
+                id = ++_nextHandle;
+                _handles.Add(doc, id);
             }
-            return h.Id;
+            return id;
         }
     }
 
-    private void OnOpened(object? sender, DocumentOpenedEventArgs e) => Guarded(() => Upsert(e.Document));
+    // Post events carry no usable document when the action failed or was cancelled.
+    private void OnOpened(object? sender, DocumentOpenedEventArgs e) => Guarded(() => UpsertIfSucceeded(e.Status, e.Document));
 
-    private void OnCreated(object? sender, DocumentCreatedEventArgs e) => Guarded(() => Upsert(e.Document));
+    private void OnCreated(object? sender, DocumentCreatedEventArgs e) => Guarded(() => UpsertIfSucceeded(e.Status, e.Document));
 
     // Save As can turn a SESSION_ONLY document into STANDALONE: re-derive the key from fresh facts.
-    private void OnSavedAs(object? sender, DocumentSavedAsEventArgs e) => Guarded(() => Upsert(e.Document));
+    private void OnSavedAs(object? sender, DocumentSavedAsEventArgs e) => Guarded(() => UpsertIfSucceeded(e.Status, e.Document));
 
     private void OnClosing(object? sender, DocumentClosingEventArgs e) => Guarded(() =>
     {
-        var id = HandleOf(e.Document);
-        lock (_gate) _closing[e.DocumentId] = id;
-    });
-
-    private void OnClosed(object? sender, DocumentClosedEventArgs e) => Guarded(() =>
-    {
-        int id;
+        var doc = e.Document;
+        var id = HandleOf(doc);
         lock (_gate)
         {
-            if (!_closing.TryGetValue(e.DocumentId, out id)) return;
-            _closing.Remove(e.DocumentId);
+            _handles.Remove(doc);
+            _closing[e.DocumentId] = (doc, id);
         }
-        _tracker.Remove(id);
+    });
+
+    // DocumentClosed is raised even when the close failed or was cancelled: only a successful close removes the document.
+    private void OnClosed(object? sender, DocumentClosedEventArgs e) => Guarded(() =>
+    {
+        (Document Doc, int Handle) pending;
+        lock (_gate)
+        {
+            if (!_closing.TryGetValue(e.DocumentId, out pending)) return;
+            _closing.Remove(e.DocumentId);
+            if (e.Status != RevitAPIEventStatus.Succeeded)
+            {
+                _handles[pending.Doc] = pending.Handle; // still open and valid
+                return;
+            }
+        }
+        _tracker.Remove(pending.Handle);
     });
 
     // Fires for every transaction: only a counter is incremented here; the tracker debounces.
@@ -107,7 +122,11 @@ internal sealed class DocumentEvents : IDisposable
 
     private void OnViewActivated(object? sender, ViewActivatedEventArgs e) => Guarded(() => _tracker.SetActive(HandleOf(e.Document)));
 
-    private void Upsert(Document doc) => _tracker.Upsert(HandleOf(doc), ReadFacts(doc));
+    private void UpsertIfSucceeded(RevitAPIEventStatus status, Document? doc)
+    {
+        if (status != RevitAPIEventStatus.Succeeded || doc is null) return;
+        _tracker.Upsert(HandleOf(doc), ReadFacts(doc));
+    }
 
     private static DocumentFacts ReadFacts(Document doc)
     {
