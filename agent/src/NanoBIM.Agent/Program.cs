@@ -101,6 +101,7 @@ internal static class Program
 
         var addinRegistry = new MethodRegistry();
         PingMethod.Register(addinRegistry);
+        AdapterDocumentsMethod.Register(addinRegistry, adapterSessions);
         var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions), addinRegistry, log);
         var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var addinServer = new PipeServer(factory, peers, addinConnection, log,
