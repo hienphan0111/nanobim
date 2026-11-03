@@ -20,6 +20,8 @@ import type { DocumentUploadApi } from "./document-upload-controller.js";
 import type { DocumentRevisionApi } from "./document-revision-controller.js";
 import type { DocumentPagesApi } from "./document-pages-controller.js";
 import { projectDocumentsMessages as m } from "./project-documents-messages.js";
+import { RevitConnectionSection, RevitConnectionSignedOut } from "./revit-connection.js";
+import type { RevitConnectionApi } from "./revit-connection-controller.js";
 
 const LIVE_EVENT_TYPES = ["source.ready", "source.revoked"] as const;
 
@@ -33,12 +35,13 @@ export function formatPageCount(pageCount: number | undefined | null): string {
   return pageCount === undefined || pageCount === null ? m.noValue : String(pageCount);
 }
 
-export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineDecision }: {
-  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi & DocumentPagesApi;
+export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineDecision, refreshBootstrap }: {
+  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi & DocumentPagesApi & { local?: Partial<RevitConnectionApi> };
   events: PageProps["events"];
   project: PageProps["project"];
-  bootstrap?: Pick<PageProps["bootstrap"], "enabledMethods"> & { userId?: string | null };
+  bootstrap?: Pick<PageProps["bootstrap"], "enabledMethods"> & Partial<Pick<PageProps["bootstrap"], "agentState" | "agentBuildHash">> & { userId?: string | null };
   offlineDecision?: OfflineDecision;
+  refreshBootstrap?: PageProps["refreshBootstrap"];
 }) {
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
@@ -50,7 +53,30 @@ export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineD
       </section>
     );
   }
-  return <ProjectDocumentsView key={current.projectId} api={api} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} canUpload={bootstrap?.enabledMethods.includes("assets.upload") ?? false} userId={bootstrap?.userId ?? null} offlineDecision={offlineDecision} />;
+  const localApi = api.local;
+  const localEnabled =
+    bootstrap !== undefined &&
+    bootstrap.enabledMethods.includes("local.localHandshake") &&
+    bootstrap.enabledMethods.includes("local.localContext") &&
+    localApi?.localHandshake !== undefined &&
+    localApi.localContext !== undefined;
+  return (
+    <>
+      {localEnabled ? (
+        // Not keyed by projectId: project changes go through controller.update so the generation token applies.
+        <RevitConnectionSection
+          api={{ localHandshake: localApi.localHandshake!, localContext: localApi.localContext! }}
+          bootstrap={{ agentState: bootstrap.agentState ?? "OFFLINE", agentBuildHash: bootstrap.agentBuildHash ?? null }}
+          projectId={current.projectId}
+          timezone={current.timezone}
+          refreshBootstrap={refreshBootstrap}
+        />
+      ) : (
+        <RevitConnectionSignedOut />
+      )}
+      <ProjectDocumentsView key={current.projectId} api={api} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} canUpload={bootstrap?.enabledMethods.includes("assets.upload") ?? false} userId={bootstrap?.userId ?? null} offlineDecision={offlineDecision} />
+    </>
+  );
 }
 
 export function ProjectDocumentsView({ api, events, projectId, canExport = false, canUpload = false, userId = null, offlineDecision }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi & DocumentPagesApi; events: PageProps["events"]; projectId: string; canExport?: boolean; canUpload?: boolean; userId?: string | null; offlineDecision?: OfflineDecision }) {
