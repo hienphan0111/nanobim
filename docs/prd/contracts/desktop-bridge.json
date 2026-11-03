@@ -3105,6 +3105,23 @@
       "successStatus": 200
     },
     {
+      "method": "local.listOpenDocuments",
+      "target": "local",
+      "operationId": null,
+      "route": null,
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "open-document-list.json"
+      },
+      "successStatus": 200
+    },
+    {
       "method": "local.startSnapshot",
       "target": "local",
       "operationId": "startSnapshot",

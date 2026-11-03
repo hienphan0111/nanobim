@@ -7,11 +7,11 @@ import type { BridgeCommandPayload, BridgeResult } from "./generated/bridge-regi
 describe("bridge registry", () => {
   const entries = Object.values(BRIDGE_REGISTRY);
 
-  it("has 75 entries split shared=58, local=8, desktop=9", () => {
-    expect(entries).toHaveLength(75);
+  it("has 76 entries split shared=58, local=9, desktop=9", () => {
+    expect(entries).toHaveLength(76);
     const count = (t: string) => entries.filter((e) => e.target === t).length;
     expect(count("shared")).toBe(58);
-    expect(count("local")).toBe(8);
+    expect(count("local")).toBe(9);
     expect(count("desktop")).toBe(9);
   });
 
@@ -19,6 +19,17 @@ describe("bridge registry", () => {
     expect(BRIDGE_REGISTRY["shared.createIssue"].mutation).toBe(true);
     expect(BRIDGE_REGISTRY["desktop.bootstrap"].mutation).toBe(false);
     expect(entries.some((e) => e.route?.startsWith("GET ") && !e.mutation)).toBe(true);
+  });
+
+  it("exposes local.listOpenDocuments as a bridge-only non-mutating local read", () => {
+    const entry = BRIDGE_REGISTRY["local.listOpenDocuments"];
+    expect(entry.target).toBe("local");
+    expect(entry.mutation).toBe(false);
+    expect(entry.operationId).toBeNull();
+    expect(entry.route).toBeNull();
+    const result: BridgeResult<"local.listOpenDocuments"> = { deviceId: "d", items: [] };
+    expect(result.items).toEqual([]);
+    expectTypeOf<BridgeCommandPayload<"local.listOpenDocuments">>().toEqualTypeOf<Record<string, never>>();
   });
 
   it("recognises only known bridge methods", () => {

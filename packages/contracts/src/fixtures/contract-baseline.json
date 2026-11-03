@@ -14,6 +14,7 @@
     "local.focusViewpoint": "focusViewpoint",
     "local.getSnapshotPage": "getSnapshotPage",
     "local.listModels": "listModels",
+    "local.listOpenDocuments": null,
     "local.localContext": "localContext",
     "local.localHandshake": "localHandshake",
     "local.startSnapshot": "startSnapshot",

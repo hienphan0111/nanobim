@@ -27,12 +27,12 @@
     "total": 81,
     "priority": 59,
     "schemaBaseline": 64,
-    "schemas": 108,
+    "schemas": 109,
     "sharedOperations": 58,
     "localOperations": 8,
     "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs81, definitions66 across two profiles",
-    "examples": 111,
-    "desktopBridgeMethods": 75,
+    "examples": 112,
+    "desktopBridgeMethods": 76,
     "desktopNativeMethods": 9,
     "desktopApiBindings": 66
   },
@@ -62,17 +62,17 @@
     {
       "path": "contracts/counts.json",
       "bytes": 349,
-      "sha256": "ac3f53054fe854066ca3e7715885d6cb3cc00b8ee58e73fa3004438a567d63bb"
+      "sha256": "617e375d18822117828590daa794c11a511c0110a7edae21f5719454d48e181e"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 278977,
-      "sha256": "f96b78c347bdfa9e151c4be55d8bbd4b61f785c065e926d310af8fffd48562b2"
+      "bytes": 281471,
+      "sha256": "e3e8187d19e84a6c90f57176512fa55bd3898dce8fc132ebed303bc20a86cd22"
     },
     {
       "path": "contracts/desktop-bridge.json",
-      "bytes": 99018,
-      "sha256": "4ca4a380fc577cae547176991ea7ca6564b300aff462fdd352ca47fc2697f077"
+      "bytes": 99445,
+      "sha256": "1e388791abd08855f2fb1aabea22d7e3eee9ec5cd7f99c785cd607b468c31947"
     },
     {
       "path": "contracts/examples/addin-channel-documents.json",
@@ -411,8 +411,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 17686,
-      "sha256": "e75e06d58ccf5caa54175dc264a4f82715150713d2b11c155fb1421520dc8f7a"
+      "bytes": 17851,
+      "sha256": "539785203ab9e221cbd8a52ee5ff6a25163ce18569af7754bb28552696ae1ad7"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -493,6 +493,11 @@
       "path": "contracts/examples/notification.json",
       "bytes": 312,
       "sha256": "255697a972e446d405ade3013004086999f5897b4d70fd1e76ce053625896bf8"
+    },
+    {
+      "path": "contracts/examples/open-document-list.json",
+      "bytes": 569,
+      "sha256": "ed8d2c39f882942178a86dffc53a7b3624d3c525b26a31f8f5456cb8a83f939e"
     },
     {
       "path": "contracts/examples/operation-receipt-v1.json",
@@ -1015,6 +1020,11 @@
       "sha256": "beeec6d0f374ef4628a36773a4faa4c38422f2014badff7130b7adbe01bcde31"
     },
     {
+      "path": "contracts/schemas/open-document-list.json",
+      "bytes": 1784,
+      "sha256": "b5b09ae071dd22a973e48f4ba9f73037d83cf23ee8f3f2422eaa693d51f0651a"
+    },
+    {
       "path": "contracts/schemas/operation-receipt-v1.json",
       "bytes": 1971,
       "sha256": "52c9c92f2ee2dbe5e9538ad98601faf47ddf19c99779b837613c1d09939b0b74"
@@ -1521,13 +1531,13 @@
     },
     {
       "path": "validation/report.json",
-      "bytes": 4774,
-      "sha256": "778f141c62e29ec23a5e6e0d701007a4cbda499238aff62be6a773eee08f70b3"
+      "bytes": 4794,
+      "sha256": "1e16ee6527edba906fea209ca96b6c6a2a984f0ef63d78f84fae96b77d014732"
     },
     {
       "path": "validation/report.md",
-      "bytes": 2146,
-      "sha256": "80ded0df5d885a0766842983c1ba6ca92587385e133e8d651618e7e0e891c28f"
+      "bytes": 2166,
+      "sha256": "8e3d9b68a45adb215e89c69a744c9bb6a2f4d383313fa74a580d85de7aafca60"
     },
     {
       "path": "validation/requirements.txt",
@@ -1546,8 +1556,8 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 14652,
-      "sha256": "a3dc104ac5808a29a9a664c9241dfaec292cb94dd7825166d91e97d8601e1d98"
+      "bytes": 14894,
+      "sha256": "1b73acb6c0ffd48b6bbf724ac7b949e2333b74b7bec9c0d5c92a74c6ada75e2c"
     }
   ]
 }

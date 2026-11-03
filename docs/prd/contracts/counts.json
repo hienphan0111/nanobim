@@ -2,12 +2,12 @@
   "total": 81,
   "priority": 59,
   "schemaBaseline": 64,
-  "schemas": 108,
+  "schemas": 109,
   "sharedOperations": 58,
   "localOperations": 8,
   "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs81, definitions66 across two profiles",
-  "examples": 111,
-  "desktopBridgeMethods": 75,
+  "examples": 112,
+  "desktopBridgeMethods": 76,
   "desktopNativeMethods": 9,
   "desktopApiBindings": 66
 }
