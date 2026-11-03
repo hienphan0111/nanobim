@@ -153,9 +153,9 @@ export class OpenDocumentsController {
     } catch {
       outcome = { kind: "error", message: messages.bindFailed };
     }
-    this.inFlight.delete(id);
     if (this.disposed) return;
     if (outcome.kind === "error") {
+      this.inFlight.delete(id);
       // The intentId is kept so a retry is idempotent.
       if (this.docs.some((d) => identityOf(d.identityKind, d.documentKey) === id)) {
         this.bindErrors.set(id, outcome.message);
@@ -164,8 +164,14 @@ export class OpenDocumentsController {
       return;
     }
     this.intents.delete(id);
-    this.publish();
-    await this.refreshBindings();
+    // Stay in flight until the bindings refresh lands, so the row never flashes UNBOUND and a click
+    // in that gap cannot send a second bind with a fresh intentId.
+    try {
+      await this.refreshBindings();
+    } finally {
+      this.inFlight.delete(id);
+    }
+    if (!this.disposed) this.publish();
   }
 
   private onVisibility(): void {

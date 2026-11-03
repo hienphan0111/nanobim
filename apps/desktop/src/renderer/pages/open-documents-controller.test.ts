@@ -176,6 +176,18 @@ describe("OpenDocumentsController bind", () => {
     d.resolve({ result: {} }); await p;
     expect(s.c.getState().rows[0]!.binding).toBe(false);
   });
+  it("stays in flight until the bindings refresh after success, ignoring clicks in between", async () => {
+    const s = setup(); await start(s);
+    const id = s.c.getState().rows[0]!.rowId;
+    const refresh = deferred();
+    s.listModels.mockImplementationOnce(() => refresh.promise);
+    const p = s.c.bind(id); await flush();
+    expect(s.c.getState().rows[0]).toMatchObject({ status: "UNBOUND", binding: true });
+    await s.c.bind(id);
+    expect(s.bindModel).toHaveBeenCalledTimes(1);
+    refresh.resolve(models(["k1"])); await p;
+    expect(s.c.getState().rows[0]).toMatchObject({ status: "BOUND", binding: false });
+  });
   it("ignores bind for BOUND rows and unknown rowIds", async () => {
     const s = setup(); s.listModels.mockResolvedValue(models(["k1"])); await start(s);
     await s.c.bind(s.c.getState().rows[0]!.rowId);
