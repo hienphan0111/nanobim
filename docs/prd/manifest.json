@@ -611,8 +611,8 @@
     },
     {
       "path": "contracts/local-openapi.bundled.yaml",
-      "bytes": 275771,
-      "sha256": "125352163ead12e1a2a9e78f15951aabc619ff7685df048e46823ab65ec937ca"
+      "bytes": 276070,
+      "sha256": "56e29e52f1ef0cff0869ca151a45b94bc3b1d8ca5043237522862ddbac69b679"
     },
     {
       "path": "contracts/local-openapi.yaml",
@@ -631,8 +631,8 @@
     },
     {
       "path": "contracts/openapi.bundled.yaml",
-      "bytes": 450164,
-      "sha256": "b7112ca35f52d4bb32ec92ec3ac1edf8af1d0cd2aa5db512510f77c447272298"
+      "bytes": 450463,
+      "sha256": "0bfe808ca43cc014f0e68cbce9fc72f372ec33c36513bfcd380749ab0422abc8"
     },
     {
       "path": "contracts/openapi.yaml",
