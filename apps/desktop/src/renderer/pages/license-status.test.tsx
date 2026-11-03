@@ -133,7 +133,7 @@ describe("LicenseStatusSection", () => {
       api: { ...baseApi, shared: { ...baseApi.shared, listDevices } },
       bootstrap: {
         bridgeVersion: 1, specVersion: "2.2", rendererSessionId: "00000000-0000-4000-8000-000000000001",
-        authState: "SIGNED_OUT", userId: null, agentState: "OFFLINE", enabledMethods: [],
+        authState: "SIGNED_OUT", userId: null, agentState: "OFFLINE", agentBuildHash: null, enabledMethods: [],
       },
       events: fakeEvents(),
       project: new CurrentProjectStore(),

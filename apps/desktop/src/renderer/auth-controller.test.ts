@@ -10,7 +10,7 @@ const boot = (authState: Bootstrap["authState"], over: Partial<Bootstrap> = {}):
   rendererSessionId: SESSION,
   authState,
   userId: authState === "SIGNED_IN" ? USER : null,
-  agentState: "OFFLINE",
+  agentState: "OFFLINE", agentBuildHash: null,
   enabledMethods: ["desktop.bootstrap", "auth.signIn", "auth.signOut"],
   ...over,
 });

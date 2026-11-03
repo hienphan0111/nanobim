@@ -105,6 +105,7 @@ if (!app.requestSingleInstanceLock()) {
       },
       onClosed: () => {
         localChannel = undefined;
+        verifiedAgentBuildHash = "";
         deviceSync?.agentGone();
       },
     });
@@ -225,6 +226,7 @@ if (!app.requestSingleInstanceLock()) {
           }
         : {}),
       agentState: () => supervisor.state(),
+      agentBuildHash: () => (supervisor.state() === "READY" && verifiedAgentBuildHash !== "" ? verifiedAgentBuildHash : null),
       local: { agentState: () => supervisor.state(), channel: () => localChannel },
       ...(eventSource ? { events: eventSource } : {}),
       ...(config

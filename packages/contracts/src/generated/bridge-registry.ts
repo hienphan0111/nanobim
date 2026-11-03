@@ -2492,6 +2492,10 @@ export interface Result65 {
   userId: string | null;
   agentState: "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
   /**
+   * SHA-256 build hash of the local agent that main verified in the hello ack; non-null only when agentState is READY. Not a secret.
+   */
+  agentBuildHash: string | null;
+  /**
    * @maxItems 256
    */
   enabledMethods: string[];
@@ -2512,6 +2516,10 @@ export interface Result66 {
   userId: string | null;
   agentState: "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
   /**
+   * SHA-256 build hash of the local agent that main verified in the hello ack; non-null only when agentState is READY. Not a secret.
+   */
+  agentBuildHash: string | null;
+  /**
    * @maxItems 256
    */
   enabledMethods: string[];
@@ -2531,6 +2539,10 @@ export interface Result67 {
   authState: "SIGNED_OUT" | "AUTHENTICATING" | "SIGNED_IN" | "EXPIRED";
   userId: string | null;
   agentState: "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
+  /**
+   * SHA-256 build hash of the local agent that main verified in the hello ack; non-null only when agentState is READY. Not a secret.
+   */
+  agentBuildHash: string | null;
   /**
    * @maxItems 256
    */

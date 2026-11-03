@@ -76,6 +76,7 @@ describe("computeEnabledMethods", () => {
       authState: "SIGNED_IN",
       userId: null,
       agentState: "READY",
+      agentBuildHash: null,
       enabledMethods: out,
     };
     expect(validate("desktop-bootstrap", frame)).toEqual({ ok: true });

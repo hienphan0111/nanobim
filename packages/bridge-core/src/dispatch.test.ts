@@ -119,6 +119,7 @@ describe("dispatch", () => {
       authState: "SIGNED_OUT",
       userId: null,
       agentState: "OFFLINE",
+      agentBuildHash: null,
       enabledMethods: ["desktop.bootstrap", "auth.signIn"],
     };
     const native = { ...base, method: "desktop.bootstrap", statusCode: 200, result: bootstrap };

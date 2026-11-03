@@ -51,7 +51,7 @@ describe("buildBootstrap", () => {
     } as Parameters<typeof buildBootstrap>[0];
     const b = buildBootstrap(input);
     expect(Object.keys(b).sort()).toEqual(
-      ["agentState", "authState", "bridgeVersion", "enabledMethods", "rendererSessionId", "specVersion", "userId"],
+      ["agentBuildHash", "agentState", "authState", "bridgeVersion", "enabledMethods", "rendererSessionId", "specVersion", "userId"],
     );
   });
 
@@ -59,6 +59,33 @@ describe("buildBootstrap", () => {
     expect(() =>
       buildBootstrap({ rendererSessionId: "not-a-uuid", policy: policy(), userId: null, agentState: "READY" }),
     ).toThrow();
+  });
+
+  describe("agentBuildHash", () => {
+    const HASH = "ab".repeat(32);
+    const withHash = (agentState: BuildBootstrapInput["agentState"], agentBuildHash?: string | null) =>
+      buildBootstrap({ rendererSessionId: SESSION, policy: policy(), userId: USER, agentState, agentBuildHash });
+
+    it("emits a valid hash when READY", () => {
+      const b = withHash("READY", HASH);
+      expect(b.agentBuildHash).toBe(HASH);
+      expect(validate("desktop-bootstrap", b)).toEqual({ ok: true });
+    });
+
+    it.each(["STARTING", "OFFLINE", "INCOMPATIBLE"] as const)("emits null when %s", (state) => {
+      expect(withHash(state, HASH).agentBuildHash).toBeNull();
+    });
+
+    it.each([undefined, null])("emits null for a missing input (%s)", (v) => {
+      expect(withHash("READY", v).agentBuildHash).toBeNull();
+    });
+
+    it.each(["AB".repeat(32), "ab".repeat(31) + "a", "ab".repeat(33), "zz".repeat(32), ""])(
+      "coerces malformed %j to null without throwing",
+      (bad) => {
+        expect(withHash("READY", bad).agentBuildHash).toBeNull();
+      },
+    );
   });
 
   describe("settingsScopeIds", () => {

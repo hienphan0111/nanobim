@@ -9870,6 +9870,14 @@
               "INCOMPATIBLE"
             ]
           },
+          "agentBuildHash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "SHA-256 build hash of the local agent that main verified in the hello ack; non-null only when agentState is READY. Not a secret."
+          },
           "enabledMethods": {
             "type": "array",
             "uniqueItems": true,
@@ -9907,6 +9915,7 @@
           "authState",
           "userId",
           "agentState",
+          "agentBuildHash",
           "enabledMethods"
         ],
         "additionalProperties": false
@@ -9963,6 +9972,14 @@
               "INCOMPATIBLE"
             ]
           },
+          "agentBuildHash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "SHA-256 build hash of the local agent that main verified in the hello ack; non-null only when agentState is READY. Not a secret."
+          },
           "enabledMethods": {
             "type": "array",
             "uniqueItems": true,
@@ -10000,6 +10017,7 @@
           "authState",
           "userId",
           "agentState",
+          "agentBuildHash",
           "enabledMethods"
         ],
         "additionalProperties": false
@@ -10056,6 +10074,14 @@
               "INCOMPATIBLE"
             ]
           },
+          "agentBuildHash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "SHA-256 build hash of the local agent that main verified in the hello ack; non-null only when agentState is READY. Not a secret."
+          },
           "enabledMethods": {
             "type": "array",
             "uniqueItems": true,
@@ -10093,6 +10119,7 @@
           "authState",
           "userId",
           "agentState",
+          "agentBuildHash",
           "enabledMethods"
         ],
         "additionalProperties": false

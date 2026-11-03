@@ -117,7 +117,7 @@
       "detail": ""
     },
     {
-      "name": "107 Draft2020-12 schemas and109 examples",
+      "name": "107 Draft2020-12 schemas and110 examples",
       "passed": true,
       "detail": "[]"
     },
@@ -132,7 +132,7 @@
       "detail": "[]"
     },
     {
-      "name": "25 malformed payloads rejected",
+      "name": "29 malformed payloads rejected",
       "passed": true,
       "detail": "[]"
     },

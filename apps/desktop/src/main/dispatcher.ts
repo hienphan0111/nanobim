@@ -153,6 +153,8 @@ export interface AppDispatcherDeps {
   backend?: { baseUrl: string; fetch: BackendFetch; allowInsecureLoopback?: boolean };
   /** Live agent state for `desktop.bootstrap`; independent of authState. Defaults to OFFLINE. */
   agentState?: () => AgentState;
+  /** Agent build hash verified in the hello ack; only reported while the agent is READY. Never logged. */
+  agentBuildHash?: () => string | null;
   /** Registers `local.localHandshake`/`local.localContext` (signed-in only), served by the agent link. */
   local?: { agentState(): AgentState; channel(): LocalAgentChannel | undefined };
   /** With `auth` and `backend`, enables `shared.revokeDevice` (signed-in only) and cleans up when this device is revoked. */
@@ -225,11 +227,13 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     // The contract types userId as a UUID; an IdP subject of another shape is not exposed.
     const subject = auth?.session.principalSummary().userId;
     const settingsScopeIds = scopes.read();
+    const agentState = deps.agentState?.() ?? "OFFLINE";
     return buildBootstrap({
       rendererSessionId,
       policy: policy(),
       userId: subject !== undefined && UUID.test(subject) ? subject : null,
-      agentState: deps.agentState?.() ?? "OFFLINE",
+      agentState,
+      agentBuildHash: agentState === "READY" ? (deps.agentBuildHash?.() ?? null) : null,
       ...(settingsScopeIds ? { settingsScopeIds } : {}),
     });
   };
