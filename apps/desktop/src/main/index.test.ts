@@ -87,6 +87,8 @@ it("starts main's supervisor after the window, skips spawning on Linux, and stop
   expect(spawn).not.toHaveBeenCalled();
   expect(hash).not.toHaveBeenCalled();
   expect(dispatcherDeps?.agentState?.()).toBe("OFFLINE");
+  if (!dispatcherDeps?.agentBuildHash) throw new Error("Main did not wire agentBuildHash");
+  expect(dispatcherDeps.agentBuildHash()).toBeNull();
   const auth = dispatcherDeps?.auth;
   if (!auth) throw new Error("Main did not wire auth");
   expect(auth.controller.authState()).toBe("SIGNED_IN");
