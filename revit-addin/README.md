@@ -45,17 +45,21 @@ If startup fails the add-in logs `startup.failed`, stays loaded but idle, and ne
 
 ## Verify READY
 
-1. Use the lowercase `sha256:` line the install script printed, or recompute it for your year:
+1. Run `install-dev.ps1` for the year and copy the lowercase `sha256:` hash it printed, or recompute it:
 
    ```powershell
    (Get-FileHash -Algorithm SHA256 "$env:APPDATA\Autodesk\Revit\Addins\<Year>\NanoBIM\NanoBIM.RevitAddin.dll").Hash.ToLower()
    ```
 
-2. With the agent running and Revit `<Year>` open, call `local.localHandshake`, then `local.localContext`
-   (the f68 path, #397–#399) with that hash as `expectedAdapterBuildHash`. The state should be `READY`.
-3. Call `local.localContext` again with a different hash: the state must be `RESTART_REVIT_REQUIRED`.
+2. Open the desktop app and sign in.
+3. Select a project (Quản lý dự án) and open the Project page.
+4. With Revit `<Year>` open, paste the hash into "Hash add-in mong đợi (dev)". The panel should show
+   `READY` ("Revit đã kết nối (PID …)").
+5. Enter any other valid 64-hex hash: the panel shows `RESTART_REVIT_REQUIRED`. Click
+   "Dùng hash add-in đang kết nối (dev)" to restore the connected hash.
+6. Repeat for each installed year (2022, 2024, 2026 and 2027 on the owner's machine).
 
-Repeat per installed year (2022, 2024, 2026 and 2027 on the owner's machine).
+The dev hash field is a shortcut until the signed release manifest (P7).
 
 ## Out of scope
 
