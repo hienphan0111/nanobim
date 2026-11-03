@@ -123,10 +123,20 @@ public sealed class DocumentKeyDeriverTests
     }
 
     [Fact]
-    public void Generated_keys_fit_512()
+    public void Unique_id_that_exactly_fills_512_is_standalone()
     {
-        var r = Run(new DocumentFacts { ProjectInformationUniqueId = new string('u', 600), PathName = "p" })!;
-        Assert.StartsWith("session:", r.DocumentKey);
+        var id = new string('u', 512 - "standalone:".Length);
+        var r = Run(new DocumentFacts { ProjectInformationUniqueId = id, PathName = "p" })!;
+        Assert.Equal("STANDALONE", r.IdentityKind.ToWire());
+        Assert.Equal(512, r.DocumentKey.Length);
+    }
+
+    [Fact]
+    public void Unique_id_too_long_for_512_falls_to_session_only()
+    {
+        var id = new string('u', 512 - "standalone:".Length + 1);
+        var r = Run(new DocumentFacts { ProjectInformationUniqueId = id, PathName = "p" })!;
+        Assert.Equal("SESSION_ONLY", r.IdentityKind.ToWire());
         Assert.True(r.DocumentKey.Length <= 512);
     }
 }

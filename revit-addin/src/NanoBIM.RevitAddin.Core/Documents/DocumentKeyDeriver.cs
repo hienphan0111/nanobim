@@ -5,7 +5,9 @@ namespace NanoBIM.RevitAddin.Core.Documents;
 public static class DocumentKeyDeriver
 {
     public const int MaxKeyLength = 512;
-    private const int MaxUniqueIdLength = 400; // keeps "standalone:" + id within 512; longer ids are treated as missing
+    private const string StandalonePrefix = "standalone:";
+    // Longer ids cannot form a contract-valid key, so they are treated as missing rather than truncated.
+    private static readonly int MaxUniqueIdLength = MaxKeyLength - StandalonePrefix.Length;
     public const int MaxDisplayNameLength = 255;
     public const string EmptyTitlePlaceholder = "(không tên)";
 
@@ -39,7 +41,7 @@ public static class DocumentKeyDeriver
         else if (!string.IsNullOrEmpty(facts.PathName) && !string.IsNullOrWhiteSpace(facts.ProjectInformationUniqueId) && facts.ProjectInformationUniqueId!.Length <= MaxUniqueIdLength)
         {
             // shortcut: Save As copies share ProjectInformation.UniqueId; the backend conflict + lineage resolution handles it (R2-REVIT-03).
-            return Make($"standalone:{facts.ProjectInformationUniqueId}", IdentityKind.Standalone, name);
+            return Make(StandalonePrefix + facts.ProjectInformationUniqueId, IdentityKind.Standalone, name);
         }
 
         var n = nextSessionCounter();
