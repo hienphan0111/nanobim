@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { CONTRACTS_DIR, validate } from "./index.js";
 
@@ -39,10 +40,13 @@ describe("open-document-list", () => {
   it("requires an empty strict payload for local.listOpenDocuments", () => {
     const entry = (
       JSON.parse(readFileSync(join(CONTRACTS_DIR, "desktop-bridge.json"), "utf8")) as {
-        entries: { method: string; payloadSchema: unknown; resultSchema: unknown }[];
+        entries: { method: string; payloadSchema: object; resultSchema: unknown }[];
       }
     ).entries.find((e) => e.method === "local.listOpenDocuments");
-    expect(entry?.payloadSchema).toEqual({ type: "object", properties: {}, additionalProperties: false });
-    expect(entry?.resultSchema).toEqual({ $ref: "open-document-list.json" });
+    if (!entry) throw new Error("local.listOpenDocuments missing from the bridge");
+    expect(entry.resultSchema).toEqual({ $ref: "open-document-list.json" });
+    const validatePayload = new Ajv2020({ strict: false }).compile(entry.payloadSchema);
+    expect(validatePayload({})).toBe(true);
+    expect(validatePayload({ x: 1 })).toBe(false);
   });
 });
