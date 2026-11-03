@@ -2,9 +2,11 @@
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CurrentProjectStore } from "../current-project.js";
 import { ExpectedAdapterHashStore } from "../expected-adapter-hash.js";
 import { formatInZone } from "../format-time.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
+import { ProjectDocumentsPage } from "./project-documents.js";
 import { RevitConnectionSection } from "./revit-connection.js";
 
 const H = "a".repeat(64);
@@ -207,8 +209,6 @@ describe("RevitConnectionSection", () => {
 
 describe("ProjectDocumentsPage mount", () => {
   it("shows SIGNED_OUT and makes no call when local methods are not enabled", async () => {
-    const { ProjectDocumentsPage } = await import("./project-documents.js");
-    const { CurrentProjectStore } = await import("../current-project.js");
     const project = new CurrentProjectStore();
     project.select({ projectId: "p1", code: "c", name: "n", timezone: "UTC" });
     const localHandshake = vi.fn();
