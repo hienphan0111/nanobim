@@ -9,13 +9,15 @@ public sealed record AdapterSession(
     string AdapterContractVersion,
     DateTimeOffset ConnectedAt);
 
+public sealed record OpenDocument(string DocumentKey, string IdentityKind, string DisplayName, long Epoch, bool Active);
+
 /// <summary>Thread-safe registry of connected Revit sessions. "Latest" is insertion order, never ConnectedAt.</summary>
 public sealed class AdapterSessionRegistry
 {
     public const int MaxSessions = 8;
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, (long Seq, AdapterSession Session)> _byConnection = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long Seq, AdapterSession Session, IReadOnlyList<OpenDocument> Documents)> _byConnection = new(StringComparer.Ordinal);
     private readonly HashSet<Guid> _sessionIds = new();
     private long _seq;
 
@@ -33,7 +35,7 @@ public sealed class AdapterSessionRegistry
             if (_byConnection.Count >= MaxSessions) return false;
             if (_byConnection.ContainsKey(connectionId)) return false;
             if (!_sessionIds.Add(session.SessionId)) return false;
-            _byConnection[connectionId] = (++_seq, session);
+            _byConnection[connectionId] = (++_seq, session, Array.Empty<OpenDocument>());
             return true;
         }
     }
@@ -47,6 +49,27 @@ public sealed class AdapterSessionRegistry
         }
     }
 
+    /// <summary>Atomically swaps the connection's document list; false when the connection has no session.</summary>
+    public bool TryReplaceDocuments(string connectionId, IReadOnlyList<OpenDocument> documents)
+    {
+        ArgumentNullException.ThrowIfNull(connectionId);
+        ArgumentNullException.ThrowIfNull(documents);
+        // Read-only wrapper: a Snapshot() caller cannot cast the list back to an array and mutate the stored copy.
+        var copy = Array.AsReadOnly(documents.ToArray());
+        lock (_gate)
+        {
+            if (!_byConnection.TryGetValue(connectionId, out var e)) return false;
+            _byConnection[connectionId] = (e.Seq, e.Session, copy);
+            return true;
+        }
+    }
+
+    /// <summary>All sessions with their document lists, ordered by connection sequence.</summary>
+    public IReadOnlyList<(long Seq, AdapterSession Session, IReadOnlyList<OpenDocument> Documents)> Snapshot()
+    {
+        lock (_gate) return _byConnection.Values.OrderBy(v => v.Seq).ToArray();
+    }
+
     public bool TryGetLatest(out AdapterSession session)
     {
         lock (_gate)
@@ -54,7 +77,7 @@ public sealed class AdapterSessionRegistry
             var found = false;
             long best = -1;
             session = null!;
-            foreach (var (seq, s) in _byConnection.Values)
+            foreach (var (seq, s, _) in _byConnection.Values)
             {
                 if (seq > best) { best = seq; session = s; found = true; }
             }
