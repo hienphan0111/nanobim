@@ -6,7 +6,7 @@ so verify it manually as below.
 ## Layout
 
 - `src/lanes/R<year>` — one lane project per supported Revit year (own package pin and target framework).
-- `src/NanoBIM.RevitAddin.Shared` — `App.cs` and the `.addin` manifest shared by every lane.
+- `src/NanoBIM.RevitAddin.Shared` — `App.cs`, `DocumentEvents.cs` and the `.addin` manifest shared by every lane.
 - `src/NanoBIM.RevitAddin.Core` — Revit-free core (net48 + net8.0).
 - `scripts/install-dev.ps1` — dev install/uninstall of one lane.
 

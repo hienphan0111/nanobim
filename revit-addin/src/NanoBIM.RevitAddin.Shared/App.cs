@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Principal;
 using Autodesk.Revit.UI;
 using NanoBIM.RevitAddin.Core;
+using NanoBIM.RevitAddin.Core.Documents;
 
 namespace NanoBIM.RevitAddin;
 
@@ -13,6 +14,7 @@ public sealed class App : IExternalApplication
 
     private CancellationTokenSource? _cts;
     private Task? _run;
+    private IDisposable? _events; // DocumentEvents; typed as IDisposable so App has no Core-typed field
 
     public Result OnStartup(UIControlledApplication application)
     {
@@ -37,6 +39,7 @@ public sealed class App : IExternalApplication
         var log = new FileAdapterLog(FileAdapterLog.DefaultPath());
         try
         {
+            var sessionId = Guid.NewGuid();
             var identity = AdapterIdentity.Create(
                 application.ControlledApplication.VersionNumber,
                 application.ControlledApplication.VersionBuild,
@@ -45,7 +48,7 @@ public sealed class App : IExternalApplication
 #else
                 Process.GetCurrentProcess().Id,
 #endif
-                Guid.NewGuid(),
+                sessionId,
                 AdapterBuildHash.ForAssembly(typeof(App).Assembly));
             var link = new AdapterLink(
                 identity,
@@ -53,6 +56,8 @@ public sealed class App : IExternalApplication
                 new NamedPipeConnector(),
                 TimeProvider.System,
                 log);
+            var tracker = new DocumentTracker(link, sessionId, TimeProvider.System, log);
+            _events = new DocumentEvents(application, tracker, log);
             var cts = new CancellationTokenSource();
             _cts = cts;
             _run = Task.Run(() => link.RunAsync(cts.Token));
@@ -68,6 +73,7 @@ public sealed class App : IExternalApplication
     {
         try
         {
+            _events?.Dispose(); // unsubscribes every event before the link is cancelled
             _cts?.Cancel();
             _run?.Wait(ShutdownWait);
         }
