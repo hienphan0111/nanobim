@@ -48,7 +48,7 @@ public static class DocumentKeyDeriver
 
     public static string ClampDisplayName(string? title)
     {
-        if (string.IsNullOrWhiteSpace(title))
+        if (title is null || string.IsNullOrWhiteSpace(title))
         {
             return EmptyTitlePlaceholder;
         }
