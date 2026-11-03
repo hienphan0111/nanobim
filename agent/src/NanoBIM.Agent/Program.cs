@@ -87,21 +87,14 @@ internal static class Program
         }
 
         var log = new JsonLineChannelLog(Console.Error);
-        var registry = new MethodRegistry();
-        PingMethod.Register(registry);
-        var credentials = new DeviceCredentialStore();
-        var handshakes = new LocalHandshakeStore();
         var adapterSessions = new AdapterSessionRegistry();
-        DeviceCredentialMethods.Register(registry, credentials);
-        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, adapterSessions, TimeProvider.System);
+        var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), adapterSessions, TimeProvider.System);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
         var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
-        var addinRegistry = new MethodRegistry();
-        PingMethod.Register(addinRegistry);
-        AdapterDocumentsMethod.Register(addinRegistry, adapterSessions);
+        var addinRegistry = BuildAddinRegistry(adapterSessions);
         var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions), addinRegistry, log);
         var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var addinServer = new PipeServer(factory, peers, addinConnection, log,
@@ -118,5 +111,29 @@ internal static class Program
             Console.Error,
             cts.Token,
             guard);
+    }
+
+    /// <summary>Methods served on the desktop pipe. Adapter-only methods (adapter.documents) are never registered here.</summary>
+    internal static MethodRegistry BuildDesktopRegistry(
+        IBuildHashProvider buildHash,
+        DeviceCredentialStore credentials,
+        LocalHandshakeStore handshakes,
+        AdapterSessionRegistry adapterSessions,
+        TimeProvider time)
+    {
+        var registry = new MethodRegistry();
+        PingMethod.Register(registry);
+        DeviceCredentialMethods.Register(registry, credentials);
+        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, adapterSessions, time);
+        return registry;
+    }
+
+    /// <summary>Methods served on the add-in pipe.</summary>
+    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions)
+    {
+        var registry = new MethodRegistry();
+        PingMethod.Register(registry);
+        AdapterDocumentsMethod.Register(registry, adapterSessions);
+        return registry;
     }
 }

@@ -54,7 +54,8 @@ public sealed class AdapterSessionRegistry
     {
         ArgumentNullException.ThrowIfNull(connectionId);
         ArgumentNullException.ThrowIfNull(documents);
-        var copy = documents.ToArray();
+        // Read-only wrapper: a Snapshot() caller cannot cast the list back to an array and mutate the stored copy.
+        var copy = Array.AsReadOnly(documents.ToArray());
         lock (_gate)
         {
             if (!_byConnection.TryGetValue(connectionId, out var e)) return false;

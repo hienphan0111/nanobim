@@ -91,14 +91,26 @@ public class AdapterDocumentsMethodTests
         Assert.Empty(s.Snapshot());
     }
 
-    [Fact]
-    public void Duplicate_property_names_are_rejected_by_the_frame_decoder()
+    [Theory]
+    [InlineData("{\"documents\":[],\"documents\":[]}")]
+    [InlineData("{\"documents\":[{\"documentKey\":\"a\",\"documentKey\":\"b\",\"identityKind\":\"CLOUD\",\"displayName\":\"N\",\"epoch\":0,\"active\":false}]}")]
+    public void Duplicate_property_names_in_the_payload_are_rejected_by_the_frame_decoder(string payload)
     {
-        var raw = System.Text.Encoding.UTF8.GetBytes("{\"documents\":[],\"documents\":[]}");
+        // Duplicates never reach the handler: the frame decoder rejects them (no last-wins) and the connection closes.
+        var raw = System.Text.Encoding.UTF8.GetBytes("{\"method\":\"adapter.documents\",\"payload\":" + payload + ",\"requestId\":1}");
         var frame = new byte[4 + raw.Length];
         System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame, raw.Length);
         raw.CopyTo(frame, 4);
-        Assert.ThrowsAny<Exception>(() => FrameCodec.ReadAsync(new MemoryStream(frame), CancellationToken.None).AsTask().GetAwaiter().GetResult());
+        var ex = Assert.Throws<FrameException>(() => FrameCodec.ReadAsync(new MemoryStream(frame), CancellationToken.None).AsTask().GetAwaiter().GetResult());
+        Assert.Equal(FrameErrorCode.InvalidJson, ex.Code);
+    }
+
+    [Fact]
+    public void Stored_list_cannot_be_mutated_through_the_snapshot()
+    {
+        var (_, s) = Setup();
+        s.TryReplaceDocuments(Conn, new[] { new OpenDocument("x", "CLOUD", "X", 1, true) });
+        Assert.IsNotType<OpenDocument[]>(Stored(s));
     }
 
     [Fact]
@@ -139,6 +151,42 @@ public class AdapterDocumentsMethodTests
 
     private sealed class FixedHash(string hash) : IBuildHashProvider { public string BuildHash { get; } = hash; }
     private sealed class OkPeer : IPeerProcessCheck { public bool Matches(int claimedPid, ConnectionContext ctx) => true; }
+
+    [Fact]
+    public void Only_the_addin_registry_serves_adapter_documents()
+    {
+        var sessions = new AdapterSessionRegistry();
+        var desktop = Program.BuildDesktopRegistry(new FixedHash(Fixtures.ExpectedHash), new Credentials.DeviceCredentialStore(), new LocalHandshakeStore(), sessions, TimeProvider.System);
+        Assert.False(desktop.TryGet(AdapterDocumentsMethod.Name, out _));
+        Assert.True(Program.BuildAddinRegistry(sessions).TryGet(AdapterDocumentsMethod.Name, out _));
+    }
+
+    [Fact]
+    public async Task On_the_desktop_pipe_adapter_documents_is_an_unknown_method()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var sessions = new AdapterSessionRegistry();
+        sessions.TryAdd(Conn, S(1));
+        var log = new JsonLineChannelLog(TextWriter.Synchronized(new StringWriter()));
+        var methods = Program.BuildDesktopRegistry(new FixedHash(Fixtures.ExpectedHash), new Credentials.DeviceCredentialStore(), new LocalHandshakeStore(), sessions, TimeProvider.System);
+        var conn = new ChannelConnection(new HelloHandler(new FixedHash(Fixtures.ExpectedHash), new SkippedPeerProcessCheck()), methods, log);
+        var name = PipeNames.PipeShortName($"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}");
+        var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), conn, log);
+        using var cts = new CancellationTokenSource();
+        var run = server.RunAsync(name, cts.Token);
+        using (var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous))
+        {
+            await client.ConnectAsync(deadline.Token);
+            await client.WriteAsync(Fixtures.HelloRequestFrameBytes(), deadline.Token);
+            await client.FlushAsync(deadline.Token);
+            Assert.NotNull((await FrameCodec.ReadAsync(client, deadline.Token))!["result"]);
+            await FrameCodec.WriteAsync(client, new JsonObject { ["method"] = "adapter.documents", ["payload"] = Payload(Doc()), ["requestId"] = 2 }, deadline.Token);
+            Assert.Equal("METHOD_NOT_FOUND", (await FrameCodec.ReadAsync(client, deadline.Token))!["error"]!["code"]!.GetValue<string>());
+        }
+        Assert.Empty(Stored(sessions));
+        cts.Cancel();
+        try { await run.WaitAsync(TimeSpan.FromSeconds(10)); } catch (OperationCanceledException) { }
+    }
 
     [Fact]
     public async Task Over_the_addin_pipe_documents_are_stored_removed_on_close_and_never_logged()
