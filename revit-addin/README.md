@@ -63,6 +63,16 @@ If startup fails the add-in logs `startup.failed`, stays loaded but idle, and ne
 
 The dev hash field is a shortcut until the signed release manifest (P7).
 
+## See open documents on the Models page
+
+1. Install a lane (above) and open a **saved** RVT in a supported Revit year.
+2. Sign in to the desktop app and open a project's Models page.
+3. The document appears under "Đang mở trong Revit". The active document is marked, and the list follows
+   documents being opened, closed, switched and changed.
+4. An unsaved document is listed with "Lưu file trước khi gắn" — save it before binding.
+
+Document keys and titles are never written to the add-in or agent logs. Family and linked documents are not listed.
+
 ## Out of scope
 
-Installer/MSI, signed manifest, updater, ribbon UI, documents and ExternalEvent.
+Installer/MSI, signed manifest, updater, ribbon UI, binding an open document to a model, and ExternalEvent.
