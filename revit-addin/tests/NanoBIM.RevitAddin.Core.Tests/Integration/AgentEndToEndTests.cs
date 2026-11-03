@@ -1,6 +1,7 @@
 extern alias agent;
 
 using System.IO.Pipes;
+using System.Text;
 using System.Text.Json.Nodes;
 using Json.Schema;
 using agent::NanoBIM.Agent.Channel;
@@ -9,6 +10,7 @@ using agent::NanoBIM.Agent.Handshake;
 using agent::NanoBIM.Agent.Logging;
 using agent::NanoBIM.Agent.Methods;
 using agent::NanoBIM.Agent.Pipes;
+using NanoBIM.RevitAddin.Core.Documents;
 using Xunit;
 using AgentFrameCodec = agent::NanoBIM.Agent.Channel.FrameCodec;
 using AgentPipeNames = agent::NanoBIM.Agent.Identity.PipeNames;
@@ -31,16 +33,27 @@ public class AgentEndToEndTests
         public string BuildHash { get; } = hash;
     }
 
-    private sealed class NullLog : IAdapterLog
+    private sealed class MemoryAdapterLog : IAdapterLog
     {
-        public void Write(string level, string name, string? detail) { }
+        private readonly StringBuilder _text = new();
+        public void Write(string level, string name, string? detail)
+        {
+            lock (_text) _text.AppendLine($"{level}|{name}|{detail}");
+        }
+        public override string ToString()
+        {
+            lock (_text) return _text.ToString();
+        }
     }
 
     private sealed class Rig : IAsyncDisposable
     {
         // One SID names both pipes, as in Program.cs.
         private readonly string _sid = $"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}";
-        private readonly IChannelLog _log = new JsonLineChannelLog(TextWriter.Null);
+        private readonly StringWriter _channelText = new();
+        private readonly MemoryAdapterLog _adapterLog = new();
+        private readonly IChannelLog _log;
+        private readonly List<DocumentTracker> _trackers = new();
         private readonly AdapterSessionRegistry _sessions = new();
         private readonly CancellationTokenSource _desktopCts = new();
         private readonly AdapterLink _link;
@@ -54,9 +67,19 @@ public class AgentEndToEndTests
 
         public AdapterIdentity Identity { get; } = AdapterIdentity.Create("2025", "25.0.0.1", Environment.ProcessId, Guid.NewGuid(), AdapterHash);
 
+        /// <summary>Everything either side logged; used to prove keys and titles never reach a log.</summary>
+        public string LogText
+        {
+            get
+            {
+                lock (_channelText) return _channelText + _adapterLog.ToString();
+            }
+        }
+
         public Rig()
         {
-            _link = new AdapterLink(Identity, () => _sid, new NamedPipeConnector(), TimeProvider.System, new NullLog(),
+            _log = new JsonLineChannelLog(TextWriter.Synchronized(_channelText));
+            _link = new AdapterLink(Identity, () => _sid, new NamedPipeConnector(), TimeProvider.System, _adapterLog,
                 new AdapterLinkOptions
                 {
                     PingInterval = TimeSpan.FromMilliseconds(200),
@@ -72,6 +95,7 @@ public class AgentEndToEndTests
             _addinCts = new CancellationTokenSource();
             var methods = new MethodRegistry();
             PingMethod.Register(methods);
+            AdapterDocumentsMethod.Register(methods, _sessions);
             var peer = new SkippedPeerProcessCheck();
             var connection = new ChannelConnection(new AdapterHelloHandler(new FixedHash(AgentHash), peer, _sessions), methods, _log);
             var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), connection, _log,
@@ -98,12 +122,20 @@ public class AgentEndToEndTests
             await _linkRun.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
-        public async Task StartDesktopAsync(CancellationToken ct)
+        public DocumentTracker CreateTracker()
+        {
+            var tracker = new DocumentTracker(_link, Identity.SessionId, TimeProvider.System, _adapterLog, TimeSpan.FromMilliseconds(30));
+            _trackers.Add(tracker);
+            return tracker;
+        }
+
+        public async Task StartDesktopAsync(CancellationToken ct, bool enrolled = true)
         {
             var methods = new MethodRegistry();
             var credentials = new DeviceCredentialStore();
-            credentials.Set(new DeviceCredentialStore.Credential(Guid.Parse(DeviceId), "TOKEN", "2026-11-25T00:00:00Z"));
+            if (enrolled) credentials.Set(new DeviceCredentialStore.Credential(Guid.Parse(DeviceId), "TOKEN", "2026-11-25T00:00:00Z"));
             LocalContextMethods.Register(methods, new FixedHash(AgentHash), credentials, new LocalHandshakeStore(), _sessions, TimeProvider.System);
+            OpenDocumentsMethods.Register(methods, credentials, _sessions);
             var connection = new ChannelConnection(new HelloHandler(new FixedHash(AgentHash), new SkippedPeerProcessCheck()), methods, _log);
             var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), connection, _log);
             var desktopName = AgentPipeNames.PipeShortName(_sid);
@@ -111,7 +143,7 @@ public class AgentEndToEndTests
             _desktop = new NamedPipeClientStream(".", desktopName, PipeDirection.InOut, PipeOptions.Asynchronous);
             await _desktop.ConnectAsync(ct);
             var hello = HelloExample();
-            hello["requestedCapabilities"] = new JsonArray(LocalContextMethods.HandshakeName, LocalContextMethods.ContextName);
+            hello["requestedCapabilities"] = new JsonArray(LocalContextMethods.HandshakeName, LocalContextMethods.ContextName, OpenDocumentsMethods.Name);
             Ok(await CallAsync("channel.hello", hello, ct));
         }
 
@@ -151,8 +183,30 @@ public class AgentEndToEndTests
             }
         }
 
+        public Task<JsonObject> ListRawAsync(CancellationToken ct) => CallAsync(OpenDocumentsMethods.Name, new JsonObject(), ct);
+
+        public async Task<JsonObject> ListAsync(CancellationToken ct)
+        {
+            var result = Ok(await ListRawAsync(ct));
+            AssertSchema(result, "open-document-list.json");
+            return result;
+        }
+
+        /// <summary>Polls the listing until the predicate holds or 5 s pass; returns the last (schema-valid) result.</summary>
+        public async Task<JsonObject> UntilListAsync(Func<JsonArray, bool> predicate, CancellationToken ct)
+        {
+            var until = DateTime.UtcNow + Wait;
+            while (true)
+            {
+                var last = await ListAsync(ct);
+                if (predicate(last["items"]!.AsArray()) || DateTime.UtcNow > until) return last;
+                await Task.Delay(25, ct);
+            }
+        }
+
         public async ValueTask DisposeAsync()
         {
+            foreach (var t in _trackers) t.Dispose();
             if (_linkCts is not null)
             {
                 _linkCts.Cancel();
@@ -189,14 +243,14 @@ public class AgentEndToEndTests
 
     private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(30));
 
-    private static void AssertSchema(JsonObject result)
+    private static void AssertSchema(JsonObject result, string schemaFile = "context-result.json")
     {
         var schemas = Path.Combine(ContractsDir(), "schemas");
         var options = new EvaluationOptions { RequireFormatValidation = true, OutputFormat = OutputFormat.List };
         var baseUri = new Uri("https://contracts.test/");
         foreach (var file in Directory.GetFiles(schemas, "*.json"))
             options.SchemaRegistry.Register(new Uri(baseUri, Path.GetFileName(file)), JsonSchema.FromText(File.ReadAllText(file)));
-        var validation = ((JsonSchema)options.SchemaRegistry.Get(new Uri(baseUri, "context-result.json"))).Evaluate(result, options);
+        var validation = ((JsonSchema)options.SchemaRegistry.Get(new Uri(baseUri, schemaFile))).Evaluate(result, options);
         Assert.True(validation.IsValid, System.Text.Json.JsonSerializer.Serialize(validation));
     }
 
@@ -273,5 +327,126 @@ public class AgentEndToEndTests
         AssertState(await rig.UntilStateAsync("NO_REVIT", d.Token), "NO_REVIT", null, null);
         rig.StartAddinServer();
         AssertState(await rig.UntilStateAsync("READY", d.Token), "READY", AdapterHash, rig.Identity.ProcessId);
+    }
+
+    private const string TitleSentinel = "TITLESENTINEL-Tòa nhà A";
+    private const string OtherTitle = "Second model";
+    private static readonly Guid CentralGuid = Guid.Parse("22222222-2222-4222-8222-222222222222");
+
+    private static DocumentFacts Central(string title) => new()
+    {
+        IsWorkshared = true,
+        WorksharingCentralGuid = CentralGuid,
+        PathName = @"C:\models\a.rvt",
+        Title = title,
+    };
+
+    private static DocumentFacts Unsaved(string title) => new() { Title = title };
+
+    private static JsonObject Item(JsonObject list, string name) =>
+        list["items"]!.AsArray().Select(i => i!.AsObject()).Single(i => i["displayName"]!.GetValue<string>() == name);
+
+    [Fact]
+    public async Task Tracker_documents_are_listed_with_session_epoch_and_active_flag()
+    {
+        using var d = Deadline();
+        await using var rig = await StartAsync(AdapterHash, d.Token);
+        var tracker = rig.CreateTracker();
+        tracker.Upsert(1, Central(TitleSentinel));
+        tracker.Upsert(2, Unsaved(OtherTitle));
+        tracker.SetActive(2);
+        rig.StartLink();
+
+        var list = await rig.UntilListAsync(items => items.Count == 2, d.Token);
+
+        Assert.Equal(DeviceId, list["deviceId"]!.GetValue<string>());
+        Assert.Equal(2, list["items"]!.AsArray().Count);
+        foreach (var node in list["items"]!.AsArray())
+        {
+            Assert.Equal(rig.Identity.SessionId.ToString("D"), node!["sessionId"]!.GetValue<string>());
+            Assert.Equal(2025, node["revitMajor"]!.GetValue<int>());
+            Assert.Equal(0, node["epoch"]!.GetValue<long>());
+        }
+        Assert.False(Item(list, TitleSentinel)["active"]!.GetValue<bool>());
+        Assert.True(Item(list, OtherTitle)["active"]!.GetValue<bool>());
+        Assert.DoesNotContain("TITLESENTINEL", rig.LogText);
+        Assert.DoesNotContain(OtherTitle, rig.LogText);
+        Assert.DoesNotContain(CentralGuid.ToString(), rig.LogText);
+    }
+
+    [Fact]
+    public async Task MarkChanged_raises_the_epoch_in_the_next_listing()
+    {
+        using var d = Deadline();
+        await using var rig = await StartAsync(AdapterHash, d.Token);
+        var tracker = rig.CreateTracker();
+        tracker.Upsert(1, Central(TitleSentinel));
+        rig.StartLink();
+        await rig.UntilListAsync(items => items.Count == 1, d.Token);
+
+        tracker.MarkChanged(1);
+        var list = await rig.UntilListAsync(items => items.Count == 1 && items[0]!["epoch"]!.GetValue<long>() >= 1, d.Token);
+
+        Assert.Equal(1, Item(list, TitleSentinel)["epoch"]!.GetValue<long>());
+        tracker.MarkChanged(1);
+        list = await rig.UntilListAsync(items => items.Count == 1 && items[0]!["epoch"]!.GetValue<long>() >= 2, d.Token);
+        Assert.Equal(2, Item(list, TitleSentinel)["epoch"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task List_reappears_after_the_add_in_server_restarts_without_new_changes()
+    {
+        using var d = Deadline();
+        await using var rig = await StartAsync(AdapterHash, d.Token);
+        var tracker = rig.CreateTracker();
+        tracker.Upsert(1, Central(TitleSentinel));
+        tracker.MarkChanged(1);
+        rig.StartLink();
+        await rig.UntilListAsync(items => items.Count == 1, d.Token);
+
+        await rig.StopAddinServerAsync();
+        var gone = await rig.UntilListAsync(items => items.Count == 0, d.Token);
+        Assert.Empty(gone["items"]!.AsArray());
+
+        rig.StartAddinServer();
+        var list = await rig.UntilListAsync(items => items.Count == 1, d.Token);
+
+        var item = Item(list, TitleSentinel);
+        Assert.Equal(rig.Identity.SessionId.ToString("D"), item["sessionId"]!.GetValue<string>());
+        Assert.Equal(1, item["epoch"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task Stopping_the_link_removes_the_session_and_its_items()
+    {
+        using var d = Deadline();
+        await using var rig = await StartAsync(AdapterHash, d.Token);
+        var tracker = rig.CreateTracker();
+        tracker.Upsert(1, Central(TitleSentinel));
+        rig.StartLink();
+        await rig.UntilListAsync(items => items.Count == 1, d.Token);
+
+        await rig.StopLinkAsync();
+        var list = await rig.UntilListAsync(items => items.Count == 0, d.Token);
+
+        Assert.Empty(list["items"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Without_a_device_credential_listing_is_DEVICE_NOT_ENROLLED()
+    {
+        using var d = Deadline();
+        var rig = new Rig();
+        await using var _ = rig;
+        rig.StartAddinServer();
+        await rig.StartDesktopAsync(d.Token, enrolled: false);
+        var tracker = rig.CreateTracker();
+        tracker.Upsert(1, Central(TitleSentinel));
+        rig.StartLink();
+
+        var reply = await rig.ListRawAsync(d.Token);
+
+        Assert.False(reply["ok"]!.GetValue<bool>(), reply.ToJsonString());
+        Assert.Contains("DEVICE_NOT_ENROLLED", reply.ToJsonString());
     }
 }
