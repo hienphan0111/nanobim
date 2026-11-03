@@ -1238,6 +1238,55 @@ describe("desktop.bootstrap agentState", () => {
   });
 });
 
+describe("desktop.bootstrap agentBuildHash", () => {
+  const HASH = "ab".repeat(32);
+
+  it("carries the hash when READY on bootstrap, signIn and signOut, and validates", async () => {
+    const t = setup({ extra: { agentState: () => "READY", agentBuildHash: () => HASH } });
+    const results = [
+      await t.send("desktop.bootstrap", {}, 1),
+      await t.send("auth.signIn", {}, 2),
+      await t.send("auth.signOut", {}, 3),
+    ];
+    for (const r of results) {
+      if (!r?.ok) throw new Error("Expected success");
+      expect(r.result).toMatchObject({ agentBuildHash: HASH });
+      expect(validate("desktop-bootstrap", r.result).ok).toBe(true);
+    }
+  });
+
+  it.each(["STARTING", "OFFLINE", "INCOMPATIBLE"] as const)("is null for %s even with a verified hash", async (state) => {
+    const t = setup({ extra: { agentState: () => state, agentBuildHash: () => HASH } });
+    const r = await t.send("desktop.bootstrap", {}, 1);
+    if (!r?.ok) throw new Error("Expected success");
+    expect(r.result).toMatchObject({ agentBuildHash: null });
+    expect(validate("desktop-bootstrap", r.result).ok).toBe(true);
+  });
+
+  it("is null once the hash getter resets after the link closes, and without the dep", async () => {
+    let hash: string | null = HASH;
+    const t = setup({ extra: { agentState: () => "READY", agentBuildHash: () => hash } });
+    expect(await t.send("desktop.bootstrap", {}, 1)).toMatchObject({ result: { agentBuildHash: HASH } });
+    hash = null;
+    expect(await t.send("desktop.bootstrap", {}, 2)).toMatchObject({ result: { agentBuildHash: null } });
+    const bare = setup({ extra: { agentState: () => "READY" } });
+    expect(await bare.send("desktop.bootstrap", {}, 1)).toMatchObject({ result: { agentBuildHash: null } });
+  });
+
+  it("never logs the hash", async () => {
+    const lines: string[] = [];
+    const warn = vi.spyOn(console, "warn").mockImplementation((...a) => void lines.push(a.join(" ")));
+    try {
+      const t = setup({ extra: { agentState: () => "READY", agentBuildHash: () => HASH, log: (l: string) => lines.push(l) } });
+      await t.send("desktop.bootstrap", {}, 1);
+      await t.send("auth.signIn", {}, 2);
+      expect(lines.some((l) => l.includes(HASH))).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe("shared.revokeDevice", () => {
   const OWN = "00000000-0000-4000-8000-0000000000d1";
   const OTHER = "00000000-0000-4000-8000-0000000000d2";
