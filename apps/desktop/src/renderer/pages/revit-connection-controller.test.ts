@@ -64,7 +64,7 @@ function setup() {
   const setVisible = async (v: boolean) => { visible = v; for (const cb of [...vcbs]) cb(); await flush(); };
   const input: RevitConnectionInput = { agentState: "READY", agentBuildHash: AGENT, projectId: P1, expectedHash: H };
   const go = async (over: Partial<RevitConnectionInput> = {}) => { c.update({ ...input, ...over }); await flush(); };
-  return { c, timers, localHandshake, localContext, refreshBootstrap, advance, setVisible, go };
+  return { c, timers, vcbs, localHandshake, localContext, refreshBootstrap, advance, setVisible, go };
 }
 
 describe("RevitConnectionController", () => {
@@ -178,10 +178,10 @@ describe("RevitConnectionController", () => {
   });
 
   it.each([
-    ["projectId", { projectId: P2 }],
-    ["expectedHash", { expectedHash: "c".repeat(64) }],
-    ["agentBuildHash", { agentBuildHash: "d".repeat(64) }],
-  ])("drops a late reply after %s changes", async (_n, change) => {
+    ["projectId", { projectId: P2 }, { projectId: P2 }],
+    ["expectedHash", { expectedHash: "c".repeat(64) }, { expectedAdapterBuildHash: "c".repeat(64) }],
+    ["agentBuildHash", { agentBuildHash: "d".repeat(64) }, { workerBuildHash: "d".repeat(64) }],
+  ])("drops a late reply after %s changes", async (_n, change, expectedBody) => {
     const s = setup();
     const old = deferred();
     s.localHandshake.mockReturnValueOnce(old.promise as never);
@@ -189,7 +189,7 @@ describe("RevitConnectionController", () => {
     await s.go(change);
     expect(s.localHandshake).toHaveBeenCalledTimes(2);
     const body = (s.localHandshake.mock.calls[1] as [{ body: Record<string, unknown> }])[0].body;
-    expect(body).toMatchObject("projectId" in change ? { projectId: P2 } : {});
+    expect(body).toMatchObject(expectedBody);
     const seen: unknown[] = [];
     s.c.subscribe(() => seen.push(s.c.getState()));
     old.resolve(ctx({ processId: 1 }));
@@ -278,6 +278,7 @@ describe("RevitConnectionController", () => {
     s.c.subscribe(listener);
     s.c.dispose();
     expect(s.timers.size).toBe(0);
+    expect(s.vcbs.size).toBe(0);
     d.resolve(ctx());
     await flush();
     await s.setVisible(false);
