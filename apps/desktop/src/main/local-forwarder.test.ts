@@ -230,3 +230,41 @@ describe("createLocalForwarder over a real agent link", () => {
     handle.close();
   });
 });
+
+describe("createLocalForwarder local.listOpenDocuments", () => {
+  const list = () => command("local.listOpenDocuments", {});
+  const DOCS = { deviceId: "00000000-0000-4000-8000-000000000011", items: [] };
+
+  it("forwards the empty payload and maps OK to 200", async () => {
+    const t = setup({ kind: "OK", result: DOCS });
+    expect(await t.handler(list())).toEqual({ ok: true, statusCode: 200, result: DOCS });
+    expect(t.calls).toEqual([{ method: "local.listOpenDocuments", payload: {} }]);
+    expect(t.logs).toEqual(["local.forward local.listOpenDocuments OK"]);
+  });
+
+  it.each([
+    [{ kind: "AGENT_ERROR", code: "DEVICE_NOT_ENROLLED" }, 409, "DEVICE_NOT_ENROLLED", false],
+    [{ kind: "AGENT_ERROR", code: "INVALID_REQUEST" }, 400, "VALIDATION_FAILED", false],
+    [{ kind: "UNSUPPORTED" }, 503, "AGENT_UNAVAILABLE", true],
+    [{ kind: "UNAVAILABLE" }, 503, "AGENT_UNAVAILABLE", true],
+    [{ kind: "PROTOCOL_VIOLATION" }, 503, "AGENT_UNAVAILABLE", false],
+  ] as [LocalRequestOutcome, number, string, boolean][])("maps %j to %i %s", async (outcome, status, code, retryable) => {
+    const t = setup(outcome);
+    expect(await t.handler(list())).toMatchObject(fail(status, code, retryable));
+    expect(t.logs).toHaveLength(1);
+    expect(t.logs[0]).toMatch(/^local\.forward local\.listOpenDocuments [A-Z_]+$/);
+  });
+
+  it.each(["STARTING", "OFFLINE", "INCOMPATIBLE"] as const)("503 when the agent is %s", async (state) => {
+    const t = setup({ kind: "OK", result: DOCS }, state);
+    expect(await t.handler(list())).toMatchObject(fail(503, "AGENT_UNAVAILABLE", true));
+    expect(t.calls).toEqual([]);
+  });
+
+  it("never logs a title or key from the result", async () => {
+    const result = { ...DOCS, items: [{ documentKey: "SENTINEL-KEY", displayName: "SENTINEL-TITLE" }] };
+    const t = setup({ kind: "OK", result });
+    await t.handler(list());
+    expect(t.logs.join("\n")).not.toContain("SENTINEL");
+  });
+});
