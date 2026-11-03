@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "addin-channel-documents",
+  "description": "The payload of an agent-channel-request.json frame with method adapter.documents, pushed by the Revit add-in on the agent's add-in pipe mach-bim-addin-<SidHash> (not an HTTP operation). It lists the documents open in the add-in's Revit session. The reply result is {}. At most one item has active: true and each documentKey appears at most once; JSON Schema cannot express either rule, so the agent enforces both. Keys and titles never contain or replace a file path. No live Revit objects cross the pipe; only DTOs.",
+  "type": "object",
+  "properties": {
+    "documents": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "properties": {
+          "documentKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "identityKind": {
+            "type": "string",
+            "enum": [
+              "STANDALONE",
+              "CENTRAL",
+              "CLOUD",
+              "SESSION_ONLY"
+            ]
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documentKey",
+          "identityKind",
+          "displayName",
+          "epoch",
+          "active"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "documents"
+  ],
+  "additionalProperties": false
+}

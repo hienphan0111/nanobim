@@ -1,0 +1,18 @@
+{
+  "documents": [
+    {
+      "documentKey": "doc-key-0001",
+      "identityKind": "CENTRAL",
+      "displayName": "Synthetic Tower A",
+      "epoch": 3,
+      "active": true
+    },
+    {
+      "documentKey": "doc-key-0002",
+      "identityKind": "SESSION_ONLY",
+      "displayName": "Untitled",
+      "epoch": 0,
+      "active": false
+    }
+  ]
+}
