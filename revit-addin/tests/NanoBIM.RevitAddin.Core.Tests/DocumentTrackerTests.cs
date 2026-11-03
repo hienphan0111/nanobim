@@ -24,7 +24,16 @@ public sealed class DocumentTrackerTests : IDisposable
         _tracker = new DocumentTracker(_channel, Guid.NewGuid(), _time, _log);
     }
 
-    public void Dispose() => _tracker.Dispose();
+    // Every payload the tracker sent, in every test, must satisfy the contract and the tracker's invariants.
+    public void Dispose()
+    {
+        _tracker.Dispose();
+        lock (_channel.Sent)
+        {
+            Assert.All(_channel.Methods, m => Assert.Equal(DocumentTracker.Method, m));
+            Assert.All(_channel.Sent, s => AssertValid(s.Payload));
+        }
+    }
 
     private sealed class MemoryLog : IAdapterLog
     {
@@ -36,14 +45,19 @@ public sealed class DocumentTrackerTests : IDisposable
     private sealed class FakeChannel : IAdapterRequestChannel
     {
         public List<(JsonObject Payload, TaskCompletionSource<JsonObject> Reply)> Sent { get; } = new();
+        public List<string> Methods { get; } = new();
         public bool Manual { get; set; }
         public event Action? HelloOk;
 
         public Task<JsonObject> SendRequestAsync(string method, JsonObject payload, CancellationToken ct = default)
         {
-            Assert.Equal("adapter.documents", method);
+            // Recorded rather than asserted here: the tracker treats a throw as a send failure and would hide it.
             var tcs = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
-            lock (Sent) Sent.Add(((JsonObject)payload.DeepClone(), tcs));
+            lock (Sent)
+            {
+                Methods.Add(method);
+                Sent.Add(((JsonObject)payload.DeepClone(), tcs));
+            }
             if (!Manual) tcs.SetResult(new JsonObject());
             return tcs.Task;
         }
@@ -208,6 +222,8 @@ public sealed class DocumentTrackerTests : IDisposable
         var docs = (JsonArray)_channel.Last["documents"]!;
         Assert.Equal(64, docs.Count);
         Assert.Single(docs, d => (bool)d!["active"]!);
+        var expected = new[] { 1 }.Concat(Enumerable.Range(8, 63)).Select(i => TitleSentinel + i).OrderBy(n => n, StringComparer.Ordinal);
+        Assert.Equal(expected, docs.Select(d => (string)d!["displayName"]!).OrderBy(n => n, StringComparer.Ordinal));
         Assert.Contains("documents.capped|70", _log.All, StringComparison.Ordinal);
         Assert.DoesNotContain(TitleSentinel, _log.All, StringComparison.Ordinal);
         Assert.DoesNotContain("central:", _log.All, StringComparison.Ordinal);
