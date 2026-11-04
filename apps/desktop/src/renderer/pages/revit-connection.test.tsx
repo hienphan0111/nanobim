@@ -84,6 +84,35 @@ describe("RevitConnectionSection", () => {
     expect(status()).toContain(text);
   });
 
+  describe("matched models line", () => {
+    const contexts = [1, 2].map((i) => ({
+      bindingId: `SENTINEL-BINDING-${i}`, sessionId: "s", documentKey: `SENTINEL-DOC-${i}`, epoch: 1, revitBuild: "2025",
+    }));
+    const show = (over: Record<string, unknown>) => mount({ hash: H, handshake: vi.fn(async () => ctx(over)) });
+
+    it("READY with 2 contexts shows the count and no key-like value", async () => {
+      await show({ contexts });
+      expect(status()).toContain("Đang khớp 2 model của dự án.");
+      expect(container.innerHTML).not.toContain("SENTINEL");
+    });
+
+    it("READY with 0 contexts shows the no-match line", async () => {
+      await show({});
+      expect(status()).toContain("Chưa có model nào của dự án đang mở.");
+    });
+
+    it("NO_REVIT with 0 contexts shows neither line", async () => {
+      await show({ state: "NO_REVIT" });
+      expect(status()).not.toContain("model");
+    });
+
+    it("RESTART_REVIT_REQUIRED with 1 context shows both messages", async () => {
+      await show({ state: "RESTART_REVIT_REQUIRED", contexts: contexts.slice(0, 1) });
+      expect(status()).toContain("Đang khớp 1 model của dự án.");
+      expect(status()).toContain("Add-in đang chạy khác bản mong đợi.");
+    });
+  });
+
   it("renders null processId as an em dash", async () => {
     await mount({ hash: H, handshake: vi.fn(async () => ctx({ processId: null })) });
     expect(status()).toContain("PID —");
