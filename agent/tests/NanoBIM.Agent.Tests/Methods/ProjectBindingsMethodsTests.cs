@@ -91,7 +91,6 @@ public class ProjectBindingsMethodsTests
         }
     }
 
-
     private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(20));
 
     [Fact]
@@ -164,7 +163,6 @@ public class ProjectBindingsMethodsTests
         Assert.Equal("INVALID_REQUEST", reply["error"]!["code"]!.GetValue<string>());
         Assert.True(h.Store.TryGet(Guid.Parse(P), out var got));
         Assert.Equal(keep, got);
-        Assert.True(h.Store.TryGet(Guid.Parse(P), out _));
     }
 
     [Fact]
