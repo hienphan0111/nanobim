@@ -23,6 +23,7 @@ public static class LocalContextMethods
         IBuildHashProvider buildHash,
         DeviceCredentialStore credentials,
         LocalHandshakeStore handshakes,
+        ProjectBindingStore bindings,
         AdapterSessionRegistry sessions,
         TimeProvider time)
     {
@@ -32,20 +33,20 @@ public static class LocalContextMethods
             if (!string.Equals(workerHash, buildHash.BuildHash, StringComparison.Ordinal)) throw new ChannelErrorException("AGENT_BUILD_HASH_MISMATCH");
             if (!credentials.TryGet(out var credential)) throw new ChannelErrorException("DEVICE_NOT_ENROLLED");
             handshakes.Put(projectId, new StoredHandshake(expectedHash, contractVersion));
-            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, time, expectedHash, contractVersion));
+            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, bindings, time, projectId, expectedHash, contractVersion));
         });
         registry.Register(ContextName, (payload, _) =>
         {
             var projectId = ParseContext(payload);
             if (!handshakes.TryGet(projectId, out var stored)) throw new ChannelErrorException("LOCAL_HANDSHAKE_REQUIRED");
             if (!credentials.TryGet(out var credential)) throw new ChannelErrorException("DEVICE_NOT_ENROLLED");
-            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, time, stored.ExpectedAdapterBuildHash, stored.AdapterContractVersion));
+            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, bindings, time, projectId, stored.ExpectedAdapterBuildHash, stored.AdapterContractVersion));
         });
     }
 
     private static JsonNode BuildResult(
-        IBuildHashProvider buildHash, DeviceCredentialStore.Credential credential, AdapterSessionRegistry sessions, TimeProvider time,
-        string expectedAdapterBuildHash, string adapterContractVersion)
+        IBuildHashProvider buildHash, DeviceCredentialStore.Credential credential, AdapterSessionRegistry sessions,
+        ProjectBindingStore bindings, TimeProvider time, Guid projectId, string expectedAdapterBuildHash, string adapterContractVersion)
     {
         // shortcut: most recently connected session wins; multi-session selection comes with listModels/bindModel.
         var found = sessions.TryGetLatest(out var session);
@@ -55,7 +56,7 @@ public static class LocalContextMethods
             ["contractVersion"] = "2.1",
             ["deviceId"] = credential.DeviceId.ToString("D"),
             ["state"] = state,
-            ["contexts"] = new JsonArray(),
+            ["contexts"] = BuildContexts(sessions, bindings, projectId, expectedAdapterBuildHash),
             ["capabilities"] = new JsonArray(),
             ["checkedAt"] = time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             ["workerBuildHash"] = buildHash.BuildHash,
@@ -64,6 +65,34 @@ public static class LocalContextMethods
             ["adapterContractVersion"] = adapterContractVersion,
             ["processId"] = found ? session.ProcessId : null,
         };
+    }
+
+    private static JsonArray BuildContexts(
+        AdapterSessionRegistry sessions, ProjectBindingStore bindings, Guid projectId, string expectedAdapterBuildHash)
+    {
+        var contexts = new JsonArray();
+        if (!bindings.TryGet(projectId, out var projectBindings) || projectBindings.Count == 0) return contexts;
+        foreach (var (_, session, documents) in sessions.Snapshot())
+        {
+            if (SessionState(session, expectedAdapterBuildHash) != "READY") continue;
+            foreach (var doc in documents.OrderBy(d => d.DocumentKey, StringComparer.Ordinal))
+            {
+                if (string.Equals(doc.IdentityKind, "SESSION_ONLY", StringComparison.Ordinal)) continue;
+                var binding = projectBindings.FirstOrDefault(b =>
+                    string.Equals(b.IdentityKind, doc.IdentityKind, StringComparison.Ordinal) &&
+                    string.Equals(b.DocumentKey, doc.DocumentKey, StringComparison.Ordinal));
+                if (binding is null) continue;
+                contexts.Add(new JsonObject
+                {
+                    ["bindingId"] = binding.BindingId.ToString("D"),
+                    ["sessionId"] = session.SessionId.ToString("D"),
+                    ["documentKey"] = doc.DocumentKey,
+                    ["epoch"] = doc.Epoch,
+                    ["revitBuild"] = session.RevitBuild,
+                });
+            }
+        }
+        return contexts;
     }
 
     // UNSUPPORTED wins over RESTART_REVIT_REQUIRED: restarting cannot fix an unsupported lane.

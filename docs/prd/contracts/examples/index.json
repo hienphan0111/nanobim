@@ -25,6 +25,11 @@
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
   },
   {
+    "schema": "../schemas/agent-project-bindings.json",
+    "example": "agent-project-bindings.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
     "schema": "../schemas/agent-channel-request.json",
     "example": "agent-channel-request.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"

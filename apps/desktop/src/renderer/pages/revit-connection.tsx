@@ -138,6 +138,11 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
   const draftInvalid = storeState.draft.trim() !== "" && !isAdapterBuildHash(storeState.draft);
   const recheckDisabled = controller === null || view.kind === "AGENT_NOT_READY" || view.kind === "NEEDS_EXPECTED_HASH";
   const result = view.kind === "RESULT" ? view : null;
+  let matchedText: string | null = null;
+  if (result !== null) {
+    if (result.contextCount > 0) matchedText = m.matchedModels(result.contextCount);
+    else if (result.state === "READY") matchedText = m.noMatchedModels;
+  }
 
   return (
     <section aria-labelledby="revit-connection-title">
@@ -147,6 +152,7 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
           {viewText(view)}
           {result?.stale === true && ` ${m.stale(formatInZone(result.checkedAt, timezone))}`}
         </p>
+        {matchedText !== null && <p>{matchedText}</p>}
         {view.kind === "ERROR" && view.errorKind === "DEVICE_NOT_ENROLLED" && (
           <a href="#/app-settings">{m.deviceNotEnrolledLink}</a>
         )}

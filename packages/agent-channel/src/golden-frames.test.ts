@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { validate } from "@mach-bim/contracts";
 import { AgentChannelClient, FrameDecoder, FrameError, encodeFrame, verifyHelloAck } from "./index.js";
-import type { HelloMessage } from "./index.js";
+import type { AgentProjectBindings, HelloMessage } from "./index.js";
 
 const contracts = fileURLToPath(new URL("../../../docs/prd/contracts/", import.meta.url));
 
@@ -27,6 +27,8 @@ const names = [
   "oversize-header",
   "set-device-credential-request",
   "set-device-credential-reply",
+  "set-project-bindings-request",
+  "set-project-bindings-reply",
 ] as const;
 
 function fixture(name: (typeof names)[number]): Fixture {
@@ -158,5 +160,44 @@ describe("device credential schemas and frames", () => {
 
   it("clear rejects extra properties", () => {
     expect(validate("agent-device-credential-clear", { x: 1 }).ok).toBe(false);
+  });
+});
+
+describe("project bindings schema and frames", () => {
+  const example = readJson("examples/agent-project-bindings.json") as AgentProjectBindings;
+  const request = fixture("set-project-bindings-request").json as { method: string; payload: unknown };
+  const reply = fixture("set-project-bindings-reply").json as { result: unknown };
+  const binding = example.bindings[0]!;
+
+  it("golden request decodes to agent.setProjectBindings with the example payload", () => {
+    const [decoded] = new FrameDecoder().push(Buffer.from(fixture("set-project-bindings-request").hex, "hex"));
+    expect(decoded).toEqual(request);
+    expect(request.method).toBe("agent.setProjectBindings");
+    expect(request.payload).toEqual(example);
+    expect(validate("agent-project-bindings", request.payload).ok).toBe(true);
+    expect(validate("agent-channel-request", request).ok).toBe(true);
+    expect(validate("agent-device-credential-clear", reply.result).ok).toBe(true);
+    expect(validate("agent-channel-reply", fixture("set-project-bindings-reply").json).ok).toBe(true);
+  });
+
+  it("accepts an empty list and 1000 bindings", () => {
+    expect(validate("agent-project-bindings", { ...example, bindings: [] }).ok).toBe(true);
+    expect(validate("agent-project-bindings", { ...example, bindings: Array(1000).fill(binding) }).ok).toBe(true);
+  });
+
+  it.each([
+    ["extra key", { extra: 1 }],
+    ["1001 bindings", { bindings: Array(1001).fill(binding) }],
+    ["empty documentKey", { bindings: [{ ...binding, documentKey: "" }] }],
+    ["513-char documentKey", { bindings: [{ ...binding, documentKey: "k".repeat(513) }] }],
+    ["NAME_ONLY identityKind", { bindings: [{ ...binding, identityKind: "NAME_ONLY" }] }],
+    ["non-uuid bindingId", { bindings: [{ ...binding, bindingId: "nope" }] }],
+    ["extra binding key", { bindings: [{ ...binding, name: "x" }] }],
+  ])("rejects %s", (_label, patch) => {
+    expect(validate("agent-project-bindings", { ...example, ...patch }).ok).toBe(false);
+  });
+
+  it("accepts a 512-char documentKey", () => {
+    expect(validate("agent-project-bindings", { ...example, bindings: [{ ...binding, documentKey: "k".repeat(512) }] }).ok).toBe(true);
   });
 });

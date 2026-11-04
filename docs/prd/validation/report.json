@@ -7,7 +7,7 @@
     "tasks": 404,
     "testDesigns": 247,
     "priorityApis": 59,
-    "schemas": 109,
+    "schemas": 110,
     "desktopMethods": 76
   },
   "checks": [
@@ -117,7 +117,7 @@
       "detail": ""
     },
     {
-      "name": "109 Draft2020-12 schemas and112 examples",
+      "name": "110 Draft2020-12 schemas and113 examples",
       "passed": true,
       "detail": "[]"
     },
@@ -132,7 +132,7 @@
       "detail": "[]"
     },
     {
-      "name": "33 malformed payloads rejected",
+      "name": "39 malformed payloads rejected",
       "passed": true,
       "detail": "[]"
     },

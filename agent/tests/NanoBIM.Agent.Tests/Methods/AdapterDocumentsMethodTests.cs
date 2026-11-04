@@ -156,7 +156,7 @@ public class AdapterDocumentsMethodTests
     public void Only_the_addin_registry_serves_adapter_documents()
     {
         var sessions = new AdapterSessionRegistry();
-        var desktop = Program.BuildDesktopRegistry(new FixedHash(Fixtures.ExpectedHash), new Credentials.DeviceCredentialStore(), new LocalHandshakeStore(), sessions, TimeProvider.System);
+        var desktop = Program.BuildDesktopRegistry(new FixedHash(Fixtures.ExpectedHash), new Credentials.DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), sessions, TimeProvider.System);
         Assert.False(desktop.TryGet(AdapterDocumentsMethod.Name, out _));
         Assert.True(Program.BuildAddinRegistry(sessions).TryGet(AdapterDocumentsMethod.Name, out _));
     }
@@ -168,7 +168,7 @@ public class AdapterDocumentsMethodTests
         var sessions = new AdapterSessionRegistry();
         sessions.TryAdd(Conn, S(1));
         var log = new JsonLineChannelLog(TextWriter.Synchronized(new StringWriter()));
-        var methods = Program.BuildDesktopRegistry(new FixedHash(Fixtures.ExpectedHash), new Credentials.DeviceCredentialStore(), new LocalHandshakeStore(), sessions, TimeProvider.System);
+        var methods = Program.BuildDesktopRegistry(new FixedHash(Fixtures.ExpectedHash), new Credentials.DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), sessions, TimeProvider.System);
         var conn = new ChannelConnection(new HelloHandler(new FixedHash(Fixtures.ExpectedHash), new SkippedPeerProcessCheck()), methods, log);
         var name = PipeNames.PipeShortName($"S-1-5-21-{Random.Shared.NextInt64()}-{Random.Shared.NextInt64()}");
         var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), conn, log);

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "agent-project-bindings",
+  "description": "Payload of the pipe-only method agent.setProjectBindings (desktop main to agent, never renderer-callable). The list replaces the project's binding list atomically, and an empty list clears it. The reply result is the empty object, validated by agent-device-credential-clear.json, as for the credential methods. The payload carries no token. The key of a binding is (identityKind, documentKey), never a name. Uniqueness of bindingId and of (identityKind, documentKey) within bindings is not expressible in JSON Schema; the agent enforces it. Binding ids and documentKeys are never logged.",
+  "type": "object",
+  "properties": {
+    "projectId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "bindings": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "bindingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "identityKind": {
+            "type": "string",
+            "enum": [
+              "STANDALONE",
+              "CENTRAL",
+              "CLOUD",
+              "SESSION_ONLY"
+            ]
+          },
+          "documentKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "bindingId",
+          "identityKind",
+          "documentKey"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "projectId",
+    "bindings"
+  ],
+  "additionalProperties": false
+}

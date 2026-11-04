@@ -15,6 +15,8 @@ export const revitConnectionMessages = {
   agentUnavailable: "Không liên lạc được với dịch vụ cục bộ. Vui lòng thử lại.",
   agentBuildHashMismatch: "Bản dịch vụ cục bộ không khớp. Khởi động lại ứng dụng.",
   unknown: "Không thể kiểm tra kết nối Revit. Vui lòng thử lại.",
+  matchedModels: (n: number) => `Đang khớp ${n} model của dự án.`,
+  noMatchedModels: "Chưa có model nào của dự án đang mở.",
   stale: (time: string) => `(cũ, lần kiểm tra cuối ${time})`,
   hashLabel: "Hash add-in mong đợi (dev)",
   hashInvalid: "Hash phải gồm đúng 64 ký tự hex.",

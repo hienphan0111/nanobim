@@ -27,11 +27,11 @@
     "total": 81,
     "priority": 59,
     "schemaBaseline": 64,
-    "schemas": 109,
+    "schemas": 110,
     "sharedOperations": 58,
     "localOperations": 8,
     "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs81, definitions66 across two profiles",
-    "examples": 112,
+    "examples": 113,
     "desktopBridgeMethods": 76,
     "desktopNativeMethods": 9,
     "desktopApiBindings": 66
@@ -62,7 +62,7 @@
     {
       "path": "contracts/counts.json",
       "bytes": 349,
-      "sha256": "617e375d18822117828590daa794c11a511c0110a7edae21f5719454d48e181e"
+      "sha256": "7afd849640323a5ced1a8e9cf769703ca330fa949bdd4f1485a8ff789000efff"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
@@ -140,6 +140,16 @@
       "sha256": "c3590cd1f0720e3440f1d3ed9bb822e0105eaae98c6a28ce3524e33433357f43"
     },
     {
+      "path": "contracts/examples/agent-channel/set-project-bindings-reply.frame.json",
+      "bytes": 241,
+      "sha256": "41117ab201f6b50e186ad48c977ac8b09a745a3ef519cc29ce1b4c22b9ad3e89"
+    },
+    {
+      "path": "contracts/examples/agent-channel/set-project-bindings-request.frame.json",
+      "bytes": 1466,
+      "sha256": "c999fb8a10e40ef539cc1309c16665d6d74d0ce9f7adbb8a39ec5f858eac6136"
+    },
+    {
       "path": "contracts/examples/agent-device-credential-clear.json",
       "bytes": 3,
       "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
@@ -148,6 +158,11 @@
       "path": "contracts/examples/agent-device-credential-set.json",
       "bytes": 135,
       "sha256": "8d00412eb3b4be0b0200d59e9f265efa67c880911d16c81027b2c971b3386e3c"
+    },
+    {
+      "path": "contracts/examples/agent-project-bindings.json",
+      "bytes": 391,
+      "sha256": "f66468445e428416ad5d30fc89b7898c981dc5aaa511d17aaff902bd44f18984"
     },
     {
       "path": "contracts/examples/approval-decision.json",
@@ -411,8 +426,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 17851,
-      "sha256": "539785203ab9e221cbd8a52ee5ff6a25163ce18569af7754bb28552696ae1ad7"
+      "bytes": 18024,
+      "sha256": "327ba008d8f450e8ce192787644bb05f48995d111925b32fad40e7aa44e5db4e"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -681,8 +696,8 @@
     },
     {
       "path": "contracts/schemas/agent-channel-request.json",
-      "bytes": 1248,
-      "sha256": "6534431eebbf284d1c7c45229f6598e74aa948485b455d29b305a0efcb47038f"
+      "bytes": 1315,
+      "sha256": "a1f575c67bae3fdafc3680b93841353094d2de34409a17a592dde9bc8d238db4"
     },
     {
       "path": "contracts/schemas/agent-device-credential-clear.json",
@@ -693,6 +708,11 @@
       "path": "contracts/schemas/agent-device-credential-set.json",
       "bytes": 1091,
       "sha256": "c9320edbdad3ec15114c670628360913be7cd83a49397e8db52fbcde819c8bb1"
+    },
+    {
+      "path": "contracts/schemas/agent-project-bindings.json",
+      "bytes": 1647,
+      "sha256": "538c68eae6a6f075752f6b45cd2b840a6f00ad7ef690d876ad344ec664625589"
     },
     {
       "path": "contracts/schemas/approval-decision.json",
@@ -1532,12 +1552,12 @@
     {
       "path": "validation/report.json",
       "bytes": 4794,
-      "sha256": "1e16ee6527edba906fea209ca96b6c6a2a984f0ef63d78f84fae96b77d014732"
+      "sha256": "699ea83253289151442f87852667bf582a8a3ec064b8285d96aed35514275e95"
     },
     {
       "path": "validation/report.md",
       "bytes": 2166,
-      "sha256": "8e3d9b68a45adb215e89c69a744c9bb6a2f4d383313fa74a580d85de7aafca60"
+      "sha256": "dc612d2c320041b207d98823f820fadb9e25f69789ff7c7ef51d65b0990227dc"
     },
     {
       "path": "validation/requirements.txt",
@@ -1556,8 +1576,8 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 14894,
-      "sha256": "1b73acb6c0ffd48b6bbf724ac7b949e2333b74b7bec9c0d5c92a74c6ada75e2c"
+      "bytes": 15607,
+      "sha256": "69401626b781f5e939dbd4eaa7760832b3f7a3e5271d48bd7e7fdc3eac3551b5"
     }
   ]
 }

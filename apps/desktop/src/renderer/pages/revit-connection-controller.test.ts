@@ -115,9 +115,21 @@ describe("RevitConnectionController", () => {
       d.resolve(ctx({ state }));
       await flush();
       expect(s.c.getState()).toEqual({
-        kind: "RESULT", state, adapterBuildHash: H, processId: 42, checkedAt: "2026-11-02T10:00:00Z", stale: false,
+        kind: "RESULT", state, adapterBuildHash: H, processId: 42, contextCount: 0, checkedAt: "2026-11-02T10:00:00Z", stale: false,
       });
     }
+  });
+
+  it("exposes only the context count, never documentKey or bindingId", async () => {
+    const s = setup();
+    const contexts = [1, 2].map((i) => ({
+      bindingId: `SENTINEL-BINDING-${i}`, sessionId: "s", documentKey: `SENTINEL-DOC-${i}`, epoch: 1, revitBuild: "2025",
+    }));
+    s.localHandshake.mockResolvedValueOnce(ctx({ contexts }));
+    await s.go();
+    const view = s.c.getState();
+    expect(view).toMatchObject({ kind: "RESULT", contextCount: 2 });
+    expect(JSON.stringify(view)).not.toContain("SENTINEL");
   });
 
   it("polls every 15 s while visible, never hidden, immediately on show", async () => {

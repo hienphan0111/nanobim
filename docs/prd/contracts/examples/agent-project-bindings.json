@@ -1,0 +1,15 @@
+{
+  "projectId": "00000000-0000-4000-8000-0000000000a1",
+  "bindings": [
+    {
+      "bindingId": "00000000-0000-4000-8000-0000000000b1",
+      "identityKind": "CENTRAL",
+      "documentKey": "PLACEHOLDER-DOCUMENT-KEY-1"
+    },
+    {
+      "bindingId": "00000000-0000-4000-8000-0000000000b2",
+      "identityKind": "STANDALONE",
+      "documentKey": "PLACEHOLDER-DOCUMENT-KEY-2"
+    }
+  ]
+}

@@ -71,6 +71,9 @@ The dev hash field is a shortcut until the signed release manifest (P7).
    documents being opened, closed, switched and changed.
 4. An unsaved document is listed with "Lưu file trước khi gắn" — save it before binding.
 
+`local.localContext` returns one context per open document that matches a project binding pushed by desktop main
+(`agent.setProjectBindings`). Unsaved (SESSION_ONLY) documents never match. The end-to-end test is `AgentEndToEndTests`.
+
 Document keys and titles are never written to the add-in or agent logs. Family and linked documents are not listed.
 
 ## Out of scope
