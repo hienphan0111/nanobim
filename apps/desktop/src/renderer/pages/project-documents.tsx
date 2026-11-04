@@ -22,6 +22,7 @@ import type { DocumentPagesApi } from "./document-pages-controller.js";
 import { projectDocumentsMessages as m } from "./project-documents-messages.js";
 import { RevitConnectionSection, RevitConnectionSignedOut } from "./revit-connection.js";
 import type { RevitConnectionApi } from "./revit-connection-controller.js";
+import type { OpenDocumentsApi } from "./open-documents-controller.js";
 
 const LIVE_EVENT_TYPES = ["source.ready", "source.revoked"] as const;
 
@@ -36,7 +37,7 @@ export function formatPageCount(pageCount: number | undefined | null): string {
 }
 
 export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineDecision, refreshBootstrap }: {
-  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi & DocumentPagesApi & { local?: Partial<RevitConnectionApi> };
+  api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi & DocumentPagesApi & { local?: Partial<RevitConnectionApi> & Partial<OpenDocumentsApi["local"]>; shared: Partial<OpenDocumentsApi["shared"]> };
   events: PageProps["events"];
   project: PageProps["project"];
   bootstrap?: Pick<PageProps["bootstrap"], "enabledMethods"> & Partial<Pick<PageProps["bootstrap"], "agentState" | "agentBuildHash">> & { userId?: string | null };
@@ -61,6 +62,14 @@ export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineD
     bootstrap.enabledMethods.includes("local.localContext") &&
     localHandshake !== undefined &&
     localContext !== undefined;
+  const listOpenDocuments = api.local?.listOpenDocuments;
+  const bindModel = api.shared.bindModel;
+  const openDocumentsApi: OpenDocumentsApi | undefined =
+    bootstrap?.enabledMethods.includes("local.listOpenDocuments") === true &&
+    listOpenDocuments !== undefined &&
+    bindModel !== undefined
+      ? { local: { listOpenDocuments }, shared: { listModels: api.shared.listModels, bindModel } }
+      : undefined;
   return (
     <>
       {localEnabled ? (
@@ -75,12 +84,12 @@ export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineD
       ) : (
         <RevitConnectionSignedOut />
       )}
-      <ProjectDocumentsView key={current.projectId} api={api} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} canUpload={bootstrap?.enabledMethods.includes("assets.upload") ?? false} userId={bootstrap?.userId ?? null} offlineDecision={offlineDecision} />
+      <ProjectDocumentsView key={current.projectId} api={api} openDocumentsApi={openDocumentsApi} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} canUpload={bootstrap?.enabledMethods.includes("assets.upload") ?? false} userId={bootstrap?.userId ?? null} offlineDecision={offlineDecision} />
     </>
   );
 }
 
-export function ProjectDocumentsView({ api, events, projectId, canExport = false, canUpload = false, userId = null, offlineDecision }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi & DocumentPagesApi; events: PageProps["events"]; projectId: string; canExport?: boolean; canUpload?: boolean; userId?: string | null; offlineDecision?: OfflineDecision }) {
+export function ProjectDocumentsView({ api, openDocumentsApi, events, projectId, canExport = false, canUpload = false, userId = null, offlineDecision }: { api: ProjectDocumentsApi & ProjectModelsApi & ProjectReferencesApi & DocumentDetailApi & DocumentDownloadApi & DocumentUploadApi & DocumentRevisionApi & DocumentPagesApi; openDocumentsApi?: OpenDocumentsApi; events: PageProps["events"]; projectId: string; canExport?: boolean; canUpload?: boolean; userId?: string | null; offlineDecision?: OfflineDecision }) {
   const [session, setSession] = useState<{
     api: ProjectDocumentsApi;
     projectId: string;
@@ -103,7 +112,7 @@ export function ProjectDocumentsView({ api, events, projectId, canExport = false
   }
   return (
     <>
-      <ProjectModelsView api={api} projectId={projectId} />
+      <ProjectModelsView api={api} projectId={projectId} openDocumentsApi={openDocumentsApi} />
       <ProjectDocumentsContent controller={session.controller} live={live} api={api} events={events} projectId={projectId} canExport={canExport} canUpload={canUpload} userId={userId} offlineDecision={offlineDecision} />
       <ProjectReferencesView api={api} projectId={projectId} userId={userId} />
     </>

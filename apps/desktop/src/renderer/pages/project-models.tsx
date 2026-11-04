@@ -6,13 +6,15 @@ import {
   type ProjectModelsApi,
 } from "./project-models-controller.js";
 import { projectModelsMessages as m } from "./project-models-messages.js";
+import { OpenDocumentsSection } from "./open-documents-section.js";
+import type { OpenDocumentsApi } from "./open-documents-controller.js";
 
 /** Label text (never colour alone); unknown future states render raw with a neutral suffix. */
 export function modelStateLabel(state: string): string {
   return Object.hasOwn(m.states, state) ? m.states[state]! : `${state} (${m.unknownState})`;
 }
 
-export function ProjectModelsView({ api, projectId }: { api: ProjectModelsApi; projectId: string }) {
+export function ProjectModelsView({ api, projectId, openDocumentsApi }: { api: ProjectModelsApi; projectId: string; openDocumentsApi?: OpenDocumentsApi }) {
   const [session, setSession] = useState<{
     api: ProjectModelsApi;
     projectId: string;
@@ -27,7 +29,12 @@ export function ProjectModelsView({ api, projectId }: { api: ProjectModelsApi; p
   if (session === null || session.api !== api || session.projectId !== projectId) {
     return <p>{desktopMessages.loading}</p>;
   }
-  return <ProjectModelsContent controller={session.controller} />;
+  return (
+    <>
+      {openDocumentsApi !== undefined && <OpenDocumentsSection api={openDocumentsApi} projectId={projectId} />}
+      <ProjectModelsContent controller={session.controller} />
+    </>
+  );
 }
 
 function ProjectModelsContent({ controller }: { controller: ProjectModelsController }) {
