@@ -1,11 +1,14 @@
 import type { AgentState, BridgeHandler, HandlerOutcome } from "@mach-bim/bridge-core";
-import type { LocalAgentChannel, LocalMethod } from "./agent-link.js";
+import type { LocalAgentChannel, LocalMethod, ProjectBindingsChannel } from "./agent-link.js";
+import type { ProjectBindingsSource } from "./project-bindings-source.js";
 
 export interface LocalForwarderOptions {
   agentState: () => AgentState;
   channel: () => LocalAgentChannel | undefined;
   /** Receives only `local.forward <method> <code|OK>`. */
   log: (line: string) => void;
+  /** When set, the project's bindings are pushed to the agent before each handshake/context forward. */
+  bindings?: { source: ProjectBindingsSource; channel: () => ProjectBindingsChannel | undefined };
 }
 
 const fail = (statusCode: number, code: string, message: string, retryable: boolean, fieldErrors?: { path: string; code: string; message: string }[]): HandlerOutcome => ({
@@ -29,6 +32,32 @@ function isLocalMethod(method: string): method is LocalMethod {
 
 /** Serves `local.localHandshake`, `local.localContext` and `local.listOpenDocuments` over the agent link; never logs payload values. */
 export function createLocalForwarder(options: LocalForwarderOptions): BridgeHandler {
+  const { bindings } = options;
+  // Per-project tail so an older push can never land after a newer one.
+  const pushTails = new Map<string, Promise<void>>();
+  const pushBindings = (projectId: string): Promise<void> => {
+    const run = async (): Promise<void> => {
+      const channel = bindings?.channel();
+      if (!bindings || !channel) return;
+      try {
+        const listed = await bindings.source.get(projectId);
+        const result = await channel.setProjectBindings({
+          projectId,
+          bindings: listed.kind === "OK" ? listed.bindings : [],
+        });
+        if (result === "UNSUPPORTED") options.log("local.bindings UNSUPPORTED");
+        else if (result !== "OK") options.log(`local.bindings ${result.code}`);
+      } catch {
+        options.log("local.bindings INTERNAL");
+      }
+    };
+    const tail = (pushTails.get(projectId) ?? Promise.resolve()).then(run);
+    pushTails.set(projectId, tail);
+    void tail.then(() => {
+      if (pushTails.get(projectId) === tail) pushTails.delete(projectId);
+    });
+    return tail;
+  };
   return async (command) => {
     const method: string = command.method;
     if (!isLocalMethod(method)) return fail(500, "INTERNAL", "Internal error", false);
@@ -52,6 +81,10 @@ export function createLocalForwarder(options: LocalForwarderOptions): BridgeHand
     }
     const channel = options.channel();
     if (options.agentState() !== "READY" || !channel) return logged("AGENT_UNAVAILABLE", unavailable(true));
+    if (bindings && method !== "local.listOpenDocuments") {
+      const projectId = (body as { projectId?: unknown }).projectId;
+      if (typeof projectId === "string") await pushBindings(projectId);
+    }
     const outcome = await channel.request(method, body);
     switch (outcome.kind) {
       case "OK":

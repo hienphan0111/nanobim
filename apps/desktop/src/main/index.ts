@@ -14,7 +14,7 @@ import { AuthSession } from "@mach-bim/desktop-auth";
 import { BRIDGE_CHANNEL, EVENT_CANCEL_CHANNEL } from "@mach-bim/desktop-preload";
 import type { BuildMode } from "@mach-bim/desktop-policy";
 import { createAgentLink } from "./agent-link.js";
-import type { LocalAgentChannel } from "./agent-link.js";
+import type { LocalAgentChannel, ProjectBindingsChannel } from "./agent-link.js";
 import { createWillQuitHandler, memoizeSuccess } from "./agent-lifecycle.js";
 import { AgentSupervisor } from "./agent-supervisor.js";
 import { APP_SCHEME, resolveAppFile } from "./app-protocol.js";
@@ -92,6 +92,7 @@ if (!app.requestSingleInstanceLock()) {
     let deviceSync: DeviceAgentSync | undefined;
     let verifiedAgentBuildHash = "";
     let localChannel: LocalAgentChannel | undefined;
+    let bindingsChannel: ProjectBindingsChannel | undefined;
     const agentLink = createAgentLink({
       connect: (pipePath) => netConnect(pipePath),
       clock: systemClock,
@@ -99,12 +100,14 @@ if (!app.requestSingleInstanceLock()) {
       clientBuildHash,
       clientProcessId: process.pid,
       log: (line) => console.warn(line),
-      onReady: (channel, local) => {
+      onReady: (channel, local, bindings) => {
         localChannel = local;
+        bindingsChannel = bindings;
         deviceSync?.agentReady(channel);
       },
       onClosed: () => {
         localChannel = undefined;
+        bindingsChannel = undefined;
         verifiedAgentBuildHash = "";
         deviceSync?.agentGone();
       },
@@ -227,7 +230,7 @@ if (!app.requestSingleInstanceLock()) {
         : {}),
       agentState: () => supervisor.state(),
       agentBuildHash: () => (supervisor.state() === "READY" && verifiedAgentBuildHash !== "" ? verifiedAgentBuildHash : null),
-      local: { agentState: () => supervisor.state(), channel: () => localChannel },
+      local: { agentState: () => supervisor.state(), channel: () => localChannel, bindings: () => bindingsChannel },
       ...(eventSource ? { events: eventSource } : {}),
       ...(config
         ? {

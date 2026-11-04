@@ -4,7 +4,8 @@ import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
 import type { AgentState, BridgeCommand } from "@mach-bim/bridge-core";
 import { describe, expect, it } from "vitest";
 import { createAgentLink } from "./agent-link";
-import type { LocalAgentChannel, LocalMethod, LocalRequestOutcome } from "./agent-link";
+import type { LocalAgentChannel, LocalMethod, LocalRequestOutcome, ProjectBindingsChannel, ProjectBindingsResult as ProjectBindingsChannelResult } from "./agent-link";
+import type { ProjectBindingsResult, ProjectBindingsSource } from "./project-bindings-source";
 import { createLocalForwarder } from "./local-forwarder";
 
 const NONCE = "SENTINEL-NONCE-0123456789";
@@ -266,5 +267,126 @@ describe("createLocalForwarder local.listOpenDocuments", () => {
     const t = setup({ kind: "OK", result });
     await t.handler(list());
     expect(t.logs.join("\n")).not.toContain("SENTINEL");
+  });
+});
+
+describe("createLocalForwarder project bindings push", () => {
+  const DOC = "SENTINEL-DOCUMENT-KEY";
+  const BID = "SENTINEL-BINDING-ID";
+  const BINDINGS = [{ bindingId: BID, identityKind: "STANDALONE", documentKey: DOC }];
+
+  function bsetup(listing: ProjectBindingsResult | (() => Promise<ProjectBindingsResult>), push: ProjectBindingsChannelResult = "OK", state: AgentState = "READY") {
+    const events: string[] = [];
+    const pushes: unknown[] = [];
+    const logs: string[] = [];
+    const source: ProjectBindingsSource = {
+      get: async (p) => {
+        events.push(`get ${p}`);
+        return typeof listing === "function" ? listing() : listing;
+      },
+      invalidate: () => undefined,
+      clear: () => undefined,
+    };
+    const bindings: ProjectBindingsChannel = {
+      setProjectBindings: async (payload) => {
+        events.push("push");
+        pushes.push(payload);
+        return push;
+      },
+    };
+    const local: LocalAgentChannel = {
+      request: async (method) => {
+        events.push(`forward ${method}`);
+        return { kind: "OK", result: RESULT };
+      },
+    };
+    const handler = createLocalForwarder({
+      agentState: () => state,
+      channel: () => local,
+      log: (l) => logs.push(l),
+      bindings: { source, channel: () => bindings },
+    });
+    return { events, pushes, logs, handler };
+  }
+
+  it("lists, pushes the mapped bindings, then forwards", async () => {
+    const t = bsetup({ kind: "OK", bindings: BINDINGS });
+    const out = await t.handler(handshake());
+    expect(t.events).toEqual([`get ${PROJECT}`, "push", "forward local.localHandshake"]);
+    expect(t.pushes).toEqual([{ projectId: PROJECT, bindings: BINDINGS }]);
+    expect(out).toEqual({ ok: true, statusCode: 200, result: RESULT });
+  });
+
+  it("pushes for local.localContext too", async () => {
+    const t = bsetup({ kind: "OK", bindings: BINDINGS });
+    await t.handler(context());
+    expect(t.events).toEqual([`get ${PROJECT}`, "push", "forward local.localContext"]);
+  });
+
+  it("pushes an empty list on a listing failure and still forwards unchanged", async () => {
+    const t = bsetup({ kind: "FAILED", code: "UNAVAILABLE" });
+    const out = await t.handler(handshake());
+    expect(t.pushes).toEqual([{ projectId: PROJECT, bindings: [] }]);
+    expect(t.events.at(-1)).toBe("forward local.localHandshake");
+    expect(out).toEqual({ ok: true, statusCode: 200, result: RESULT });
+  });
+
+  it.each([
+    ["UNSUPPORTED", "UNSUPPORTED" as const],
+    ["INVALID_REQUEST", { kind: "FAILED" as const, code: "INVALID_REQUEST" }],
+  ])("a push result of %s is logged and does not block", async (code, push) => {
+    const t = bsetup({ kind: "OK", bindings: BINDINGS }, push);
+    const out = await t.handler(handshake());
+    expect(t.logs).toContain(`local.bindings ${code}`);
+    expect(out).toMatchObject({ ok: true });
+    expect(t.events.at(-1)).toBe("forward local.localHandshake");
+  });
+
+  it("never lists or pushes for listOpenDocuments", async () => {
+    const t = bsetup({ kind: "OK", bindings: BINDINGS });
+    await t.handler(command("local.listOpenDocuments", {}));
+    expect(t.events).toEqual(["forward local.listOpenDocuments"]);
+  });
+
+  it("does not list or push on a context projectId mismatch", async () => {
+    const t = bsetup({ kind: "OK", bindings: BINDINGS });
+    const out = await t.handler(context(OTHER));
+    expect(out).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    expect(t.events).toEqual([]);
+  });
+
+  it("does not list when the agent is not READY", async () => {
+    const t = bsetup({ kind: "OK", bindings: BINDINGS }, "OK", "OFFLINE");
+    const out = await t.handler(handshake());
+    expect(out).toMatchObject({ ok: false, error: { code: "AGENT_UNAVAILABLE" } });
+    expect(t.events).toEqual([]);
+  });
+
+  it("serializes pushes for the same project so an older push cannot land after a newer one", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let n = 0;
+    const t = bsetup(async () => {
+      if (n++ === 0) await gate;
+      return { kind: "OK", bindings: n === 1 ? [] : BINDINGS };
+    });
+    const a = t.handler(handshake());
+    const b = t.handler(handshake());
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(t.events.filter((e) => e === "push")).toHaveLength(0);
+    release();
+    await Promise.all([a, b]);
+    expect(t.pushes).toEqual([
+      { projectId: PROJECT, bindings: [] },
+      { projectId: PROJECT, bindings: BINDINGS },
+    ]);
+  });
+
+  it("never logs a documentKey or binding id", async () => {
+    const t = bsetup({ kind: "OK", bindings: BINDINGS }, { kind: "FAILED", code: "INVALID_REQUEST" });
+    await t.handler(handshake());
+    expect(t.logs.join("\n")).not.toContain(DOC);
+    expect(t.logs.join("\n")).not.toContain(BID);
   });
 });
