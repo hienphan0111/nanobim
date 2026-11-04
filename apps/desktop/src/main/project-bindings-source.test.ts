@@ -1,5 +1,6 @@
 import type { BridgeCommand, BridgeHandler, HandlerOutcome } from "@mach-bim/bridge-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createBackendForwarder } from "./backend-forwarder.js";
 import { createProjectBindingsSource } from "./project-bindings-source.js";
 
 const P = "00000000-0000-4000-8000-0000000000a1";
@@ -63,9 +64,11 @@ describe("project bindings source", () => {
 
   it("fails with PAGE_CAP on a non-null cursor at page 10", async () => {
     let n = 0;
-    const { source, calls } = setup(() => page([item(n++)], "next"));
+    const { source, calls } = setup(() => page([item(n++)], n <= 10 ? "next" : null));
     expect(await source.get(P)).toEqual({ kind: "FAILED", code: "PAGE_CAP" });
     expect(calls).toHaveLength(10);
+    expect((await source.get(P)).kind).toBe("OK");
+    expect(calls).toHaveLength(11);
   });
 
   it.each([
@@ -88,10 +91,39 @@ describe("project bindings source", () => {
     expect((await source.get(P)).kind).toBe("OK");
   });
 
-  it("rejects duplicates as INVALID_LIST", async () => {
-    const dupKey = { ...item(2), id: "other", documentKey: item(1).documentKey };
-    expect(await setup([page([item(1), dupKey], null)]).source.get(P)).toEqual({ kind: "FAILED", code: "INVALID_LIST" });
-    expect(await setup([page([item(1)], "c"), page([item(1)], null)]).source.get(P)).toEqual({
+  it("does not cache a missing-token failure from the backend forwarder", async () => {
+    let token: string | undefined;
+    const fetch = vi.fn(async () => new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 }));
+    const list = createBackendForwarder({
+      baseUrl: "https://api.example",
+      getAccessToken: () => token,
+      fetch,
+    });
+    const { source, calls } = setup(list);
+    expect(await source.get(P)).toEqual({ kind: "FAILED", code: "CAPABILITY_NOT_ENABLED" });
+    expect(fetch).not.toHaveBeenCalled();
+    token = "synthetic-access-token";
+    expect(await source.get(P)).toEqual({ kind: "OK", bindings: [] });
+    expect(calls).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["identity and document key", { ...item(2), documentKey: item(1).documentKey }],
+    ["binding id", { ...item(2), id: item(1).id }],
+  ])("rejects a duplicate %s across pages and does not cache the failure", async (_name, duplicate) => {
+    const { source, calls } = setup([page([item(1)], "c"), page([duplicate], null), page([item(1)], null)]);
+    expect(await source.get(P)).toEqual({
+      kind: "FAILED",
+      code: "INVALID_LIST",
+    });
+    expect((await source.get(P)).kind).toBe("OK");
+    expect(calls).toHaveLength(3);
+  });
+
+  it("rejects a duplicate identity and document key within a page", async () => {
+    const duplicate = { ...item(2), documentKey: item(1).documentKey };
+    expect(await setup([page([item(1), duplicate], null)]).source.get(P)).toEqual({
       kind: "FAILED",
       code: "INVALID_LIST",
     });
