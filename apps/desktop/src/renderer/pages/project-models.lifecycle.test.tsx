@@ -33,19 +33,24 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 function setup() {
   const listDocuments = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
   const listModels = vi.fn();
+  const listOpenDocuments = vi.fn().mockResolvedValue({ result: { deviceId: P, items: [{
+    sessionId: P, revitMajor: 2025, documentKey: "SENTINEL-OPEN-DOCUMENT", identityKind: "CLOUD",
+    displayName: "Open model", epoch: 3, active: true,
+  }] } });
   const listReferences = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
-  const api = { shared: { listDocuments, getDocument: vi.fn(), listModels, listReferences, finalizeUpload: vi.fn(), getJob: vi.fn(), cancelJob: vi.fn(), createDocument: vi.fn(), createDocumentRevision: vi.fn(), createReference: vi.fn(), approveReference: vi.fn(), archiveReference: vi.fn(), listMembers: vi.fn(), getDocumentPages: vi.fn() }, assets: { export: vi.fn(), pick: vi.fn(), upload: vi.fn() } };
+  const api = { local: { listOpenDocuments }, shared: { bindModel: vi.fn(), listDocuments, getDocument: vi.fn(), listModels, listReferences, finalizeUpload: vi.fn(), getJob: vi.fn(), cancelJob: vi.fn(), createDocument: vi.fn(), createDocumentRevision: vi.fn(), createReference: vi.fn(), approveReference: vi.fn(), archiveReference: vi.fn(), listMembers: vi.fn(), getDocumentPages: vi.fn() }, assets: { export: vi.fn(), pick: vi.fn(), upload: vi.fn() } };
   const project = new CurrentProjectStore();
-  const mount = () => act(async () => {
-    root.render(<StrictMode><ProjectDocumentsPage api={api} events={fakeEvents()} project={project} /></StrictMode>);
+  const mount = (enabledMethods: string[] = []) => act(async () => {
+    root.render(<StrictMode><ProjectDocumentsPage api={api} events={fakeEvents()} project={project} bootstrap={{ enabledMethods }} /></StrictMode>);
   });
-  return { listModels, project, mount };
+  return { listModels, listOpenDocuments, project, mount };
 }
 
 function button(label: string): HTMLButtonElement {
@@ -55,6 +60,31 @@ function button(label: string): HTMLButtonElement {
 }
 
 describe("project models lifecycle", () => {
+  it("mounts open documents above models only while enabled and stops polling when disabled", async () => {
+    vi.useFakeTimers();
+    const { listModels, listOpenDocuments, project, mount } = setup();
+    listModels.mockResolvedValue(ok([model("Existing model")]));
+    select(project, P);
+    await mount();
+    expect(listOpenDocuments).not.toHaveBeenCalled();
+    expect(container.querySelector("#open-documents-title")).toBeNull();
+
+    await mount(["local.listOpenDocuments"]);
+    const section = container.querySelector("#open-documents-title")!.closest("section")!;
+    expect(section.nextElementSibling?.querySelector("tbody")?.textContent).toContain("Existing model");
+    expect(section.textContent).toContain("Open model");
+    expect(container.innerHTML).not.toContain("SENTINEL-OPEN-DOCUMENT");
+    const calls = listOpenDocuments.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(listOpenDocuments).toHaveBeenCalledTimes(calls + 1);
+
+    await mount();
+    const stoppedCalls = listOpenDocuments.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(listOpenDocuments).toHaveBeenCalledTimes(stoppedCalls);
+    expect(container.querySelector("#open-documents-title")).toBeNull();
+  });
+
   it("waits for project selection and loads after Strict Mode replays effects", async () => {
     const { listModels, project, mount } = setup();
     await mount();

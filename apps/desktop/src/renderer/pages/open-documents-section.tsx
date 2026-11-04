@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   OpenDocumentsController,
   type OpenDocumentRow,
@@ -63,25 +63,30 @@ export function OpenDocumentsSection({ api, projectId, deps }: OpenDocumentsSect
   );
   const announcement = useAnnouncement(view);
 
+  let content: ReactNode;
+  if (view.error !== null) {
+    content = <p role="alert">{view.error}</p>;
+  } else if (view.loading) {
+    content = <p>{m.loading}</p>;
+  } else if (view.rows.length === 0) {
+    content = <p>{m.empty}</p>;
+  } else {
+    content = (
+      <ul>
+        {view.rows.map((row) => (
+          <OpenDocumentItem key={row.rowId} row={row} onBind={() => void controller?.bind(row.rowId)} />
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <section aria-labelledby="open-documents-title">
       <h3 id="open-documents-title">{m.title}</h3>
       <div role="status" aria-live="polite">
         {announcement}
       </div>
-      {view.error !== null ? (
-        <p role="alert">{view.error}</p>
-      ) : view.loading ? (
-        <p>{m.loading}</p>
-      ) : view.rows.length === 0 ? (
-        <p>{m.empty}</p>
-      ) : (
-        <ul>
-          {view.rows.map((row) => (
-            <OpenDocumentItem key={row.rowId} row={row} onBind={() => void controller?.bind(row.rowId)} />
-          ))}
-        </ul>
-      )}
+      {content}
     </section>
   );
 }
@@ -124,13 +129,23 @@ function useAnnouncement(view: OpenDocumentsView): string {
     if (view.error !== null) next = view.error;
     else if (settled && !before.loaded) next = m.announceLoaded(view.rows.length);
     else {
+      // Row ids are positional. Compare counts of spoken bound titles so reordering does not
+      // invent a bind, while two same-title documents can each produce an announcement.
+      const boundTitles = new Map<string, number>();
+      for (const r of before.rows.values()) {
+        if (r.status === "BOUND") boundTitles.set(r.displayName, (boundTitles.get(r.displayName) ?? 0) + 1);
+      }
       for (const r of view.rows) {
         const was = before.rows.get(r.rowId);
         if (r.bindError !== undefined && was?.bindError !== r.bindError) next = r.bindError;
-        else if (r.status === "BOUND" && was !== undefined && was.status !== "BOUND") next = m.announceBound(r.displayName);
+        if (r.status === "BOUND") {
+          const remaining = boundTitles.get(r.displayName) ?? 0;
+          if (remaining === 0) next = m.announceBound(r.displayName);
+          else boundTitles.set(r.displayName, remaining - 1);
+        }
       }
     }
-    prev.current = { loaded: before.loaded || (settled && view.error === null), rows };
+    prev.current = { loaded: view.error === null && (before.loaded || settled), rows };
     if (next !== null) setText(next);
   }, [view]);
   return text;

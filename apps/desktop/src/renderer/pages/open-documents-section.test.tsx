@@ -2,17 +2,29 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BridgeResponse } from "@mach-bim/desktop-preload";
+import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+import type { ErrorFrame } from "@mach-bim/bridge-core";
+import type { OpenDocumentsApi } from "./open-documents-controller.js";
 import { OpenDocumentsSection } from "./open-documents-section.js";
 
 const P = "11111111-1111-4111-8111-111111111111";
 const SENTINEL = "SENTINEL-DOCUMENT-KEY-9f3a";
-const err = (statusCode: number, code: string) => ({ statusCode, error: { code, message: "x" } });
-const doc = (key: string, over: Record<string, unknown> = {}) => ({
-  sessionId: "s", revitMajor: 2025, documentKey: key, identityKind: "CLOUD", displayName: "Tòa A", epoch: 3, active: true, ...over,
+type OpenDocument = BridgeResult<"local.listOpenDocuments">["items"][number];
+const frame = { bridgeVersion: 1, requestId: P, rendererSessionId: P } as const;
+const ok = <M extends BridgeMethod>(method: M, result: BridgeResult<M>, statusCode = 200): BridgeResponse<M> => ({
+  ...frame, method, ok: true, statusCode, result,
 });
-const models = (keys: string[]) => ({
-  result: { nextCursor: null, items: keys.map((k) => ({ id: "m" + k, projectId: P, documentKey: k, identityKind: "CLOUD", displayName: "A", state: "MATCHED", revision: 1 })) },
+const err = (statusCode: number, code: string, method = "shared.bindModel"): ErrorFrame => ({
+  ...frame, method, ok: false, statusCode, error: { code, message: "x", correlationId: P, retryable: false },
 });
+const doc = (key: string, over: Partial<OpenDocument> = {}): OpenDocument => ({
+  sessionId: P, revitMajor: 2025, documentKey: key, identityKind: "CLOUD", displayName: "Tòa A", epoch: 3, active: true, ...over,
+});
+const model = (key: string): BridgeResult<"shared.bindModel"> => ({
+  id: P, projectId: P, documentKey: key, identityKind: "CLOUD", displayName: "A", state: "MATCHED", revision: 1,
+});
+const models = (keys: string[]) => ok("shared.listModels", { nextCursor: null, items: keys.map(model) });
 
 let container: HTMLDivElement;
 let root: Root;
@@ -34,12 +46,12 @@ const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimers
 const live = () => container.querySelector('[aria-live="polite"]')!.textContent ?? "";
 const buttons = () => [...container.querySelectorAll("button")];
 
-async function mount(items: unknown[], bound: string[] = []) {
-  const listOpenDocuments = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ result: { deviceId: "dev", items } }));
-  const listModels = vi.fn(async (..._a: unknown[]): Promise<unknown> => models(bound));
-  const bindModel = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ result: {} }));
-  const api = { local: { listOpenDocuments }, shared: { listModels, bindModel } } as never;
-  await act(async () => { root.render(<OpenDocumentsSection api={api} projectId={P} />); });
+async function mount(items: OpenDocument[], bound: string[] = []) {
+  const listOpenDocuments = vi.fn<OpenDocumentsApi["local"]["listOpenDocuments"]>(async () => ok("local.listOpenDocuments", { deviceId: P, items }));
+  const listModels = vi.fn<OpenDocumentsApi["shared"]["listModels"]>(async () => models(bound));
+  const bindModel = vi.fn<OpenDocumentsApi["shared"]["bindModel"]>(async () => ok("shared.bindModel", model("a"), 201));
+  const api = { local: { listOpenDocuments }, shared: { listModels, bindModel } } satisfies OpenDocumentsApi;
+  await act(async () => { root.render(<OpenDocumentsSection api={api} projectId={P} deps={{ newIntentId: () => P }} />); });
   await flush();
   return { listOpenDocuments, listModels, bindModel };
 }
@@ -86,18 +98,62 @@ describe("OpenDocumentsSection", () => {
     expect(live()).toBe(message);
   });
 
-  it("renders empty and load-error states", async () => {
+  it("renders the empty state", async () => {
     await mount([]);
     expect(container.textContent).toContain("Không có tài liệu nào đang mở");
   });
 
   it("shows the section-level error", async () => {
-    const listOpenDocuments = vi.fn(async () => err(409, "DEVICE_NOT_ENROLLED"));
-    const api = { local: { listOpenDocuments }, shared: { listModels: vi.fn(), bindModel: vi.fn() } } as never;
+    const listOpenDocuments = vi.fn(async () => err(409, "DEVICE_NOT_ENROLLED", "local.listOpenDocuments"));
+    const api = { local: { listOpenDocuments }, shared: { listModels: vi.fn(), bindModel: vi.fn() } } satisfies OpenDocumentsApi;
     await act(async () => { root.render(<OpenDocumentsSection api={api} projectId={P} />); });
     await flush();
-    expect(container.querySelector('p[role="alert"]')).not.toBeNull();
-    expect(live()).not.toBe("");
+    expect(container.querySelector('p[role="alert"]')!.textContent).toBe("Máy này chưa được đăng ký. Đăng ký thiết bị trong Cài đặt.");
+    expect(live()).toBe("Máy này chưa được đăng ký. Đăng ký thiết bị trong Cài đặt.");
+  });
+
+  it("announces recovery after a polling error", async () => {
+    const { listOpenDocuments } = await mount([doc("a")]);
+    listOpenDocuments.mockResolvedValueOnce(err(503, "AGENT_UNAVAILABLE", "local.listOpenDocuments"));
+    await flush(15_000);
+    expect(live()).toBe(container.querySelector('p[role="alert"]')!.textContent);
+    await flush(15_000);
+    expect(container.querySelector('p[role="alert"]')).toBeNull();
+    expect(live()).toBe("Đã tải 1 tài liệu đang mở trong Revit.");
+  });
+
+  it("does not announce a bind when polling only reorders documents", async () => {
+    const a = doc("a");
+    const b = doc("b", { displayName: "B" });
+    const { listOpenDocuments } = await mount([a, b], ["b"]);
+    const afterLoad = live();
+    listOpenDocuments.mockResolvedValue(ok("local.listOpenDocuments", { deviceId: P, items: [b, a] }));
+    await flush(15_000);
+    expect(live()).toBe(afterLoad);
+  });
+
+  it("announces a bind when another document with the same title is already bound", async () => {
+    const { listModels } = await mount([doc("a"), doc("b")], ["a"]);
+    listModels.mockResolvedValue(models(["a", "b"]));
+    await act(async () => buttons()[0]!.click());
+    expect(live()).toBe("Đã gắn vào dự án: Tòa A");
+    expect(buttons()).toHaveLength(0);
+  });
+
+  it("disables binding until the request and bindings refresh finish", async () => {
+    const { bindModel, listModels } = await mount([doc("a")]);
+    let finishBind!: (value: BridgeResponse<"shared.bindModel">) => void;
+    let finishRefresh!: (value: BridgeResponse<"shared.listModels">) => void;
+    bindModel.mockReturnValueOnce(new Promise((resolve) => { finishBind = resolve; }));
+    listModels.mockReturnValueOnce(new Promise((resolve) => { finishRefresh = resolve; }));
+    await act(async () => buttons()[0]!.click());
+    expect(buttons()[0]!.disabled).toBe(true);
+    await act(async () => buttons()[0]!.click());
+    expect(bindModel).toHaveBeenCalledTimes(1);
+    await act(async () => finishBind(ok("shared.bindModel", model("a"), 201)));
+    expect(buttons()[0]!.disabled).toBe(true);
+    await act(async () => finishRefresh(models(["a"])));
+    expect(container.textContent).toContain("Đã gắn vào dự án này");
   });
 
   it("never renders the documentKey", async () => {
