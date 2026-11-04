@@ -85,6 +85,17 @@ function replyError(reply: unknown): string | undefined {
   return typeof r.error?.code === "string" ? r.error.code : undefined;
 }
 
+// The agent accepts only canonical lowercase uuids; the schema's uuid format is case-insensitive.
+const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function validBindingsPayload(payload: Parameters<ProjectBindingsChannel["setProjectBindings"]>[0]): boolean {
+  return (
+    validate("agent-project-bindings", payload).ok &&
+    CANONICAL_UUID.test(payload.projectId) &&
+    payload.bindings.every((b) => CANONICAL_UUID.test(b.bindingId))
+  );
+}
+
 /** The client destroys the channel with a FrameError cause on protocol violations. */
 function isViolation(err: unknown): boolean {
   return err instanceof AgentChannelError && err.cause instanceof FrameError;
@@ -133,37 +144,49 @@ export function createAgentLink(
       if (phase !== "ended") end();
     };
 
+    /**
+     * Sends a request whose success result must be the empty object
+     * (agent-device-credential-clear). Returns the failure code, or "CLOSED"
+     * when the link left ready before the reply (a late reply is ignored).
+     */
+    const emptyResultRequest = async (
+      c: AgentChannelClient,
+      method: string,
+      payload: object,
+      deadlineMs: number,
+    ): Promise<"OK" | "CLOSED" | { code: string }> => {
+      let res;
+      try {
+        res = await c.request({ method, payload }, deadlineMs);
+      } catch (err) {
+        if (phase === "ready" && isViolation(err)) fail("incompatible", "PROTOCOL_VIOLATION");
+        return { code: err instanceof AgentChannelError ? err.code : "REQUEST_FAILED" };
+      }
+      if (phase !== "ready") return "CLOSED";
+      const error = replyError(res.reply);
+      if (error === undefined) {
+        fail("incompatible", "PROTOCOL_VIOLATION");
+        return { code: "REPLY_INVALID" };
+      }
+      const reply = res.reply as { ok: boolean; result?: unknown };
+      if (!reply.ok) return { code: error };
+      if (!validate("agent-device-credential-clear", reply.result).ok) {
+        fail("incompatible", "PROTOCOL_VIOLATION");
+        return { code: "REPLY_INVALID" };
+      }
+      return "OK";
+    };
+
     const credentialRequest = async (
       c: AgentChannelClient,
       method: string,
       payload: object,
     ): Promise<DeviceCredentialResult> => {
-      const failed = (code: string): DeviceCredentialResult => {
-        deps.log(`agent.link credential FAILED ${code}`);
-        return "FAILED";
-      };
-      let res;
-      try {
-        res = await c.request({ method, payload }, CREDENTIAL_DEADLINE_MS);
-      } catch (err) {
-        if (phase === "ready" && isViolation(err)) fail("incompatible", "PROTOCOL_VIOLATION");
-        return failed(err instanceof AgentChannelError ? err.code : "REQUEST_FAILED");
-      }
-      // A late reply after close() is ignored.
-      if (phase !== "ready") return "FAILED";
-      const error = replyError(res.reply);
-      if (error === undefined) {
-        fail("incompatible", "PROTOCOL_VIOLATION");
-        return failed("REPLY_INVALID");
-      }
-      const reply = res.reply as { ok: boolean; result?: unknown };
-      if (!reply.ok) return failed(error);
-      // Both credential methods require an empty-object success result.
-      if (!validate("agent-device-credential-clear", reply.result).ok) {
-        fail("incompatible", "PROTOCOL_VIOLATION");
-        return failed("REPLY_INVALID");
-      }
-      return "OK";
+      const outcome = await emptyResultRequest(c, method, payload, CREDENTIAL_DEADLINE_MS);
+      if (outcome === "OK") return "OK";
+      if (outcome === "CLOSED") return "FAILED";
+      deps.log(`agent.link credential FAILED ${outcome.code}`);
+      return "FAILED";
     };
 
     const credentialChannel = (c: AgentChannelClient): DeviceCredentialChannel => {
@@ -242,28 +265,10 @@ export function createAgentLink(
       return {
         setProjectBindings: async (payload) => {
           if (phase !== "ready" || !grantedBindings) return "UNSUPPORTED";
-          if (!validate("agent-project-bindings", payload).ok) return failed("INVALID_PAYLOAD");
-          let res;
-          try {
-            res = await c.request({ method: BINDINGS_CAPABILITY, payload }, BINDINGS_DEADLINE_MS);
-          } catch (err) {
-            if (phase === "ready" && isViolation(err)) fail("incompatible", "PROTOCOL_VIOLATION");
-            return failed(err instanceof AgentChannelError ? err.code : "REQUEST_FAILED");
-          }
-          // A late reply after close() is ignored.
-          if (phase !== "ready") return failed("CHANNEL_CLOSED");
-          const error = replyError(res.reply);
-          if (error === undefined) {
-            fail("incompatible", "PROTOCOL_VIOLATION");
-            return failed("REPLY_INVALID");
-          }
-          const reply = res.reply as { ok: boolean; result?: unknown };
-          if (!reply.ok) return failed(error);
-          if (!validate("agent-device-credential-clear", reply.result).ok) {
-            fail("incompatible", "PROTOCOL_VIOLATION");
-            return failed("REPLY_INVALID");
-          }
-          return "OK";
+          if (!validBindingsPayload(payload)) return failed("INVALID_PAYLOAD");
+          const outcome = await emptyResultRequest(c, BINDINGS_CAPABILITY, payload, BINDINGS_DEADLINE_MS);
+          if (outcome === "OK") return "OK";
+          return failed(outcome === "CLOSED" ? "CHANNEL_CLOSED" : outcome.code);
         },
       };
     };

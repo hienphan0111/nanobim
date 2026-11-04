@@ -753,6 +753,7 @@ describe("createAgentLink", () => {
       t.send(t.okReply({}));
       await expect(p).resolves.toBe("OK");
       expect(t.logs.join("\n")).not.toContain("SECRET-DOC-KEY");
+      expect(t.logs.join("\n")).not.toContain(PB.bindings[0]!.bindingId);
     });
 
     it("maps an agent error reply to FAILED with its code", async () => {
@@ -779,7 +780,7 @@ describe("createAgentLink", () => {
       const p = t.bindingChannels[0]!.setProjectBindings(PB);
       await tick();
       t.send(t.okReply({ x: 1 }));
-      await expect(p).resolves.toMatchObject({ kind: "FAILED" });
+      await expect(p).resolves.toEqual({ kind: "FAILED", code: "REPLY_INVALID" });
       await tick();
       expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
     });
@@ -807,6 +808,8 @@ describe("createAgentLink", () => {
           })),
         },
       ],
+      ["uppercase projectId", { ...PB, projectId: PB.projectId.toUpperCase() }],
+      ["uppercase bindingId", { ...PB, bindings: [{ ...PB.bindings[0]!, bindingId: PB.bindings[0]!.bindingId.toUpperCase() }] }],
     ])("rejects %s before sending", async (_n, payload) => {
       const t = await ready([CAP]);
       await expect(t.bindingChannels[0]!.setProjectBindings(payload)).resolves.toEqual({
@@ -814,7 +817,9 @@ describe("createAgentLink", () => {
         code: "INVALID_PAYLOAD",
       });
       expect(t.received).toHaveLength(1);
-      expect(t.logs.join("\n")).not.toContain("SECRET-DOC-KEY");
+      const logs = t.logs.join("\n");
+      expect(logs).not.toContain("SECRET-DOC-KEY");
+      expect(logs.toLowerCase()).not.toContain(PB.bindings[0]!.bindingId);
     });
   });
 });
