@@ -66,8 +66,8 @@
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 281471,
-      "sha256": "e3e8187d19e84a6c90f57176512fa55bd3898dce8fc132ebed303bc20a86cd22"
+      "bytes": 282773,
+      "sha256": "42399377500b95b47fbc7977486bb481e3823fd389ada2c80d4049b9dd0f8dfa"
     },
     {
       "path": "contracts/desktop-bridge.json",
@@ -601,8 +601,8 @@
     },
     {
       "path": "contracts/examples/snapshot-request.json",
-      "bytes": 437,
-      "sha256": "8344db9ef0dfd02b37513a22acb8ea9d816c9c21080a7b5f89bb8318a2e36be1"
+      "bytes": 628,
+      "sha256": "db3d5aa237dc06aedb4d14bb8bf5b98f82ba0793f888ec66c086653f8bd8d5a8"
     },
     {
       "path": "contracts/examples/upload-finalize.json",
@@ -691,8 +691,8 @@
     },
     {
       "path": "contracts/schemas/agent-channel-reply.json",
-      "bytes": 1719,
-      "sha256": "1fcd1aa7638ab2af55f8c7d7793d8e2b5d64db38ab97677ce4b09230f001cbb6"
+      "bytes": 2276,
+      "sha256": "9772da6c8de17a462107495599e7b79a18573e572d0c00e9f972e4f161f9dc29"
     },
     {
       "path": "contracts/schemas/agent-channel-request.json",
@@ -1126,13 +1126,13 @@
     },
     {
       "path": "contracts/schemas/snapshot-page.json",
-      "bytes": 2691,
-      "sha256": "e9c67a62120071571d3b216a8f54e8712a95aa9a53d31fc17ded5751b45391d9"
+      "bytes": 2927,
+      "sha256": "5ca3255b022db29471e72f04cad377b1374fbddef38491d3403587f5e9a471eb"
     },
     {
       "path": "contracts/schemas/snapshot-request.json",
-      "bytes": 487,
-      "sha256": "14d679dced565273415fdfd11939caf3d2a1bf923a6f2faa5a3243bbc881d363"
+      "bytes": 1285,
+      "sha256": "a87116605f6fa40668defeac34998de211737415c981fb3b703c73835b9ec7ae"
     },
     {
       "path": "contracts/schemas/upload-finalize.json",
