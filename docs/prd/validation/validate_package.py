@@ -77,7 +77,7 @@ for ex in examples:
  p=(C/'examples'/ex['schema']).resolve();s=j(p)
  try:Draft202012Validator(s,resolver=RefResolver(p.as_uri(),s),format_checker=FormatChecker()).validate(j(C/'examples'/ex['example']))
  except Exception as e:errors.append(ex['example']+': '+str(e)[:500])
-ck('107 Draft2020-12 schemas and110 examples',len(list((C/'schemas').glob('*.json')))==107 and len(examples)==110 and not errors,str(errors))
+ck('109 Draft2020-12 schemas and112 examples',len(list((C/'schemas').glob('*.json')))==109 and len(examples)==112 and not errors,str(errors))
 ck('raw MCP refs resolve after unzip',all((C/ref.split('#')[0]).resolve().exists() for ref in refs(j(C/'mcp-tools.json'))))
 mcp=j(C/'mcp-tools.bundled.json');merrs=[]
 for t in mcp['tools']:
@@ -86,12 +86,12 @@ for t in mcp['tools']:
   except Exception as e:merrs.append(str(e))
 ck('MCP bundle has no external schema refs',not list(refs(mcp)) and not merrs,str(merrs))
 # Negative shape cases validate validator behavior, not product business rules.
-neg=[('addin-channel-hello',{'sessionId':None}),('addin-channel-hello',{'extra':1}),('addin-channel-hello',{'revitMajor':2019}),('addin-channel-hello',{'adapterBuildHash':'A'*64}),('addin-channel-hello',{'adapterContractVersion':'2.0'}),('addin-channel-hello',{'processId':0}),('addin-channel-hello',{'revitBuild':''}),('agent-channel-request',{'method':'Hello'}),('agent-device-credential-set',{'token':''}),('agent-device-credential-set',{'extra':1}),('agent-device-credential-clear',{'x':1}),('issue-create',{'title':''}),('issue-create',{'severity':'X'}),('project-create',{'code':''}),('model-bind',{'identityKind':'NAME_ONLY'}),('upload-intent',{'sizeBytes':-1}),('upload-finalize',{'sha256':'bad'}),('membership-update',{'changes':[]}),('document-create',{'calcRunId':'bad-id'}),('page-manifest',{'pages':[{'pageIndex':0}]}),('focus-result',{'state':'ACCEPTED'}),('change-set',{'elementCount':501}),('operation-receipt-v1',{'SchemaVersion':2}),('geometry-estimate',{'solidCount':-1}),('context-result',{'adapterBuildHash':'bad'}),('desktop-bootstrap',{'agentBuildHash':None}),('desktop-bootstrap',{'agentBuildHash':'A'*64}),('desktop-bootstrap',{'agentBuildHash':'a'*63}),('desktop-bootstrap',{'agentBuildHash':7})];accepted=[]
+neg=[('open-document-list',{'deviceId':'bad'}),('open-document-list',{'extra':1}),('addin-channel-documents',{'documents':[{'documentKey':'k','identityKind':'CLOUD','displayName':'n','epoch':0,'active':True}]*65}),('addin-channel-documents',{'extra':1}),('addin-channel-hello',{'sessionId':None}),('addin-channel-hello',{'extra':1}),('addin-channel-hello',{'revitMajor':2019}),('addin-channel-hello',{'adapterBuildHash':'A'*64}),('addin-channel-hello',{'adapterContractVersion':'2.0'}),('addin-channel-hello',{'processId':0}),('addin-channel-hello',{'revitBuild':''}),('agent-channel-request',{'method':'Hello'}),('agent-device-credential-set',{'token':''}),('agent-device-credential-set',{'extra':1}),('agent-device-credential-clear',{'x':1}),('issue-create',{'title':''}),('issue-create',{'severity':'X'}),('project-create',{'code':''}),('model-bind',{'identityKind':'NAME_ONLY'}),('upload-intent',{'sizeBytes':-1}),('upload-finalize',{'sha256':'bad'}),('membership-update',{'changes':[]}),('document-create',{'calcRunId':'bad-id'}),('page-manifest',{'pages':[{'pageIndex':0}]}),('focus-result',{'state':'ACCEPTED'}),('change-set',{'elementCount':501}),('operation-receipt-v1',{'SchemaVersion':2}),('geometry-estimate',{'solidCount':-1}),('context-result',{'adapterBuildHash':'bad'}),('desktop-bootstrap',{'agentBuildHash':None}),('desktop-bootstrap',{'agentBuildHash':'A'*64}),('desktop-bootstrap',{'agentBuildHash':'a'*63}),('desktop-bootstrap',{'agentBuildHash':7})];accepted=[]
 for n,patch in neg:
  p=C/'schemas'/(n+'.json');s=j(p);x=j(C/'examples'/(n+'.json'));x.update(patch);[x.pop(k) for k,v in patch.items() if v is None]
  try:Draft202012Validator(s,resolver=RefResolver(p.as_uri(),s),format_checker=FormatChecker()).validate(x);accepted.append(n)
  except Exception:pass
-ck('29 malformed payloads rejected',not accepted,str(accepted))
+ck('33 malformed payloads rejected',not accepted,str(accepted))
 docs=list((R/'docs').glob('*.md'));missing=[]
 for p in docs:
  for link in re.findall(r'!?\[[^\]]*\]\(([^)]+)\)',p.read_text(encoding='utf-8')):
@@ -103,8 +103,8 @@ manifest=j(R/'source-manifest.json');ck('UI reference unchanged',hashlib.sha256(
 ck('receipt/worksharing/version/geometry specified',all(term in next((R/'docs').glob('06_*')).read_text(encoding='utf-8') for term in ['6b9c4ef0-7a31-4a6e-9df5-2c70b381d946','1.000','2MiB','OwnedByOtherUser','UpdatedInCentral','RESTART_REVIT_REQUIRED']) and 'GEOMETRY_ESTIMATE_REQUIRED' in next((R/'docs').glob('09_*')).read_text(encoding='utf-8'))
 # Electron migration and durable backend boundary design checks.
 bridge=j(C/'desktop-bridge.json');bundle=j(C/'desktop-bridge.bundled.json');entries=bridge['entries'];methods={x['method'] for x in entries}
-ck('75 unique bridge methods,66 API bindings,9 native',len(entries)==len(methods)==75 and sum(x['target']!='desktop' for x in entries)==66 and sum(x['target']=='desktop' for x in entries)==9)
-ck('API to desktop bridge bijection',len({(x['target'],x['operationId']) for x in entries if x['target']!='desktop'})==66 and all(any(e['target']==target and e['operationId']==opid and e['route']==method.upper()+' '+path for e in entries) for opid,items in opmap.items() for target,path,method,op in items))
+ck('76 unique bridge methods,66 API bindings,9 native,1 bridge-only local',len(entries)==len(methods)==76 and sum(x['target']!='desktop' and x['operationId'] is not None for x in entries)==66 and sum(x['target']=='local' and x['operationId'] is None for x in entries)==1 and sum(x['target']=='desktop' for x in entries)==9)
+ck('API to desktop bridge bijection',len({(x['target'],x['operationId']) for x in entries if x['target']!='desktop' and x['operationId'] is not None})==66 and all(any(e['target']==target and e['operationId']==opid and e['route']==method.upper()+' '+path for e in entries) for opid,items in opmap.items() for target,path,method,op in items))
 ck('bundled bridge refs resolved',not list(refs(bundle)))
 for entry in bundle['entries']:
  for key in ['payloadSchema','resultSchema']:Draft202012Validator.check_schema(entry[key])
@@ -129,6 +129,6 @@ ck('110 requirements each positive and negative test',all({'TC2-'+r['id'][3:]+'-
 ck('Revit wire2.1 preserved',j(C/'examples/context-result.json')['contractVersion']=='2.1' and j(C/'examples/desktop-release-manifest.json')['revitWireVersion']=='2.1')
 ck('10 Mermaid sources and10 SVG renderings',len(list((R/'diagrams').glob('*.mmd')))==10 and len(list((R/'diagrams').glob('*.svg')))==10)
 ck('accepted stack across key chapters',all(term in next((R/'docs').glob('03_*')).read_text(encoding='utf-8') for term in ['Electron','FastAPI','C#','W1']) and all(term in next((R/'docs').glob('22_*')).read_text(encoding='utf-8') for term in ['contextIsolation','nodeIntegration','sandbox','rendererSessionId']) and all(term in next((R/'docs').glob('23_*')).read_text(encoding='utf-8') for term in ['fencing','outbox','Python']))
-res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':59,'schemas':107,'desktopMethods':75},'checks':checks}
+res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':59,'schemas':109,'desktopMethods':76},'checks':checks}
 (R/'validation/report.json').write_text(json.dumps(res,ensure_ascii=False,indent=2),encoding='utf-8',newline='\n');(R/'validation/report.md').write_text('# Kiểm tra v2.2\n\n'+('PASS' if res['passed'] else 'FAIL')+' — consistency/schema only; không nghiệm thu phần mềm.\n\n| Check | Result | Details |\n|---|---|---|\n'+'\n'.join('| '+x['name']+' | '+('PASS' if x['passed'] else 'FAIL')+' | '+x['detail'].replace('|','/').replace('\n',' ')+' |' for x in checks),encoding='utf-8',newline='\n')
 print(json.dumps(res,ensure_ascii=False,indent=2));sys.exit(0 if res['passed'] else 1)

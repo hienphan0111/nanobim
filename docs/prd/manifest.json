@@ -27,12 +27,12 @@
     "total": 81,
     "priority": 59,
     "schemaBaseline": 64,
-    "schemas": 107,
+    "schemas": 109,
     "sharedOperations": 58,
     "localOperations": 8,
     "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs81, definitions66 across two profiles",
-    "examples": 110,
-    "desktopBridgeMethods": 75,
+    "examples": 112,
+    "desktopBridgeMethods": 76,
     "desktopNativeMethods": 9,
     "desktopApiBindings": 66
   },
@@ -62,17 +62,22 @@
     {
       "path": "contracts/counts.json",
       "bytes": 349,
-      "sha256": "71cd7847feb20a4304de27aa9c9969abbcbfb6a880cad4b70c491e32e47b8ba2"
+      "sha256": "617e375d18822117828590daa794c11a511c0110a7edae21f5719454d48e181e"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 278977,
-      "sha256": "f96b78c347bdfa9e151c4be55d8bbd4b61f785c065e926d310af8fffd48562b2"
+      "bytes": 281471,
+      "sha256": "e3e8187d19e84a6c90f57176512fa55bd3898dce8fc132ebed303bc20a86cd22"
     },
     {
       "path": "contracts/desktop-bridge.json",
-      "bytes": 99018,
-      "sha256": "4ca4a380fc577cae547176991ea7ca6564b300aff462fdd352ca47fc2697f077"
+      "bytes": 99445,
+      "sha256": "1e388791abd08855f2fb1aabea22d7e3eee9ec5cd7f99c785cd607b468c31947"
+    },
+    {
+      "path": "contracts/examples/addin-channel-documents.json",
+      "bytes": 349,
+      "sha256": "b81f44ee916177443ab56c13ad6799b89ee6143e1d5d61d2b4d2db2370afde32"
     },
     {
       "path": "contracts/examples/addin-channel-hello.json",
@@ -406,8 +411,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 17511,
-      "sha256": "9f85fb4e976a9bedb5e73bb3a411f8818fd33f4c44364a77b1a81228eda3d3c0"
+      "bytes": 17851,
+      "sha256": "539785203ab9e221cbd8a52ee5ff6a25163ce18569af7754bb28552696ae1ad7"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -488,6 +493,11 @@
       "path": "contracts/examples/notification.json",
       "bytes": 312,
       "sha256": "255697a972e446d405ade3013004086999f5897b4d70fd1e76ce053625896bf8"
+    },
+    {
+      "path": "contracts/examples/open-document-list.json",
+      "bytes": 569,
+      "sha256": "ed8d2c39f882942178a86dffc53a7b3624d3c525b26a31f8f5456cb8a83f939e"
     },
     {
       "path": "contracts/examples/operation-receipt-v1.json",
@@ -643,6 +653,11 @@
       "path": "contracts/operation-catalog.csv",
       "bytes": 21706,
       "sha256": "9f149f71b1433a29b46e2524a8cc82baf9b05562378e6cf1179128b75ed661b5"
+    },
+    {
+      "path": "contracts/schemas/addin-channel-documents.json",
+      "bytes": 1713,
+      "sha256": "363dbda7efdd2a0953d13a0ff3bf1af61b747c483823db397f1db0e7e7a689c5"
     },
     {
       "path": "contracts/schemas/addin-channel-hello.json",
@@ -1003,6 +1018,11 @@
       "path": "contracts/schemas/notification.json",
       "bytes": 850,
       "sha256": "beeec6d0f374ef4628a36773a4faa4c38422f2014badff7130b7adbe01bcde31"
+    },
+    {
+      "path": "contracts/schemas/open-document-list.json",
+      "bytes": 1784,
+      "sha256": "b5b09ae071dd22a973e48f4ba9f73037d83cf23ee8f3f2422eaa693d51f0651a"
     },
     {
       "path": "contracts/schemas/operation-receipt-v1.json",
@@ -1511,13 +1531,13 @@
     },
     {
       "path": "validation/report.json",
-      "bytes": 4774,
-      "sha256": "d10ff7428a8fcd4361ed4c69fad3881aa0822d9cea42969bc26cfc9185332c3a"
+      "bytes": 4794,
+      "sha256": "1e16ee6527edba906fea209ca96b6c6a2a984f0ef63d78f84fae96b77d014732"
     },
     {
       "path": "validation/report.md",
-      "bytes": 2146,
-      "sha256": "fb8b5ce611246f1721087b50cd83d6d447687466aea2de2206d4f89e6dd55ae7"
+      "bytes": 2166,
+      "sha256": "8e3d9b68a45adb215e89c69a744c9bb6a2f4d383313fa74a580d85de7aafca60"
     },
     {
       "path": "validation/requirements.txt",
@@ -1536,8 +1556,8 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 14480,
-      "sha256": "ce2f9b18dd059d5579f8c644d9eb42a3772b575ce8f5457f7d262cb12b399d4f"
+      "bytes": 14894,
+      "sha256": "1b73acb6c0ffd48b6bbf724ac7b949e2333b74b7bec9c0d5c92a74c6ada75e2c"
     }
   ]
 }

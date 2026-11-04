@@ -1546,4 +1546,14 @@ describe("local.* forwarding through the app dispatcher", () => {
     const joined = logs.join("\n");
     for (const secret of [NONCE, HS_BODY.workerBuildHash, HS_BODY.expectedAdapterBuildHash, PROJECT]) expect(joined).not.toContain(secret);
   });
+
+  it("local.listOpenDocuments is enabled only when signed in", async () => {
+    const { t } = harness();
+    const method = "local.listOpenDocuments";
+    expect(await t.send("desktop.bootstrap", {}, 1)).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining([method]) } });
+    await t.send("auth.signIn", {}, 2);
+    t.returnFromBrowser();
+    await tick();
+    expect(await t.send("desktop.bootstrap", {}, 3)).toMatchObject({ result: { enabledMethods: expect.arrayContaining([method]) } });
+  });
 });

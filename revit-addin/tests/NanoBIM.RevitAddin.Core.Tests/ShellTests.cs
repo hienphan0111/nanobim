@@ -121,9 +121,13 @@ public class ShellTests
     {
         var project = LaneProject(year);
 
-        var compile = project.Descendants("Compile").Single();
-        Assert.Equal(@"..\..\NanoBIM.RevitAddin.Shared\App.cs", (string?)compile.Attribute("Include"));
-        Assert.Equal("App.cs", (string?)compile.Attribute("Link"));
+        var compiles = project.Descendants("Compile").ToList();
+        Assert.Equal(2, compiles.Count);
+        foreach (var file in new[] { "App.cs", "DocumentEvents.cs" })
+        {
+            var compile = Assert.Single(compiles, c => (string?)c.Attribute("Link") == file);
+            Assert.Equal(@"..\..\NanoBIM.RevitAddin.Shared\" + file, (string?)compile.Attribute("Include"));
+        }
 
         var none = project.Descendants("None").Single();
         Assert.Equal(@"..\..\NanoBIM.RevitAddin.Shared\NanoBIM.RevitAddin.addin", (string?)none.Attribute("Include"));
@@ -164,5 +168,77 @@ public class ShellTests
     {
         var text = File.ReadAllText(Path.Combine(AddinRoot(), "Directory.Packages.props"));
         Assert.DoesNotContain("shortcut: only the Revit 2025 lane", text, StringComparison.Ordinal);
+    }
+
+    private static readonly string[] AppEvents =
+    {
+        "DocumentOpened", "DocumentCreated", "DocumentClosing", "DocumentClosed", "DocumentSavedAs", "DocumentChanged",
+    };
+
+    private static string DocumentEventsSource() => File.ReadAllText(Path.Combine(SharedDir(), "DocumentEvents.cs"));
+
+    [Fact]
+    public void Every_document_event_is_subscribed_and_unsubscribed_in_Dispose()
+    {
+        var source = DocumentEventsSource();
+        var disposeStart = source.IndexOf("public void Dispose()", StringComparison.Ordinal);
+        Assert.True(disposeStart >= 0);
+        var dispose = source.Substring(disposeStart);
+        var ctor = source.Substring(0, disposeStart);
+        var events = AppEvents.Select(e => "_app." + e).Append("_ui.ViewActivated").ToList();
+        Assert.Equal(7, events.Count);
+        foreach (var ev in events)
+        {
+            Assert.Matches(Regex.Escape(ev) + @"\s*\+=", ctor);
+            Assert.Matches(Regex.Escape(ev) + @"\s*-=", dispose);
+        }
+
+        // App disposes the holder (unsubscribing) before cancelling the link.
+        var app = File.ReadAllText(Path.Combine(SharedDir(), "App.cs"));
+        var shutdown = app.Substring(app.IndexOf("OnShutdown", StringComparison.Ordinal));
+        var dispIdx = shutdown.IndexOf("_events?.Dispose()", StringComparison.Ordinal);
+        Assert.True(dispIdx >= 0);
+        Assert.True(dispIdx < shutdown.IndexOf("_cts?.Cancel()", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Document_handles_use_Revit_document_equality_not_reference_identity()
+    {
+        // Revit returns distinct wrapper instances for one open document; only Document.Equals/GetHashCode identify it.
+        var source = DocumentEventsSource();
+        Assert.DoesNotContain("ConditionalWeakTable", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("ReferenceEquals", source, StringComparison.Ordinal);
+        Assert.Matches(@"Dictionary<Document,\s*int>\s+_handles", source);
+    }
+
+    [Fact]
+    public void Document_closed_removes_only_after_a_successful_close()
+    {
+        // DocumentClosed is raised even when the close failed or was cancelled.
+        var source = DocumentEventsSource();
+        var start = source.IndexOf("private void OnClosed(", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var body = source.Substring(start, source.IndexOf("});", start, StringComparison.Ordinal) - start);
+        var check = body.IndexOf("RevitAPIEventStatus.Succeeded", StringComparison.Ordinal);
+        Assert.True(check >= 0);
+        Assert.True(check < body.IndexOf("_tracker.Remove(", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Document_event_handlers_do_not_block_or_do_io()
+    {
+        var source = DocumentEventsSource();
+        foreach (var banned in new[] { "Wait(", ".Result", "File.", "Pipe", "Thread.Sleep", "GetAwaiter" })
+        {
+            Assert.DoesNotContain(banned, source, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void App_has_no_Core_typed_field_for_document_events()
+    {
+        var app = File.ReadAllText(Path.Combine(SharedDir(), "App.cs"));
+        Assert.Matches(@"private IDisposable\? _events;", app);
+        Assert.DoesNotMatch(@"private\s+(readonly\s+)?(DocumentEvents|DocumentTracker)", app);
     }
 }

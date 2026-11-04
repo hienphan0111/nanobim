@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\NanoBIM.RevitAddin.Shared\App.cs" Link="App.cs" />
+    <Compile Include="..\..\NanoBIM.RevitAddin.Shared\DocumentEvents.cs" Link="DocumentEvents.cs" />
     <None Include="..\..\NanoBIM.RevitAddin.Shared\NanoBIM.RevitAddin.addin" Link="NanoBIM.RevitAddin.addin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

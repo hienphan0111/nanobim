@@ -430,7 +430,7 @@ public sealed partial class ChannelConnection
                 try
                 {
                     Fault("handler-start");
-                    return new HandlerOutcome(true, await registration.Handler(payload, token).ConfigureAwait(false));
+                    return new HandlerOutcome(true, await registration.Handler(payload, _ctx, token).ConfigureAwait(false));
                 }
                 catch (InvalidPayloadException)
                 {

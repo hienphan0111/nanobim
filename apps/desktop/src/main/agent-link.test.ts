@@ -51,7 +51,7 @@ const PIPE = "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32);
 const ctx: ListeningContext = { pipePath: PIPE, expectedAgentBuildHash: AGENT_HASH, childPid: 1 };
 
 const BOTH = ["agent.ping", "agent.setDeviceCredential", "agent.clearDeviceCredential"];
-const LOCALS = ["local.localHandshake", "local.localContext"];
+const LOCALS = ["local.localHandshake", "local.localContext", "local.listOpenDocuments"];
 const CRED = {
   deviceId: "00000000-0000-4000-8000-0000000000d1",
   token: "SENTINEL-TOKEN-xyz",
@@ -441,6 +441,57 @@ describe("createAgentLink", () => {
       processId: null,
     };
     const ALL = [...BOTH, ...LOCALS];
+
+    describe("local.listOpenDocuments", () => {
+      const DOCS = {
+        deviceId: "00000000-0000-4000-8000-000000000011",
+        items: [
+          {
+            sessionId: "00000000-0000-4000-8000-000000000021",
+            revitMajor: 2025,
+            documentKey: "SENTINEL-KEY",
+            identityKind: "STANDALONE",
+            displayName: "SENTINEL-TITLE",
+            epoch: 3,
+            active: true,
+          },
+        ],
+      };
+      const ask = async (reply: unknown) => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("local.listOpenDocuments", {});
+        await tick();
+        t.send(t.okReply(reply));
+        return { t, out: await p };
+      };
+
+      it("passes a valid result through unchanged and logs no values", async () => {
+        const { t, out } = await ask(DOCS);
+        expect(out).toEqual({ kind: "OK", result: DOCS });
+        expect(t.received[1]).toMatchObject({ method: "local.listOpenDocuments", payload: {} });
+        expect(t.logs.join("\n")).toContain("agent.link local local.listOpenDocuments OK");
+        expect(t.logs.join("\n")).not.toContain("SENTINEL");
+      });
+
+      it.each([
+        ["an extra key", { ...DOCS, extra: 1 }],
+        ["a non-uuid deviceId", { ...DOCS, deviceId: "nope" }],
+        ["a context-result", RESULT],
+      ])("fails the link on %s", async (_n, bad) => {
+        const { t, out } = await ask(bad);
+        expect(out).toEqual({ kind: "PROTOCOL_VIOLATION" });
+        await tick();
+        expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+      });
+
+      it("rejects a non-empty payload without sending, and is UNSUPPORTED without the capability", async () => {
+        const t = await ready(ALL);
+        await expect(t.locals[0]!.request("local.listOpenDocuments", { x: 1 })).resolves.toEqual({ kind: "UNAVAILABLE" });
+        expect(t.received).toHaveLength(1);
+        const u = await ready([...BOTH, "local.localHandshake"]);
+        await expect(u.locals[0]!.request("local.listOpenDocuments", {})).resolves.toEqual({ kind: "UNSUPPORTED" });
+      });
+    });
 
     it("is UNSUPPORTED without sending when the ack omits the capability", async () => {
       const t = await ready([...BOTH, "local.localHandshake"]);

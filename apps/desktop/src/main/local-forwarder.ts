@@ -24,10 +24,10 @@ const CONFLICT_MESSAGES = new Map([
 ]);
 
 function isLocalMethod(method: string): method is LocalMethod {
-  return method === "local.localHandshake" || method === "local.localContext";
+  return method === "local.localHandshake" || method === "local.localContext" || method === "local.listOpenDocuments";
 }
 
-/** Serves `local.localHandshake` and `local.localContext` over the agent link; never logs payload values. */
+/** Serves `local.localHandshake`, `local.localContext` and `local.listOpenDocuments` over the agent link; never logs payload values. */
 export function createLocalForwarder(options: LocalForwarderOptions): BridgeHandler {
   return async (command) => {
     const method: string = command.method;
@@ -36,7 +36,8 @@ export function createLocalForwarder(options: LocalForwarderOptions): BridgeHand
       options.log(`local.forward ${method} ${code}`);
       return outcome;
     };
-    const body = command.payload["body"];
+    // The read has no body/path envelope: the payload itself is the empty object.
+    const body = method === "local.listOpenDocuments" ? {} : command.payload["body"];
     if (typeof body !== "object" || body === null) return logged("INTERNAL", fail(500, "INTERNAL", "Internal error", false));
     if (method === "local.localContext") {
       const pathProject = (command.payload["path"] as { projectId?: unknown } | undefined)?.projectId;

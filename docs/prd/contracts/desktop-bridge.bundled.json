@@ -8552,6 +8552,87 @@
       "successStatus": 200
     },
     {
+      "method": "local.listOpenDocuments",
+      "target": "local",
+      "operationId": null,
+      "route": null,
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "description": "Result of the bridge-only local read local.listOpenDocuments: the documents open in Revit, served by the agent. deviceId is the enrolled device id (the same value model-bind.json#/properties/deviceSessionId expects). epoch is only comparable within one sessionId; never compare epochs across sessions. Not a catalog HTTP operation.",
+        "properties": {
+          "deviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 512,
+            "items": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "revitMajor": {
+                  "type": "integer"
+                },
+                "documentKey": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "identityKind": {
+                  "type": "string",
+                  "enum": [
+                    "STANDALONE",
+                    "CENTRAL",
+                    "CLOUD",
+                    "SESSION_ONLY"
+                  ]
+                },
+                "displayName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "epoch": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "active": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "sessionId",
+                "revitMajor",
+                "documentKey",
+                "identityKind",
+                "displayName",
+                "epoch",
+                "active"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "deviceId",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
       "method": "local.startSnapshot",
       "target": "local",
       "operationId": "startSnapshot",

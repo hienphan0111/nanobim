@@ -1,5 +1,15 @@
 [
   {
+    "schema": "../schemas/addin-channel-documents.json",
+    "example": "addin-channel-documents.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/open-document-list.json",
+    "example": "open-document-list.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
     "schema": "../schemas/addin-channel-hello.json",
     "example": "addin-channel-hello.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"

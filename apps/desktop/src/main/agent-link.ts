@@ -26,10 +26,10 @@ export interface DeviceCredentialChannel {
   clear(): Promise<DeviceCredentialResult>;
 }
 
-export type LocalMethod = "local.localHandshake" | "local.localContext";
+export type LocalMethod = "local.localHandshake" | "local.localContext" | "local.listOpenDocuments";
 
 export type LocalRequestOutcome =
-  | { kind: "OK"; result: unknown } // already validated against context-result
+  | { kind: "OK"; result: unknown } // already validated against the method's result schema
   | { kind: "UNSUPPORTED" } // capability not in the ack
   | { kind: "UNAVAILABLE" } // link not ready/ended, channel closed, invalid payload, late reply
   | { kind: "AGENT_ERROR"; code: string } // agent error reply code, or client-side DEADLINE_EXCEEDED/BACKPRESSURE
@@ -39,10 +39,17 @@ export interface LocalAgentChannel {
   request(method: LocalMethod, payload: object): Promise<LocalRequestOutcome>;
 }
 
-const LOCAL_METHODS: readonly LocalMethod[] = ["local.localHandshake", "local.localContext"];
+const LOCAL_METHODS: readonly LocalMethod[] = ["local.localHandshake", "local.localContext", "local.listOpenDocuments"];
 const LOCAL_REQUEST_SCHEMA: Record<LocalMethod, string> = {
   "local.localHandshake": "bridge-handshake-request",
   "local.localContext": "context-request",
+  // Strict empty object (the same schema as the pipe-only empty payloads).
+  "local.listOpenDocuments": "agent-device-credential-clear",
+};
+const LOCAL_RESULT_SCHEMA: Record<LocalMethod, string> = {
+  "local.localHandshake": "context-result",
+  "local.localContext": "context-result",
+  "local.listOpenDocuments": "open-document-list",
 };
 
 export interface AgentLinkDeps {
@@ -208,7 +215,7 @@ export function createAgentLink(
           if (error === undefined) return violation(method);
           const reply = res.reply as { ok: boolean; result?: unknown };
           if (!reply.ok) return done(method, { kind: "AGENT_ERROR", code: error });
-          if (!validate("context-result", reply.result).ok) return violation(method);
+          if (!validate(LOCAL_RESULT_SCHEMA[method], reply.result).ok) return violation(method);
           return done(method, { kind: "OK", result: reply.result });
         },
       };

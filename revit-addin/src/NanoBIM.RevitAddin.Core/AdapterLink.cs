@@ -25,8 +25,12 @@ public sealed class AdapterProtocolException : Exception
 }
 
 /// <summary>Connects to the agent's add-in pipe, says hello, pings, and reconnects with backoff. No Revit types.</summary>
-public sealed class AdapterLink
+public sealed class AdapterLink : IAdapterRequestChannel
 {
+    private sealed record PendingRequest(string Method, JsonObject Payload, TaskCompletionSource<JsonObject> Reply);
+
+    private Channel<PendingRequest>? _pending;
+
     private const int NonceBytes = 32;
     private const int MaxBackoffShift = 30;
     private static readonly Regex HashPattern = new(@"^[a-f0-9]{64}\z", RegexOptions.CultureInvariant);
@@ -66,6 +70,28 @@ public sealed class AdapterLink
 
     /// <summary>Raised after every state change (on the link's thread).</summary>
     public event Action<AdapterLinkState>? StateChanged;
+
+    /// <summary>Raised on the link's thread right after every successful hello. Handlers must not block.</summary>
+    public event Action? HelloOk;
+
+    /// <summary>
+    /// Queues a request on the current session; the session loop sends it between pings over the same stream.
+    /// Faults when there is no session, the session ends first, the reply is an error, or the reply times out
+    /// (the last two also drop the session so the link reconnects).
+    /// </summary>
+    public Task<JsonObject> SendRequestAsync(string method, JsonObject payload, CancellationToken ct = default)
+    {
+        if (method is null) throw new ArgumentNullException(nameof(method));
+        if (payload is null) throw new ArgumentNullException(nameof(payload));
+        ct.ThrowIfCancellationRequested();
+        var pending = Volatile.Read(ref _pending);
+        var tcs = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (pending is null || !pending.Writer.TryWrite(new PendingRequest(method, payload, tcs)))
+        {
+            throw new InvalidOperationException("no active adapter session");
+        }
+        return tcs.Task;
+    }
 
     public long ConnectAttempts => Interlocked.Read(ref _connectAttempts);
 
@@ -177,6 +203,7 @@ public sealed class AdapterLink
         using var abortRead = readerCts.Token.Register(static s => ((Stream)s!).Dispose(), stream);
 #endif
         var frames = Channel.CreateUnbounded<JsonObject>();
+        var pending = Channel.CreateUnbounded<PendingRequest>();
         var readerTask = ReadLoopAsync(stream, frames.Writer, readerCts.Token);
         try
         {
@@ -193,14 +220,48 @@ public sealed class AdapterLink
 
             long nextId = 2;
             var idle = Delay(_options.PingInterval, ct);
+            var pendingWait = pending.Reader.WaitToReadAsync(CancellationToken.None).AsTask();
+            Volatile.Write(ref _pending, pending);
             SetState(AdapterLinkState.Connected);
+            try
+            {
+                HelloOk?.Invoke();
+            }
+            catch (Exception)
+            {
+                // observers must not break the link
+            }
             while (true)
             {
-                var first = await Task.WhenAny(idle, readerTask).ConfigureAwait(false);
+                var first = await Task.WhenAny(idle, readerTask, pendingWait).ConfigureAwait(false);
                 if (first == readerTask)
                 {
                     await readerTask.ConfigureAwait(false);
                     throw new EndOfStreamException();
+                }
+                if (first == pendingWait)
+                {
+                    await pendingWait.ConfigureAwait(false);
+                    while (pending.Reader.TryRead(out var item))
+                    {
+                        var rid = nextId++;
+                        try
+                        {
+                            var answer = await RequestAsync(stream, BuildRequest(rid, item.Method, item.Payload), frames.Reader, readerTask, ct).ConfigureAwait(false);
+                            if (!IsOkReply(answer, rid))
+                            {
+                                throw new AdapterProtocolException("request reply invalid");
+                            }
+                            item.Reply.TrySetResult(answer);
+                        }
+                        catch (Exception ex)
+                        {
+                            item.Reply.TrySetException(ex);
+                            throw;
+                        }
+                    }
+                    pendingWait = pending.Reader.WaitToReadAsync(CancellationToken.None).AsTask();
+                    continue;
                 }
                 await idle.ConfigureAwait(false);
 
@@ -217,6 +278,12 @@ public sealed class AdapterLink
         }
         finally
         {
+            Volatile.Write(ref _pending, null);
+            pending.Writer.TryComplete();
+            while (pending.Reader.TryRead(out var orphan))
+            {
+                orphan.Reply.TrySetException(new IOException("adapter session ended"));
+            }
             readerCts.Cancel();
             try
             {
