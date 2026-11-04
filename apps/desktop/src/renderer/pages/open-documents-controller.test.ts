@@ -188,6 +188,60 @@ describe("OpenDocumentsController bind", () => {
     refresh.resolve(models(["k1"])); await p;
     expect(s.c.getState().rows[0]).toMatchObject({ status: "BOUND", binding: false });
   });
+  it("waits for a poll that supersedes the post-bind refresh", async () => {
+    const s = setup(); await start(s);
+    const id = s.c.getState().rows[0]!.rowId;
+    const refresh = deferred();
+    const poll = deferred();
+    s.listModels.mockImplementationOnce(() => refresh.promise).mockImplementationOnce(() => poll.promise);
+    const binding = s.c.bind(id); await flush();
+    await s.advance(OPEN_DOCUMENTS_POLL_INTERVAL_MS);
+    refresh.resolve(models(["k1"])); await flush();
+    expect(s.c.getState().rows[0]!.binding).toBe(true);
+    await s.c.bind(id);
+    expect(s.bindModel).toHaveBeenCalledTimes(1);
+    poll.resolve(models(["k1"])); await binding; await flush();
+    expect(s.c.getState().rows[0]).toMatchObject({ status: "BOUND", binding: false });
+  });
+  it("does not let an older binding scan erase a newer refresh failure", async () => {
+    const s = setup(); await start(s);
+    const poll = deferred();
+    s.listModels.mockImplementationOnce(() => poll.promise);
+    await s.advance(OPEN_DOCUMENTS_POLL_INTERVAL_MS);
+    s.listModels.mockResolvedValueOnce(err(503, "UNAVAILABLE"));
+    await s.c.bind(s.c.getState().rows[0]!.rowId);
+    poll.resolve(models([])); await flush();
+    expect(s.c.getState().error).toBe(M.loadFailed);
+  });
+  it("reports a failed post-bind refresh at section level", async () => {
+    const s = setup(); await start(s);
+    s.listModels.mockResolvedValueOnce(err(503, "UNAVAILABLE"));
+    await s.c.bind(s.c.getState().rows[0]!.rowId);
+    expect(s.c.getState().error).toBe(M.loadFailed);
+    expect(s.c.getState().rows[0]!.binding).toBe(false);
+    await s.advance(OPEN_DOCUMENTS_POLL_INTERVAL_MS);
+    expect(s.c.getState().error).toBeNull();
+  });
+  it.each(["documents", "bindings"])("keeps the retry intent across a failed %s read", async (source) => {
+    const s = setup(); await start(s);
+    s.bindModel.mockResolvedValueOnce(err(500, "X"));
+    await s.c.bind(s.c.getState().rows[0]!.rowId);
+    if (source === "documents") s.listOpenDocuments.mockResolvedValueOnce(err(503, "AGENT_UNAVAILABLE"));
+    else s.listModels.mockResolvedValueOnce(err(503, "UNAVAILABLE"));
+    await s.advance(OPEN_DOCUMENTS_POLL_INTERVAL_MS);
+    await s.advance(OPEN_DOCUMENTS_POLL_INTERVAL_MS);
+    await s.c.bind(s.c.getState().rows[0]!.rowId);
+    expect(s.bindModel.mock.calls.map((c) => c[1])).toEqual([{ intentId: "i1" }, { intentId: "i1" }]);
+  });
+  it("keeps the original payload with the retry intent when polled metadata changes", async () => {
+    const s = setup(); await start(s);
+    s.bindModel.mockResolvedValueOnce(err(500, "X"));
+    await s.c.bind(s.c.getState().rows[0]!.rowId);
+    s.listOpenDocuments.mockResolvedValue(list([doc("k1", { displayName: "Renamed" })], "dev-2"));
+    await s.advance(OPEN_DOCUMENTS_POLL_INTERVAL_MS);
+    await s.c.bind(s.c.getState().rows[0]!.rowId);
+    expect(s.bindModel.mock.calls[1]).toEqual(s.bindModel.mock.calls[0]);
+  });
   it("ignores bind for BOUND rows and unknown rowIds", async () => {
     const s = setup(); s.listModels.mockResolvedValue(models(["k1"])); await start(s);
     await s.c.bind(s.c.getState().rows[0]!.rowId);

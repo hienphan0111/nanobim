@@ -7,6 +7,8 @@ export type OpenDocumentsApi = {
   shared: Pick<BridgeApi["shared"], "listModels" | "bindModel">;
 };
 
+type BindPayload = NonNullable<Parameters<BridgeApi["shared"]["bindModel"]>[0]>;
+
 type OpenDocument = BridgeResult<"local.listOpenDocuments">["items"][number];
 
 export interface OpenDocumentsClock<H = unknown> {
@@ -53,6 +55,7 @@ export const BINDINGS_PAGE_SIZE = 100;
 export const BINDINGS_MAX_PAGES = 10;
 
 const SUPERSEDED = Symbol("superseded");
+type BindingsResult = ReadonlySet<string> | null | typeof SUPERSEDED;
 
 const identityOf = (kind: string, key: string): string => `${kind}\u0000${key}`;
 
@@ -85,10 +88,11 @@ export class OpenDocumentsController {
   private deviceId: string | null = null;
   private bound: ReadonlySet<string> = new Set();
   private readonly bindErrors = new Map<string, string>();
-  private readonly intents = new Map<string, string>();
+  private readonly intents = new Map<string, { intentId: string; payload: BindPayload }>();
   private readonly inFlight = new Set<string>();
   private pollSeq = 0;
   private bindingsSeq = 0;
+  private latestBindings: Promise<BindingsResult> | null = null;
   private timer: unknown = null;
   private started = false;
   private disposed = false;
@@ -126,20 +130,13 @@ export class OpenDocumentsController {
     if (doc === undefined) return;
     const id = identityOf(doc.identityKind, doc.documentKey);
     if (this.statusOf(doc) !== "UNBOUND" || this.inFlight.has(id)) return;
-    let intentId = this.intents.get(id);
-    if (intentId === undefined) {
-      intentId = this.deps.newIntentId();
-      this.intents.set(id, intentId);
-    }
-    const { projectId } = this.deps;
-    this.inFlight.add(id);
-    this.bindErrors.delete(id);
-    this.publish();
-    let outcome: BindOutcome;
-    try {
-      const frame = await this.deps.api.shared.bindModel(
-        {
-          path: { projectId },
+    let intent = this.intents.get(id);
+    if (intent === undefined) {
+      // Main hashes the entire payload: retries must keep its metadata as well as the intentId.
+      intent = {
+        intentId: this.deps.newIntentId(),
+        payload: {
+          path: { projectId: this.deps.projectId },
           body: {
             documentKey: doc.documentKey,
             identityKind: doc.identityKind,
@@ -147,8 +144,15 @@ export class OpenDocumentsController {
             displayName: doc.displayName,
           },
         },
-        { intentId },
-      );
+      };
+      this.intents.set(id, intent);
+    }
+    this.inFlight.add(id);
+    this.bindErrors.delete(id);
+    this.publish();
+    let outcome: BindOutcome;
+    try {
+      const frame = await this.deps.api.shared.bindModel(intent.payload, { intentId: intent.intentId });
       outcome = "error" in frame ? bindOutcome(frame.statusCode, frame.error.code) : { kind: "success" };
     } catch {
       outcome = { kind: "error", message: messages.bindFailed };
@@ -216,7 +220,7 @@ export class OpenDocumentsController {
     if (result === null) {
       this.docs = [];
       this.deviceId = null;
-      this.pruneKeys();
+      // A failed read does not establish that a document disappeared; keep retry intents.
       this.view = { loading: false, error, rows: [] };
       this.notify();
       return;
@@ -226,15 +230,14 @@ export class OpenDocumentsController {
     if (bindings === null) {
       this.docs = [];
       this.deviceId = null;
-      this.pruneKeys();
+      // A failed read does not establish that a document disappeared; keep retry intents.
       this.view = { loading: false, error: messages.loadFailed, rows: [] };
       this.notify();
       return;
     }
     this.docs = result.items;
     this.deviceId = result.deviceId;
-    // A newer binding fetch (after a bind) owns this.bound; keep it.
-    if (bindings !== SUPERSEDED) this.bound = bindings;
+    this.bound = bindings;
     this.pruneKeys();
     this.view = { ...this.buildView(), loading: false, error: null };
     this.notify();
@@ -242,14 +245,30 @@ export class OpenDocumentsController {
 
   private async refreshBindings(): Promise<void> {
     const bindings = await this.fetchBindings();
-    if (bindings === null || bindings === SUPERSEDED || this.disposed) return;
-    this.bound = bindings;
+    if (this.disposed) return;
+    if (bindings === null) this.view = { ...this.view, error: messages.loadFailed };
+    else this.bound = bindings;
     this.publish();
   }
 
+  private async fetchBindings(): Promise<ReadonlySet<string> | null> {
+    let pending = this.scanBindings(++this.bindingsSeq);
+    this.latestBindings = pending;
+    for (;;) {
+      const bindings = await pending;
+      if (this.disposed) return null;
+      // A poll or another successful bind may have replaced our scan. Wait for that result
+      // so callers cannot clear the pending action or a load error using an older snapshot.
+      if (pending !== this.latestBindings) {
+        pending = this.latestBindings;
+        continue;
+      }
+      return bindings === SUPERSEDED ? null : bindings;
+    }
+  }
+
   /** Pages through the project's bindings; null on failure or disposal, SUPERSEDED if a newer fetch started. */
-  private async fetchBindings(): Promise<ReadonlySet<string> | null | typeof SUPERSEDED> {
-    const seq = ++this.bindingsSeq;
+  private async scanBindings(seq: number): Promise<BindingsResult> {
     const set = new Set<string>();
     let cursor: string | null = null;
     for (let page = 0; page < BINDINGS_MAX_PAGES; page++) {
@@ -265,6 +284,8 @@ export class OpenDocumentsController {
         }
         cursor = frame.result.nextCursor;
       } catch {
+        if (this.disposed) return null;
+        if (seq !== this.bindingsSeq) return SUPERSEDED;
         return null;
       }
       if (cursor === null) break;
