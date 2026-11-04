@@ -261,9 +261,13 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
   let bindingsSource: ProjectBindingsSource | undefined;
   const signOut: BridgeHandler = async (command) => {
     scopes.reset();
-    await auth?.controller.signOut();
-    scopes.reset();
-    bindingsSource?.clear();
+    try {
+      await auth?.controller.signOut();
+    } finally {
+      // Vault cleanup can fail after the in-memory session has been revoked.
+      scopes.reset();
+      bindingsSource?.clear();
+    }
     return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
   };
   const forwarderOptions = forwarding

@@ -1614,10 +1614,12 @@ describe("local.* forwarding through the app dispatcher", () => {
       expect(listings()).toBe(2);
     });
 
-    it("auth.signOut clears the cache", async () => {
+    it.each([false, true])("auth.signOut clears the cache even when vault cleanup fails: %s", async (vaultFails) => {
       const { t, listings } = await bindingsHarness();
       await t.dispatch(intentFrame("local.localHandshake", handshakePayload, 5));
-      await t.send("auth.signOut", {}, 6);
+      if (vaultFails) vi.spyOn(t.vault, "delete").mockRejectedValueOnce(new Error("vault unavailable"));
+      expect(await t.send("auth.signOut", {}, 6)).toMatchObject({ ok: !vaultFails });
+      expect(t.controller.authState()).toBe("SIGNED_OUT");
       await t.send("auth.signIn", {}, 7);
       t.returnFromBrowser();
       await tick();
