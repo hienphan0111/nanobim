@@ -138,14 +138,11 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
   const draftInvalid = storeState.draft.trim() !== "" && !isAdapterBuildHash(storeState.draft);
   const recheckDisabled = controller === null || view.kind === "AGENT_NOT_READY" || view.kind === "NEEDS_EXPECTED_HASH";
   const result = view.kind === "RESULT" ? view : null;
-  const matchedText =
-    result === null
-      ? null
-      : result.contextCount > 0
-        ? m.matchedModels(result.contextCount)
-        : result.state === "READY"
-          ? m.noMatchedModels
-          : null;
+  let matchedText: string | null = null;
+  if (result !== null) {
+    if (result.contextCount > 0) matchedText = m.matchedModels(result.contextCount);
+    else if (result.state === "READY") matchedText = m.noMatchedModels;
+  }
 
   return (
     <section aria-labelledby="revit-connection-title">

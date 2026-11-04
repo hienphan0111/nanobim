@@ -125,7 +125,7 @@ describe("RevitConnectionController", () => {
     const contexts = [1, 2].map((i) => ({
       bindingId: `SENTINEL-BINDING-${i}`, sessionId: "s", documentKey: `SENTINEL-DOC-${i}`, epoch: 1, revitBuild: "2025",
     }));
-    s.localHandshake.mockResolvedValueOnce(ctx({ contexts }) as never);
+    s.localHandshake.mockResolvedValueOnce(ctx({ contexts }));
     await s.go();
     const view = s.c.getState();
     expect(view).toMatchObject({ kind: "RESULT", contextCount: 2 });
