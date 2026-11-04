@@ -1,7 +1,7 @@
 import { Duplex, PassThrough } from "node:stream";
 import { FrameDecoder, encodeFrame, type ChannelClock } from "@mach-bim/agent-channel";
 import { describe, expect, it } from "vitest";
-import { createAgentLink, type AgentLinkDeps, type DeviceCredentialChannel, type LocalAgentChannel } from "./agent-link";
+import { createAgentLink, type AgentLinkDeps, type DeviceCredentialChannel, type LocalAgentChannel, type ProjectBindingsChannel } from "./agent-link";
 import type { ListeningContext } from "./agent-supervisor";
 
 interface Timer {
@@ -65,6 +65,7 @@ function setup(opts: {
 } = {}) {
   const channels: DeviceCredentialChannel[] = [];
   const locals: LocalAgentChannel[] = [];
+  const bindingChannels: ProjectBindingsChannel[] = [];
   let closed = 0;
   const clock = new FakeClock();
   const toAgent = new PassThrough();
@@ -92,7 +93,8 @@ function setup(opts: {
     clientBuildHash: opts.clientBuildHash ?? (async () => CLIENT_HASH),
     clientProcessId: 42,
     log: (l) => logs.push(l),
-    onReady: (ch, local) => {
+    onReady: (ch, local, b) => {
+      bindingChannels.push(b);
       channels.push(ch);
       locals.push(local);
     },
@@ -121,7 +123,7 @@ function setup(opts: {
     ok: true,
     result,
   });
-  return { channels, locals, closed: () => closed, clock, received, logs, calls, handle, send, ack, errReply, okReply, stream, fromAgent };
+  return { channels, locals, bindingChannels, closed: () => closed, clock, received, logs, calls, handle, send, ack, errReply, okReply, stream, fromAgent };
 }
 
 async function ready(capabilities: string[] = ["agent.ping"]) {
@@ -159,7 +161,7 @@ describe("createAgentLink", () => {
         "requestedCapabilities",
       ].sort(),
     );
-    expect(m.payload.requestedCapabilities).toEqual([...BOTH, ...LOCALS]);
+    expect(m.payload.requestedCapabilities).toEqual([...BOTH, "agent.setProjectBindings", ...LOCALS]);
     expect(m.payload.clientBuildHash).toBe(CLIENT_HASH);
     expect(m.payload.expectedAgentBuildHash).toBe(AGENT_HASH);
     expect(m.payload.clientProcessId).toBe(42);
@@ -720,6 +722,104 @@ describe("createAgentLink", () => {
       n.handle.close();
       expect(n.closed()).toBe(0);
       expect(n.channels).toHaveLength(0);
+    });
+  });
+
+  describe("project bindings channel", () => {
+    const CAP = "agent.setProjectBindings";
+    const PB = {
+      projectId: "00000000-0000-4000-8000-0000000000a1",
+      bindings: [
+        { bindingId: "00000000-0000-4000-8000-0000000000b1", identityKind: "CENTRAL", documentKey: "SECRET-DOC-KEY" },
+      ],
+    };
+
+    it("requests the capability in the hello", async () => {
+      const t = await ready();
+      expect((t.received[0]!.payload as { requestedCapabilities: string[] }).requestedCapabilities).toContain(CAP);
+    });
+
+    it("is UNSUPPORTED without writing when not granted", async () => {
+      const t = await ready();
+      await expect(t.bindingChannels[0]!.setProjectBindings(PB)).resolves.toBe("UNSUPPORTED");
+      expect(t.received).toHaveLength(1);
+    });
+
+    it("sends the payload unchanged and resolves OK on {}", async () => {
+      const t = await ready([CAP]);
+      const p = t.bindingChannels[0]!.setProjectBindings(PB);
+      await tick();
+      expect(t.received[1]).toMatchObject({ method: CAP, payload: PB });
+      t.send(t.okReply({}));
+      await expect(p).resolves.toBe("OK");
+      expect(t.logs.join("\n")).not.toContain("SECRET-DOC-KEY");
+      expect(t.logs.join("\n")).not.toContain(PB.bindings[0]!.bindingId);
+    });
+
+    it("maps an agent error reply to FAILED with its code", async () => {
+      const t = await ready([CAP]);
+      const p = t.bindingChannels[0]!.setProjectBindings(PB);
+      await tick();
+      t.send(t.errReply("INVALID_REQUEST"));
+      await expect(p).resolves.toEqual({ kind: "FAILED", code: "INVALID_REQUEST" });
+      expect(t.logs).toContain("agent.link bindings FAILED INVALID_REQUEST");
+      expect(t.calls).toEqual(["ready"]);
+    });
+
+    it("maps a timeout to FAILED DEADLINE_EXCEEDED", async () => {
+      const t = await ready([CAP]);
+      const p = t.bindingChannels[0]!.setProjectBindings(PB);
+      await tick();
+      await t.clock.advance(5_000);
+      await expect(p).resolves.toEqual({ kind: "FAILED", code: "DEADLINE_EXCEEDED" });
+      expect(t.calls).toEqual(["ready"]);
+    });
+
+    it("fails the link on a non-empty success result", async () => {
+      const t = await ready([CAP]);
+      const p = t.bindingChannels[0]!.setProjectBindings(PB);
+      await tick();
+      t.send(t.okReply({ x: 1 }));
+      await expect(p).resolves.toEqual({ kind: "FAILED", code: "REPLY_INVALID" });
+      await tick();
+      expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+    });
+
+    it("ignores a late reply after close()", async () => {
+      const t = await ready([CAP]);
+      const p = t.bindingChannels[0]!.setProjectBindings(PB);
+      await tick();
+      t.handle.close();
+      t.stream.emit("data", encodeFrame(t.okReply({})));
+      await expect(p).resolves.not.toBe("OK");
+      await expect(t.bindingChannels[0]!.setProjectBindings(PB)).resolves.toBe("UNSUPPORTED");
+    });
+
+    it.each([
+      ["non-uuid projectId", { ...PB, projectId: "nope" }],
+      [
+        "1001 items",
+        {
+          ...PB,
+          bindings: Array.from({ length: 1001 }, (_, i) => ({
+            bindingId: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+            identityKind: "CENTRAL",
+            documentKey: "SECRET-DOC-KEY",
+          })),
+        },
+      ],
+      ["uppercase projectId", { ...PB, projectId: PB.projectId.toUpperCase() }],
+      ["uppercase bindingId", { ...PB, bindings: [{ ...PB.bindings[0]!, bindingId: PB.bindings[0]!.bindingId.toUpperCase() }] }],
+    ])("rejects %s before sending", async (_n, payload) => {
+      const t = await ready([CAP]);
+      await expect(t.bindingChannels[0]!.setProjectBindings(payload)).resolves.toEqual({
+        kind: "FAILED",
+        code: "INVALID_PAYLOAD",
+      });
+      expect(t.received).toHaveLength(1);
+      const logs = t.logs.join("\n");
+      expect(logs).not.toContain("SECRET-DOC-KEY");
+      expect(logs.toLowerCase()).not.toContain(PB.bindings[0]!.bindingId);
     });
   });
 });
