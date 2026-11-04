@@ -562,6 +562,28 @@ public class LocalContextMethodsTests
         Assert.Empty(Contexts(await QueryAsync(h, LocalContextMethods.HandshakeName, d.Token)));
     }
 
+    [Theory]
+    [MemberData(nameof(Methods))]
+    public async Task Replacing_bindings_with_an_empty_list_removes_existing_contexts(string method)
+    {
+        using var d = Deadline();
+        await using var h = await StartAsync(d.Token);
+        Assert.True(h.Sessions.TryAdd("c1", Session(2025, AdapterHash, 55)));
+        Assert.True(h.Sessions.TryReplaceDocuments("c1", new[]
+        {
+            new OpenDocument("K1", "STANDALONE", "A", 7, true),
+        }));
+        Bind(h, Project, (B1, "STANDALONE", "K1"));
+        Assert.Single(Contexts(await QueryAsync(h, method, d.Token)));
+
+        Bind(h, Project);
+
+        var payload = method == LocalContextMethods.HandshakeName ? HandshakePayload() : ContextPayload();
+        var result = Ok(await h.CallAsync(method, payload, d.Token));
+        Assert.Empty(Contexts(result));
+        Assert.Equal("READY", result["state"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task LocalContext_uses_the_hash_stored_by_the_handshake()
     {
