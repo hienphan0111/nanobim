@@ -15,9 +15,20 @@ export const PING_INTERVAL_MS = 30_000;
 export const PING_DEADLINE_MS = 5_000;
 export const CREDENTIAL_DEADLINE_MS = 5_000;
 export const LOCAL_DEADLINE_MS = 5_000;
+export const BINDINGS_DEADLINE_MS = 5_000;
 
 const SET_CAPABILITY = "agent.setDeviceCredential";
 const CLEAR_CAPABILITY = "agent.clearDeviceCredential";
+const BINDINGS_CAPABILITY = "agent.setProjectBindings";
+
+export type ProjectBindingsResult = "OK" | "UNSUPPORTED" | { kind: "FAILED"; code: string };
+
+export interface ProjectBindingsChannel {
+  setProjectBindings(payload: {
+    projectId: string;
+    bindings: { bindingId: string; identityKind: string; documentKey: string }[];
+  }): Promise<ProjectBindingsResult>;
+}
 
 export type DeviceCredentialResult = "OK" | "UNSUPPORTED" | "FAILED";
 
@@ -60,7 +71,7 @@ export interface AgentLinkDeps {
   clientProcessId: number;
   log(line: string): void;
   /** Called right after report.ready() on each new verified hello, while the link is ready. */
-  onReady?(channel: DeviceCredentialChannel, local: LocalAgentChannel): void;
+  onReady?(channel: DeviceCredentialChannel, local: LocalAgentChannel, bindings: ProjectBindingsChannel): void;
   /** Called once when a ready link ends (offline, incompatible or close()). */
   onClosed?(): void;
 }
@@ -89,6 +100,7 @@ export function createAgentLink(
     let pingTimer: unknown;
     let stream: Duplex | undefined;
     let granted = { set: false, clear: false };
+    let grantedBindings = false;
     const grantedLocal = new Set<LocalMethod>();
 
     const clearPing = () => {
@@ -221,6 +233,41 @@ export function createAgentLink(
       };
     };
 
+    const bindingsChannel = (c: AgentChannelClient): ProjectBindingsChannel => {
+      // Only the code is logged, never the payload.
+      const failed = (code: string): ProjectBindingsResult => {
+        deps.log(`agent.link bindings FAILED ${code}`);
+        return { kind: "FAILED", code };
+      };
+      return {
+        setProjectBindings: async (payload) => {
+          if (phase !== "ready" || !grantedBindings) return "UNSUPPORTED";
+          if (!validate("agent-project-bindings", payload).ok) return failed("INVALID_PAYLOAD");
+          let res;
+          try {
+            res = await c.request({ method: BINDINGS_CAPABILITY, payload }, BINDINGS_DEADLINE_MS);
+          } catch (err) {
+            if (phase === "ready" && isViolation(err)) fail("incompatible", "PROTOCOL_VIOLATION");
+            return failed(err instanceof AgentChannelError ? err.code : "REQUEST_FAILED");
+          }
+          // A late reply after close() is ignored.
+          if (phase !== "ready") return failed("CHANNEL_CLOSED");
+          const error = replyError(res.reply);
+          if (error === undefined) {
+            fail("incompatible", "PROTOCOL_VIOLATION");
+            return failed("REPLY_INVALID");
+          }
+          const reply = res.reply as { ok: boolean; result?: unknown };
+          if (!reply.ok) return failed(error);
+          if (!validate("agent-device-credential-clear", reply.result).ok) {
+            fail("incompatible", "PROTOCOL_VIOLATION");
+            return failed("REPLY_INVALID");
+          }
+          return "OK";
+        },
+      };
+    };
+
     const schedulePing = (c: AgentChannelClient) => {
       pingTimer = deps.clock.setTimeout(() => sendPing(c), PING_INTERVAL_MS);
     };
@@ -259,7 +306,7 @@ export function createAgentLink(
         clientBuildHash: hash,
         expectedAgentBuildHash: ctx.expectedAgentBuildHash,
         clientProcessId: deps.clientProcessId,
-        requestedCapabilities: ["agent.ping", SET_CAPABILITY, CLEAR_CAPABILITY, ...LOCAL_METHODS],
+        requestedCapabilities: ["agent.ping", SET_CAPABILITY, CLEAR_CAPABILITY, BINDINGS_CAPABILITY, ...LOCAL_METHODS],
       });
       let res;
       try {
@@ -287,6 +334,7 @@ export function createAgentLink(
           set: verdict.ack.capabilities.includes(SET_CAPABILITY),
           clear: verdict.ack.capabilities.includes(CLEAR_CAPABILITY),
         };
+        grantedBindings = verdict.ack.capabilities.includes(BINDINGS_CAPABILITY);
         grantedLocal.clear();
         for (const m of LOCAL_METHODS) {
           if (verdict.ack.capabilities.includes(m)) grantedLocal.add(m);
@@ -295,7 +343,7 @@ export function createAgentLink(
         // report.ready() may have re-entered close().
         if (phase === "ready") {
           try {
-            deps.onReady?.(credentialChannel(c), localChannel(c));
+            deps.onReady?.(credentialChannel(c), localChannel(c), bindingsChannel(c));
           } catch {
             // A consumer failure must not tear down the link.
           }
