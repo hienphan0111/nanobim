@@ -88,7 +88,7 @@ internal static class Program
 
         var log = new JsonLineChannelLog(Console.Error);
         var adapterSessions = new AdapterSessionRegistry();
-        var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), adapterSessions, TimeProvider.System);
+        var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
@@ -118,12 +118,14 @@ internal static class Program
         IBuildHashProvider buildHash,
         DeviceCredentialStore credentials,
         LocalHandshakeStore handshakes,
+        ProjectBindingStore bindings,
         AdapterSessionRegistry adapterSessions,
         TimeProvider time)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
         DeviceCredentialMethods.Register(registry, credentials);
+        ProjectBindingsMethods.Register(registry, bindings);
         LocalContextMethods.Register(registry, buildHash, credentials, handshakes, adapterSessions, time);
         OpenDocumentsMethods.Register(registry, credentials, adapterSessions);
         return registry;

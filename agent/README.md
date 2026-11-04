@@ -22,6 +22,10 @@ The agent never references `RevitAPI*` or `Autodesk.*` assemblies or packages. A
 
 `PipeServer` listens on `\\.\pipe\mach-bim-agent-<hash>` (current user only; refuses Session 0 with exit code 4; exit code 3 when the name is already taken).
 
+Desktop pipe methods: `agent.ping`, `agent.setDeviceCredential`, `agent.clearDeviceCredential`, `agent.setProjectBindings`, `local.localHandshake`, `local.localContext`, `local.listOpenDocuments`.
+
+`agent.setProjectBindings` replaces a project's model bindings atomically (`{projectId, bindings[]}`, at most 1000 bindings; an empty list clears the project). The store keeps at most 64 projects and evicts the least recently written. Invalid payloads get `INVALID_REQUEST` and change nothing. It is not served on the add-in pipe.
+
 ### Add-in pipe
 
 A second `PipeServer` listens on `\\.\pipe\mach-bim-addin-<hash>` (same current-user-only DACL and peer checks) for Revit add-ins. It only serves `agent.ping`; desktop methods (`local.*`, `agent.setDeviceCredential`, ...) return `METHOD_NOT_FOUND`. The first frame must be an `addin-channel-hello`; an `agent-channel-hello` there (or an add-in hello on the desktop pipe) gets `HELLO_INVALID`. At most 8 connections are served at once (and 8 registered sessions); a duplicate `sessionId` is rejected. A session is removed from the registry when its connection closes (including hello timeout). Both servers share one cancellation; if either fails (e.g. the add-in name is taken) the whole run ends with the same exit code 3. The desktop server starts only after the add-in pipe exists, and the ready line is signalled by the desktop pipe only, so a taken add-in name also leaves stdout empty.
