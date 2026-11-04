@@ -28,7 +28,7 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | 112 Draft2020-12 schemas and118 examples | PASS | [] |
 | raw MCP refs resolve after unzip | PASS |  |
 | MCP bundle has no external schema refs | PASS | [] |
-| 39 malformed payloads rejected | PASS | [] |
+| 43 malformed payloads rejected | PASS | [] |
 | 24 chapters internal references | PASS | [] |
 | chapter19 requirement phases | PASS |  |
 | UI reference unchanged | PASS |  |

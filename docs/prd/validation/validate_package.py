@@ -93,7 +93,7 @@ for n,patch in neg:
  p=C/'schemas'/(n+'.json');s=j(p);x=j(C/'examples'/(n+'.json'));x.update(patch);[x.pop(k) for k,v in patch.items() if v is None]
  try:Draft202012Validator(s,resolver=RefResolver(p.as_uri(),s),format_checker=FormatChecker()).validate(x);accepted.append(n)
  except Exception:pass
-ck('39 malformed payloads rejected',not accepted,str(accepted))
+ck(f'{len(neg)} malformed payloads rejected',not accepted,str(accepted))
 docs=list((R/'docs').glob('*.md'));missing=[]
 for p in docs:
  for link in re.findall(r'!?\[[^\]]*\]\(([^)]+)\)',p.read_text(encoding='utf-8')):
@@ -131,6 +131,6 @@ ck('110 requirements each positive and negative test',all({'TC2-'+r['id'][3:]+'-
 ck('Revit wire2.1 preserved',j(C/'examples/context-result.json')['contractVersion']=='2.1' and j(C/'examples/desktop-release-manifest.json')['revitWireVersion']=='2.1')
 ck('10 Mermaid sources and10 SVG renderings',len(list((R/'diagrams').glob('*.mmd')))==10 and len(list((R/'diagrams').glob('*.svg')))==10)
 ck('accepted stack across key chapters',all(term in next((R/'docs').glob('03_*')).read_text(encoding='utf-8') for term in ['Electron','FastAPI','C#','W1']) and all(term in next((R/'docs').glob('22_*')).read_text(encoding='utf-8') for term in ['contextIsolation','nodeIntegration','sandbox','rendererSessionId']) and all(term in next((R/'docs').glob('23_*')).read_text(encoding='utf-8') for term in ['fencing','outbox','Python']))
-res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':59,'schemas':110,'desktopMethods':76},'checks':checks}
+res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':59,'schemas':len(list((C/'schemas').glob('*.json'))),'desktopMethods':76},'checks':checks}
 (R/'validation/report.json').write_text(json.dumps(res,ensure_ascii=False,indent=2),encoding='utf-8',newline='\n');(R/'validation/report.md').write_text('# Kiểm tra v2.2\n\n'+('PASS' if res['passed'] else 'FAIL')+' — consistency/schema only; không nghiệm thu phần mềm.\n\n| Check | Result | Details |\n|---|---|---|\n'+'\n'.join('| '+x['name']+' | '+('PASS' if x['passed'] else 'FAIL')+' | '+x['detail'].replace('|','/').replace('\n',' ')+' |' for x in checks),encoding='utf-8',newline='\n')
 print(json.dumps(res,ensure_ascii=False,indent=2));sys.exit(0 if res['passed'] else 1)
