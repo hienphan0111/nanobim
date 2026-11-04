@@ -1,0 +1,19 @@
+{
+  "workId": "00000000-0000-4000-8000-0000000000c1",
+  "seq": 0,
+  "elements": [
+    {
+      "uniqueId": "PLACEHOLDER-UNIQUE-ID-1",
+      "documentKey": "PLACEHOLDER-DOCUMENT-KEY-1",
+      "linkInstancePath": [],
+      "parameters": [
+        {
+          "parameterIdentity": "PLACEHOLDER-PARAMETER-1",
+          "value": 1,
+          "unit": "mm"
+        }
+      ]
+    }
+  ],
+  "final": null
+}

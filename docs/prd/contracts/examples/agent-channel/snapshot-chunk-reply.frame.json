@@ -1,0 +1,11 @@
+{
+  "description": "Success reply to request 5 with result {continue: true}.",
+  "hex": "340000007b22726571756573744964223a352c226f6b223a747275652c22726573756c74223a7b22636f6e74696e7565223a747275657d7d",
+  "json": {
+    "requestId": 5,
+    "ok": true,
+    "result": {
+      "continue": true
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "description": "Agent notification adapter.workAvailable with payload {}.",
+  "hex": "430000007b226b696e64223a226e6f74696669636174696f6e222c2274797065223a22616461707465722e776f726b417661696c61626c65222c227061796c6f6164223a7b7d7d",
+  "json": {
+    "kind": "notification",
+    "type": "adapter.workAvailable",
+    "payload": {}
+  }
+}

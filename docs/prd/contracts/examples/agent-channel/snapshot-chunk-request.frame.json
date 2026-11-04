@@ -1,0 +1,23 @@
+{
+  "description": "Add-in request adapter.snapshotChunk carrying the final addin-channel-snapshot-chunk example (requestId 5).",
+  "hex": "ea0000007b226d6574686f64223a22616461707465722e736e617073686f744368756e6b222c227061796c6f6164223a7b22776f726b4964223a2230303030303030302d303030302d343030302d383030302d303030303030303030306331222c22736571223a312c22656c656d656e7473223a5b5d2c2266696e616c223a7b227374617465223a22434f4d504c455445222c2265706f6368456e64223a372c22636f766572616765223a7b226578706563746564223a312c2272656164223a312c22756e737570706f72746564223a302c226661696c6564223a307d7d7d2c22726571756573744964223a357d",
+  "json": {
+    "method": "adapter.snapshotChunk",
+    "payload": {
+      "workId": "00000000-0000-4000-8000-0000000000c1",
+      "seq": 1,
+      "elements": [],
+      "final": {
+        "state": "COMPLETE",
+        "epochEnd": 7,
+        "coverage": {
+          "expected": 1,
+          "read": 1,
+          "unsupported": 0,
+          "failed": 0
+        }
+      }
+    },
+    "requestId": 5
+  }
+}

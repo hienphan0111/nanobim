@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "addin-channel-work",
+  "description": "The result of the reply to an agent-channel-request.json frame with method adapter.takeWork, sent by the Revit add-in on the agent's add-in pipe (not an HTTP operation). The request payload is {}. The agent cannot call the add-in, so snapshot reads use a pull queue: the agent pushes the adapter.workAvailable notification, the add-in asks for work with adapter.takeWork and returns results with adapter.snapshotChunk (addin-channel-snapshot-chunk.json). work is null when the queue is empty. limits are const values; changing them is a contract change. No live Revit objects cross the pipe; only DTOs.",
+  "type": "object",
+  "properties": {
+    "work": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "workId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "kind": {
+              "const": "snapshot.read"
+            },
+            "documentKey": {
+              "type": "string",
+              "minLength": 1
+            },
+            "epoch": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "scope": {
+              "$ref": "common.json#/$defs/scope"
+            },
+            "fields": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": "string"
+              }
+            },
+            "limits": {
+              "type": "object",
+              "properties": {
+                "maxElements": {
+                  "const": 10000
+                },
+                "maxBytes": {
+                  "const": 33554432
+                }
+              },
+              "required": [
+                "maxElements",
+                "maxBytes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "workId",
+            "kind",
+            "documentKey",
+            "epoch",
+            "scope",
+            "fields",
+            "limits"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "work"
+  ],
+  "additionalProperties": false
+}

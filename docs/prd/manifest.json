@@ -27,11 +27,11 @@
     "total": 81,
     "priority": 59,
     "schemaBaseline": 64,
-    "schemas": 110,
+    "schemas": 112,
     "sharedOperations": 58,
     "localOperations": 8,
     "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs81, definitions66 across two profiles",
-    "examples": 113,
+    "examples": 118,
     "desktopBridgeMethods": 76,
     "desktopNativeMethods": 9,
     "desktopApiBindings": 66
@@ -62,7 +62,7 @@
     {
       "path": "contracts/counts.json",
       "bytes": 349,
-      "sha256": "7afd849640323a5ced1a8e9cf769703ca330fa949bdd4f1485a8ff789000efff"
+      "sha256": "7d1828be354b5c1ff422d6bb857bf7d34eaeae3abf1882f7f543222ed50467a0"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
@@ -83,6 +83,31 @@
       "path": "contracts/examples/addin-channel-hello.json",
       "bytes": 366,
       "sha256": "242bdf6cb11409898a34dcaf2ad964df0a4b336e0fb1b4dc3228af2d38a8a9a4"
+    },
+    {
+      "path": "contracts/examples/addin-channel-snapshot-chunk-final.json",
+      "bytes": 251,
+      "sha256": "86b33c4fd572f3d78a96f8876af232567c094d32027d5746e34bf6447563fcab"
+    },
+    {
+      "path": "contracts/examples/addin-channel-snapshot-chunk-reply.json",
+      "bytes": 23,
+      "sha256": "d38b802ab83af48f7c9b6472c99115c9030ebd0536d245e9243f16f14e510c18"
+    },
+    {
+      "path": "contracts/examples/addin-channel-snapshot-chunk.json",
+      "bytes": 396,
+      "sha256": "23de2d55798b931841d2b7c00e62a074c60ca3b1b298e03ed421e38b1c26113c"
+    },
+    {
+      "path": "contracts/examples/addin-channel-work-null.json",
+      "bytes": 19,
+      "sha256": "e244e991b525e5be272d1b8a54696158204057cae9b33b38721b6cae3bad4030"
+    },
+    {
+      "path": "contracts/examples/addin-channel-work.json",
+      "bytes": 543,
+      "sha256": "8b5c81866b575c547b718e4a11e17c88efcc7b962358ee442163cfcaca4a3a3c"
     },
     {
       "path": "contracts/examples/agent-channel-hello-ack.json",
@@ -148,6 +173,31 @@
       "path": "contracts/examples/agent-channel/set-project-bindings-request.frame.json",
       "bytes": 1466,
       "sha256": "c999fb8a10e40ef539cc1309c16665d6d74d0ce9f7adbb8a39ec5f858eac6136"
+    },
+    {
+      "path": "contracts/examples/agent-channel/snapshot-chunk-reply.frame.json",
+      "bytes": 303,
+      "sha256": "6fbe1138dbe1449a2a702fc1f67609ecec4aea5502546fbf3ad5ebb352f8a55b"
+    },
+    {
+      "path": "contracts/examples/agent-channel/snapshot-chunk-request.frame.json",
+      "bytes": 1018,
+      "sha256": "29b3702d35596aabd03aa71d8fe5949c1b36930681f34b9fa399381635705baa"
+    },
+    {
+      "path": "contracts/examples/agent-channel/take-work-reply.frame.json",
+      "bytes": 1704,
+      "sha256": "00113e6743ef48b547377477b3a7a1f2039f123728183f1c68f00e2ecc0448c6"
+    },
+    {
+      "path": "contracts/examples/agent-channel/take-work-request.frame.json",
+      "bytes": 318,
+      "sha256": "648d2761c179aa6d09ac29b499da206397aa4ce838063ac3fe3d1724a775739e"
+    },
+    {
+      "path": "contracts/examples/agent-channel/work-available-notification.frame.json",
+      "bytes": 336,
+      "sha256": "e13ac0ba22dff358afd5633f94d5afd9ea4bcf09c8ffa38f341513737091db6c"
     },
     {
       "path": "contracts/examples/agent-device-credential-clear.json",
@@ -426,8 +476,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 18024,
-      "sha256": "327ba008d8f450e8ce192787644bb05f48995d111925b32fad40e7aa44e5db4e"
+      "bytes": 18939,
+      "sha256": "340d8d3d61fa4ce46e92719605789dc9e775c550fa85c6c0715095f17b9bcf08"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -680,9 +730,19 @@
       "sha256": "487da1950a121766447076fd85631bbebc772bf125ad3253685f86d657c81da3"
     },
     {
+      "path": "contracts/schemas/addin-channel-snapshot-chunk.json",
+      "bytes": 2084,
+      "sha256": "e245c60bd72d16dabc3787129bcf8d911c33327e26a94d5166b688d59df2ee7f"
+    },
+    {
+      "path": "contracts/schemas/addin-channel-work.json",
+      "bytes": 2342,
+      "sha256": "8687596b78d917bb0b7dd98ccd2e4eea96cf25f370bbf0a14f0439fff5049313"
+    },
+    {
       "path": "contracts/schemas/agent-channel-hello-ack.json",
-      "bytes": 1804,
-      "sha256": "e58d2754ffbf999aa1bd12eeca6e88cb760b11d55586ee0fe4dc40bc4a7a8534"
+      "bytes": 2033,
+      "sha256": "f03c731d8719abaf05bf955bf85dfd61718b8c5d38a5d44810f8ef7c0c1da507"
     },
     {
       "path": "contracts/schemas/agent-channel-hello.json",
@@ -696,8 +756,8 @@
     },
     {
       "path": "contracts/schemas/agent-channel-request.json",
-      "bytes": 1315,
-      "sha256": "a1f575c67bae3fdafc3680b93841353094d2de34409a17a592dde9bc8d238db4"
+      "bytes": 1622,
+      "sha256": "0ae5bb5aeba1f7efd80988699017ffd75973c2fb079c39885d2d4c9a279eccf8"
     },
     {
       "path": "contracts/schemas/agent-device-credential-clear.json",

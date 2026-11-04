@@ -1,0 +1,22 @@
+{
+  "work": {
+    "workId": "00000000-0000-4000-8000-0000000000c1",
+    "kind": "snapshot.read",
+    "documentKey": "PLACEHOLDER-DOCUMENT-KEY-1",
+    "epoch": 7,
+    "scope": {
+      "kind": "ACTIVE_VIEW",
+      "elementRefs": [],
+      "viewUniqueId": "PLACEHOLDER-VIEW-UNIQUE-ID",
+      "includeLinks": false,
+      "scopeHash": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "fields": [
+      "PLACEHOLDER-PARAMETER-1"
+    ],
+    "limits": {
+      "maxElements": 10000,
+      "maxBytes": 33554432
+    }
+  }
+}

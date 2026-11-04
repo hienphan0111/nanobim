@@ -44,6 +44,7 @@
   "additionalProperties": false,
   "$defs": {
     "notificationFrame": {
+      "description": "Notification pushed by the agent. On the add-in pipe the agent sends type \"adapter.workAvailable\" with payload {} to tell the add-in that snapshot work is queued; the add-in then calls adapter.takeWork.",
       "type": "object",
       "properties": {
         "kind": {
