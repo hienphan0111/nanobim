@@ -139,6 +139,7 @@ public sealed partial class ChannelConnection
                 // The caller's Cancel() only signals; handler tokens are cancelled by ShutdownAsync.
                 _outerReg = _outer.Register(static s => ((Session)s!).RequestShutdown(), this);
                 writer = Task.Run(WriterLoopAsync);
+                _ctx.TryPushFrame = TryPush;
                 await ReadLoopAsync().ConfigureAwait(false);
             }
             catch (FrameException ex)
@@ -159,6 +160,7 @@ public sealed partial class ChannelConnection
             }
             finally
             {
+                _ctx.TryPushFrame = null;
                 await ShutdownAsync(writer).ConfigureAwait(false);
             }
             return SetReason(CloseReason.Cancelled);
@@ -700,6 +702,27 @@ public sealed partial class ChannelConnection
                 return;
             }
             await item.Done.Task.ConfigureAwait(false);
+        }
+
+        // Unsolicited frame (notification) through the same queue and writer as replies, so frames never interleave.
+        private bool TryPush(JsonObject frame)
+        {
+            if (_conn.IsCancellationRequested) return false;
+            byte[] bytes;
+            try
+            {
+                bytes = FrameCodec.Encode(frame);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            if (!_writeSlots.Wait(0)) return false;
+            Interlocked.Increment(ref _queued);
+            if (_queue.Writer.TryWrite(new WriteItem(bytes, null))) return true;
+            Interlocked.Decrement(ref _queued);
+            _writeSlots.Release();
+            return false;
         }
 
         private async Task WriterLoopAsync()

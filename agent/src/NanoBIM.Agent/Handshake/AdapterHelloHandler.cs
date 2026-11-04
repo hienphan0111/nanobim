@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using NanoBIM.Agent.Channel;
+using NanoBIM.Agent.Work;
 
 namespace NanoBIM.Agent.Handshake;
 
@@ -21,13 +22,15 @@ public sealed partial class AdapterHelloHandler : IHelloHandler
     private readonly IPeerProcessCheck _peer;
     private readonly AdapterSessionRegistry _registry;
     private readonly TimeProvider _time;
+    private readonly AdapterNotifier? _notifier;
 
-    public AdapterHelloHandler(IBuildHashProvider buildHash, IPeerProcessCheck peer, AdapterSessionRegistry registry, TimeProvider? time = null)
+    public AdapterHelloHandler(IBuildHashProvider buildHash, IPeerProcessCheck peer, AdapterSessionRegistry registry, TimeProvider? time = null, AdapterNotifier? notifier = null)
     {
         _buildHash = buildHash ?? throw new ArgumentNullException(nameof(buildHash));
         _peer = peer ?? throw new ArgumentNullException(nameof(peer));
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _time = time ?? TimeProvider.System;
+        _notifier = notifier;
     }
 
     public ValueTask<HelloOutcome> HandleAsync(JsonNode payload, ConnectionContext ctx, CancellationToken ct)
@@ -47,6 +50,7 @@ public sealed partial class AdapterHelloHandler : IHelloHandler
         var now = _time.GetUtcNow();
         var session = hello with { ConnectedAt = now };
         if (!_registry.TryAdd(ctx.ConnectionId, session)) return Reject("HELLO_INVALID");
+        _notifier?.Register(ctx, session.SessionId);
 
         var ack = new JsonObject
         {
