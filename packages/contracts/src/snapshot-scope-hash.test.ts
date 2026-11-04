@@ -45,6 +45,9 @@ describe("snapshot-request scopeHash", () => {
   it("is independent of order and duplicates in elementRefs and fields", () => {
     const [a, b] = example.scope.elementRefs;
     const [f1, f2] = example.fields;
+    if (a === undefined || b === undefined || f1 === undefined || f2 === undefined) {
+      throw new Error("example needs at least two elementRefs and two fields");
+    }
     const messy: Request = {
       ...example,
       scope: { ...example.scope, elementRefs: [b, a, b, a] },
