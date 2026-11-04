@@ -558,7 +558,8 @@ public class AgentEndToEndTests
         rig.StartLink();
         var (kind, key) = await StoredKeyAsync(rig, d.Token);
         await rig.PushBindingsAsync(BindingFor(kind, key), d.Token);
-        await rig.UntilContextsAsync(n => n == 1, d.Token);
+        var initial = await rig.UntilContextsAsync(n => n == 1, d.Token);
+        Assert.Equal(0, Assert.Single(initial["contexts"]!.AsArray())!["epoch"]!.GetValue<long>());
 
         tracker.MarkChanged(1);
         var until = DateTime.UtcNow + Wait;
@@ -587,10 +588,12 @@ public class AgentEndToEndTests
         AssertState(await rig.UntilStateAsync("READY", d.Token), "READY", AdapterHash, rig.Identity.ProcessId);
 
         var before = await rig.ContextAsync(d.Token);
+        AssertState(before, "READY", AdapterHash, rig.Identity.ProcessId);
         Assert.Empty(before["contexts"]!.AsArray());
 
         await rig.PushBindingsAsync(BindingFor(kind, key), d.Token);
-        await rig.UntilContextsAsync(n => n == 1, d.Token);
+        var bound = await rig.UntilContextsAsync(n => n == 1, d.Token);
+        Assert.Equal(BindingId, Assert.Single(bound["contexts"]!.AsArray())!["bindingId"]!.GetValue<string>());
         await rig.PushBindingsAsync(new JsonArray(), d.Token);
         var after = await rig.UntilContextsAsync(n => n == 0, d.Token);
 
