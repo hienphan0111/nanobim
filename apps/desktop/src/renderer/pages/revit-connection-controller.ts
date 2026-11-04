@@ -24,6 +24,7 @@ export type RevitConnectionView =
       adapterBuildHash: string | null;
       processId: number | null;
       checkedAt: string;
+      contextCount: number;
       stale: boolean;
     }
   | { kind: "ERROR"; errorKind: RevitErrorKind };
@@ -373,6 +374,7 @@ export class RevitConnectionController {
       state: r.state,
       adapterBuildHash: r.adapterBuildHash,
       processId: r.processId,
+      contextCount: r.contexts.length,
       checkedAt: r.checkedAt,
       stale: false,
     });
