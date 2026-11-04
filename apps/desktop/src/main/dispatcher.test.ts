@@ -1547,6 +1547,85 @@ describe("local.* forwarding through the app dispatcher", () => {
     for (const secret of [NONCE, HS_BODY.workerBuildHash, HS_BODY.expectedAdapterBuildHash, PROJECT]) expect(joined).not.toContain(secret);
   });
 
+  describe("project bindings push", () => {
+    // Each mutation-path call needs its own intent.
+    const intentFrame = (method: string, payload: Record<string, unknown>, n: number) =>
+      commandFrame(method, payload, n).replace(INTENT, `00000000-0000-4000-8000-${String(n).padStart(12, "1")}`);
+    const DOC = "SENTINEL-DOCUMENT-KEY";
+    const BID = "00000000-0000-4000-8000-0000000000b1";
+    const modelBind = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/model-bind.json", import.meta.url), "utf8"));
+    const binding = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/model-binding.json", import.meta.url), "utf8"));
+    const listing = () =>
+      new Response(
+        JSON.stringify({
+          items: [{ id: BID, projectId: PROJECT, documentKey: DOC, identityKind: "STANDALONE", displayName: "x", state: "UNBOUND", revision: 1 }],
+          nextCursor: null,
+        }),
+        { status: 200 },
+      );
+    const bindingsHarness = async () => {
+      const request = vi.fn(async (_m: string, _p: object) => ({ kind: "OK" as const, result: RESULT }));
+      const setProjectBindings = vi.fn(async (_p: object) => "OK" as const);
+      const logs: string[] = [];
+      const t = setup({
+        extra: {
+          local: { agentState: () => "READY", channel: () => ({ request }), bindings: () => ({ setProjectBindings }) },
+          log: (l) => logs.push(l),
+        },
+      });
+      t.backendFetch.mockImplementation(async (_url, init) => (init.method === "GET" ? listing() : new Response(JSON.stringify({ ...binding, projectId: PROJECT }), { status: 201 })));
+      await t.send("auth.signIn", {}, 1);
+      t.returnFromBrowser();
+      await tick();
+      const listings = () => t.backendFetch.mock.calls.filter(([, init]) => init.method === "GET").length;
+      return { t, request, setProjectBindings, logs, listings };
+    };
+
+    it("pushes the mapped bindings before forwarding and caches the listing", async () => {
+      const { t, request, setProjectBindings, listings, logs } = await bindingsHarness();
+      expect(await t.dispatch(intentFrame("local.localHandshake", handshakePayload, 5))).toMatchObject({ ok: true });
+      expect(setProjectBindings).toHaveBeenCalledWith({
+        projectId: PROJECT,
+        bindings: [{ bindingId: BID, identityKind: "STANDALONE", documentKey: DOC }],
+      });
+      expect(setProjectBindings.mock.invocationCallOrder[0]!).toBeLessThan(request.mock.invocationCallOrder[0]!);
+      await t.dispatch(intentFrame("local.localContext", contextPayload, 6));
+      expect(setProjectBindings).toHaveBeenCalledTimes(2);
+      expect(listings()).toBe(1);
+      expect(logs.join("\n")).not.toContain(DOC);
+      expect(logs.join("\n")).not.toContain(BID);
+    });
+
+    it("a successful bindModel invalidates the project; a failed one does not", async () => {
+      const { t, listings } = await bindingsHarness();
+      const bind = { path: { projectId: PROJECT }, body: modelBind };
+      await t.dispatch(intentFrame("local.localHandshake", handshakePayload, 5));
+      expect(listings()).toBe(1);
+      const failBind = t.backendFetch.getMockImplementation()!;
+      t.backendFetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: "CONFLICT", message: "m", retryable: false }), { status: 409 }),
+      );
+      expect(await t.dispatch(intentFrame("shared.bindModel", bind, 6))).toMatchObject({ ok: false });
+      await t.dispatch(intentFrame("local.localHandshake", handshakePayload, 7));
+      expect(listings()).toBe(1);
+      t.backendFetch.mockImplementation(failBind);
+      expect(await t.dispatch(intentFrame("shared.bindModel", bind, 8))).toMatchObject({ ok: true });
+      await t.dispatch(intentFrame("local.localHandshake", handshakePayload, 9));
+      expect(listings()).toBe(2);
+    });
+
+    it("auth.signOut clears the cache", async () => {
+      const { t, listings } = await bindingsHarness();
+      await t.dispatch(intentFrame("local.localHandshake", handshakePayload, 5));
+      await t.send("auth.signOut", {}, 6);
+      await t.send("auth.signIn", {}, 7);
+      t.returnFromBrowser();
+      await tick();
+      await t.dispatch(intentFrame("local.localHandshake", handshakePayload, 8));
+      expect(listings()).toBe(2);
+    });
+  });
+
   it("local.listOpenDocuments is enabled only when signed in", async () => {
     const { t } = harness();
     const method = "local.listOpenDocuments";

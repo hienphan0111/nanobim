@@ -30,7 +30,9 @@ import { SettingsScopeHolder } from "./settings-scopes.js";
 import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
 import { createLocalForwarder } from "./local-forwarder.js";
-import type { LocalAgentChannel } from "./agent-link.js";
+import type { LocalAgentChannel, ProjectBindingsChannel } from "./agent-link.js";
+import type { ProjectBindingsSource } from "./project-bindings-source.js";
+import { createProjectBindingsSource } from "./project-bindings-source.js";
 
 /** Signed-out P0 policy: only the methods usable before sign-in are enabled. */
 export function signedOutPolicy(enabledPhases: ReadonlySet<ReleasePhase> = new Set(RELEASE_PHASES)): CapabilityPolicy {
@@ -156,7 +158,7 @@ export interface AppDispatcherDeps {
   /** Agent build hash verified in the hello ack; only reported while the agent is READY. Never logged. */
   agentBuildHash?: () => string | null;
   /** Registers `local.localHandshake`/`local.localContext` (signed-in only), served by the agent link. */
-  local?: { agentState(): AgentState; channel(): LocalAgentChannel | undefined };
+  local?: { agentState(): AgentState; channel(): LocalAgentChannel | undefined; bindings?(): ProjectBindingsChannel | undefined };
   /** With `auth` and `backend`, enables `shared.revokeDevice` (signed-in only) and cleans up when this device is revoked. */
   device?: { vault: CredentialVault; onThisDeviceRevoked(): Promise<"OK" | "CLEANUP_FAILED"> };
 }
@@ -256,10 +258,12 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     }
     return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
   };
+  let bindingsSource: ProjectBindingsSource | undefined;
   const signOut: BridgeHandler = async (command) => {
     scopes.reset();
     await auth?.controller.signOut();
     scopes.reset();
+    bindingsSource?.clear();
     return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
   };
   const forwarderOptions = forwarding
@@ -271,6 +275,26 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       }
     : undefined;
   const forwarder = forwarderOptions ? createBackendForwarder(forwarderOptions) : undefined;
+  bindingsSource =
+    forwarder && auth
+      ? createProjectBindingsSource({
+          list: forwarder,
+          userId: () => auth.session.principalSummary().userId,
+          clock: { now: () => Date.now() },
+          log: (line) => deps.log?.(line),
+        })
+      : undefined;
+  const source = bindingsSource;
+  // A successful bindModel changes the project's bindings, so the cached listing is stale.
+  const bindModel: BridgeHandler | undefined =
+    forwarder && source
+      ? async (command) => {
+          const outcome = await forwarder(command);
+          const projectId = (command.payload["path"] as { projectId?: unknown } | undefined)?.projectId;
+          if (outcome.ok && typeof projectId === "string") source.invalidate(projectId);
+          return outcome;
+        }
+      : undefined;
   const entitlementsForwarder = forwarderOptions
     ? createBackendForwarder({ ...forwarderOptions, transformSuccess: toEntitlementSummary })
     : undefined;
@@ -311,6 +335,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
         agentState: deps.local.agentState,
         channel: deps.local.channel,
         log: (line) => deps.log?.(line),
+        ...(source && deps.local.bindings ? { bindings: { source, channel: deps.local.bindings } } : {}),
       })
     : undefined;
   return createDispatcher({
@@ -327,6 +352,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       "desktop.bootstrap": bootstrap,
       ...(auth ? { "auth.signIn": signIn, "auth.signOut": signOut } : {}),
       ...(forwarder ? Object.fromEntries([...FORWARDED_METHODS, ...FORWARDED_MUTATIONS].map((m) => [m, forwarder])) : {}),
+      ...(bindModel ? { "shared.bindModel": bindModel } : {}),
       ...(entitlements ? { [ENTITLEMENTS_METHOD]: entitlements } : {}),
       ...(revokeDevice ? { [REVOKE_DEVICE_METHOD]: revokeDevice } : {}),
       "links.openExternal": createOpenExternalHandler({
