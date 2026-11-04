@@ -59,7 +59,7 @@ public class LocalContextMethodsTests
             var registry = new MethodRegistry();
             var hash = new FixedHash(AgentHash);
             DeviceCredentialMethods.Register(registry, h.Credentials);
-            LocalContextMethods.Register(registry, hash, h.Credentials, new LocalHandshakeStore(), h.Sessions, new FixedTime(Now));
+            LocalContextMethods.Register(registry, hash, h.Credentials, new LocalHandshakeStore(), new ProjectBindingStore(), h.Sessions, new FixedTime(Now));
             var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(),
                 new ChannelConnection(new HelloHandler(new FixedHash(Fixtures.ExpectedHash), new SkippedPeerProcessCheck()), registry, log), log);
             h._run = server.RunAsync(name, h._cts.Token);

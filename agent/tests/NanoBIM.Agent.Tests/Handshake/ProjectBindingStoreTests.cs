@@ -72,6 +72,20 @@ public class ProjectBindingStoreTests
     }
 
     [Fact]
+    public void Returned_snapshot_cannot_be_mutated_and_survives_replacement()
+    {
+        var store = new ProjectBindingStore();
+        var p = Guid.NewGuid();
+        var original = List(2);
+        store.Replace(p, original);
+        Assert.True(store.TryGet(p, out var snapshot));
+        var list = Assert.IsAssignableFrom<IList<ProjectBinding>>(snapshot);
+        Assert.Throws<NotSupportedException>(() => list[0] = List(1)[0]);
+        store.Replace(p, List(3));
+        Assert.Equal(original, snapshot);
+    }
+
+    [Fact]
     public async Task Concurrent_replace_and_get_never_observe_a_partial_list()
     {
         var store = new ProjectBindingStore();

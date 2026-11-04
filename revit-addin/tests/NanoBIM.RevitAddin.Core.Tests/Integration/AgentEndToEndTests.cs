@@ -147,7 +147,7 @@ public class AgentEndToEndTests
             var methods = new MethodRegistry();
             var credentials = new DeviceCredentialStore();
             if (enrolled) credentials.Set(new DeviceCredentialStore.Credential(Guid.Parse(DeviceId), "TOKEN", "2026-11-25T00:00:00Z"));
-            LocalContextMethods.Register(methods, new FixedHash(AgentHash), credentials, new LocalHandshakeStore(), _sessions, TimeProvider.System);
+            LocalContextMethods.Register(methods, new FixedHash(AgentHash), credentials, new LocalHandshakeStore(), new ProjectBindingStore(), _sessions, TimeProvider.System);
             OpenDocumentsMethods.Register(methods, credentials, _sessions);
             var connection = new ChannelConnection(new HelloHandler(new FixedHash(AgentHash), new SkippedPeerProcessCheck()), methods, _log);
             var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), connection, _log);

@@ -56,7 +56,9 @@ public class ProjectBindingsMethodsTests
             var registry = desktop
                 ? Program.BuildDesktopRegistry(hash, new DeviceCredentialStore(), new LocalHandshakeStore(), h.Store, sessions, TimeProvider.System)
                 : Program.BuildAddinRegistry(sessions);
-            var hello = new HelloHandler(hash, new SkippedPeerProcessCheck());
+            IHelloHandler hello = desktop
+                ? new HelloHandler(hash, new SkippedPeerProcessCheck())
+                : new AdapterHelloHandler(hash, new SkippedPeerProcessCheck(), sessions);
             var server = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), new ChannelConnection(hello, registry, log), log);
             h._run = server.RunAsync(name, h._cts.Token);
             h.Client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -128,6 +130,12 @@ public class ProjectBindingsMethodsTests
         yield return C("upper-project", () => Payload(P, Item()).Also(p => p["projectId"] = "00000000-0000-4000-8000-0000000000A1"));
         yield return C("braced-project", () => Payload("{" + P + "}", Item()));
         yield return C("upper-binding", () => Payload(P, Item("00000000-0000-4000-8000-0000000000B1")));
+        yield return C("braced-binding", () => Payload(P, Item("{" + B1 + "}")));
+        yield return C("non-array-bindings", () => Payload(P).Also(p => p["bindings"] = new JsonObject()));
+        yield return C("non-object-item", () => Payload(P).Also(p => p["bindings"] = new JsonArray(1)));
+        yield return C("null-key", () => Payload(P, Item().Also(i => i["documentKey"] = null)));
+        yield return C("non-string-key", () => Payload(P, Item().Also(i => i["documentKey"] = 1)));
+        yield return C("invalid-second-item", () => Payload(P, Item(B1), Item(B2, key: "")));
         yield return C("1001-bindings", () => Payload(P, Enumerable.Range(0, 1001).Select(i => Item(new Guid(i + 1, 0, 0, new byte[8]).ToString("D"), "CLOUD", $"k{i}")).ToArray()));
         yield return C("empty-key", () => Payload(P, Item(key: "")));
         yield return C("513-key", () => Payload(P, Item(key: new string('x', 513))));
@@ -199,6 +207,20 @@ public class ProjectBindingsMethodsTests
     }
 
     [Fact]
+    public async Task Addin_pipe_returns_METHOD_NOT_FOUND()
+    {
+        using var d = Deadline();
+        await using var h = await Harness.StartAsync(d.Token, desktop: false);
+        var hello = JsonNode.Parse(File.ReadAllText(Path.Combine(Fixtures.ContractsDir, "examples", "addin-channel-hello.json")));
+        var ack = await h.CallAsync(Request(1, "channel.hello", hello), d.Token);
+        Assert.True(ack["ok"]!.GetValue<bool>());
+        var reply = await h.CallAsync(Request(2, ProjectBindingsMethods.Name, Payload(P, Item())), d.Token);
+        Assert.False(reply["ok"]!.GetValue<bool>());
+        Assert.Equal("METHOD_NOT_FOUND", reply["error"]!["code"]!.GetValue<string>());
+        Assert.False(h.Store.TryGet(Guid.Parse(P), out _));
+    }
+
+    [Fact]
     public async Task Binding_sentinels_never_reach_logs_replies_or_exceptions()
     {
         var sentinel = $"SENTINEL-{Guid.NewGuid()}";
@@ -209,11 +231,13 @@ public class ProjectBindingsMethodsTests
         await h.CallAsync(Request(2, ProjectBindingsMethods.Name, Payload(P, Item(B1, "CLOUD", sentinel))), d.Token);
         await h.CallAsync(Request(3, ProjectBindingsMethods.Name, Payload(P, Item(badId, "CLOUD", sentinel))), d.Token);
         await h.CallAsync(Request(4, ProjectBindingsMethods.Name, Payload(P, Item(B1, "CLOUD", sentinel), Item(B2, "CLOUD", sentinel))), d.Token);
-        Assert.DoesNotContain(sentinel, h.LogText.ToString());
-        Assert.All(h.Frames, f => Assert.DoesNotContain(sentinel, f));
-
         var ex = Assert.Throws<InvalidPayloadException>(() => ParseViaRegistry(Payload(P, Item(badId, "CLOUD", sentinel))));
-        Assert.DoesNotContain(sentinel, ex.ToString());
+        foreach (var value in new[] { sentinel, B1, B2 })
+        {
+            Assert.DoesNotContain(value, h.LogText.ToString());
+            Assert.All(h.Frames, f => Assert.DoesNotContain(value, f));
+            Assert.DoesNotContain(value, ex.ToString());
+        }
     }
 
     private static void ParseViaRegistry(JsonNode payload)

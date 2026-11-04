@@ -23,6 +23,7 @@ public static class LocalContextMethods
         IBuildHashProvider buildHash,
         DeviceCredentialStore credentials,
         LocalHandshakeStore handshakes,
+        ProjectBindingStore bindings,
         AdapterSessionRegistry sessions,
         TimeProvider time)
     {
