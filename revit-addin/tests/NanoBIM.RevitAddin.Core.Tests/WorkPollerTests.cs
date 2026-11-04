@@ -1,0 +1,215 @@
+using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
+using NanoBIM.RevitAddin.Core.Work;
+using Xunit;
+
+namespace NanoBIM.RevitAddin.Core.Tests;
+
+public sealed class WorkPollerTests
+{
+    private sealed class MemoryLog : IAdapterLog
+    {
+        public ConcurrentQueue<string> Lines { get; } = new();
+        public void Write(string level, string eventName, string? detail = null) => Lines.Enqueue($"{level}|{eventName}|{detail}");
+        public string All => string.Join("\n", Lines);
+    }
+
+    private sealed class Fake : IAdapterRequestChannel, IAdapterLinkSignals
+    {
+        public readonly List<TaskCompletionSource<JsonObject>> Sent = new();
+        public event Action? HelloOk;
+        public event Action<string>? NotificationReceived;
+        public event Action? PingTick;
+        public event Action? SessionEnded;
+
+        public Task<JsonObject> SendRequestAsync(string method, JsonObject payload, CancellationToken ct = default)
+        {
+            Assert.Equal("adapter.takeWork", method);
+            Assert.Empty(payload);
+            var tcs = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (Sent) Sent.Add(tcs);
+            return tcs.Task;
+        }
+
+        public int Count { get { lock (Sent) return Sent.Count; } }
+        public void Reply(int i, JsonObject result) { lock (Sent) Sent[i].SetResult(new JsonObject { ["requestId"] = 2, ["ok"] = true, ["result"] = result }); }
+        public void Hello() => HelloOk?.Invoke();
+        public void Notify(string type) => NotificationReceived?.Invoke(type);
+        public void Tick() => PingTick?.Invoke();
+        public void Lost() => SessionEnded?.Invoke();
+    }
+
+    private sealed class Sink : IWorkSink
+    {
+        public ConcurrentQueue<WorkItem> Items { get; } = new();
+        public void Accept(WorkItem work) => Items.Enqueue(work);
+    }
+
+    private readonly Fake _f = new();
+    private readonly Sink _sink = new();
+    private readonly MemoryLog _log = new();
+    private readonly WorkPoller _p;
+
+    public WorkPollerTests() => _p = new WorkPoller(_f, _f, _sink, _log);
+
+    private static JsonObject Empty() => new() { ["work"] = null };
+
+    private static JsonObject Work(Action<JsonObject>? tweak = null)
+    {
+        var w = new JsonObject
+        {
+            ["workId"] = "00000000-0000-4000-8000-0000000000c1",
+            ["kind"] = "snapshot.read",
+            ["documentKey"] = "K",
+            ["epoch"] = 7,
+            ["scope"] = new JsonObject { ["kind"] = "ACTIVE_VIEW" },
+            ["fields"] = new JsonArray("p1"),
+            ["limits"] = new JsonObject { ["maxElements"] = 10000, ["maxBytes"] = 33554432 },
+        };
+        tweak?.Invoke(w);
+        return new JsonObject { ["work"] = w };
+    }
+
+    private static async Task Until(Func<bool> cond)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!cond())
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException();
+            await Task.Delay(5);
+        }
+    }
+
+    private static Task Settle() => Task.Delay(100);
+
+    [Fact]
+    public async Task Hello_takes_work_once_and_hands_the_dto_to_the_sink()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, Work());
+        await Until(() => _sink.Items.Count == 1);
+        var w = _sink.Items.Single();
+        Assert.Equal(Guid.Parse("00000000-0000-4000-8000-0000000000c1"), w.WorkId);
+        Assert.Equal("K", w.DocumentKey);
+        Assert.Equal(7, w.Epoch);
+        Assert.Equal(new[] { "p1" }, w.Fields);
+        Assert.Equal("ACTIVE_VIEW", (string)w.Scope["kind"]!);
+        Assert.Equal(10000, w.MaxElements);
+        await Settle();
+        Assert.Equal(1, _f.Count);
+    }
+
+    [Fact]
+    public async Task WorkAvailable_triggers_one_take_and_unknown_types_do_not()
+    {
+        _f.Notify("something.else");
+        await Settle();
+        Assert.Equal(0, _f.Count);
+        _f.Notify("adapter.workAvailable");
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, Empty());
+        await Settle();
+        Assert.Equal(1, _f.Count);
+        Assert.Empty(_sink.Items);
+    }
+
+    [Fact]
+    public async Task A_burst_while_one_take_is_in_flight_adds_at_most_one()
+    {
+        _f.Notify("adapter.workAvailable");
+        await Until(() => _f.Count == 1);
+        _f.Notify("adapter.workAvailable");
+        _f.Notify("adapter.workAvailable");
+        _f.Notify("adapter.workAvailable");
+        await Settle();
+        Assert.Equal(1, _f.Count);
+        _f.Reply(0, Empty());
+        await Until(() => _f.Count == 2);
+        _f.Reply(1, Empty());
+        await Settle();
+        Assert.Equal(2, _f.Count);
+    }
+
+    [Fact]
+    public async Task A_lost_notification_is_covered_by_the_next_ping_tick()
+    {
+        await Settle();
+        Assert.Equal(0, _f.Count);
+        _f.Tick();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, Work());
+        await Until(() => _sink.Items.Count == 1);
+    }
+
+    [Fact]
+    public async Task No_take_while_a_job_runs_and_one_right_after_it_finishes()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, Work());
+        await Until(() => _sink.Items.Count == 1);
+        _f.Notify("adapter.workAvailable");
+        _f.Tick();
+        _f.Hello();
+        await Settle();
+        Assert.Equal(1, _f.Count);
+        _p.JobFinished();
+        await Until(() => _f.Count == 2);
+    }
+
+    [Fact]
+    public async Task Session_loss_resets_the_in_job_flag()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, Work());
+        await Until(() => _sink.Items.Count == 1);
+        _f.Lost();
+        _f.Hello();
+        await Until(() => _f.Count == 2);
+    }
+
+    [Fact]
+    public async Task A_failed_take_is_logged_by_type_and_the_next_trigger_retries()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Sent[0].SetException(new IOException("secret-detail"));
+        await Until(() => _log.Lines.Any());
+        Assert.DoesNotContain("secret-detail", _log.All);
+        _f.Tick();
+        await Until(() => _f.Count == 2);
+    }
+
+    [Theory]
+    [InlineData("noresult")]
+    [InlineData("extra")]
+    [InlineData("badid")]
+    [InlineData("badkind")]
+    [InlineData("nofields")]
+    [InlineData("badlimit")]
+    [InlineData("negepoch")]
+    public async Task A_malformed_reply_is_ignored_and_logged_without_values(string mode)
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        var reply = mode switch
+        {
+            "noresult" => new JsonObject { ["nope"] = 1 },
+            "extra" => Work(w => w["surprise"] = "LEAKY-VALUE"),
+            "badid" => Work(w => w["workId"] = "LEAKY-VALUE"),
+            "badkind" => Work(w => w["kind"] = "LEAKY-VALUE"),
+            "nofields" => Work(w => w["fields"] = new JsonArray()),
+            "badlimit" => Work(w => w["limits"] = new JsonObject { ["maxElements"] = 5, ["maxBytes"] = 33554432 }),
+            _ => Work(w => w["epoch"] = -1),
+        };
+        _f.Reply(0, reply);
+        await Until(() => _log.Lines.Any());
+        Assert.Empty(_sink.Items);
+        Assert.DoesNotContain("LEAKY-VALUE", _log.All);
+        Assert.Contains("work.malformed", _log.All);
+        _f.Tick();
+        await Until(() => _f.Count == 2);
+    }
+}

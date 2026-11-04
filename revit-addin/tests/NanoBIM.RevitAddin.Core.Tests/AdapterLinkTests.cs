@@ -387,6 +387,78 @@ public sealed class AdapterLinkTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Notifications_raise_the_event_and_do_not_break_reply_matching()
+    {
+        var link = NewLink();
+        var types = new ConcurrentQueue<string>();
+        link.NotificationReceived += t => types.Enqueue(t);
+        Serve(async (s, n, ct) =>
+        {
+            await AckHello(s, ct);
+            var req = (await FrameCodec.ReadAsync(s, ct))!;
+            Assert.Equal("adapter.takeWork", (string)req["method"]!);
+            await FrameCodec.WriteAsync(s, new JsonObject { ["kind"] = "notification", ["type"] = "adapter.workAvailable", ["payload"] = new JsonObject() }, ct);
+            await FrameCodec.WriteAsync(s, new JsonObject { ["kind"] = "notification", ["type"] = "weird.type", ["payload"] = new JsonObject() }, ct);
+            await FrameCodec.WriteAsync(s, new JsonObject { ["requestId"] = req["requestId"]!.DeepClone(), ["ok"] = true, ["result"] = new JsonObject { ["work"] = null } }, ct);
+            await HoldOpen(s, ct);
+        });
+        Start(link);
+        await Until(() => link.State == AdapterLinkState.Connected);
+        var reply = await link.SendRequestAsync("adapter.takeWork", new JsonObject()).WaitAsync(Real);
+        Assert.True((bool)reply["ok"]!);
+        await Until(() => types.Count == 2);
+        Assert.Equal(new[] { "adapter.workAvailable", "weird.type" }, types.ToArray());
+        Assert.Equal(0, link.DisconnectCount);
+    }
+
+    [Fact]
+    public async Task A_dropped_notification_is_covered_by_the_next_ping_tick()
+    {
+        var link = NewLink();
+        var sink = new CollectSink();
+        _ = new NanoBIM.RevitAddin.Core.Work.WorkPoller(link, link, sink, _log);
+        var takes = 0;
+        Serve(async (s, n, ct) =>
+        {
+            await AckHello(s, ct);
+            // First take (after hello): empty. The workAvailable notification for the queued work is never sent.
+            while (await FrameCodec.ReadAsync(s, ct) is { } req)
+            {
+                var method = (string)req["method"]!;
+                JsonObject result = new();
+                if (method == "adapter.takeWork")
+                {
+                    result = Interlocked.Increment(ref takes) == 1
+                        ? new JsonObject { ["work"] = null }
+                        : new JsonObject { ["work"] = new JsonObject
+                        {
+                            ["workId"] = "00000000-0000-4000-8000-0000000000c1",
+                            ["kind"] = "snapshot.read",
+                            ["documentKey"] = "K",
+                            ["epoch"] = 0,
+                            ["scope"] = new JsonObject(),
+                            ["fields"] = new JsonArray("p"),
+                            ["limits"] = new JsonObject { ["maxElements"] = 10000, ["maxBytes"] = 33554432 },
+                        } };
+                }
+                await FrameCodec.WriteAsync(s, new JsonObject { ["requestId"] = req["requestId"]!.DeepClone(), ["ok"] = true, ["result"] = result }, ct);
+            }
+        });
+        Start(link);
+        await Until(() => Volatile.Read(ref takes) == 1);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await Until(() => sink.Count == 1);
+        Assert.Equal(2, Volatile.Read(ref takes));
+    }
+
+    private sealed class CollectSink : NanoBIM.RevitAddin.Core.Work.IWorkSink
+    {
+        private int _count;
+        public int Count => Volatile.Read(ref _count);
+        public void Accept(NanoBIM.RevitAddin.Core.Work.WorkItem work) => Interlocked.Increment(ref _count);
+    }
+
+    [Fact]
     public async Task Unanswered_ping_reconnects_after_reply_timeout()
     {
         var link = NewLink();
