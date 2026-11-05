@@ -8,7 +8,10 @@ export interface SnapshotScopeHashInput {
 
 /** Dedupe, then sort by unsigned UTF-16 code units (culture-independent). */
 const ordinal = (values: readonly string[]): string[] =>
-  [...new Set(values)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  [...new Set(values)].sort((a, b) => {
+    if (a < b) return -1;
+    return a > b ? 1 : 0;
+  });
 
 /** Canonical compact JSON per the snapshot-request.json scopeHash rule. */
 export function snapshotScopeCanonical(input: SnapshotScopeHashInput): string {

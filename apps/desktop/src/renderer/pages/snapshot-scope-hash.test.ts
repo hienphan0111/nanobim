@@ -39,7 +39,8 @@ describe("snapshotScopeHash", () => {
 
   it("hashes non-ASCII ids as UTF-8", async () => {
     const input = { kind: "K", elementRefs: ["é"], includeLinks: false, fields: [] };
-    const expected = createHash("sha256").update(snapshotScopeCanonical(input), "utf8").digest("hex");
+    const canonical = '{"kind":"K","elementRefs":["é"],"viewUniqueId":null,"includeLinks":false,"fields":[]}';
+    const expected = createHash("sha256").update(canonical, "utf8").digest("hex");
     expect(await snapshotScopeHash(input)).toBe(expected);
     expect(expected).toMatch(/^[0-9a-f]{64}$/);
   });
