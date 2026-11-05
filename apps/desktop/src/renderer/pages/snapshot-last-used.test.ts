@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { load, save, SNAPSHOT_LAST_USED_KEY } from "./snapshot-last-used.js";
 
 function mem(initial?: string) {
@@ -30,18 +30,36 @@ describe("snapshot-last-used", () => {
     });
     expect(load(s, "u3")).toBeNull();
   });
+  it("round-trips user keys that match object prototype properties", () => {
+    const s = mem();
+    for (const key of ["__proto__", "constructor", "toString"]) {
+      save(s, key, val);
+    }
+    save(s, "u1", val);
+    for (const key of ["__proto__", "constructor", "toString", "u1"]) {
+      expect(load(s, key)).toEqual(val);
+    }
+  });
   it("does nothing without storage or userKey", () => {
     const s = mem();
-    save(s, undefined, val);
+    for (const key of [undefined, null, ""]) {
+      save(s, key, val);
+      expect(load(s, key)).toBeNull();
+    }
     expect(s.m.size).toBe(0);
     expect(load(undefined, "u1")).toBeNull();
-    expect(load(s, undefined)).toBeNull();
     expect(() => save(undefined, "u1", val)).not.toThrow();
   });
-  it("tolerates throwing storage", () => {
-    const s = { getItem: boom, setItem: boom };
+  it("does not write after getItem throws", () => {
+    const s = { getItem: boom, setItem: vi.fn() };
     expect(load(s, "u1")).toBeNull();
     expect(() => save(s, "u1", val)).not.toThrow();
+    expect(s.setItem).not.toHaveBeenCalled();
+  });
+  it("tolerates setItem throwing after a successful read", () => {
+    const s = { getItem: () => null, setItem: vi.fn(boom) };
+    expect(() => save(s, "u1", val)).not.toThrow();
+    expect(s.setItem).toHaveBeenCalledOnce();
   });
   it.each([
     "{bad",
@@ -50,31 +68,27 @@ describe("snapshot-last-used", () => {
     '{"v":1}',
     '{"v":1,"byUser":[]}',
     "null",
-  ])("bad store %s -> null, save recovers", (raw) => {
+  ])("bad store %s -> null, save preserves the original data", (raw) => {
     const s = mem(raw);
     expect(load(s, "u1")).toBeNull();
     save(s, "u1", val);
-    expect(load(s, "u1")).toEqual(val);
+    expect(s.m.get(SNAPSHOT_LAST_USED_KEY)).toBe(raw);
   });
-  it("re-validates kind and fields on load", () => {
-    const e = (kind: string, fields: unknown) => ({ kind, fields });
-    const s = mem(
-      JSON.stringify({
-        v: 1,
-        byUser: {
-          a: e("NOPE", ["builtin:A"]),
-          b: e("ACTIVE_VIEW", ["builtin:a"]),
-          c: e("ACTIVE_VIEW", []),
-          d: e("ACTIVE_VIEW", [1]),
-          ok: e("ACTIVE_VIEW", ["builtin:A"]),
-        },
-      }),
-    );
-    for (const k of ["a", "b", "c", "d"]) expect(load(s, k)).toBeNull();
-    expect(load(s, "ok")).toEqual({
-      kind: "ACTIVE_VIEW",
-      fields: ["builtin:A"],
+  it.each([
+    { kind: "NOPE", fields: ["builtin:A"] },
+    { kind: "ACTIVE_VIEW", fields: ["builtin:a"] },
+    { kind: "ACTIVE_VIEW", fields: [] },
+    { kind: "ACTIVE_VIEW", fields: [1] },
+  ])("rejects a store containing an invalid entry: %j", (entry) => {
+    const raw = JSON.stringify({
+      v: 1,
+      byUser: { bad: entry, ok: val },
     });
+    const s = mem(raw);
+    expect(load(s, "bad")).toBeNull();
+    expect(load(s, "ok")).toBeNull();
+    save(s, "u1", val);
+    expect(s.m.get(SNAPSHOT_LAST_USED_KEY)).toBe(raw);
   });
   it("keeps at most 20 users, evicting the oldest-written", () => {
     const s = mem();

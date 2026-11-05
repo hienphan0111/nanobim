@@ -44,7 +44,8 @@ function readStore(storage: LastUsedStorage | undefined): Store | null {
     const byUser = Object.create(null) as Record<string, Entry>;
     for (const [k, v] of Object.entries(parsed.byUser)) {
       const e = parseEntry(v);
-      if (e !== null) byUser[k] = e;
+      if (e === null) return null;
+      byUser[k] = e;
     }
     return { v: 1, byUser };
   } catch {
@@ -54,9 +55,9 @@ function readStore(storage: LastUsedStorage | undefined): Store | null {
 
 export function load(
   storage: LastUsedStorage | undefined,
-  userKey: string | undefined,
+  userKey: string | null | undefined,
 ): SnapshotLastUsed | null {
-  if (userKey === undefined || userKey === "") return null;
+  if (userKey == null || userKey === "") return null;
   const entry = readStore(storage)?.byUser[userKey];
   return entry === undefined
     ? null
@@ -65,18 +66,16 @@ export function load(
 
 export function save(
   storage: LastUsedStorage | undefined,
-  userKey: string | undefined,
+  userKey: string | null | undefined,
   value: SnapshotLastUsed,
 ): void {
-  if (storage === undefined || userKey === undefined || userKey === "") return;
+  if (storage === undefined || userKey == null || userKey === "") return;
   try {
     const checked = validateFields(value.fields.join("\n"));
     if (!checked.ok || !SNAPSHOT_SCOPE_KINDS.includes(value.kind)) return;
-    // Unreadable existing data is replaced rather than preserved.
-    const store = readStore(storage) ?? {
-      v: 1 as const,
-      byUser: Object.create(null) as Record<string, Entry>,
-    };
+    // A failed read or foreign version must not erase existing preferences.
+    const store = readStore(storage);
+    if (store === null) return;
     const entries = Object.entries(store.byUser);
     const next = Math.max(0, ...entries.map(([, e]) => e.w ?? 0)) + 1;
     const others = entries
@@ -85,7 +84,7 @@ export function save(
     const kept = others.slice(
       Math.max(0, others.length - (MAX_REMEMBERED_USERS - 1)),
     );
-    const byUser: Record<string, Entry> = {};
+    const byUser = Object.create(null) as Record<string, Entry>;
     for (const [k, e] of kept) byUser[k] = e;
     byUser[userKey] = { kind: value.kind, fields: checked.values, w: next };
     storage.setItem(SNAPSHOT_LAST_USED_KEY, JSON.stringify({ v: 1, byUser }));
