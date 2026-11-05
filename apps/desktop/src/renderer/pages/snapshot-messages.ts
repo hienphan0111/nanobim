@@ -42,6 +42,7 @@ export const snapshotMessages = {
   running: "Đang đọc…",
 
   reading: (read: number, expected: number) => `Đang đọc ${read}/${expected} phần tử…`,
+  starting: "Đang bắt đầu snapshot…",
   preparing: "Đang chuẩn bị…",
 
   complete: (read: number) => `Đã đọc đủ ${read} phần tử.`,
