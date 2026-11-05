@@ -1,0 +1,9 @@
+{
+  "description": "Add-in request adapter.takeWork with the empty payload {} (requestId 4).",
+  "hex": "380000007b226d6574686f64223a22616461707465722e74616b65576f726b222c227061796c6f6164223a7b7d2c22726571756573744964223a347d",
+  "json": {
+    "method": "adapter.takeWork",
+    "payload": {},
+    "requestId": 4
+  }
+}

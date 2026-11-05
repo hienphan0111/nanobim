@@ -8757,7 +8757,8 @@
                   "type": "string"
                 },
                 "minItems": 1,
-                "maxItems": 100
+                "maxItems": 100,
+                "description": "Field identities to read. Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST)."
               }
             },
             "required": [
@@ -8765,7 +8766,8 @@
               "scope",
               "fields"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "Snapshot start request. scope.scopeHash is the lowercase hex SHA-256 of the UTF-8 bytes of compact JSON (no whitespace) with keys in exactly this order: {\"kind\", \"elementRefs\" (deduped, ordinal-sorted), \"viewUniqueId\" (string, or null when absent; scope has no such member then), \"includeLinks\", \"fields\" (deduped, ordinal-sorted; taken from the request-level fields, not from scope)}. The scope.scopeHash member itself is excluded from the input. Ordinal sort = lexicographically by unsigned UTF-16 code units, culture-independent."
           }
         },
         "required": [
@@ -8833,7 +8835,8 @@
                     "type": "object",
                     "properties": {
                       "parameterIdentity": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST)."
                       },
                       "value": {
                         "type": [
@@ -9009,7 +9012,8 @@
                     "type": "object",
                     "properties": {
                       "parameterIdentity": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST)."
                       },
                       "value": {
                         "type": [

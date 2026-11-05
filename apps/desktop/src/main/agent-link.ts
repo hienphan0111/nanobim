@@ -37,7 +37,12 @@ export interface DeviceCredentialChannel {
   clear(): Promise<DeviceCredentialResult>;
 }
 
-export type LocalMethod = "local.localHandshake" | "local.localContext" | "local.listOpenDocuments";
+export type LocalMethod =
+  | "local.localHandshake"
+  | "local.localContext"
+  | "local.listOpenDocuments"
+  | "local.startSnapshot"
+  | "local.getSnapshotPage";
 
 export type LocalRequestOutcome =
   | { kind: "OK"; result: unknown } // already validated against the method's result schema
@@ -50,8 +55,16 @@ export interface LocalAgentChannel {
   request(method: LocalMethod, payload: object): Promise<LocalRequestOutcome>;
 }
 
-const LOCAL_METHODS: readonly LocalMethod[] = ["local.localHandshake", "local.localContext", "local.listOpenDocuments"];
-const LOCAL_REQUEST_SCHEMA: Record<LocalMethod, string> = {
+const LOCAL_METHODS: readonly LocalMethod[] = [
+  "local.localHandshake",
+  "local.localContext",
+  "local.listOpenDocuments",
+  "local.startSnapshot",
+  "local.getSnapshotPage",
+];
+/** Snapshot methods carry a {path, header?, body? | query?} envelope that validLocalRequest checks itself. */
+type EnvelopeLocalMethod = "local.startSnapshot" | "local.getSnapshotPage";
+const LOCAL_REQUEST_SCHEMA: Record<Exclude<LocalMethod, EnvelopeLocalMethod>, string> = {
   "local.localHandshake": "bridge-handshake-request",
   "local.localContext": "context-request",
   // Strict empty object (the same schema as the pipe-only empty payloads).
@@ -61,7 +74,36 @@ const LOCAL_RESULT_SCHEMA: Record<LocalMethod, string> = {
   "local.localHandshake": "context-result",
   "local.localContext": "context-result",
   "local.listOpenDocuments": "open-document-list",
+  "local.startSnapshot": "snapshot-page",
+  "local.getSnapshotPage": "snapshot-page",
 };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const hasOnlyKeys = (v: unknown, keys: readonly string[]): v is Record<string, unknown> =>
+  isRecord(v) && Object.keys(v).every((k) => keys.includes(k));
+
+/** Request-side validation; the agent re-validates, this only rejects malformed envelopes before sending. */
+function validLocalRequest(method: LocalMethod, payload: object): boolean {
+  if (method === "local.startSnapshot") {
+    if (!hasOnlyKeys(payload, ["path", "header", "body"])) return false;
+    const { path, header, body } = payload;
+    return (
+      hasOnlyKeys(path, ["projectId"]) &&
+      typeof path["projectId"] === "string" &&
+      hasOnlyKeys(header, ["Idempotency-Key"]) &&
+      typeof header["Idempotency-Key"] === "string" &&
+      validate("snapshot-request", body).ok
+    );
+  }
+  if (method === "local.getSnapshotPage") {
+    if (!hasOnlyKeys(payload, ["path", "query"])) return false;
+    const { path, query } = payload;
+    if (!hasOnlyKeys(path, ["projectId", "snapshotId"])) return false;
+    if (typeof path["projectId"] !== "string" || typeof path["snapshotId"] !== "string") return false;
+    return query === undefined || (hasOnlyKeys(query, ["cursor"]) && (query["cursor"] === undefined || typeof query["cursor"] === "string"));
+  }
+  return validate(LOCAL_REQUEST_SCHEMA[method], payload).ok;
+}
 
 export interface AgentLinkDeps {
   connect(pipePath: string): Duplex;
@@ -228,7 +270,7 @@ export function createAgentLink(
         request: async (method, payload) => {
           if (phase !== "ready") return done(method, { kind: "UNAVAILABLE" });
           if (!grantedLocal.has(method)) return done(method, { kind: "UNSUPPORTED" });
-          if (!validate(LOCAL_REQUEST_SCHEMA[method], payload).ok) {
+          if (!validLocalRequest(method, payload)) {
             return done(method, { kind: "UNAVAILABLE" });
           }
           let res;

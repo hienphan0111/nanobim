@@ -299,4 +299,25 @@ public sealed class DocumentTrackerTests : IDisposable
         await Until(() => _channel.Count == 2);
         Assert.Equal(key, (string)Doc(_channel.Last, 0)["documentKey"]!);
     }
+
+    [Fact]
+    public void GetHandle_returns_the_most_recently_changed_handle_for_a_key_and_null_once_closed()
+    {
+        var g = Guid.NewGuid();
+        var key = $"central:{g}";
+        Assert.Null(_tracker.GetHandle(key));
+
+        _tracker.Upsert(1, Central(g));
+        _tracker.Upsert(2, Central(g));
+        Assert.Equal(2, _tracker.GetHandle(key));
+
+        _tracker.MarkChanged(1);
+        Assert.Equal(1, _tracker.GetHandle(key));
+
+        _tracker.Remove(1);
+        Assert.Equal(2, _tracker.GetHandle(key));
+        _tracker.Remove(2);
+        Assert.Null(_tracker.GetHandle(key));
+        Assert.Null(_tracker.GetHandle("central:unknown"));
+    }
 }

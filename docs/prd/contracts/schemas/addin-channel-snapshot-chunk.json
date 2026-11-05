@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "addin-channel-snapshot-chunk",
+  "description": "The payload of an agent-channel-request.json frame with method adapter.snapshotChunk, sent by the Revit add-in on the agent's add-in pipe (not an HTTP operation) to return the results of work taken with adapter.takeWork (addin-channel-work.json). elements use the snapshot-page.json element shape. final is null for an intermediate chunk and carries the terminal state (never READING or QUEUED) and coverage on the last chunk. The reply result is {continue: boolean} ($defs.reply). No live Revit objects cross the pipe; only DTOs.",
+  "type": "object",
+  "properties": {
+    "workId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "elements": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "snapshot-page.json#/properties/elements/items"
+      }
+    },
+    "final": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "COMPLETE",
+                "PARTIAL",
+                "STALE",
+                "FAILED"
+              ]
+            },
+            "epochEnd": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "coverage": {
+              "$ref": "snapshot-page.json#/properties/coverage"
+            }
+          },
+          "required": [
+            "state",
+            "epochEnd",
+            "coverage"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "workId",
+    "seq",
+    "elements",
+    "final"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "reply": {
+      "type": "object",
+      "properties": {
+        "continue": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "continue"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

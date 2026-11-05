@@ -51,7 +51,7 @@ const PIPE = "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32);
 const ctx: ListeningContext = { pipePath: PIPE, expectedAgentBuildHash: AGENT_HASH, childPid: 1 };
 
 const BOTH = ["agent.ping", "agent.setDeviceCredential", "agent.clearDeviceCredential"];
-const LOCALS = ["local.localHandshake", "local.localContext", "local.listOpenDocuments"];
+const LOCALS = ["local.localHandshake", "local.localContext", "local.listOpenDocuments", "local.startSnapshot", "local.getSnapshotPage"];
 const CRED = {
   deviceId: "00000000-0000-4000-8000-0000000000d1",
   token: "SENTINEL-TOKEN-xyz",
@@ -492,6 +492,81 @@ describe("createAgentLink", () => {
         expect(t.received).toHaveLength(1);
         const u = await ready([...BOTH, "local.localHandshake"]);
         await expect(u.locals[0]!.request("local.listOpenDocuments", {})).resolves.toEqual({ kind: "UNSUPPORTED" });
+      });
+    });
+
+    describe("snapshot methods", () => {
+      const PID = "00000000-0000-4000-8000-000000000101";
+      const SID = "00000000-0000-4000-8000-000000000303";
+      const START = {
+        path: { projectId: PID },
+        header: { "Idempotency-Key": SID },
+        body: {
+          expectedContext: { bindingId: SID, sessionId: SID, documentKey: "SENTINEL-KEY", epoch: 1, revitBuild: "25.0" },
+          scope: { kind: "ALL_MODEL", elementRefs: [], includeLinks: false, scopeHash: "a".repeat(64) },
+          fields: ["builtin:ALL_MODEL_MARK"],
+        },
+      };
+      const PAGE_REQ = { path: { projectId: PID, snapshotId: SID }, query: { cursor: "SENTINEL-CURSOR" } };
+      const PAGE = {
+        snapshotId: SID,
+        state: "COMPLETE",
+        epochStart: 1,
+        epochEnd: 1,
+        scopeHash: "a".repeat(64),
+        nextCursor: null,
+        elements: [],
+        coverage: { expected: 0, read: 0, unsupported: 0, failed: 0 },
+      };
+      const { coverage: _omit, ...NO_COVERAGE } = PAGE;
+      const CASES = [
+        ["local.startSnapshot", START],
+        ["local.getSnapshotPage", PAGE_REQ],
+      ] as const;
+
+      it.each(CASES)("%s passes a valid snapshot-page through and logs no values", async (method, req) => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request(method, req);
+        await tick();
+        t.send(t.okReply(PAGE));
+        await expect(p).resolves.toEqual({ kind: "OK", result: PAGE });
+        expect(t.received[1]).toMatchObject({ method, payload: req });
+        expect(t.logs.join("\n")).toContain(`agent.link local ${method} OK`);
+        expect(t.logs.join("\n")).not.toContain("SENTINEL");
+      });
+
+      it.each(CASES.flatMap(([m, r]) => [
+        [m, r, "a missing coverage", NO_COVERAGE],
+        [m, r, "an extra member", { ...PAGE, extra: 1 }],
+      ] as const))("%s fails the link on %s", async (method, req, _n, bad) => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request(method, req);
+        await tick();
+        t.send(t.okReply(bad));
+        await expect(p).resolves.toEqual({ kind: "PROTOCOL_VIOLATION" });
+        await tick();
+        expect(t.calls).toEqual(["ready", "incompatible:PROTOCOL_VIOLATION"]);
+      });
+
+      it.each(CASES)("%s is UNSUPPORTED and sends nothing without the capability", async (method, req) => {
+        const t = await ready([...BOTH, "local.localHandshake"]);
+        await expect(t.locals[0]!.request(method, req)).resolves.toEqual({ kind: "UNSUPPORTED" });
+        expect(t.received).toHaveLength(1);
+      });
+
+      it("rejects malformed requests without sending", async () => {
+        const t = await ready(ALL);
+        await expect(t.locals[0]!.request("local.startSnapshot", { ...START, body: {} })).resolves.toEqual({ kind: "UNAVAILABLE" });
+        await expect(t.locals[0]!.request("local.getSnapshotPage", { path: { projectId: PID } })).resolves.toEqual({ kind: "UNAVAILABLE" });
+        expect(t.received).toHaveLength(1);
+      });
+
+      it("accepts getSnapshotPage without a query", async () => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("local.getSnapshotPage", { path: PAGE_REQ.path });
+        await tick();
+        t.send(t.okReply(PAGE));
+        await expect(p).resolves.toMatchObject({ kind: "OK" });
       });
     });
 

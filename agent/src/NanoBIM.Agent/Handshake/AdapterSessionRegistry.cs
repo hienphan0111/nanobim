@@ -49,6 +49,29 @@ public sealed class AdapterSessionRegistry
         }
     }
 
+    public bool TryGetSessionId(string connectionId, out Guid sessionId)
+    {
+        lock (_gate)
+        {
+            if (connectionId is not null && _byConnection.TryGetValue(connectionId, out var e)) { sessionId = e.Session.SessionId; return true; }
+            sessionId = default;
+            return false;
+        }
+    }
+
+    public bool TryGetConnectionId(Guid sessionId, out string connectionId)
+    {
+        lock (_gate)
+        {
+            foreach (var (id, e) in _byConnection)
+            {
+                if (e.Session.SessionId == sessionId) { connectionId = id; return true; }
+            }
+            connectionId = "";
+            return false;
+        }
+    }
+
     /// <summary>Atomically swaps the connection's document list; false when the connection has no session.</summary>
     public bool TryReplaceDocuments(string connectionId, IReadOnlyList<OpenDocument> documents)
     {

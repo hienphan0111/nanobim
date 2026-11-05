@@ -122,8 +122,8 @@ public class ShellTests
         var project = LaneProject(year);
 
         var compiles = project.Descendants("Compile").ToList();
-        Assert.Equal(2, compiles.Count);
-        foreach (var file in new[] { "App.cs", "DocumentEvents.cs" })
+        Assert.Equal(4, compiles.Count);
+        foreach (var file in new[] { "App.cs", "DocumentEvents.cs", "RevitSnapshotReader.cs", "SnapshotEventHandler.cs" })
         {
             var compile = Assert.Single(compiles, c => (string?)c.Attribute("Link") == file);
             Assert.Equal(@"..\..\NanoBIM.RevitAddin.Shared\" + file, (string?)compile.Attribute("Include"));
@@ -240,5 +240,27 @@ public class ShellTests
         var app = File.ReadAllText(Path.Combine(SharedDir(), "App.cs"));
         Assert.Matches(@"private IDisposable\? _events;", app);
         Assert.DoesNotMatch(@"private\s+(readonly\s+)?(DocumentEvents|DocumentTracker)", app);
+    }
+
+    [Fact]
+    public void ExternalEvent_is_created_in_OnStartup_path_and_Execute_catches_everything()
+    {
+        var app = File.ReadAllText(Path.Combine(SharedDir(), "App.cs"));
+        Assert.Contains("ExternalEvent.Create(", app, StringComparison.Ordinal);
+        var handler = File.ReadAllText(Path.Combine(SharedDir(), "SnapshotEventHandler.cs"));
+        var start = handler.IndexOf("public void Execute(", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var body = handler.Substring(start, handler.IndexOf("public string GetName", start, StringComparison.Ordinal) - start);
+        Assert.Matches(@"catch\s*\(Exception\)", body);
+        Assert.Contains("RunSlice(", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Shared_sources_never_use_IntegerValue()
+    {
+        foreach (var file in Directory.GetFiles(SharedDir(), "*.cs"))
+        {
+            Assert.DoesNotContain("IntegerValue", File.ReadAllText(file), StringComparison.Ordinal);
+        }
     }
 }

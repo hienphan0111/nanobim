@@ -1,3 +1,4 @@
+using NanoBIM.Agent.Snapshots;
 using NanoBIM.Agent.Hosting;
 using NanoBIM.Agent.Channel;
 using NanoBIM.Agent.Credentials;
@@ -6,6 +7,7 @@ using NanoBIM.Agent.Identity;
 using NanoBIM.Agent.Logging;
 using NanoBIM.Agent.Methods;
 using NanoBIM.Agent.Pipes;
+using NanoBIM.Agent.Work;
 
 namespace NanoBIM.Agent;
 
@@ -88,19 +90,24 @@ internal static class Program
 
         var log = new JsonLineChannelLog(Console.Error);
         var adapterSessions = new AdapterSessionRegistry();
-        var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System);
+        var workQueue = new AdapterWorkQueue();
+        var notifier = new AdapterNotifier();
+        var snapshots = new SnapshotStore(TimeProvider.System);
+        var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System,
+            workQueue, notifier, snapshots);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
         var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
-        var addinRegistry = BuildAddinRegistry(adapterSessions);
-        var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions), addinRegistry, log);
+        workQueue.OnWorkFailed += snapshots.OnWorkFailed;
+        var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue, snapshots);
+        var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions, notifier: notifier), addinRegistry, log);
         var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var addinServer = new PipeServer(factory, peers, addinConnection, log,
             onFirstInstance: () => { addinListening.TrySetResult(); return true; },
             maxConnections: AdapterSessionRegistry.MaxSessions,
-            onConnectionClosed: ctx => adapterSessions.Remove(ctx.ConnectionId));
+            onConnectionClosed: ctx => AdapterDisconnect.Handle(ctx.ConnectionId, adapterSessions, notifier, workQueue));
         var addinName = PipeNames.AddinPipeShortName(identity.GetUserSid());
 
         return await AgentHost.RunAsync(
@@ -120,23 +127,32 @@ internal static class Program
         LocalHandshakeStore handshakes,
         ProjectBindingStore bindings,
         AdapterSessionRegistry adapterSessions,
-        TimeProvider time)
+        TimeProvider time,
+        AdapterWorkQueue? workQueue = null,
+        AdapterNotifier? notifier = null,
+        SnapshotStore? snapshots = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
         DeviceCredentialMethods.Register(registry, credentials);
         ProjectBindingsMethods.Register(registry, bindings);
-        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, bindings, adapterSessions, time);
+        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, bindings, adapterSessions, time, workQueue ??= new AdapterWorkQueue());
         OpenDocumentsMethods.Register(registry, credentials, adapterSessions);
+        SnapshotMethods.Register(registry, credentials, handshakes, bindings, adapterSessions,
+            workQueue ?? new AdapterWorkQueue(), notifier ?? new AdapterNotifier(), snapshots ?? new SnapshotStore(time),
+            new IdempotencyKeyStore(), new HmacSnapshotCursorCodec());
         return registry;
     }
 
     /// <summary>Methods served on the add-in pipe.</summary>
-    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions)
+    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null, SnapshotStore? snapshots = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
         AdapterDocumentsMethod.Register(registry, adapterSessions);
+        var queue = workQueue ?? new AdapterWorkQueue();
+        AdapterTakeWorkMethod.Register(registry, adapterSessions, queue);
+        AdapterSnapshotChunkMethod.Register(registry, adapterSessions, queue, snapshots ?? new SnapshotStore(TimeProvider.System));
         return registry;
     }
 }

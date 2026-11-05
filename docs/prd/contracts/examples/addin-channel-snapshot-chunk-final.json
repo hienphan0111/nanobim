@@ -1,0 +1,15 @@
+{
+  "workId": "00000000-0000-4000-8000-0000000000c1",
+  "seq": 1,
+  "elements": [],
+  "final": {
+    "state": "COMPLETE",
+    "epochEnd": 7,
+    "coverage": {
+      "expected": 1,
+      "read": 1,
+      "unsupported": 0,
+      "failed": 0
+    }
+  }
+}

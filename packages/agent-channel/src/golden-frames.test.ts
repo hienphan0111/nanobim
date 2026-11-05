@@ -29,6 +29,11 @@ const names = [
   "set-device-credential-reply",
   "set-project-bindings-request",
   "set-project-bindings-reply",
+  "take-work-request",
+  "take-work-reply",
+  "snapshot-chunk-request",
+  "snapshot-chunk-reply",
+  "work-available-notification",
 ] as const;
 
 function fixture(name: (typeof names)[number]): Fixture {
