@@ -1,0 +1,341 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+import type { PageProps } from "./registry.js";
+import type { RevitContext } from "./revit-connection-controller.js";
+import { RevitConnectionSection, RevitConnectionSignedOut } from "./revit-connection.js";
+import {
+  SnapshotController,
+  type SnapshotDeps,
+  type SnapshotView,
+} from "./snapshot-controller.js";
+import {
+  DEFAULT_FIELDS,
+  parseLines,
+  validateFields,
+  validateUniqueIds,
+  type SnapshotScopeKind,
+} from "./snapshot-form.js";
+import { load, save } from "./snapshot-last-used.js";
+import { snapshotErrorMessage, snapshotMessages as m } from "./snapshot-messages.js";
+import { SnapshotResultView } from "./snapshot-result.js";
+
+type OpenDocument = BridgeResult<"local.listOpenDocuments">["items"][number];
+
+export interface ModelOption {
+  /** Opaque row id used as the <option> value; never derived from Revit identifiers. */
+  id: string;
+  label: string;
+  active: boolean;
+  context: RevitContext;
+}
+
+/** Contexts with a matching open document, joined on (sessionId, documentKey). */
+export function joinModelOptions(
+  contexts: readonly RevitContext[],
+  openDocs: readonly Pick<OpenDocument, "sessionId" | "documentKey" | "displayName" | "active">[],
+): ModelOption[] {
+  const options: ModelOption[] = [];
+  for (const context of contexts) {
+    const doc = openDocs.find((d) => d.sessionId === context.sessionId && d.documentKey === context.documentKey);
+    if (doc === undefined) continue;
+    options.push({
+      id: String(options.length),
+      label: doc.active ? `${doc.displayName} ${m.activeSuffix}` : doc.displayName,
+      active: doc.active,
+      context,
+    });
+  }
+  return options;
+}
+
+const contextKey = (c: RevitContext): string => [c.sessionId, c.documentKey, c.bindingId, c.epoch].join("\u0000");
+const identityKey = (c: RevitContext): string => [c.sessionId, c.documentKey, c.bindingId].join("\u0000");
+const contextsKey = (cs: readonly RevitContext[]): string => cs.map(contextKey).join("\u0001");
+
+function safeStorage(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+const defaultVisibility = {
+  isVisible: () => document.visibilityState !== "hidden",
+  subscribe(cb: () => void) {
+    document.addEventListener("visibilitychange", cb);
+    return () => document.removeEventListener("visibilitychange", cb);
+  },
+};
+
+const defaultClock = {
+  setTimeout: (fn: () => void, ms: number): unknown => setTimeout(fn, ms),
+  clearTimeout: (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
+
+const IDLE: SnapshotView = { kind: "IDLE" };
+const subscribeNone = () => () => undefined;
+const idleView = (): SnapshotView => IDLE;
+
+const KIND_LABELS: ReadonlyArray<readonly [SnapshotScopeKind, string]> = [
+  ["SELECTED_ELEMENTS", m.scopeSelection],
+  ["ACTIVE_VIEW", m.scopeActiveView],
+  ["EXPLICIT_IDS", m.scopeUniqueIds],
+];
+
+function idsError(text: string): string | null {
+  const r = validateUniqueIds(text);
+  if (r.ok) return null;
+  return r.error === "EMPTY" ? m.uniqueIdsTooFew : m.uniqueIdsTooMany;
+}
+
+function fieldsError(text: string): string | null {
+  const r = validateFields(text);
+  if (r.ok) return null;
+  if (r.error === "EMPTY") return m.fieldsTooFew;
+  if (r.error === "TOO_MANY") return m.fieldsTooMany;
+  return m.fieldInvalid(r.error.invalidLine, r.error.text);
+}
+
+export interface ModelCheckTestSeams {
+  /** Overrides for the snapshot controller's clock / visibility / id source. */
+  deps?: Partial<Omit<SnapshotDeps, "api">>;
+  storage?: Pick<Storage, "getItem" | "setItem">;
+}
+
+export function ModelCheckPage({ api, bootstrap, project, refreshBootstrap, deps, storage }: PageProps & ModelCheckTestSeams) {
+  const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
+  if (bootstrap.authState !== "SIGNED_IN") {
+    return (
+      <section>
+        <h2>{m.title}</h2>
+        <p>{m.signedOut}</p>
+      </section>
+    );
+  }
+  if (current === null) {
+    return (
+      <section>
+        <h2>{m.title}</h2>
+        <p>{m.noProject}</p>
+        <a href="#/project-management">{m.projectCatalogLink}</a>
+      </section>
+    );
+  }
+  const { localHandshake, localContext } = api.local;
+  const localEnabled =
+    bootstrap.enabledMethods.includes("local.localHandshake") &&
+    bootstrap.enabledMethods.includes("local.localContext");
+  return (
+    <ModelCheckBody
+      api={api}
+      bootstrap={bootstrap}
+      projectId={current.projectId}
+      timezone={current.timezone}
+      refreshBootstrap={refreshBootstrap}
+      localEnabled={localEnabled && localHandshake !== undefined && localContext !== undefined}
+      deps={deps}
+      storage={storage}
+    />
+  );
+}
+
+function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap, localEnabled, deps, storage }: {
+  api: PageProps["api"];
+  bootstrap: PageProps["bootstrap"];
+  projectId: string;
+  timezone: string;
+  refreshBootstrap?: PageProps["refreshBootstrap"];
+  localEnabled: boolean;
+} & ModelCheckTestSeams) {
+  const userId = bootstrap.userId;
+  const [store] = useState(() => storage ?? safeStorage());
+  const [initial] = useState(() => load(store, userId));
+  const [kind, setKind] = useState<SnapshotScopeKind>(initial?.kind ?? "SELECTED_ELEMENTS");
+  const [fieldsText, setFieldsText] = useState((initial?.fields ?? DEFAULT_FIELDS).join("\n"));
+  const [idsText, setIdsText] = useState("");
+  const [ranFields, setRanFields] = useState<readonly string[]>(initial?.fields ?? DEFAULT_FIELDS);
+
+  const [contexts, setContexts] = useState<RevitContext[]>([]);
+  const [openDocs, setOpenDocs] = useState<readonly OpenDocument[]>([]);
+  const [listFailed, setListFailed] = useState(false);
+  const [pickedIdentity, setPickedIdentity] = useState<string | null>(null);
+  const lastKey = useRef("");
+  const listGeneration = useRef(0);
+  const apiRef = useRef(api);
+  apiRef.current = api;
+
+  const onContexts = (next: RevitContext[]) => {
+    const key = contextsKey(next);
+    if (key === lastKey.current) return;
+    lastKey.current = key;
+    const generation = ++listGeneration.current;
+    setContexts(next);
+    if (next.length === 0) {
+      setOpenDocs([]);
+      setListFailed(false);
+      return;
+    }
+    void (async () => {
+      let docs: readonly OpenDocument[] = [];
+      let failed = false;
+      try {
+        const frame = await apiRef.current.local.listOpenDocuments({});
+        if ("error" in frame) failed = true;
+        else docs = frame.result.items;
+      } catch {
+        failed = true;
+      }
+      if (generation !== listGeneration.current) return;
+      setOpenDocs(docs);
+      setListFailed(failed);
+    })();
+  };
+
+  const options = joinModelOptions(contexts, openDocs);
+  const picked = options.find((o) => identityKey(o.context) === pickedIdentity) ?? null;
+  const onlyOption = options.length === 1 ? options[0] : undefined;
+
+  // Preselect a lone model; drop a pick whose context disappeared.
+  useEffect(() => {
+    if (pickedIdentity !== null && picked === null) setPickedIdentity(null);
+    else if (pickedIdentity === null && onlyOption !== undefined) setPickedIdentity(identityKey(onlyOption.context));
+  }, [pickedIdentity, picked, onlyOption]);
+
+  const [controller, setController] = useState<SnapshotController | null>(null);
+  const depsRef = useRef(deps);
+  depsRef.current = deps;
+  const { startSnapshot, getSnapshotPage } = api.local;
+  useEffect(() => {
+    const c = new SnapshotController({
+      api: { startSnapshot, getSnapshotPage },
+      clock: defaultClock,
+      visibility: defaultVisibility,
+      newIntentId: () => crypto.randomUUID(),
+      ...depsRef.current,
+    });
+    setController(c);
+    return () => {
+      c.dispose();
+      setController(null);
+    };
+  }, [startSnapshot, getSnapshotPage]);
+
+  const pickedContext = picked?.context ?? null;
+  useEffect(() => {
+    controller?.setTarget(pickedContext === null ? null : { projectId, context: pickedContext });
+  }, [controller, projectId, pickedContext]);
+
+  const view = useSyncExternalStore(
+    controller?.subscribe ?? subscribeNone,
+    controller?.getState ?? idleView,
+    controller?.getState ?? idleView,
+  );
+  const running = view.kind === "STARTING" || view.kind === "READING";
+
+  const idsMsg = kind === "EXPLICIT_IDS" ? idsError(idsText) : null;
+  const fieldsMsg = fieldsError(fieldsText);
+  const valid = idsMsg === null && fieldsMsg === null;
+  const showHint = picked !== null && !picked.active && kind !== "EXPLICIT_IDS";
+
+  const run = () => {
+    const fields = validateFields(fieldsText);
+    if (controller === null || picked === null || !fields.ok || running) return;
+    save(store, userId, { kind, fields: fields.values });
+    setRanFields(fields.values);
+    controller.run({ kind, elementRefs: kind === "EXPLICIT_IDS" ? parseLines(idsText) : [], fields: fields.values });
+  };
+
+  const revitApi = { localHandshake: api.local.localHandshake, localContext: api.local.localContext };
+
+  return (
+    <>
+      {localEnabled ? (
+        <RevitConnectionSection
+          api={revitApi}
+          bootstrap={{ agentState: bootstrap.agentState ?? "OFFLINE", agentBuildHash: bootstrap.agentBuildHash ?? null }}
+          projectId={projectId}
+          timezone={timezone}
+          refreshBootstrap={refreshBootstrap}
+          onContexts={onContexts}
+        />
+      ) : (
+        <RevitConnectionSignedOut />
+      )}
+      <section aria-labelledby="model-check-title">
+        <h2 id="model-check-title">{m.title}</h2>
+        {options.length === 0 ? (
+          <div>
+            <p>{m.noModels}</p>
+            {listFailed && <p role="alert">{snapshotErrorMessage("UNKNOWN")}</p>}
+            <a href="#/project">{m.modelsPageLink}</a>
+          </div>
+        ) : (
+          <div>
+            <label htmlFor="model-check-model">{m.modelLabel}</label>
+            <select
+              id="model-check-model"
+              value={picked?.id ?? ""}
+              onChange={(e) => {
+                const o = options.find((x) => x.id === e.target.value);
+                setPickedIdentity(o === undefined ? null : identityKey(o.context));
+              }}
+            >
+              <option value="" />
+              {options.map((o) => (
+                <option key={o.id} value={o.id}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run();
+          }}
+        >
+          <fieldset>
+            <legend>{m.title}</legend>
+            {KIND_LABELS.map(([value, label]) => (
+              <label key={value}>
+                <input type="radio" name="model-check-scope" value={value} checked={kind === value} onChange={() => setKind(value)} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          {showHint && <p id="model-check-hint">{m.notActiveHint}</p>}
+          {kind === "EXPLICIT_IDS" && (
+            <div>
+              <label htmlFor="model-check-ids">{m.uniqueIdsLabel}</label>
+              <textarea
+                id="model-check-ids"
+                value={idsText}
+                onChange={(e) => setIdsText(e.target.value)}
+                aria-invalid={idsMsg !== null}
+                aria-describedby={idsMsg !== null ? "model-check-ids-error" : undefined}
+                spellCheck={false}
+              />
+              {idsMsg !== null && <p id="model-check-ids-error">{idsMsg}</p>}
+            </div>
+          )}
+          <div>
+            <label htmlFor="model-check-fields">{m.fieldsLabel}</label>
+            <textarea
+              id="model-check-fields"
+              value={fieldsText}
+              onChange={(e) => setFieldsText(e.target.value)}
+              aria-invalid={fieldsMsg !== null}
+              aria-describedby={fieldsMsg !== null ? "model-check-fields-error" : undefined}
+              spellCheck={false}
+            />
+            {fieldsMsg !== null && <p id="model-check-fields-error">{fieldsMsg}</p>}
+          </div>
+          <button type="submit" disabled={!valid || picked === null || controller === null || running}>
+            {running ? m.running : m.run}
+          </button>
+        </form>
+        <SnapshotResultView view={view} fields={ranFields} />
+      </section>
+    </>
+  );
+}

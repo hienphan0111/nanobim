@@ -9,6 +9,7 @@ import { desktopMessages } from "../messages.js";
 import { ProjectCatalogPage } from "./project-catalog.js";
 import { IssueListPage } from "./issue-list.js";
 import { FamilyCatalogPage } from "./family-catalog.js";
+import { ModelCheckPage } from "./model-check.js";
 import { HistoryPage } from "./history.js";
 import { ProjectDocumentsPage } from "./project-documents.js";
 import { ProjectSettingsPage } from "./project-settings.js";
@@ -59,6 +60,7 @@ export const pageRegistry: Partial<Record<RouteId, ComponentType<PageProps>>> = 
   families: FamilyCatalogPage,
   history: HistoryPage,
   project: ProjectDocumentsPage,
+  "model-check": ModelCheckPage,
   "project-settings": ProjectSettingsPage,
   "app-settings": AppSettingsPage,
 };

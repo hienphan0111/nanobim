@@ -1,0 +1,245 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RevitContext } from "./revit-connection-controller.js";
+import { CurrentProjectStore } from "../current-project.js";
+import { PageOutlet, type PageProps } from "./registry.js";
+import { joinModelOptions } from "./model-check.js";
+import { SNAPSHOT_LAST_USED_KEY } from "./snapshot-last-used.js";
+
+let emit: ((c: RevitContext[]) => void) | undefined;
+vi.mock("./revit-connection.js", () => ({
+  RevitConnectionSection: (p: { onContexts?: (c: RevitContext[]) => void }) => {
+    emit = p.onContexts;
+    return <p>revit-section</p>;
+  },
+  RevitConnectionSignedOut: () => <p>revit-signed-out</p>,
+}));
+
+const SESSION = "SESSION-SECRET-1";
+const ctxA: RevitContext = { bindingId: "BIND-A", sessionId: SESSION, documentKey: "DOCKEY-A", epoch: 1, revitBuild: "25" };
+const ctxB: RevitContext = { bindingId: "BIND-B", sessionId: SESSION, documentKey: "DOCKEY-B", epoch: 1, revitBuild: "25" };
+const docs = [
+  { sessionId: SESSION, documentKey: "DOCKEY-A", displayName: "A.rvt", active: true, revitMajor: 2025, identityKind: "CENTRAL", epoch: 1 },
+  { sessionId: SESSION, documentKey: "DOCKEY-B", displayName: "B.rvt", active: false, revitMajor: 2025, identityKind: "CENTRAL", epoch: 1 },
+];
+const frame = { bridgeVersion: 1, requestId: "r", rendererSessionId: "rs" } as const;
+const page = (over: object = {}) => ({
+  ...frame, method: "local.startSnapshot", ok: true, statusCode: 200,
+  result: {
+    snapshotId: "s1", state: "COMPLETE", epochStart: 1, epochEnd: 1, scopeHash: "hash", nextCursor: null,
+    elements: [{ uniqueId: "uid-1", documentKey: "DOCKEY-A", linkInstancePath: [], parameters: [] }],
+    coverage: { expected: 1, read: 1, failed: 0, unsupported: 0 }, ...over,
+  },
+});
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  emit = undefined;
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+function setup(opts: { authState?: string; withProject?: boolean; startSnapshot?: ReturnType<typeof vi.fn> } = {}) {
+  const listOpenDocuments = vi.fn(async () => ({ ...frame, ok: true, statusCode: 200, result: { deviceId: "d", items: docs } }));
+  const startSnapshot = opts.startSnapshot ?? vi.fn(async () => page());
+  const getSnapshotPage = vi.fn(async () => page());
+  const project = new CurrentProjectStore();
+  if (opts.withProject !== false) project.select({ projectId: "p1", code: "P", name: "P", timezone: "UTC" });
+  const props = {
+    api: { local: { localHandshake: vi.fn(), localContext: vi.fn(), listOpenDocuments, startSnapshot, getSnapshotPage } },
+    events: {},
+    bootstrap: { authState: opts.authState ?? "SIGNED_IN", userId: "u1", enabledMethods: ["local.localHandshake", "local.localContext"], agentState: "READY", agentBuildHash: null },
+    project,
+    preferences: {},
+    deps: {
+      clock: { setTimeout: () => 0, clearTimeout: () => undefined },
+      visibility: { isVisible: () => true, subscribe: () => () => undefined },
+      newIntentId: () => "intent",
+      hashScope: () => "hash",
+    },
+  } as unknown as PageProps;
+  return { props, project, listOpenDocuments, startSnapshot };
+}
+const render = (props: PageProps) => act(async () => root.render(<PageOutlet route="model-check" {...props} />));
+const send = (c: RevitContext[]) => act(async () => emit?.(c));
+const select = () => container.querySelector("select") as HTMLSelectElement;
+const runButton = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Chạy snapshot" || b.textContent === "Đang đọc…") as HTMLButtonElement;
+const change = (el: HTMLElement, value: string) =>
+  act(async () => {
+    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value);
+    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+const radio = (v: string) => container.querySelector(`input[type=radio][value=${v}]`) as HTMLInputElement;
+const click = (el: HTMLElement) => act(async () => el.click());
+
+describe("joinModelOptions", () => {
+  it("joins on session and key and drops unmatched contexts", () => {
+    const o = joinModelOptions([ctxA, ctxB], [docs[0]!]);
+    expect(o.map((x) => x.label)).toEqual(["A.rvt (đang mở)"]);
+  });
+});
+
+describe("ModelCheckPage", () => {
+  it("registers the route", async () => {
+    await render(setup().props);
+    expect(container.textContent).not.toContain("Trang chưa");
+    expect(container.textContent).toContain("revit-section");
+  });
+
+  it("asks to sign in", async () => {
+    await render(setup({ authState: "SIGNED_OUT" }).props);
+    expect(container.textContent).toContain("Đăng nhập để kiểm tra mô hình.");
+  });
+
+  it("asks for a project with a link", async () => {
+    await render(setup({ withProject: false }).props);
+    expect(container.textContent).toContain("Chọn một dự án trước.");
+    expect(container.querySelector('a[href="#/project-management"]')).not.toBeNull();
+  });
+
+  it("lists joined models without leaking identifiers and calls once per change", async () => {
+    const { props, listOpenDocuments } = setup();
+    await render(props);
+    await send([ctxA, ctxB]);
+    await send([ctxA, ctxB]);
+    expect(listOpenDocuments).toHaveBeenCalledTimes(1);
+    expect([...select().options].map((o) => o.textContent)).toEqual(["", "A.rvt (đang mở)", "B.rvt"]);
+    for (const secret of ["DOCKEY", "BIND-", SESSION]) expect(container.innerHTML).not.toContain(secret);
+    await send([{ ...ctxA, epoch: 2 }, ctxB]);
+    expect(listOpenDocuments).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the empty state with a Models link", async () => {
+    await render(setup().props);
+    await send([]);
+    expect(container.textContent).toContain("Chưa có model nào");
+    expect(container.querySelector('a[href="#/project"]')).not.toBeNull();
+  });
+
+  it("shows the unknown message when listing fails", async () => {
+    const { props, listOpenDocuments } = setup();
+    listOpenDocuments.mockRejectedValueOnce(new Error("x"));
+    await render(props);
+    await send([ctxA]);
+    expect(container.textContent).toContain("Chưa có model nào");
+    expect(container.textContent).toContain("Không thể kiểm tra kết nối Revit");
+  });
+
+  it("drops a listOpenDocuments reply that arrives after a newer set", async () => {
+    const { props, listOpenDocuments } = setup();
+    let release: (() => void) | undefined;
+    listOpenDocuments.mockImplementationOnce(
+      () => new Promise((r) => { release = () => r({ ...frame, ok: true, statusCode: 200, result: { deviceId: "d", items: docs } }); }),
+    );
+    await render(props);
+    await send([ctxA, ctxB]);
+    await send([ctxB]);
+    await act(async () => release?.());
+    expect([...select().options].map((o) => o.textContent)).toEqual(["", "B.rvt"]);
+  });
+
+  it("preselects a lone model only", async () => {
+    await render(setup().props);
+    await send([ctxB]);
+    expect(select().selectedOptions[0]?.textContent).toBe("B.rvt");
+    await send([ctxA, ctxB]);
+    expect(select().selectedOptions[0]?.textContent).toBe("B.rvt");
+  });
+
+  it("clears the pick when its context disappears", async () => {
+    await render(setup().props);
+    await send([ctxA, ctxB]);
+    await change(select(), "1");
+    expect(select().selectedOptions[0]?.textContent).toBe("B.rvt");
+    await send([ctxA]);
+    expect(select().selectedOptions[0]?.textContent).toBe("A.rvt (đang mở)");
+  });
+
+  it("shows the not-active hint but keeps radios enabled", async () => {
+    await render(setup().props);
+    await send([ctxA, ctxB]);
+    await change(select(), "1");
+    expect(container.textContent).toContain("cần là cửa sổ đang hoạt động");
+    expect(radio("SELECTED_ELEMENTS").disabled).toBe(false);
+    await click(radio("EXPLICIT_IDS"));
+    expect(container.textContent).not.toContain("cần là cửa sổ đang hoạt động");
+  });
+
+  it("validates ids and fields inline", async () => {
+    await render(setup().props);
+    await send([ctxA]);
+    expect(runButton().disabled).toBe(false);
+    await click(radio("EXPLICIT_IDS"));
+    expect(runButton().disabled).toBe(true);
+    const ids = container.querySelector("#model-check-ids") as HTMLTextAreaElement;
+    expect(ids.getAttribute("aria-describedby")).toBe("model-check-ids-error");
+    expect(container.textContent).toContain("Nhập ít nhất 1 UniqueId.");
+    await change(ids, "abc");
+    expect(runButton().disabled).toBe(false);
+    const fields = container.querySelector("#model-check-fields") as HTMLTextAreaElement;
+    await change(fields, "bogus");
+    expect(runButton().disabled).toBe(true);
+    expect(container.textContent).toContain('Dòng 1: field không hợp lệ "bogus".');
+    await change(fields, "builtin:ALL_MODEL_MARK");
+    expect(runButton().disabled).toBe(false);
+  });
+
+  it("runs once while running and remembers values across remounts", async () => {
+    const never = vi.fn(() => new Promise(() => undefined));
+    const { props } = setup({ startSnapshot: never });
+    await render(props);
+    await send([ctxA]);
+    await click(radio("ACTIVE_VIEW"));
+    await click(runButton());
+    expect(runButton().disabled).toBe(true);
+    expect(runButton().textContent).toBe("Đang đọc…");
+    await click(runButton());
+    expect(never).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem(SNAPSHOT_LAST_USED_KEY) ?? "{}").byUser.u1.kind).toBe("ACTIVE_VIEW");
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(setup().props);
+    expect(radio("ACTIVE_VIEW").checked).toBe(true);
+    localStorage.clear();
+  });
+
+  it("falls back to defaults when localStorage throws and still runs", async () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    const { props, startSnapshot } = setup();
+    await render(props);
+    await send([ctxA]);
+    expect((container.querySelector("#model-check-fields") as HTMLTextAreaElement).value).toContain("builtin:ALL_MODEL_MARK");
+    await click(runButton());
+    expect(startSnapshot).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("Đã đọc đủ 1 phần tử.");
+    vi.restoreAllMocks();
+  });
+
+  it("returns to idle on a project change during a run", async () => {
+    let finish: ((v: unknown) => void) | undefined;
+    const start = vi.fn(() => new Promise((r) => { finish = r; }));
+    const { props, project } = setup({ startSnapshot: start });
+    await render(props);
+    await send([ctxA]);
+    await click(runButton());
+    expect(runButton().disabled).toBe(true);
+    await act(async () => project.select({ projectId: "p2", code: "Q", name: "Q", timezone: "UTC" }));
+    expect(runButton().textContent).toBe("Chạy snapshot");
+    await act(async () => finish?.(page()));
+    expect(container.querySelector("table")).toBeNull();
+    expect(container.textContent).not.toContain("Đã đọc đủ");
+  });
+});
