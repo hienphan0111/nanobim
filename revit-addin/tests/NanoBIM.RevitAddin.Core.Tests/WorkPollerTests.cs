@@ -17,6 +17,7 @@ public sealed class WorkPollerTests
     private sealed class Fake : IAdapterRequestChannel, IAdapterLinkSignals
     {
         public readonly List<TaskCompletionSource<JsonObject>> Sent = new();
+        public Action? BeforeSend { get; set; }
         public event Action? HelloOk;
         public event Action<string>? NotificationReceived;
         public event Action? PingTick;
@@ -24,6 +25,7 @@ public sealed class WorkPollerTests
 
         public Task<JsonObject> SendRequestAsync(string method, JsonObject payload, CancellationToken ct = default)
         {
+            BeforeSend?.Invoke();
             Assert.Equal("adapter.takeWork", method);
             Assert.Empty(payload);
             var tcs = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -194,6 +196,9 @@ public sealed class WorkPollerTests
     [InlineData("noresult")]
     [InlineData("extra")]
     [InlineData("badid")]
+    [InlineData("compactid")]
+    [InlineData("bracedid")]
+    [InlineData("paddedid")]
     [InlineData("badkind")]
     [InlineData("nofields")]
     [InlineData("badlimit")]
@@ -213,6 +218,9 @@ public sealed class WorkPollerTests
             "noresult" => new JsonObject { ["nope"] = 1 },
             "extra" => Work(w => w["surprise"] = "LEAKY-VALUE"),
             "badid" => Work(w => w["workId"] = "LEAKY-VALUE"),
+            "compactid" => Work(w => w["workId"] = "000000000000400080000000000000c1"),
+            "bracedid" => Work(w => w["workId"] = "{00000000-0000-4000-8000-0000000000c1}"),
+            "paddedid" => Work(w => w["workId"] = " 00000000-0000-4000-8000-0000000000c1 "),
             "badkind" => Work(w => w["kind"] = "LEAKY-VALUE"),
             "nofields" => Work(w => w["fields"] = new JsonArray()),
             "badlimit" => Work(w => w["limits"] = new JsonObject { ["maxElements"] = 5, ["maxBytes"] = 33554432 }),
@@ -246,6 +254,49 @@ public sealed class WorkPollerTests
         await Until(() => _f.Count == 2);
         _f.Reply(1, Work());
         await Until(() => _sink.Items.Count == 1);
+    }
+
+    [Fact]
+    public async Task Reconnecting_during_request_enqueue_does_not_discard_new_session_work()
+    {
+        using var sending = new ManualResetEventSlim();
+        using var resumeSend = new ManualResetEventSlim();
+        var reconnected = 0;
+        var firstRequestUsesNewSession = false;
+        _f.BeforeSend = () =>
+        {
+            _f.BeforeSend = null;
+            sending.Set();
+            Assert.True(resumeSend.Wait(TimeSpan.FromSeconds(5)));
+            firstRequestUsesNewSession = Volatile.Read(ref reconnected) == 1;
+        };
+        _f.Hello();
+        await Until(() => sending.IsSet);
+        var ending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reconnect = Task.Run(() =>
+        {
+            ending.SetResult(true);
+            _f.Lost();
+            Volatile.Write(ref reconnected, 1);
+            _f.Hello();
+        });
+        try
+        {
+            await ending.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Settle();
+        }
+        finally
+        {
+            resumeSend.Set();
+        }
+        await reconnect.WaitAsync(TimeSpan.FromSeconds(5));
+        await Until(() => _f.Count == 1);
+        // takeWork dequeues once: only the first request bound to the new session gets its work.
+        _f.Reply(0, firstRequestUsesNewSession ? Work() : Empty());
+        await Until(() => _f.Count == 2);
+        _f.Reply(1, firstRequestUsesNewSession ? Empty() : Work());
+        await Until(() => _sink.Items.Count == 1);
+        Assert.Equal(1, _sink.Items.Single().Generation);
     }
 
     [Fact]

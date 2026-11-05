@@ -103,11 +103,14 @@ public sealed class WorkPoller
     private async Task TakeOnceAsync()
     {
         long generation;
+        Task<JsonObject> pendingReply;
         lock (_gate)
         {
             generation = _generation;
+            // Queue before SessionEnded can advance the generation and permit a reconnect.
+            pendingReply = _channel.SendRequestAsync(TakeWorkMethod, new JsonObject());
         }
-        var reply = await _channel.SendRequestAsync(TakeWorkMethod, new JsonObject()).ConfigureAwait(false);
+        var reply = await pendingReply.ConfigureAwait(false);
         if (!WorkItemParser.TryParse(reply, out var parsed))
         {
             Log("warn", "work.malformed", "WORK_REPLY_INVALID");

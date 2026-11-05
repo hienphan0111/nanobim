@@ -24,7 +24,7 @@ internal static class WorkItemParser
         {
             return false;
         }
-        if (!Str(w, "workId", out var id) || !Guid.TryParse(id, out var workId)
+        if (!Str(w, "workId", out var id) || id.Length != 36 || !Guid.TryParseExact(id, "D", out var workId)
             || !Str(w, "kind", out var kind) || kind != "snapshot.read"
             || !Str(w, "documentKey", out var key) || key.Length == 0
             || !Long(w, "epoch", out var epoch) || epoch < 0
