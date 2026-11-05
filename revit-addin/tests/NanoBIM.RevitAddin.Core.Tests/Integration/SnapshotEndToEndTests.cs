@@ -123,6 +123,7 @@ public class SnapshotEndToEndTests
         private long _id = 1;
 
         public GatedReader Reader { get; } = new();
+        public SnapshotStore Snapshots { get; } = new(TimeProvider.System);
         public DocumentTracker Tracker { get; }
         public AdapterIdentity Identity { get; } = AdapterIdentity.Create("2025", "25.0.0.1", Environment.ProcessId, Guid.NewGuid(), AdapterHash);
 
@@ -150,13 +151,12 @@ public class SnapshotEndToEndTests
         {
             var workQueue = new AdapterWorkQueue();
             var notifier = new AdapterNotifier();
-            var snapshots = new SnapshotStore(TimeProvider.System);
 
             var addin = new MethodRegistry();
             PingMethod.Register(addin);
             AdapterDocumentsMethod.Register(addin, _sessions);
             AdapterTakeWorkMethod.Register(addin, _sessions, workQueue);
-            AdapterSnapshotChunkMethod.Register(addin, _sessions, workQueue, snapshots);
+            AdapterSnapshotChunkMethod.Register(addin, _sessions, workQueue, Snapshots);
             var addinConnection = new ChannelConnection(new AdapterHelloHandler(new FixedHash(AgentHash), new SkippedPeerProcessCheck(), _sessions, notifier: notifier), addin, _log);
             var addinServer = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), addinConnection, _log,
                 maxConnections: AdapterSessionRegistry.MaxSessions,
@@ -171,7 +171,7 @@ public class SnapshotEndToEndTests
             LocalContextMethods.Register(desktop, new FixedHash(AgentHash), credentials, handshakes, bindings, _sessions, TimeProvider.System, workQueue);
             ProjectBindingsMethods.Register(desktop, bindings);
             OpenDocumentsMethods.Register(desktop, credentials, _sessions);
-            SnapshotMethods.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, snapshots,
+            SnapshotMethods.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, Snapshots,
                 new IdempotencyKeyStore(), new HmacSnapshotCursorCodec());
             var desktopConnection = new ChannelConnection(new HelloHandler(new FixedHash(AgentHash), new SkippedPeerProcessCheck()), desktop, _log);
             _desktopRun = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), desktopConnection, _log)
@@ -403,21 +403,29 @@ public class SnapshotEndToEndTests
         rig.Reader.GateAt = 250;
 
         var first = Ok(await rig.StartSnapshotAsync(context, d.Token));
+        AssertPageSchema(first);
         var snapshotId = first["snapshotId"]!.GetValue<string>();
+        var epochStart = context["epoch"]!.GetValue<long>();
         Assert.True(rig.Reader.Reached.Wait(Wait), "the read never reached the gate");
         rig.Tracker.MarkChanged(1);
         rig.Reader.Release.Set();
 
         // The job is finished once the session is READY again; the agent knows the new epoch once the listing shows it.
-        await rig.UntilAsync(r => r["state"]!.GetValue<string>() == "READY", d.Token);
+        var ready = await rig.UntilAsync(r => r["state"]!.GetValue<string>() == "READY", d.Token);
+        Assert.Equal("READY", ready["state"]!.GetValue<string>());
         var until = DateTime.UtcNow + Wait;
         while (true)
         {
             var list = await rig.ListAsync(d.Token);
-            if (list["items"]!.AsArray().Any(i => i!["epoch"]!.GetValue<long>() >= 1)) break;
+            if (list["items"]!.AsArray().Any(i => i!["epoch"]!.GetValue<long>() > epochStart)) break;
             Assert.True(DateTime.UtcNow <= until, "the agent never saw the new epoch");
             await Task.Delay(25, d.Token);
         }
+
+        // The page check alone rejects on the agent's epoch; the stored state proves the job itself finalised STALE.
+        Assert.True(rig.Snapshots.TryGet(Guid.Parse(snapshotId), out var view));
+        Assert.Equal(SnapshotState.Stale, view.State);
+        Assert.NotEqual(view.EpochStart, view.EpochEnd);
 
         var cursor = first["nextCursor"]?.GetValue<string>();
         Assert.NotNull(cursor);
