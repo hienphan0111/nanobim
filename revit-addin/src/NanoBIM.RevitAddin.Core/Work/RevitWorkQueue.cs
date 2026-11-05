@@ -26,8 +26,10 @@ public sealed class RevitWorkQueue : IWorkSink
         IDocumentStatusSource documents,
         TimeProvider time,
         IAdapterLog log,
-        Action<Guid, long> jobFinished)
+        Action<Guid, long> jobFinished,
+        IAdapterLinkSignals signals)
     {
+        if (signals is null) throw new ArgumentNullException(nameof(signals));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _channel = channel ?? throw new ArgumentNullException(nameof(channel));
         _reader = reader ?? throw new ArgumentNullException(nameof(reader));
@@ -35,25 +37,46 @@ public sealed class RevitWorkQueue : IWorkSink
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _jobFinished = jobFinished ?? throw new ArgumentNullException(nameof(jobFinished));
+        signals.SessionEnded += OnSessionEnded;
+    }
+
+    // Any job held now belongs to the ended session: it stops and sends nothing more.
+    private void OnSessionEnded()
+    {
+        SnapshotJob? job;
+        lock (_gate)
+        {
+            job = _current;
+            _current = null;
+        }
+        job?.Invalidate();
     }
 
     public void Accept(WorkItem work)
     {
         if (work is null) throw new ArgumentNullException(nameof(work));
-        SnapshotJob job;
+        SnapshotJob job = null!;
+        SnapshotJob? replaced;
         lock (_gate)
         {
-            if (_current is not null) throw new InvalidOperationException("A job is already running.");
-            job = new SnapshotJob(work, _channel, _reader, _documents, _time, _log, _dispatcher.Raise, w => Finished(w));
+            replaced = _current;
+            // A running job of the same or a newer session blocks new work; a finished or older one is replaced.
+            if (replaced is not null && !replaced.IsDone && replaced.Generation >= work.Generation)
+                throw new InvalidOperationException("A job is already running.");
+            job = new SnapshotJob(work, _channel, _reader, _documents, _time, _log, _dispatcher.Raise, w => Finished(job, w));
             _current = job;
         }
+        replaced?.Invalidate();
         try
         {
             _dispatcher.Raise();
         }
         catch
         {
-            lock (_gate) _current = null;
+            lock (_gate)
+            {
+                if (_current == job) _current = null;
+            }
             throw;
         }
     }
@@ -67,9 +90,14 @@ public sealed class RevitWorkQueue : IWorkSink
         job.RunSlice(budget);
     }
 
-    private void Finished(WorkItem work)
+    private void Finished(SnapshotJob job, WorkItem work)
     {
-        lock (_gate) _current = null;
+        lock (_gate)
+        {
+            // A late completion of an old job must not clear its replacement.
+            if (_current != job) return;
+            _current = null;
+        }
         try
         {
             _jobFinished(work.WorkId, work.Generation);

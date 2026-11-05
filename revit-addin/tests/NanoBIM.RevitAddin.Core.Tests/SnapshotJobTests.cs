@@ -92,6 +92,15 @@ public sealed class SnapshotJobTests
         public void ReplyTo(int i, bool cont = true) { lock (Sent) Reply(Sent[i].Reply, cont); }
     }
 
+    private sealed class FakeSignals : IAdapterLinkSignals
+    {
+        public event Action<string>? NotificationReceived { add { } remove { } }
+        public event Action? PingTick { add { } remove { } }
+        public event Action? SessionEnded;
+        public void End() => SessionEnded?.Invoke();
+    }
+
+    private readonly FakeSignals _signals = new();
     private readonly FakeClock _clock = new();
     private readonly FakeDispatcher _dispatcher = new();
     private readonly FakeDocs _docs = new();
@@ -104,7 +113,7 @@ public sealed class SnapshotJobTests
     public SnapshotJobTests()
     {
         _reader.Clock = _clock;
-        _queue = new RevitWorkQueue(_dispatcher, _channel, _reader, _docs, _clock, _log, (id, _) => _finished.Enqueue(id));
+        _queue = new RevitWorkQueue(_dispatcher, _channel, _reader, _docs, _clock, _log, (id, _) => _finished.Enqueue(id), _signals);
     }
 
     private static ElementDto Element(int i, int pad) =>
@@ -202,8 +211,7 @@ public sealed class SnapshotJobTests
         for (var i = 0; i < _channel.Count; i++)
         {
             var els = (JsonArray)_channel.Payload(i)["elements"]!;
-            var bytes = els.Sum(e => System.Text.Encoding.UTF8.GetByteCount(e!.ToJsonString()));
-            Assert.True(bytes <= 512 * 1024);
+            Assert.True(System.Text.Encoding.UTF8.GetByteCount(els.ToJsonString()) <= 512 * 1024);
             total += els.Count;
         }
         Assert.Equal(10, total);
@@ -410,7 +418,7 @@ public sealed class SnapshotJobTests
     [Fact]
     public void Throwing_dispatcher_does_not_escape_RunSlice()
     {
-        var q = new RevitWorkQueue(new ThrowingDispatcherAfterAccept(), _channel, _reader, _docs, _clock, _log, (_, _) => { });
+        var q = new RevitWorkQueue(new ThrowingDispatcherAfterAccept(), _channel, _reader, _docs, _clock, _log, (_, _) => { }, _signals);
         q.Accept(Work());
         q.RunSlice(Budget);
     }
@@ -443,5 +451,123 @@ public sealed class SnapshotJobTests
     {
         Start(Work());
         Assert.Throws<InvalidOperationException>(() => _queue.Accept(Work()));
+    }
+
+    private static int ElementSize(int pad) =>
+        System.Text.Encoding.UTF8.GetByteCount(System.Text.Json.Nodes.JsonNode.Parse(
+            "{\"uniqueId\":\"UID-0\",\"documentKey\":\"" + Key + "\",\"linkInstancePath\":[],\"parameters\":[{\"parameterIdentity\":\"builtin:ALL_MODEL_MARK\",\"value\":\"" + new string('x', pad) + "\"}]}")!.ToJsonString());
+
+    // Two elements of 262143 and (total - 130000) bytes; the chunk's array adds two brackets and one comma.
+    private void TwoElementsWithSizeSum(int sum)
+    {
+        var first = 262143;
+        var pads = new[] { first - ElementSize(0), sum - first - ElementSize(0) };
+        Assert.Equal(sum, ElementSize(pads[0]) + ElementSize(pads[1]));
+        _reader.Count = 2;
+        _reader.Override = i => ReadResult.Ok(Element(i, pads[i]));
+        Start(Work());
+        Drive();
+        LastFinal();
+    }
+
+    [Fact]
+    public void Chunk_boundary_two_elements_that_fit_exactly_share_a_chunk()
+    {
+        TwoElementsWithSizeSum(512 * 1024 - 3);
+        Assert.Equal(1, _channel.Count);
+        var els = (JsonArray)_channel.Payload(0)["elements"]!;
+        Assert.Equal(2, els.Count);
+        Assert.Equal(512 * 1024, System.Text.Encoding.UTF8.GetByteCount(els.ToJsonString()));
+    }
+
+    [Fact]
+    public void Chunk_boundary_pair_one_byte_over_is_split()
+    {
+        TwoElementsWithSizeSum(512 * 1024 - 2);
+        Assert.Equal(2, _channel.Count);
+        Assert.All(Enumerable.Range(0, 2), i => Assert.Single((JsonArray)_channel.Payload(i)["elements"]!));
+    }
+
+    [Fact]
+    public void Two_256_KiB_elements_are_split_because_of_array_delimiters()
+    {
+        var pad = 256 * 1024 - ElementSize(0);
+        Assert.Equal(256 * 1024, ElementSize(pad));
+        _reader.Count = 2;
+        _reader.PadBytes = pad;
+        Start(Work());
+        Drive();
+        LastFinal();
+        Assert.Equal(2, _channel.Count);
+    }
+
+    [Fact]
+    public void Epoch_bump_with_a_pending_reply_ends_STALE()
+    {
+        _channel.AutoReply = false;
+        _reader.Count = 650;
+        _reader.OnRead = i => { if (i == 100) _docs.Status = new DocumentStatus(6, true); };
+        Start(Work());
+        _queue.RunSlice(Budget); // chunk 0 goes out, one more chunk is buffered, then back-pressure; the document check runs before waiting
+        Assert.True(WaitFor(() => _channel.Count == 1));
+        Assert.Equal(400, _reader.Reads);
+        _channel.ReplyTo(0);
+        Assert.True(WaitFor(() => _channel.Count == 2));
+        _channel.ReplyTo(1);
+        var (state, cov, epochEnd) = LastFinal();
+        Assert.Equal("STALE", state);
+        Assert.Equal(6, epochEnd);
+        Assert.Equal(400L, cov["read"]!.GetValue<long>());
+        Assert.Equal(400, _reader.Reads);
+    }
+
+    [Fact]
+    public void Reconnect_before_the_first_slice_replaces_the_job_instead_of_throwing()
+    {
+        Start(Work());
+        _signals.End();
+        var next = Work() with { WorkId = Guid.Parse("00000000-0000-4000-8000-0000000000c2"), Generation = 4 };
+        _queue.Accept(next);
+        _queue.RunSlice(Budget);
+        Assert.True(WaitFor(() => _finished.Count == 1));
+        Assert.Equal(next.WorkId, _finished.Single());
+        Assert.All(Enumerable.Range(0, _channel.Count), i => Assert.Equal(next.WorkId.ToString(), _channel.Payload(i)["workId"]!.GetValue<string>()));
+        Assert.Equal(3, _reader.Reads);
+    }
+
+    [Fact]
+    public void Reconnect_mid_job_stops_the_old_job_and_sends_nothing_more()
+    {
+        _channel.AutoReply = false;
+        _reader.Count = 650;
+        Start(Work());
+        _queue.RunSlice(Budget);
+        Assert.True(WaitFor(() => _channel.Count == 1));
+        _signals.End();
+        var reads = _reader.Reads;
+        _queue.RunSlice(Budget); // no current job
+        _channel.ReplyTo(0);
+        Thread.Sleep(50);
+        Assert.Equal(reads, _reader.Reads);
+        Assert.Equal(1, _channel.Count);
+        Assert.Empty(_finished);
+    }
+
+    [Fact]
+    public void Old_job_pending_send_after_reconnect_is_dropped_and_late_completion_is_ignored()
+    {
+        _reader.Count = 3;
+        Start(Work());
+        _signals.End(); // before the send task ever runs for anything
+        var next = Work() with { WorkId = Guid.Parse("00000000-0000-4000-8000-0000000000c2"), Generation = 4 };
+        _queue.Accept(next);
+        _channel.AutoReply = false;
+        _queue.RunSlice(Budget);
+        Assert.True(WaitFor(() => _channel.Count == 1));
+        _channel.ReplyTo(0); // reply of the new job's final chunk
+        Assert.True(WaitFor(() => _finished.Count == 1));
+        Assert.Equal(next.WorkId, _finished.Single());
+        Thread.Sleep(50);
+        Assert.Single(_finished);
     }
 }

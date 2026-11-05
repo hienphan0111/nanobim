@@ -42,6 +42,7 @@ public sealed class SnapshotJob
     private long _failed;
     private long _bytes;
     private bool _limitHit;
+    private bool _invalidated;
     private bool _inFlight;
     private bool _waiting;
     private long _seq;
@@ -69,6 +70,27 @@ public sealed class SnapshotJob
         _raise = raise ?? throw new ArgumentNullException(nameof(raise));
         _done = done ?? throw new ArgumentNullException(nameof(done));
         _lastEpoch = work.Epoch;
+    }
+
+    /// <summary>Session generation the work was taken in.</summary>
+    public long Generation => _work.Generation;
+
+    /// <summary>
+    /// The session ended: stop at once and send nothing more. The agent fails the work on disconnect, and the
+    /// poller already dropped its record of this job, so no completion is reported either.
+    /// </summary>
+    public void Invalidate()
+    {
+        lock (_gate)
+        {
+            _invalidated = true;
+            if (_phase == Phase.Done) return;
+            _phase = Phase.Done;
+            _inFlight = false;
+            _pending = null;
+            _buffer.Clear();
+            _finalState ??= "FAILED";
+        }
     }
 
     /// <summary>The terminal state decided for the job (COMPLETE, PARTIAL, STALE, FAILED), or null while it runs.</summary>
@@ -142,6 +164,8 @@ public sealed class SnapshotJob
                 {
                     // Back-pressure: do not read past one buffered chunk. The reply re-raises.
                     _waiting = true;
+                    // Every slice exit checks the document before it waits; a close or epoch bump ends the job now.
+                    CheckDocument();
                     return false;
                 }
                 BeginSend();
@@ -273,13 +297,16 @@ public sealed class SnapshotJob
         };
     }
 
+    // Budgets the serialized elements array: two brackets, the elements and one comma between neighbours.
     private int CutCount()
     {
         var n = 0;
-        long bytes = 0;
-        while (n < _buffer.Count && n < MaxChunkElements && (n == 0 || bytes + _buffer[n].Size <= MaxChunkBytes))
+        long bytes = 2;
+        while (n < _buffer.Count && n < MaxChunkElements)
         {
-            bytes += _buffer[n].Size;
+            var next = bytes + _buffer[n].Size + (n > 0 ? 1 : 0);
+            if (next > MaxChunkBytes) break;
+            bytes = next;
             n++;
         }
         return n;
@@ -361,7 +388,15 @@ public sealed class SnapshotJob
         try
         {
             using var cts = new CancellationTokenSource(ChunkTimeout);
-            reply = await _channel.SendRequestAsync(ChunkMethod, send.Payload, cts.Token).ConfigureAwait(false);
+            Task<JsonObject> pendingReply;
+            lock (_gate)
+            {
+                // A job whose session ended never sends: the chunk must not reach a replacement session.
+                // The request is queued under the gate so Invalidate cannot slip in between check and send.
+                if (_phase == Phase.Done) return;
+                pendingReply = _channel.SendRequestAsync(ChunkMethod, send.Payload, cts.Token);
+            }
+            reply = await pendingReply.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -452,6 +487,10 @@ public sealed class SnapshotJob
 
     private void NotifyDone()
     {
+        lock (_gate)
+        {
+            if (_invalidated) return;
+        }
         try
         {
             _done(_work);
