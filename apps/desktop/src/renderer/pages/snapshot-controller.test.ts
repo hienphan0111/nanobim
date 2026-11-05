@@ -95,8 +95,17 @@ describe("SnapshotController", () => {
       newIntentId: () => "i1",
     });
     c.setTarget({ projectId: P, context: ctx });
+    const reading = new Promise<void>((resolve) => {
+      const unsubscribe = c.subscribe(() => {
+        if (c.getState().kind === "READING") {
+          unsubscribe();
+          resolve();
+        }
+      });
+    });
     c.run(RUN);
-    await vi.waitFor(() => expect(startSnapshot).toHaveBeenCalledTimes(1));
+    await reading;
+    expect(startSnapshot).toHaveBeenCalledTimes(1);
     const [req, opts] = startSnapshot.mock.calls[0]!;
     expect(req.path).toEqual({ projectId: P });
     // The renderer may not set Idempotency-Key; main derives it from intentId.
@@ -105,7 +114,17 @@ describe("SnapshotController", () => {
     expect(req.body.expectedContext).toEqual(ctx);
     expect(req.body.scope).toEqual({ kind: "SELECTED_ELEMENTS", elementRefs: [], includeLinks: false, scopeHash: hash });
     expect(req.body.fields).toEqual(RUN.fields);
-    await vi.waitFor(() => expect(c.getState()).toEqual({ kind: "READING", read: 0, expected: 100 }));
+    expect(c.getState()).toEqual({ kind: "READING", read: 0, expected: 100 });
+    c.dispose();
+  });
+
+  it("rejects empty fields before sending a start request", async () => {
+    const s = setup();
+    s.c.run({ ...RUN, fields: [] });
+    await flush();
+    expect(s.c.getState()).toEqual({ kind: "ERROR", errorKind: "INVALID" });
+    expect(s.startSnapshot).not.toHaveBeenCalled();
+    expect(s.timers.size).toBe(0);
   });
 
   it("polls 500 ms after each reply, not before", async () => {
@@ -117,6 +136,26 @@ describe("SnapshotController", () => {
     await s.advance(1);
     expect(s.getSnapshotPage).toHaveBeenCalledTimes(1);
     expect(s.getSnapshotPage.mock.calls[0]![0]).toEqual({ path: { projectId: P, snapshotId: "snap1" }, query: { cursor: "c1" } });
+    await s.advance(POLL - 1);
+    expect(s.getSnapshotPage).toHaveBeenCalledTimes(1);
+    await s.advance(1);
+    expect(s.getSnapshotPage).toHaveBeenCalledTimes(2);
+    expect(s.getSnapshotPage.mock.calls[1]![0].query?.cursor).toBe("c2");
+  });
+
+  it("waits for an in-flight reply before starting the next 500 ms interval", async () => {
+    const s = setup();
+    let resolve!: (v: PageResponse) => void;
+    s.getSnapshotPage.mockReturnValueOnce(new Promise<PageResponse>((r) => { resolve = r; }));
+    await s.run();
+    await s.advance(POLL);
+    await s.setVisible(false);
+    await s.setVisible(true);
+    await s.advance(2000);
+    expect(s.getSnapshotPage).toHaveBeenCalledTimes(1);
+    expect(s.timers.size).toBe(0);
+    resolve(okPage({ nextCursor: "c2" }));
+    await flush();
     await s.advance(POLL - 1);
     expect(s.getSnapshotPage).toHaveBeenCalledTimes(1);
     await s.advance(1);
@@ -264,6 +303,24 @@ describe("SnapshotController", () => {
     s.setTarget({ projectId: "other", context: ctx });
     await s.advance(5000);
     expect(s.getSnapshotPage).not.toHaveBeenCalled();
+  });
+
+  it("drops an old poll reply while a new target's run is reading", async () => {
+    const s = setup();
+    let resolve!: (v: PageResponse) => void;
+    s.getSnapshotPage.mockReturnValueOnce(new Promise<PageResponse>((r) => { resolve = r; }));
+    await s.run();
+    await s.advance(POLL);
+    s.setTarget({ projectId: P, context: { ...ctx, epoch: 4 } });
+    s.startSnapshot.mockResolvedValueOnce(okStart({ snapshotId: "snap2", nextCursor: "new-cursor", coverage: cov(7) }));
+    await s.run();
+    resolve(okPage({ state: "COMPLETE", nextCursor: null, elements: els(1) }));
+    await flush();
+    expect(s.c.getState()).toEqual({ kind: "READING", read: 7, expected: 100 });
+    s.getSnapshotPage.mockResolvedValueOnce(okPage({ snapshotId: "snap2", state: "COMPLETE", nextCursor: null, elements: els(1, 1) }));
+    await s.advance(POLL);
+    expect(s.getSnapshotPage.mock.calls[1]![0]).toEqual({ path: { projectId: P, snapshotId: "snap2" }, query: { cursor: "new-cursor" } });
+    expect(doneElements(s.c)).toEqual(["u1"]);
   });
 
   it("ignores a second run while reading", async () => {

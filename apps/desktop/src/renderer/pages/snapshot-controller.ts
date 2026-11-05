@@ -170,7 +170,12 @@ export class SnapshotController {
     const generation = this.generation;
     this.setView({ kind: "STARTING" });
     const elementRefs = input.kind === "EXPLICIT_IDS" ? [...input.elementRefs] : [];
-    const fields = [...input.fields];
+    const [firstField, ...remainingFields] = input.fields;
+    if (firstField === undefined) {
+      this.fail("INVALID");
+      return;
+    }
+    const fields: [string, ...string[]] = [firstField, ...remainingFields];
     let scopeHash: string;
     try {
       scopeHash = await (this.deps.hashScope ?? snapshotScopeHash)({
@@ -189,7 +194,7 @@ export class SnapshotController {
     const body = {
       expectedContext: target.context,
       scope: { kind: input.kind, elementRefs, includeLinks: false, scopeHash },
-      fields: fields as [string, ...string[]],
+      fields,
     };
     const send = () =>
       classify(() =>
