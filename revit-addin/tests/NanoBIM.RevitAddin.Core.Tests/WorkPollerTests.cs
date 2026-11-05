@@ -54,6 +54,14 @@ public sealed class WorkPollerTests
 
     private static JsonObject Empty() => new() { ["work"] = null };
 
+    private static JsonObject GoodScope() => new()
+    {
+        ["kind"] = "ACTIVE_VIEW",
+        ["elementRefs"] = new JsonArray(),
+        ["includeLinks"] = false,
+        ["scopeHash"] = new string('a', 64),
+    };
+
     private static JsonObject Work(Action<JsonObject>? tweak = null)
     {
         var w = new JsonObject
@@ -62,7 +70,7 @@ public sealed class WorkPollerTests
             ["kind"] = "snapshot.read",
             ["documentKey"] = "K",
             ["epoch"] = 7,
-            ["scope"] = new JsonObject { ["kind"] = "ACTIVE_VIEW" },
+            ["scope"] = GoodScope(),
             ["fields"] = new JsonArray("p1"),
             ["limits"] = new JsonObject { ["maxElements"] = 10000, ["maxBytes"] = 33554432 },
         };
@@ -154,7 +162,7 @@ public sealed class WorkPollerTests
         _f.Hello();
         await Settle();
         Assert.Equal(1, _f.Count);
-        _p.JobFinished();
+        _p.JobFinished(_sink.Items.Single().WorkId, _sink.Items.Single().Generation);
         await Until(() => _f.Count == 2);
     }
 
@@ -190,6 +198,12 @@ public sealed class WorkPollerTests
     [InlineData("nofields")]
     [InlineData("badlimit")]
     [InlineData("negepoch")]
+    [InlineData("emptyscope")]
+    [InlineData("scopekind")]
+    [InlineData("scopeextra")]
+    [InlineData("scoperef")]
+    [InlineData("scopehash")]
+    [InlineData("scopelinks")]
     public async Task A_malformed_reply_is_ignored_and_logged_without_values(string mode)
     {
         _f.Hello();
@@ -202,6 +216,12 @@ public sealed class WorkPollerTests
             "badkind" => Work(w => w["kind"] = "LEAKY-VALUE"),
             "nofields" => Work(w => w["fields"] = new JsonArray()),
             "badlimit" => Work(w => w["limits"] = new JsonObject { ["maxElements"] = 5, ["maxBytes"] = 33554432 }),
+            "emptyscope" => Work(w => w["scope"] = new JsonObject()),
+            "scopekind" => Work(w => w["scope"]!["kind"] = "LEAKY-VALUE"),
+            "scopeextra" => Work(w => w["scope"]!["LEAKY-VALUE"] = 1),
+            "scoperef" => Work(w => w["scope"]!["elementRefs"] = new JsonArray("")),
+            "scopehash" => Work(w => w["scope"]!["scopeHash"] = "LEAKY-VALUE"),
+            "scopelinks" => Work(w => w["scope"]!["includeLinks"] = "LEAKY-VALUE"),
             _ => Work(w => w["epoch"] = -1),
         };
         _f.Reply(0, reply);
@@ -211,5 +231,43 @@ public sealed class WorkPollerTests
         Assert.Contains("work.malformed", _log.All);
         _f.Tick();
         await Until(() => _f.Count == 2);
+    }
+
+    [Fact]
+    public async Task A_reply_that_outlives_its_session_is_dropped()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Lost();
+        _f.Reply(0, Work());
+        await Settle();
+        Assert.Empty(_sink.Items);
+        _f.Hello();
+        await Until(() => _f.Count == 2);
+        _f.Reply(1, Work());
+        await Until(() => _sink.Items.Count == 1);
+    }
+
+    [Fact]
+    public async Task A_late_completion_of_an_abandoned_job_does_not_free_the_current_one()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, Work());
+        await Until(() => _sink.Items.Count == 1);
+        var a = _sink.Items.Single();
+        _f.Lost();
+        _f.Hello();
+        await Until(() => _f.Count == 2);
+        _f.Reply(1, Work(w => w["workId"] = "00000000-0000-4000-8000-0000000000c2"));
+        await Until(() => _sink.Items.Count == 2);
+        var b = _sink.Items.Last();
+        _p.JobFinished(a.WorkId, a.Generation);
+        _p.JobFinished(a.WorkId, b.Generation);
+        _f.Tick();
+        await Settle();
+        Assert.Equal(2, _f.Count);
+        _p.JobFinished(b.WorkId, b.Generation);
+        await Until(() => _f.Count == 3);
     }
 }

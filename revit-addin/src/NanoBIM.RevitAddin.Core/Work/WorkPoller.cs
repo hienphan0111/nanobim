@@ -19,6 +19,8 @@ public sealed class WorkPoller
     private bool _inFlight;
     private bool _again;
     private bool _jobRunning;
+    private Guid _currentWorkId;
+    private long _generation;
 
     public WorkPoller(IAdapterRequestChannel channel, IAdapterLinkSignals signals, IWorkSink sink, IAdapterLog log)
     {
@@ -37,17 +39,22 @@ public sealed class WorkPoller
             // The agent abandons the old job when the session ends.
             lock (_gate)
             {
+                _generation++;
                 _jobRunning = false;
                 _again = false;
             }
         };
     }
 
-    /// <summary>The current job is done (any outcome); asks for the next one.</summary>
-    public void JobFinished()
+    /// <summary>
+    /// The identified job is done (any outcome); asks for the next one. A completion that is not for the current
+    /// job (a stale work id, or a job from an earlier session generation) is ignored.
+    /// </summary>
+    public void JobFinished(Guid workId, long generation)
     {
         lock (_gate)
         {
+            if (!_jobRunning || generation != _generation || workId != _currentWorkId) return;
             _jobRunning = false;
         }
         Trigger();
@@ -95,28 +102,34 @@ public sealed class WorkPoller
 
     private async Task TakeOnceAsync()
     {
+        long generation;
+        lock (_gate)
+        {
+            generation = _generation;
+        }
         var reply = await _channel.SendRequestAsync(TakeWorkMethod, new JsonObject()).ConfigureAwait(false);
-        if (!WorkItemParser.TryParse(reply, out var work))
+        if (!WorkItemParser.TryParse(reply, out var parsed))
         {
             Log("warn", "work.malformed", "WORK_REPLY_INVALID");
             return;
         }
-        if (work is null) return;
+        if (parsed is null) return;
         lock (_gate)
         {
+            // A reply that outlived its session is dropped: it must not reach the sink or set the running flag.
+            if (generation != _generation) return;
+            var work = parsed with { Generation = generation };
             _jobRunning = true;
-        }
-        try
-        {
-            _sink.Accept(work);
-        }
-        catch (Exception ex)
-        {
-            lock (_gate)
+            _currentWorkId = work.WorkId;
+            try
+            {
+                _sink.Accept(work);
+            }
+            catch (Exception ex)
             {
                 _jobRunning = false;
+                Log("warn", "work.sink_failed", ex.GetType().Name);
             }
-            Log("warn", "work.sink_failed", ex.GetType().Name);
         }
     }
 

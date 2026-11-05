@@ -11,4 +11,8 @@ public sealed record WorkItem(
     JsonObject Scope,
     IReadOnlyList<string> Fields,
     long MaxElements,
-    long MaxBytes);
+    long MaxBytes)
+{
+    /// <summary>Session generation the item was taken in; pass it back with the work id to JobFinished.</summary>
+    public long Generation { get; init; }
+}

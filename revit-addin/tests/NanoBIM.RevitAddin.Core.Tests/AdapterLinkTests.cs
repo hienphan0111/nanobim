@@ -436,7 +436,7 @@ public sealed class AdapterLinkTests : IAsyncDisposable
                             ["kind"] = "snapshot.read",
                             ["documentKey"] = "K",
                             ["epoch"] = 0,
-                            ["scope"] = new JsonObject(),
+                            ["scope"] = new JsonObject { ["kind"] = "ACTIVE_VIEW", ["elementRefs"] = new JsonArray(), ["includeLinks"] = false, ["scopeHash"] = new string('a', 64) },
                             ["fields"] = new JsonArray("p"),
                             ["limits"] = new JsonObject { ["maxElements"] = 10000, ["maxBytes"] = 33554432 },
                         } };

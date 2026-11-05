@@ -28,7 +28,7 @@ internal static class WorkItemParser
             || !Str(w, "kind", out var kind) || kind != "snapshot.read"
             || !Str(w, "documentKey", out var key) || key.Length == 0
             || !Long(w, "epoch", out var epoch) || epoch < 0
-            || w["scope"] is not JsonObject scope
+            || w["scope"] is not JsonObject scope || !ValidScope(scope)
             || w["fields"] is not JsonArray fieldsNode || fieldsNode.Count < 1 || fieldsNode.Count > 100
             || w["limits"] is not JsonObject limits || limits.Count != 2
             || !Long(limits, "maxElements", out var me) || me != MaxElements
@@ -46,6 +46,48 @@ internal static class WorkItemParser
             fields.Add(fs);
         }
         work = new WorkItem(workId, kind, key, epoch, (JsonObject)scope.DeepClone(), fields, me, mb);
+        return true;
+    }
+
+    private static readonly HashSet<string> ScopeKinds = new()
+    {
+        "SELECTED_ELEMENTS", "ACTIVE_VIEW", "EXPLICIT_IDS", "ALL_MODEL", "LEVEL", "SYSTEM",
+    };
+
+    private static readonly HashSet<string> ScopeKeys = new()
+    {
+        "kind", "elementRefs", "viewUniqueId", "includeLinks", "scopeHash", "levelUniqueId", "systemUniqueId",
+    };
+
+    /// <summary>Validates common.json#/$defs/scope: required keys, kind enum, member types, no extra keys.</summary>
+    private static bool ValidScope(JsonObject s)
+    {
+        foreach (var kv in s)
+        {
+            if (!ScopeKeys.Contains(kv.Key)) return false;
+        }
+        if (!Str(s, "kind", out var kind) || !ScopeKinds.Contains(kind)) return false;
+        if (s["elementRefs"] is not JsonArray refs || refs.Count > 10000) return false;
+        foreach (var r in refs)
+        {
+            if (r is not JsonValue rv || !rv.TryGetValue<string>(out var rs) || rs is null || rs.Length == 0) return false;
+        }
+        if (s["includeLinks"] is not JsonValue il || !il.TryGetValue<bool>(out _)) return false;
+        if (!Str(s, "scopeHash", out var hash) || !IsHash(hash)) return false;
+        foreach (var opt in new[] { "viewUniqueId", "levelUniqueId", "systemUniqueId" })
+        {
+            if (s.ContainsKey(opt) && !Str(s, opt, out _)) return false;
+        }
+        return true;
+    }
+
+    private static bool IsHash(string h)
+    {
+        if (h.Length != 64) return false;
+        foreach (var c in h)
+        {
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        }
         return true;
     }
 
