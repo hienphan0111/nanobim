@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using NanoBIM.RevitAddin.Core.Work;
 
 namespace NanoBIM.RevitAddin.Core.Documents;
 
@@ -8,7 +9,7 @@ namespace NanoBIM.RevitAddin.Core.Documents;
 /// method only takes a short lock and never waits on the network, so it is safe to call from Revit's thread.
 /// Handles are opaque per-session ids supplied by the shell. Keys and titles are never logged.
 /// </summary>
-public sealed class DocumentTracker : IDisposable
+public sealed class DocumentTracker : IDocumentStatusSource, IDisposable
 {
     public const string Method = "adapter.documents";
     public const int MaxDocuments = 64;
@@ -120,6 +121,21 @@ public sealed class DocumentTracker : IDisposable
             if (_disposed) return;
             _activeHandle = handleId;
             Changed();
+        }
+    }
+
+    /// <summary>Epoch and active flag for a document key, or null when it is not open. Takes only the short lock.</summary>
+    public DocumentStatus? GetStatus(string documentKey)
+    {
+        lock (_gate)
+        {
+            // Same tie-break as the pushed list: the most recently changed handle wins a duplicate key.
+            var match = _entries
+                .Where(kv => string.Equals(kv.Value.Identity.DocumentKey, documentKey, StringComparison.Ordinal))
+                .OrderByDescending(kv => kv.Value.Seq).ThenBy(kv => kv.Key)
+                .Select(kv => ((int Handle, Entry Entry)?)(kv.Key, kv.Value))
+                .FirstOrDefault();
+            return match is { } m ? new DocumentStatus(m.Entry.Epoch, m.Handle == _activeHandle) : null;
         }
     }
 
