@@ -27,6 +27,7 @@ export const snapshotMessages = {
   noModels: "Chưa có model nào của dự án đang mở trong Revit.",
   modelsPageLink: "Mở trang Model",
 
+  scopeLegend: "Phạm vi đọc",
   scopeSelection: "Phần tử đang chọn",
   scopeActiveView: "View đang mở",
   scopeUniqueIds: "Theo UniqueId",

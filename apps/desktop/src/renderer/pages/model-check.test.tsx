@@ -171,6 +171,8 @@ describe("ModelCheckPage", () => {
     await send([ctxA, ctxB]);
     await change(select(), "1");
     expect(container.textContent).toContain("cần là cửa sổ đang hoạt động");
+    expect(container.querySelector("fieldset")?.getAttribute("aria-describedby")).toBe("model-check-hint");
+    expect(container.querySelector("legend")?.textContent).toBe("Phạm vi đọc");
     expect(radio("SELECTED_ELEMENTS").disabled).toBe(false);
     await click(radio("EXPLICIT_IDS"));
     expect(container.textContent).not.toContain("cần là cửa sổ đang hoạt động");

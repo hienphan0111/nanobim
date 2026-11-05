@@ -164,6 +164,13 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
   const listGeneration = useRef(0);
   const apiRef = useRef(api);
   apiRef.current = api;
+  // A listOpenDocuments reply that lands after unmount is dropped like any stale generation.
+  useEffect(
+    () => () => {
+      listGeneration.current += 1;
+    },
+    [],
+  );
 
   const onContexts = (next: RevitContext[]) => {
     const key = contextsKey(next);
@@ -294,8 +301,8 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             run();
           }}
         >
-          <fieldset>
-            <legend>{m.title}</legend>
+          <fieldset aria-describedby={showHint ? "model-check-hint" : undefined}>
+            <legend>{m.scopeLegend}</legend>
             {KIND_LABELS.map(([value, label]) => (
               <label key={value}>
                 <input type="radio" name="model-check-scope" value={value} checked={kind === value} onChange={() => setKind(value)} />
