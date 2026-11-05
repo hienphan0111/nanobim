@@ -45,12 +45,23 @@ describe("formatUnit", () => {
   });
   it("returns raw text without colon and falls back when empty", () => {
     expect(formatUnit("custom")).toBe("custom");
+    expect(formatUnit("millimeters-1.0.1")).toBe("millimeters-1.0.1");
+    expect(formatNumberWithUnit(1200, "millimeters-1.0.1")).toBe("1200 millimeters-1.0.1");
     expect(formatUnit("a:")).toBe("a:");
     expect(formatUnit("a:-1.0")).toBe("a:-1.0");
   });
 });
 
 describe("SnapshotResultView", () => {
+  it("shows preparation progress while starting", async () => {
+    await show({ kind: "STARTING" });
+    const bar = container.querySelector('[role="progressbar"]');
+    expect(bar?.getAttribute("aria-valuenow")).toBe("0");
+    expect(bar?.getAttribute("aria-valuemax")).toBe("0");
+    expect(container.textContent).toContain("Đang chuẩn bị…");
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("Đang bắt đầu snapshot…");
+  });
+
   it("shows progress while reading", async () => {
     await show({ kind: "READING", read: 5, expected: 20 });
     const bar = container.querySelector('[role="progressbar"]');
@@ -73,11 +84,32 @@ describe("SnapshotResultView", () => {
   it.each(["STALE", "FAILED"] as const)("renders no table for %s", async (state) => {
     await show(done({ state, elements: [el(1)] }));
     expect(container.querySelector("table")).toBeNull();
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe(
+      state === "STALE"
+        ? "Model đã thay đổi trong lúc đọc. Chạy lại snapshot."
+        : "Không đọc được snapshot. Kiểm tra model đang mở và các field.",
+    );
   });
 
-  it.each(["CONTEXT_MISMATCH", "REVIT_BUSY", "UNKNOWN", "SIGNED_OUT"] as SnapshotErrorKind[])("renders error %s", async (errorKind) => {
+  it.each([
+    "CONTEXT_MISMATCH", "SNAPSHOT_STALE", "REVIT_BUSY", "SCOPE_UNSUPPORTED",
+    "LOCAL_HANDSHAKE_REQUIRED", "DEVICE_NOT_ENROLLED", "NOT_FOUND", "CURSOR_INVALID",
+    "AGENT_UNAVAILABLE", "SIGNED_OUT", "INVALID", "UNKNOWN",
+  ] satisfies SnapshotErrorKind[])("renders error %s", async (errorKind) => {
     await show({ kind: "ERROR", errorKind });
     expect(container.textContent).toContain(snapshotErrorMessage(errorKind));
+  });
+
+  it("renders an empty complete result with explicit coverage and no progressbar", async () => {
+    await show(done({ epochEnd: 3, coverage: { expected: 0, read: 0, failed: 0, unsupported: 0 } }));
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("Đã đọc đủ 0 phần tử.");
+    expect(container.textContent).toContain("Epoch 3 → 3. Mong đợi 0, đã đọc 0, lỗi 0, không hỗ trợ 0.");
+    expect(container.querySelector('[role="progressbar"]')).toBeNull();
+    expect(container.querySelector("caption")?.textContent).toBe("Kết quả snapshot");
+    expect(rowCount()).toBe(0);
+    expect(container.textContent).toContain("Trang 1/1");
+    expect(button("Trang trước").disabled).toBe(true);
+    expect(button("Trang sau").disabled).toBe(true);
   });
 
   it("pages 250 rows by 100", async () => {

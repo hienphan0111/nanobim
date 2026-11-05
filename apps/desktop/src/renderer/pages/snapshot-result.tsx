@@ -6,9 +6,11 @@ import type { SnapshotElement, SnapshotView } from "./snapshot-controller.js";
 export const SNAPSHOT_PAGE_SIZE = 100;
 const UNIQUE_ID_CHARS = 12;
 
-/** Last `:`-segment of a unit TypeId without its `-<version>` suffix; the raw TypeId when nothing is left. */
+/** Strip namespace and version; preserve raw TypeIds without a namespace or usable label. */
 export function formatUnit(unit: string): string {
-  const last = unit.slice(unit.lastIndexOf(":") + 1);
+  const separator = unit.lastIndexOf(":");
+  if (separator === -1) return unit;
+  const last = unit.slice(separator + 1);
   const label = last.replace(/-\d[\w.]*$/, "");
   return label === "" ? unit : label;
 }
