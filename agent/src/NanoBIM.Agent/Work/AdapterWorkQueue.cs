@@ -57,6 +57,12 @@ public sealed class AdapterWorkQueue
         }
     }
 
+    /// <summary>True when the connection has an item in any state (queued or reading).</summary>
+    public bool IsBusy(string connectionId)
+    {
+        lock (_gate) return _byConnection.ContainsKey(connectionId);
+    }
+
     public bool HasWork(string connectionId)
     {
         lock (_gate) return _byConnection.TryGetValue(connectionId, out var e) && e.State == AdapterWorkState.Queued;

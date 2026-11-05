@@ -8,6 +8,11 @@ public sealed class ChannelErrorException : Exception
         "AGENT_BUILD_HASH_MISMATCH",
         "LOCAL_HANDSHAKE_REQUIRED",
         "DEVICE_NOT_ENROLLED",
+        "SCOPE_UNSUPPORTED",
+        "CONTEXT_MISMATCH",
+        "SNAPSHOT_STALE",
+        "REVIT_BUSY",
+        "IDEMPOTENCY_CONFLICT",
     };
 
     public string Code { get; }

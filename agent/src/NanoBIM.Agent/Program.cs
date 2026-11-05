@@ -90,15 +90,16 @@ internal static class Program
 
         var log = new JsonLineChannelLog(Console.Error);
         var adapterSessions = new AdapterSessionRegistry();
-        var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System);
+        var workQueue = new AdapterWorkQueue();
+        var notifier = new AdapterNotifier();
+        var snapshots = new SnapshotStore(TimeProvider.System);
+        var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System,
+            workQueue, notifier, snapshots);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
         var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
-        var workQueue = new AdapterWorkQueue();
-        var notifier = new AdapterNotifier();
-        var snapshots = new SnapshotStore(TimeProvider.System);
         workQueue.OnWorkFailed += snapshots.OnWorkFailed;
         var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue, snapshots);
         var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions, notifier: notifier), addinRegistry, log);
@@ -126,7 +127,10 @@ internal static class Program
         LocalHandshakeStore handshakes,
         ProjectBindingStore bindings,
         AdapterSessionRegistry adapterSessions,
-        TimeProvider time)
+        TimeProvider time,
+        AdapterWorkQueue? workQueue = null,
+        AdapterNotifier? notifier = null,
+        SnapshotStore? snapshots = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
@@ -134,6 +138,9 @@ internal static class Program
         ProjectBindingsMethods.Register(registry, bindings);
         LocalContextMethods.Register(registry, buildHash, credentials, handshakes, bindings, adapterSessions, time);
         OpenDocumentsMethods.Register(registry, credentials, adapterSessions);
+        SnapshotMethods.Register(registry, credentials, handshakes, bindings, adapterSessions,
+            workQueue ?? new AdapterWorkQueue(), notifier ?? new AdapterNotifier(), snapshots ?? new SnapshotStore(time),
+            new IdempotencyKeyStore(), new HmacSnapshotCursorCodec());
         return registry;
     }
 

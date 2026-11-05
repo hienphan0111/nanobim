@@ -649,7 +649,7 @@ public sealed partial class ChannelConnection
         private async Task SendErrorAsync(long requestId, string? method, string code, bool log = true, Entry? entry = null)
         {
             if (log) _owner._log.RequestError(Id, method, code);
-            var retryable = code is "BACKPRESSURE" or "DEADLINE_EXCEEDED";
+            var retryable = code is "BACKPRESSURE" or "DEADLINE_EXCEEDED" or "REVIT_BUSY";
             byte[] bytes;
             try
             {

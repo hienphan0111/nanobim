@@ -71,37 +71,21 @@ public static class LocalContextMethods
         AdapterSessionRegistry sessions, ProjectBindingStore bindings, Guid projectId, string expectedAdapterBuildHash)
     {
         var contexts = new JsonArray();
-        if (!bindings.TryGet(projectId, out var projectBindings) || projectBindings.Count == 0) return contexts;
-        foreach (var (_, session, documents) in sessions.Snapshot())
+        foreach (var c in ContextJoin.Current(sessions, bindings, projectId, expectedAdapterBuildHash))
         {
-            if (SessionState(session, expectedAdapterBuildHash) != "READY") continue;
-            foreach (var doc in documents.OrderBy(d => d.DocumentKey, StringComparer.Ordinal))
+            contexts.Add(new JsonObject
             {
-                if (string.Equals(doc.IdentityKind, "SESSION_ONLY", StringComparison.Ordinal)) continue;
-                var binding = projectBindings.FirstOrDefault(b =>
-                    string.Equals(b.IdentityKind, doc.IdentityKind, StringComparison.Ordinal) &&
-                    string.Equals(b.DocumentKey, doc.DocumentKey, StringComparison.Ordinal));
-                if (binding is null) continue;
-                contexts.Add(new JsonObject
-                {
-                    ["bindingId"] = binding.BindingId.ToString("D"),
-                    ["sessionId"] = session.SessionId.ToString("D"),
-                    ["documentKey"] = doc.DocumentKey,
-                    ["epoch"] = doc.Epoch,
-                    ["revitBuild"] = session.RevitBuild,
-                });
-            }
+                ["bindingId"] = c.Binding.BindingId.ToString("D"),
+                ["sessionId"] = c.Session.SessionId.ToString("D"),
+                ["documentKey"] = c.Document.DocumentKey,
+                ["epoch"] = c.Document.Epoch,
+                ["revitBuild"] = c.Session.RevitBuild,
+            });
         }
         return contexts;
     }
 
-    // UNSUPPORTED wins over RESTART_REVIT_REQUIRED: restarting cannot fix an unsupported lane.
-    private static string SessionState(AdapterSession session, string expectedAdapterBuildHash)
-    {
-        if (!SupportedRevitMajors.Contains(session.RevitMajor)) return "UNSUPPORTED";
-        if (!string.Equals(session.AdapterBuildHash, expectedAdapterBuildHash, StringComparison.Ordinal)) return "RESTART_REVIT_REQUIRED";
-        return "READY";
-    }
+    private static string SessionState(AdapterSession session, string expectedAdapterBuildHash) => ContextJoin.SessionState(session, expectedAdapterBuildHash);
 
     private static (string WorkerHash, string ExpectedHash, string ContractVersion, Guid ProjectId) ParseHandshake(JsonNode? payload)
     {
