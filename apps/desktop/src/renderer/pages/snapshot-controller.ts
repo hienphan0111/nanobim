@@ -269,8 +269,15 @@ export class SnapshotController {
       });
       return;
     }
-    // COMPLETE/PARTIAL with a cursor left would hide unread pages.
-    this.fail("INVALID");
+    // The snapshot is finished but its pages are not all read: fetch the rest without delay.
+    this.cursor = page.nextCursor;
+    this.retried = false;
+    this.setView({ kind: "READING", read: page.coverage.read, expected: page.coverage.expected });
+    if (!this.deps.visibility.isVisible()) {
+      this.pollPending = true;
+      return;
+    }
+    void this.poll();
   }
 
   private scheduleNext(): void {
