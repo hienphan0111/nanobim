@@ -25,7 +25,7 @@ public sealed class AdapterProtocolException : Exception
 }
 
 /// <summary>Connects to the agent's add-in pipe, says hello, pings, and reconnects with backoff. No Revit types.</summary>
-public sealed class AdapterLink : IAdapterRequestChannel
+public sealed class AdapterLink : IAdapterRequestChannel, IAdapterLinkSignals
 {
     private sealed record PendingRequest(string Method, JsonObject Payload, TaskCompletionSource<JsonObject> Reply);
 
@@ -73,6 +73,15 @@ public sealed class AdapterLink : IAdapterRequestChannel
 
     /// <summary>Raised on the link's thread right after every successful hello. Handlers must not block.</summary>
     public event Action? HelloOk;
+
+    /// <summary>Raised on the reader thread for every notification frame (the type, or empty if absent). Never a reply. Handlers must not block.</summary>
+    public event Action<string>? NotificationReceived;
+
+    /// <summary>Raised on the link's thread after each answered ping. Handlers must not block.</summary>
+    public event Action? PingTick;
+
+    /// <summary>Raised on the link's thread when a session that had said hello ends. Handlers must not block.</summary>
+    public event Action? SessionEnded;
 
     /// <summary>
     /// Queues a request on the current session; the session loop sends it between pings over the same stream.
@@ -274,11 +283,17 @@ public sealed class AdapterLink : IAdapterRequestChannel
                 // Arm the next wait before counting, so an observer of PingRoundTrips can advance time safely.
                 idle = Delay(_options.PingInterval, ct);
                 Interlocked.Increment(ref _pingRoundTrips);
+                RaiseSignal(PingTick);
             }
         }
         finally
         {
+            var announced = Volatile.Read(ref _pending) is not null;
             Volatile.Write(ref _pending, null);
+            if (announced)
+            {
+                RaiseSignal(SessionEnded);
+            }
             pending.Writer.TryComplete();
             while (pending.Reader.TryRead(out var orphan))
             {
@@ -296,7 +311,7 @@ public sealed class AdapterLink : IAdapterRequestChannel
         }
     }
 
-    private static async Task ReadLoopAsync(Stream stream, ChannelWriter<JsonObject> writer, CancellationToken ct)
+    private async Task ReadLoopAsync(Stream stream, ChannelWriter<JsonObject> writer, CancellationToken ct)
     {
         try
         {
@@ -309,6 +324,7 @@ public sealed class AdapterLink : IAdapterRequestChannel
                 }
                 if (frame["kind"] is JsonValue kind && kind.TryGetValue<string>(out var k) && k == "notification")
                 {
+                    RaiseNotification(frame["type"] is JsonValue t && t.TryGetValue<string>(out var type) ? type : string.Empty);
                     continue;
                 }
                 await writer.WriteAsync(frame, ct).ConfigureAwait(false);
@@ -317,6 +333,30 @@ public sealed class AdapterLink : IAdapterRequestChannel
         finally
         {
             writer.TryComplete();
+        }
+    }
+
+    private void RaiseNotification(string type)
+    {
+        try
+        {
+            NotificationReceived?.Invoke(type);
+        }
+        catch (Exception)
+        {
+            // observers must not break the link
+        }
+    }
+
+    private void RaiseSignal(Action? signal)
+    {
+        try
+        {
+            signal?.Invoke();
+        }
+        catch (Exception)
+        {
+            // observers must not break the link
         }
     }
 
