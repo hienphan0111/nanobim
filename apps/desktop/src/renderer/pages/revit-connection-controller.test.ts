@@ -21,7 +21,7 @@ const deferred = () => {
 };
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-function setup() {
+function setup(onContexts?: (c: unknown[]) => void) {
   let now = 0;
   let nextId = 1;
   const timers = new Map<number, { at: number; fn: () => void }>();
@@ -47,6 +47,7 @@ function setup() {
     randomBytes: (n) => new Uint8Array(n).fill(++counter),
     newIntentId: () => `i${++intent}`,
     refreshBootstrap,
+    ...(onContexts ? { onContexts: onContexts as never } : {}),
   });
   const advance = async (ms: number) => {
     const end = now + ms;
@@ -309,5 +310,75 @@ describe("RevitConnectionController", () => {
     expect(alert).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  describe("onContexts", () => {
+    const contexts = [1, 2].map((i) => ({
+      bindingId: `b${i}`, sessionId: "s", documentKey: `d${i}`, epoch: 1, revitBuild: "2025",
+    }));
+
+    it("fires with the contexts of every successful poll, even when deep-equal", async () => {
+      const calls: unknown[][] = [];
+      const s = setup((c) => calls.push(c));
+      s.localHandshake.mockResolvedValue(ctx({ contexts }));
+      s.localContext.mockResolvedValue(ctx({ contexts }));
+      await s.go();
+      await s.advance(15_000);
+      await s.advance(15_000);
+      expect(calls.length).toBeGreaterThanOrEqual(3);
+      expect(calls[calls.length - 1]).toEqual(contexts);
+    });
+
+    it("fires [] once when leaving RESULT, not again while the view stays non-RESULT", async () => {
+      const calls: unknown[][] = [];
+      const s = setup((c) => calls.push(c));
+      s.localHandshake.mockResolvedValue(ctx({ contexts }));
+      await s.go();
+      calls.length = 0;
+      s.localHandshake.mockResolvedValue(err(503, "AGENT_UNAVAILABLE") as never);
+      s.c.recheck();
+      await flush();
+      expect(s.c.getState()).toEqual({ kind: "ERROR", errorKind: "AGENT_UNAVAILABLE" });
+      expect(calls).toEqual([[]]);
+      await s.advance(45_000);
+      expect(calls).toEqual([[]]);
+    });
+
+    it("fires [] on a verdict error after RESULT", async () => {
+      const calls: unknown[][] = [];
+      const s = setup((c) => calls.push(c));
+      s.localHandshake.mockResolvedValue(ctx({ contexts }));
+      s.localContext.mockResolvedValue(err(409, "DEVICE_NOT_ENROLLED") as never);
+      await s.go();
+      calls.length = 0;
+      await s.advance(15_000);
+      expect(s.c.getState()).toEqual({ kind: "ERROR", errorKind: "DEVICE_NOT_ENROLLED" });
+      expect(calls).toEqual([[]]);
+    });
+
+    it("fires [] on a project change, and drops a late reply for the old project", async () => {
+      const calls: unknown[][] = [];
+      const s = setup((c) => calls.push(c));
+      const late = deferred();
+      s.localHandshake.mockImplementationOnce(() => late.promise as never);
+      s.localHandshake.mockResolvedValue(ctx({ contexts: [contexts[0]] }));
+      await s.go();
+      expect(calls).toEqual([]);
+      await s.go({ projectId: P2 });
+      expect(calls).toEqual([[], [contexts[0]]]);
+      late.resolve(ctx({ contexts }));
+      await flush();
+      expect(calls).toEqual([[], [contexts[0]]]);
+    });
+
+    it("does not add localContext calls", async () => {
+      const count = async (withProp: boolean) => {
+        const s = setup(withProp ? () => undefined : undefined);
+        await s.go();
+        await s.advance(30_000);
+        return s.localContext.mock.calls.length;
+      };
+      expect(await count(true)).toBe(await count(false));
+    });
   });
 });

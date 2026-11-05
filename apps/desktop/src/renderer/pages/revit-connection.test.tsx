@@ -49,6 +49,7 @@ async function mount(opts: {
   hash?: string;
   agentState?: "READY" | "OFFLINE";
   store?: ExpectedAdapterHashStore;
+  onContexts?: (c: unknown[]) => void;
 } = {}) {
   const localHandshake = opts.handshake ?? vi.fn(async () => ctx());
   const localContext = opts.context ?? vi.fn(async () => ctx());
@@ -64,6 +65,7 @@ async function mount(opts: {
           projectId="p1"
           timezone="Asia/Ho_Chi_Minh"
           store={store}
+          onContexts={opts.onContexts as never}
         />
       </StrictMode>,
     );
@@ -299,6 +301,37 @@ describe("RevitConnectionSection storage", () => {
     await flush();
     expect(localHandshake).toHaveBeenCalledTimes(1);
     expect(status()).toContain("Revit đã kết nối (PID 42).");
+  });
+});
+
+describe("RevitConnectionSection onContexts", () => {
+  const contexts = [1, 2].map((i) => ({
+    bindingId: `b${i}`, sessionId: "s", documentKey: `d${i}`, epoch: 1, revitBuild: "2025",
+  }));
+
+  it("passes the contexts as returned, then [] when the next poll errors", async () => {
+    const calls: unknown[][] = [];
+    const context = vi.fn(async () => ctx({ contexts }));
+    await mount({ hash: H, context, onContexts: (c) => calls.push(c) });
+    await flush(15_000);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[calls.length - 1]).toEqual(contexts);
+    context.mockResolvedValue(err(409, "DEVICE_NOT_ENROLLED") as never);
+    await flush(15_000);
+    expect(calls[calls.length - 1]).toEqual([]);
+  });
+
+  it("makes the same number of localContext calls with and without the prop", async () => {
+    const run = async (withProp: boolean) => {
+      const context = vi.fn(async () => ctx({ contexts }));
+      await mount({ hash: H, context, onContexts: withProp ? () => undefined : undefined });
+      await flush(30_000);
+      const n = context.mock.calls.length;
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      return n;
+    };
+    expect(await run(true)).toBe(await run(false));
   });
 });
 

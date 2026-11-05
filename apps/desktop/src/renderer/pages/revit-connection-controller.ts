@@ -5,6 +5,7 @@ import { isAdapterBuildHash } from "../expected-adapter-hash.js";
 export type RevitConnectionApi = Pick<BridgeApi["local"], "localHandshake" | "localContext">;
 export type RevitAgentState = BridgeResult<"desktop.bootstrap">["agentState"];
 type ContextResult = BridgeResult<"local.localContext">;
+export type RevitContext = ContextResult["contexts"][number];
 
 export type RevitErrorKind =
   | "DEVICE_NOT_ENROLLED"
@@ -54,6 +55,8 @@ export interface RevitConnectionDeps {
   randomBytes(n: number): Uint8Array;
   newIntentId(): string;
   refreshBootstrap(): void | Promise<void>;
+  /** Observes the contexts of every successful poll; `[]` when the view leaves RESULT or the project changes. */
+  onContexts?(contexts: RevitContext[]): void;
 }
 
 export const REVIT_POLL_INTERVAL_MS = 15_000;
@@ -124,6 +127,8 @@ export class RevitConnectionController {
     if (this.disposed) return;
     const prev = this.input;
     this.input = { ...next };
+    // A RESULT view fires `[]` itself when restart() leaves it; otherwise the project change does.
+    if (prev !== null && prev.projectId !== next.projectId && this.view.kind !== "RESULT") this.emitContexts([]);
     if (
       prev !== null &&
       prev.agentState === next.agentState &&
@@ -368,6 +373,15 @@ export class RevitConnectionController {
     return false;
   }
 
+  private emitContexts(contexts: RevitContext[]): void {
+    if (this.disposed) return;
+    try {
+      this.deps.onContexts?.(contexts);
+    } catch {
+      // A failing observer must not break polling.
+    }
+  }
+
   private setResult(r: ContextResult): void {
     this.setView({
       kind: "RESULT",
@@ -379,11 +393,14 @@ export class RevitConnectionController {
       stale: false,
     });
     this.armStale();
+    this.emitContexts(r.contexts);
   }
 
   private setView(view: RevitConnectionView): void {
+    const left = this.view.kind === "RESULT" && view.kind !== "RESULT";
     this.view = view;
     if (this.disposed) return;
+    if (left) this.emitContexts([]);
     for (const l of this.listeners) l();
   }
 }
