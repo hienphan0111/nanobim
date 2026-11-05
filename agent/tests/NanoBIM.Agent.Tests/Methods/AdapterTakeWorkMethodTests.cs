@@ -49,7 +49,7 @@ public class AdapterTakeWorkMethodTests
     {
         var (m, q) = Setup();
         var item = AdapterWorkQueueTests.Item();
-        q.TryEnqueue(SessionA, item);
+        q.TryEnqueue("A", item);
         var r = Assert.IsType<JsonObject>(await Call(m, "A", new JsonObject()));
         Assert.Equal(item.WorkId.ToString("D"), r["work"]!["workId"]!.GetValue<string>());
         Assert.Null((await Call(m, "A", new JsonObject()))!["work"]);
@@ -59,7 +59,7 @@ public class AdapterTakeWorkMethodTests
     public async Task Concurrent_calls_give_item_to_exactly_one()
     {
         var (m, q) = Setup();
-        q.TryEnqueue(SessionA, AdapterWorkQueueTests.Item());
+        q.TryEnqueue("A", AdapterWorkQueueTests.Item());
         var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => Call(m, "A", new JsonObject()))));
         Assert.Single(results, r => r!["work"] is not null);
     }
@@ -68,7 +68,7 @@ public class AdapterTakeWorkMethodTests
     public async Task Connection_never_gets_other_sessions_work()
     {
         var (m, q) = Setup();
-        q.TryEnqueue(SessionB, AdapterWorkQueueTests.Item());
+        q.TryEnqueue("B", AdapterWorkQueueTests.Item());
         Assert.Null((await Call(m, "A", new JsonObject()))!["work"]);
         Assert.NotNull((await Call(m, "B", new JsonObject()))!["work"]);
     }
@@ -77,10 +77,10 @@ public class AdapterTakeWorkMethodTests
     public async Task Payload_must_be_empty_object_and_cannot_choose_session()
     {
         var (m, q) = Setup();
-        q.TryEnqueue(SessionB, AdapterWorkQueueTests.Item());
+        q.TryEnqueue("B", AdapterWorkQueueTests.Item());
         foreach (var bad in new JsonNode?[] { null, new JsonArray(), JsonValue.Create(1), new JsonObject { ["sessionId"] = SessionB.ToString() } })
             await Assert.ThrowsAsync<InvalidPayloadException>(async () => await Call(m, "A", bad));
-        Assert.True(q.HasWork(SessionB));
+        Assert.True(q.HasWork("B"));
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public class AdapterTakeWorkMethodTests
         var ctx = new ConnectionContext("A") { TryPushFrame = _ => true };
         notifier.Register(ctx, SessionA);
         var item = AdapterWorkQueueTests.Item();
-        queue.TryEnqueue(SessionA, item);
+        queue.TryEnqueue("A", item);
         var failed = new List<Guid>();
         queue.OnWorkFailed += failed.Add;
 
@@ -119,11 +119,43 @@ public class AdapterTakeWorkMethodTests
     }
 
     [Fact]
+    public void Reconnect_with_same_session_id_gets_fresh_queue_and_stale_connection_is_refused()
+    {
+        var sessions = new AdapterSessionRegistry();
+        var queue = new AdapterWorkQueue();
+        var notifier = new AdapterNotifier();
+        sessions.TryAdd("A", S(SessionA));
+        Assert.True(queue.TryEnqueue("A", AdapterWorkQueueTests.Item()));
+        AdapterDisconnect.Handle("A", sessions, notifier, queue);
+
+        // Same Revit process reconnects with the same sessionId on a new connection id.
+        Assert.True(sessions.TryAdd("A2", S(SessionA)));
+        Assert.True(sessions.TryGetConnectionId(SessionA, out var current));
+        Assert.Equal("A2", current);
+        Assert.True(queue.TryEnqueue(current, AdapterWorkQueueTests.Item()));
+        Assert.False(queue.TryEnqueue("A", AdapterWorkQueueTests.Item()));
+    }
+
+    [Fact]
+    public void Empty_session_disconnect_then_reconnect_still_accepts_work()
+    {
+        var sessions = new AdapterSessionRegistry();
+        var queue = new AdapterWorkQueue();
+        var notifier = new AdapterNotifier();
+        sessions.TryAdd("A", S(SessionA));
+        AdapterDisconnect.Handle("A", sessions, notifier, queue);
+        sessions.TryAdd("A2", S(SessionA));
+        Assert.True(queue.TryEnqueue("A2", AdapterWorkQueueTests.Item()));
+    }
+
+    [Fact]
     public async Task Notification_goes_only_to_target_connection_and_never_interleaves_with_a_reply()
     {
         var sessions = new AdapterSessionRegistry();
         var notifier = new AdapterNotifier();
         var gate = new TaskCompletionSource();
+        var prefixWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var methods = new MethodRegistry();
         methods.Register("test.slow", async (_, _) => { await gate.Task; return new JsonObject { ["big"] = new string('x', 200_000) }; });
         var hello = new AdapterHelloHandler(new FixedHash(), new AnyPeer(), sessions, notifier: notifier);
@@ -136,8 +168,8 @@ public class AdapterTakeWorkMethodTests
             var c2sR = new AnonymousPipeClientStream(PipeDirection.In, c2s.ClientSafePipeHandle);
             var s2c = new AnonymousPipeServerStream(PipeDirection.Out);
             var s2cR = new AnonymousPipeClientStream(PipeDirection.In, s2c.ClientSafePipeHandle);
-            var server = new Duplex(c2sR, s2c);
-            var client = new Duplex(s2cR, c2s);
+            var server = new Duplex(c2sR, id == "A" ? new GatedWriteStream(s2c, prefixWritten, release) : s2c);
+        var client = new Duplex(s2cR, c2s);
             var run = Task.Run(() => conn.RunAsync(server, new ConnectionContext(id, 4321), cts.Token));
             var h = JsonNode.Parse(File.ReadAllText(Path.Combine(Tests.Handshake.Fixtures.ContractsDir, "examples", "addin-channel-hello.json")))!.AsObject();
             h["sessionId"] = sid.ToString("D");
@@ -151,10 +183,10 @@ public class AdapterTakeWorkMethodTests
 
         await FrameCodec.WriteAsync(a, new JsonObject { ["requestId"] = 2, ["method"] = "test.slow", ["payload"] = new JsonObject() }, cts.Token);
         gate.SetResult();
-        // Client is not reading: the ~200KB reply blocks mid-frame on the full pipe. Notify while it is partially written.
-        await Task.Delay(500);
+        // The writer emits a frame prefix, signals, then blocks on the gate: the reply is provably mid-frame.
+        await prefixWritten.Task.WaitAsync(cts.Token);
         Assert.True(notifier.TryNotify(SessionA));
-        await Task.Delay(100);
+        release.SetResult();
 
         var frames = new[] { (await FrameCodec.ReadAsync(a, cts.Token))!, (await FrameCodec.ReadAsync(a, cts.Token))! };
         Assert.Single(frames, f => f["kind"]?.GetValue<string>() == "notification" && f["type"]!.GetValue<string>() == "adapter.workAvailable" && f["payload"] is JsonObject { Count: 0 });
@@ -168,6 +200,37 @@ public class AdapterTakeWorkMethodTests
         Assert.False(notifier.TryNotify(Guid.NewGuid()));
         cts.Cancel();
         try { await Task.WhenAll(runA, runB); } catch (OperationCanceledException) { }
+    }
+
+    /// <summary>Writes the first frame in two parts: a prefix, then (after the gate opens) the rest. Later writes pass through.</summary>
+    private sealed class GatedWriteStream(Stream inner, TaskCompletionSource prefixWritten, TaskCompletionSource release) : Stream
+    {
+        private int _gated;
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken ct) => inner.FlushAsync(ct);
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => WriteAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+        {
+            // The hello reply is small; gate only the big reply frame (more than 1000 bytes), once.
+            if (buffer.Length > 1000 && Interlocked.Exchange(ref _gated, 1) == 0)
+            {
+                await inner.WriteAsync(buffer[..8], ct);
+                await inner.FlushAsync(ct);
+                prefixWritten.SetResult();
+                await release.Task.WaitAsync(ct);
+                await inner.WriteAsync(buffer[8..], ct);
+                return;
+            }
+            await inner.WriteAsync(buffer, ct);
+        }
     }
 
     private sealed class FixedHash : IBuildHashProvider
