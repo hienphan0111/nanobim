@@ -1,6 +1,6 @@
 namespace NanoBIM.Agent.Channel;
 
-/// <summary>Thrown by a method handler to reply with a specific non-retryable error code. Only allowlisted codes are accepted; the message is fixed and carries no payload data.</summary>
+/// <summary>Thrown by a method handler to reply with a specific error code; the channel determines retryability. Only allowlisted codes are accepted; the message is fixed and carries no payload data.</summary>
 public sealed class ChannelErrorException : Exception
 {
     private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)

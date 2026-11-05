@@ -22,6 +22,12 @@ public class SnapshotMethodsTests
     private static readonly string[] Refs = { "uid-b", "uid-a" };
     private static readonly string[] Fields = { "builtin:ALL_MODEL_MARK", "shared:8f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f" };
 
+    private sealed class FakeClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     private sealed class Env
     {
         public readonly DeviceCredentialStore Credentials = new();
@@ -30,12 +36,13 @@ public class SnapshotMethodsTests
         public readonly AdapterSessionRegistry Sessions = new();
         public readonly AdapterWorkQueue Queue = new();
         public readonly AdapterNotifier Notifier = new();
-        public readonly SnapshotStore Snapshots = new();
+        public readonly SnapshotStore Snapshots;
         public readonly MethodRegistry Registry = new();
         public int Notifications;
 
-        public Env(bool handshake = true, bool enroll = true)
+        public Env(bool handshake = true, bool enroll = true, TimeProvider? time = null)
         {
+            Snapshots = new SnapshotStore(time);
             if (handshake) Handshakes.Put(Project, new StoredHandshake(new string('c', 64), "2.1"));
             if (enroll) Credentials.Set(new DeviceCredentialStore.Credential(Guid.NewGuid(), "T", "2026-12-01T00:00:00Z"));
             Bindings.Replace(Project, new[] { new ProjectBinding(BindingActive, "CLOUD", ActiveKey), new ProjectBinding(BindingOther, "CLOUD", OtherKey) });
@@ -65,7 +72,7 @@ public class SnapshotMethodsTests
     }
 
     private static JsonObject Request(
-        string key = "key-1", string kind = "EXPLICIT_IDS", string[]? refs = null, bool links = false, string? hash = null,
+        string key = "66666666-6666-4666-8666-666666666666", string kind = "EXPLICIT_IDS", string[]? refs = null, bool links = false, string? hash = null,
         Guid? binding = null, long epoch = ActiveEpoch, string doc = ActiveKey, Guid? project = null, string[]? fields = null)
     {
         refs ??= kind == "EXPLICIT_IDS" ? Refs : Array.Empty<string>();
@@ -93,6 +100,7 @@ public class SnapshotMethodsTests
     }
 
     private static readonly string BadHash = new('0', 64);
+    private static string Key(int index) => $"77777777-7777-4777-8777-{index:D12}";
 
     // Each request below fails its own check and every later one, so the asserted code proves the order.
 
@@ -109,6 +117,24 @@ public class SnapshotMethodsTests
         Assert.Equal("INVALID_REQUEST", await e.Code(noKey));
         var badField = Request(fields: new[] { "builtin:lower" });
         Assert.Equal("INVALID_REQUEST", await e.Code(badField));
+    }
+
+    [Fact]
+    public async Task Check1_malformed_unicode_is_invalid_before_handshake_and_enrollment()
+    {
+        var e = new Env(handshake: false, enroll: false);
+        var request = Request();
+        request["body"]!["expectedContext"]!["documentKey"] = JsonNode.Parse("\"\\uD800\"");
+        Assert.Equal("INVALID_REQUEST", await e.Code(request));
+    }
+
+    [Theory]
+    [InlineData("not-a-uuid")]
+    [InlineData("66666666666646668666666666666666")]
+    public async Task Check1_non_uuid_idempotency_key_is_invalid_before_handshake(string key)
+    {
+        var e = new Env(handshake: false, enroll: false);
+        Assert.Equal("INVALID_REQUEST", await e.Code(Request(key: key)));
     }
 
     [Fact]
@@ -180,7 +206,7 @@ public class SnapshotMethodsTests
     }
 
     [Fact]
-    public async Task Check10_revit_busy_is_retryable_through_the_channel()
+    public async Task Check10_revit_busy()
     {
         var e = new Env();
         e.EnqueueBusy();
@@ -264,19 +290,62 @@ public class SnapshotMethodsTests
         Assert.Equal("REVIT_BUSY", await e.Code(Request(project: other, fields: new[] { Fields[0] })));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Evicted_snapshot_with_retained_key_runs_normal_checks_and_accepts_a_new_payload(bool changedPayload)
+    {
+        var e = new Env();
+        var first = (JsonObject)(await e.Start(Request()))!;
+        e.Queue.Complete(e.Queue.TryTake(Conn)!.WorkId);
+        for (var i = 0; i < SnapshotStore.MaxSnapshots; i++)
+        {
+            await e.Start(Request(key: Key(i)));
+            e.Queue.Complete(e.Queue.TryTake(Conn)!.WorkId);
+        }
+        Assert.False(e.Snapshots.TryGet(Guid.Parse(first["snapshotId"]!.GetValue<string>()), out _));
+        var fields = changedPayload ? new[] { Fields[0] } : Fields;
+        Assert.Equal("SNAPSHOT_STALE", await e.Code(Request(fields: fields, epoch: ActiveEpoch + 1)));
+        var fresh = (JsonObject)(await e.Start(Request(fields: fields)))!;
+        Assert.NotEqual(first["snapshotId"]!.GetValue<string>(), fresh["snapshotId"]!.GetValue<string>());
+        var replay = (JsonObject)(await e.Start(Request(fields: fields)))!;
+        Assert.Equal(fresh["snapshotId"]!.GetValue<string>(), replay["snapshotId"]!.GetValue<string>());
+        Assert.Equal(SnapshotStore.MaxSnapshots + 2, e.Notifications);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Expired_snapshot_with_retained_key_runs_as_a_new_request(bool changedPayload)
+    {
+        var clock = new FakeClock();
+        var e = new Env(time: clock);
+        var first = (JsonObject)(await e.Start(Request()))!;
+        var work = e.Queue.TryTake(Conn)!;
+        Assert.Equal(ChunkOutcome.Continue, e.Snapshots.ApplyChunk(work.WorkId, SessionId, 0,
+            Array.Empty<(JsonObject, int)>(),
+            new SnapshotFinal(SnapshotState.Complete, ActiveEpoch, new SnapshotCoverage(0, 0, 0, 0)),
+            w => e.Queue.Complete(w)));
+        clock.Now += SnapshotStore.Retention;
+        var fresh = (JsonObject)(await e.Start(Request(fields: changedPayload ? new[] { Fields[0] } : Fields)))!;
+        Assert.NotEqual(first["snapshotId"]!.GetValue<string>(), fresh["snapshotId"]!.GetValue<string>());
+        Assert.Equal("READING", fresh["state"]!.GetValue<string>());
+        Assert.Equal(2, e.Notifications);
+    }
+
     [Fact]
     public async Task Evicted_snapshot_or_key_runs_as_a_new_request()
     {
         var e = new Env();
-        var first = (JsonObject)(await e.Start(Request(key: "k0")))!;
+        var first = (JsonObject)(await e.Start(Request(key: Key(0))))!;
         for (var i = 1; i <= 64; i++)
         {
             e.Queue.Complete(e.Queue.TryTake(Conn)!.WorkId);
-            await e.Start(Request(key: "k" + i));
+            await e.Start(Request(key: Key(i)));
         }
         e.Queue.Complete(e.Queue.TryTake(Conn)!.WorkId);
-        // k0 is gone (65th key): the same key with a different payload is a new request, not a conflict.
-        var fresh = (JsonObject)(await e.Start(Request(key: "k0", fields: new[] { Fields[0] })))!;
+        // Key(0) is gone (65th key): the same key with a different payload is a new request, not a conflict.
+        var fresh = (JsonObject)(await e.Start(Request(key: Key(0), fields: new[] { Fields[0] })))!;
         Assert.NotEqual(first["snapshotId"]!.GetValue<string>(), fresh["snapshotId"]!.GetValue<string>());
     }
 
@@ -291,7 +360,7 @@ public class SnapshotMethodsTests
             try { await e.Start(Request(key: key)); return "OK"; }
             catch (ChannelErrorException c) { return c.Code; }
         }
-        var results = await Task.WhenAll(Task.Run(() => Go("a")), Task.Run(() => Go("b")));
+        var results = await Task.WhenAll(Task.Run(() => Go(Key(0))), Task.Run(() => Go(Key(1))));
         Assert.Equal(new[] { "OK", "REVIT_BUSY" }, results.Order(StringComparer.Ordinal));
         Assert.Equal(1, e.Notifications);
     }

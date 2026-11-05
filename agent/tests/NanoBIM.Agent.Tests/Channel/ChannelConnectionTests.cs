@@ -317,10 +317,15 @@ public class ChannelConnectionTests
     }
 
     [Theory]
-    [InlineData("AGENT_BUILD_HASH_MISMATCH")]
-    [InlineData("LOCAL_HANDSHAKE_REQUIRED")]
-    [InlineData("DEVICE_NOT_ENROLLED")]
-    public async Task Handler_throwing_channel_error_replies_with_that_code_non_retryable(string code)
+    [InlineData("AGENT_BUILD_HASH_MISMATCH", false)]
+    [InlineData("LOCAL_HANDSHAKE_REQUIRED", false)]
+    [InlineData("DEVICE_NOT_ENROLLED", false)]
+    [InlineData("SCOPE_UNSUPPORTED", false)]
+    [InlineData("CONTEXT_MISMATCH", false)]
+    [InlineData("SNAPSHOT_STALE", false)]
+    [InlineData("IDEMPOTENCY_CONFLICT", false)]
+    [InlineData("REVIT_BUSY", true)]
+    public async Task Handler_throwing_channel_error_replies_with_that_code_and_retryability(string code, bool retryable)
     {
         await using var h = new Harness();
         h.Registry.Register("agent.ping", (_, _) => throw new ChannelErrorException(code));
@@ -328,7 +333,7 @@ public class ChannelConnectionTests
         await h.Send(Request(2, "agent.ping", new JsonObject()));
         var reply = await h.Reply();
         Assert.Equal(code, ErrorCode(reply));
-        Assert.False(reply["error"]!["retryable"]!.GetValue<bool>());
+        Assert.Equal(retryable, reply["error"]!["retryable"]!.GetValue<bool>());
         var schemas = Path.Combine(Handshake.Fixtures.ContractsDir, "schemas");
         var options = new EvaluationOptions { RequireFormatValidation = true, OutputFormat = OutputFormat.List };
         // Resolve the contract's references locally so validation never needs network access.

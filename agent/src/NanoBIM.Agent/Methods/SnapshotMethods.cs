@@ -16,7 +16,6 @@ public static partial class SnapshotMethods
     public const string StartName = "local.startSnapshot";
     public const int FirstPageMaxElements = 200;
     public const int FirstPageMaxBytes = 512 * 1024;
-    private const int MaxKeyLength = 255;
 
     [GeneratedRegex(@"\A(builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\z")]
     private static partial Regex FieldIdentity();
@@ -54,11 +53,12 @@ public static partial class SnapshotMethods
 
             lock (gate)
             {
-                if (keys.TryGet(req.ProjectId, req.Key, out var known))
+                // A missing snapshot expires the key's meaning too: run normal checks and replace it on success.
+                if (keys.TryGet(req.ProjectId, req.Key, out var known) && snapshots.TryGet(known.SnapshotId, out var existing))
                 {
                     if (!string.Equals(known.PayloadHash, req.PayloadHash, StringComparison.Ordinal)) throw new ChannelErrorException("IDEMPOTENCY_CONFLICT");
-                    // A replay never re-queues or re-notifies. An evicted or expired snapshot runs as a new request.
-                    if (snapshots.TryGet(known.SnapshotId, out var existing)) return new ValueTask<JsonNode?>(FirstPage(existing, cursors));
+                    // A replay never re-queues or re-notifies.
+                    return new ValueTask<JsonNode?>(FirstPage(existing, cursors));
                 }
 
                 // shortcut: links, ALL_MODEL, LEVEL and SYSTEM scopes come later.
@@ -136,7 +136,7 @@ public static partial class SnapshotMethods
         var root = Obj(payload, "path", "header", "body");
         var projectId = Id(Str(Obj(root["path"], "projectId")["projectId"]));
         var key = Str(Obj(root["header"], "Idempotency-Key")["Idempotency-Key"]);
-        if (key.Length == 0 || key.Length > MaxKeyLength) throw new InvalidPayloadException();
+        if (!Guid.TryParseExact(key, "D", out _)) throw new InvalidPayloadException();
 
         var body = Obj(root["body"], "expectedContext", "scope", "fields");
         var ctx = Obj(body["expectedContext"], "bindingId", "sessionId", "documentKey", "epoch", "revitBuild");
@@ -220,8 +220,18 @@ public static partial class SnapshotMethods
         return o;
     }
 
-    private static string Str(JsonNode? n) =>
-        n is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new InvalidPayloadException();
+    private static string Str(JsonNode? n)
+    {
+        try
+        {
+            return n is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new InvalidPayloadException();
+        }
+        catch (InvalidOperationException)
+        {
+            // JSON can contain a lone surrogate escape that fails only when decoded as a string.
+            throw new InvalidPayloadException();
+        }
+    }
 
     private static bool Bool(JsonNode? n) =>
         n is JsonValue v && v.TryGetValue<bool>(out var b) ? b : throw new InvalidPayloadException();
