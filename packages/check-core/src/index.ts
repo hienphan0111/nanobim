@@ -1,2 +1,4 @@
 export * from "./triage.js";
 export * from "./issue-from-finding.js";
+export * from "./rules/types.js";
+export * from "./rules/validate.js";
