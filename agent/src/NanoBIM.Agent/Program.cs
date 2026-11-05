@@ -6,6 +6,7 @@ using NanoBIM.Agent.Identity;
 using NanoBIM.Agent.Logging;
 using NanoBIM.Agent.Methods;
 using NanoBIM.Agent.Pipes;
+using NanoBIM.Agent.Work;
 
 namespace NanoBIM.Agent;
 
@@ -94,13 +95,15 @@ internal static class Program
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
         var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
-        var addinRegistry = BuildAddinRegistry(adapterSessions);
-        var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions), addinRegistry, log);
+        var workQueue = new AdapterWorkQueue();
+        var notifier = new AdapterNotifier();
+        var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue);
+        var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions, notifier: notifier), addinRegistry, log);
         var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var addinServer = new PipeServer(factory, peers, addinConnection, log,
             onFirstInstance: () => { addinListening.TrySetResult(); return true; },
             maxConnections: AdapterSessionRegistry.MaxSessions,
-            onConnectionClosed: ctx => adapterSessions.Remove(ctx.ConnectionId));
+            onConnectionClosed: ctx => AdapterDisconnect.Handle(ctx.ConnectionId, adapterSessions, notifier, workQueue));
         var addinName = PipeNames.AddinPipeShortName(identity.GetUserSid());
 
         return await AgentHost.RunAsync(
@@ -132,11 +135,12 @@ internal static class Program
     }
 
     /// <summary>Methods served on the add-in pipe.</summary>
-    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions)
+    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
         AdapterDocumentsMethod.Register(registry, adapterSessions);
+        AdapterTakeWorkMethod.Register(registry, adapterSessions, workQueue ?? new AdapterWorkQueue());
         return registry;
     }
 }
