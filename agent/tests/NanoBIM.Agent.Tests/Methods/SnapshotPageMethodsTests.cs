@@ -118,6 +118,48 @@ public class SnapshotPageMethodsTests
     }
 
     [Fact]
+    public async Task Omitted_query_returns_first_page()
+    {
+        var e = new Env();
+        e.Chunk(1, final: true);
+        var page = (JsonObject)(await e.Call(SnapshotMethods.PageName, new JsonObject
+        {
+            ["path"] = new JsonObject { ["projectId"] = Project.ToString("D"), ["snapshotId"] = e.SnapshotId.ToString("D") },
+        }))!;
+        Assert.Equal(1, Count(page));
+        Assert.Null(page["nextCursor"]);
+        AssertSchema(page);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("{\"cursor\":null}")]
+    [InlineData("{\"cursor\":1}")]
+    [InlineData("{\"other\":\"x\"}")]
+    public async Task Supplied_query_must_have_the_contract_shape(string queryJson)
+    {
+        var e = new Env(handshake: false, enroll: false);
+        var payload = new JsonObject
+        {
+            ["path"] = new JsonObject { ["projectId"] = Project.ToString("D"), ["snapshotId"] = e.SnapshotId.ToString("D") },
+            ["query"] = JsonNode.Parse(queryJson),
+        };
+        Assert.Equal("INVALID_REQUEST", await e.Code(() => e.Call(SnapshotMethods.PageName, payload)));
+    }
+
+    [Theory]
+    [InlineData("    ")]
+    [InlineData("\t\t\t\t")]
+    [InlineData("\r\n\r\n")]
+    public async Task Whitespace_in_cursor_signature_is_invalid(string whitespace)
+    {
+        var e = new Env();
+        var cursor = e.Cursor(0);
+        Assert.Equal("CURSOR_INVALID", await e.PageCode(cursor.Insert(cursor.LastIndexOf('.') + 1, whitespace)));
+    }
+
+    [Fact]
     public async Task Pages_hold_200_200_50_and_last_cursor_is_null()
     {
         var e = new Env();

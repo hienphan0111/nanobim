@@ -114,13 +114,18 @@ public static partial class SnapshotMethods
 
     private static GetPageRequest ParsePage(JsonNode? payload)
     {
-        var root = Obj(payload, "path", "query");
+        if (payload is not JsonObject root || !root.ContainsKey("path")) throw new InvalidPayloadException();
+        foreach (var (name, _) in root) if (name is not ("path" or "query")) throw new InvalidPayloadException();
         var path = Obj(root["path"], "projectId", "snapshotId");
         var projectId = Id(Str(path["projectId"]));
         var snapshotId = Id(Str(path["snapshotId"]));
-        if (root["query"] is not JsonObject q) throw new InvalidPayloadException();
-        foreach (var (name, _) in q) if (name != "cursor") throw new InvalidPayloadException();
-        string? cursor = q.ContainsKey("cursor") ? Str(q["cursor"]) : null;
+        string? cursor = null;
+        if (root.ContainsKey("query"))
+        {
+            if (root["query"] is not JsonObject q) throw new InvalidPayloadException();
+            foreach (var (name, _) in q) if (name != "cursor") throw new InvalidPayloadException();
+            if (q.ContainsKey("cursor")) cursor = Str(q["cursor"]);
+        }
         return new GetPageRequest(projectId, snapshotId, cursor);
     }
 

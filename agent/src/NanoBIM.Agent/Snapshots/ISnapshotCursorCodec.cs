@@ -53,6 +53,10 @@ public sealed class HmacSnapshotCursorCodec : ISnapshotCursorCodec
 
     private static byte[] FromBase64Url(string s)
     {
+        // Convert.FromBase64String also accepts whitespace and the non-URL alphabet.
+        // The cursor wire format uses only unpadded base64url.
+        if (s.Any(c => !(c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_')))
+            throw new FormatException();
         var t = s.Replace('-', '+').Replace('_', '/');
         t = t.PadRight(t.Length + (4 - t.Length % 4) % 4, '=');
         return Convert.FromBase64String(t);
