@@ -104,8 +104,9 @@ gọi `local.startSnapshot` / `local.getSnapshotPage` với catalog `SCHEMA_BASE
    [Verify READY](#verify-ready)), và đã đăng nhập, đã chọn một dự án.
 2. **Gắn model:** mở một RVT **đã lưu** và đã gắn với dự án, theo phần
    [See open documents on the Models page](#see-open-documents-on-the-models-page).
-3. **Chọn model:** mở **Model check** (tiêu đề trang "Kiểm tra mô hình"). Bảng kết nối hiện `READY`. Chọn model
-   trong danh sách "Model"; model đang hoạt động trong Revit có đánh dấu "(đang mở)".
+3. **Chọn model:** mở **Model check** (liên kết `model-check` trên thanh điều hướng, tiêu đề trang
+   "Kiểm tra mô hình"). Bảng kết nối hiện `READY`. Chọn model trong danh sách "Model"; model đang hoạt động trong
+   Revit có đánh dấu "(đang mở)".
 4. **Chạy:** trong Revit chọn vài phần tử, trở lại trang, chọn "Phần tử đang chọn" trong "Phạm vi đọc", giữ nguyên
    danh sách field mặc định rồi bấm "Chạy snapshot".
 5. **Kết quả mong đợi:** thanh tiến trình ("Đang đọc {read}/{expected} phần tử…"), sau đó "Đã đọc đủ {n} phần tử."
@@ -114,9 +115,9 @@ gọi `local.startSnapshot` / `local.getSnapshotPage` với catalog `SCHEMA_BASE
    chuyển một phần tử) trong khi đang đọc. Mong đợi "Model đã thay đổi trong lúc đọc. Chạy lại snapshot." và
    không có bảng (`STALE` / `SNAPSHOT_STALE`; dữ liệu không bao giờ được gộp). Bấm "Chạy snapshot" lại để đọc mới.
 7. **Các trường hợp khác:**
-   - Chọn một model không phải model đang mở với "Phần tử đang chọn": hiện gợi ý "Model này cần là cửa sổ đang
-     hoạt động trong Revit."; khi chạy sẽ nhận thông báo `CONTEXT_MISMATCH`: "Model đã đóng hoặc không còn là cửa
-     sổ đang hoạt động trong Revit."
+   - Chọn một model không phải model đang mở với "Phần tử đang chọn": hiện gợi ý
+     "Model này cần là cửa sổ đang hoạt động trong Revit."; khi chạy sẽ nhận thông báo `CONTEXT_MISMATCH`:
+     "Model đã đóng hoặc không còn là cửa sổ đang hoạt động trong Revit."
    - Không thể chạy lần thứ hai khi một lần đang đọc: nút hiện "Đang đọc…".
 8. **Không bao gồm:** không xuất file và không lưu kết quả. Bảng biến mất khi bạn rời trang.
 
