@@ -1,3 +1,4 @@
+using NanoBIM.Agent.Snapshots;
 using NanoBIM.Agent.Hosting;
 using NanoBIM.Agent.Channel;
 using NanoBIM.Agent.Credentials;
@@ -97,7 +98,9 @@ internal static class Program
 
         var workQueue = new AdapterWorkQueue();
         var notifier = new AdapterNotifier();
-        var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue);
+        var snapshots = new SnapshotStore(TimeProvider.System);
+        workQueue.OnWorkFailed += snapshots.OnWorkFailed;
+        var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue, snapshots);
         var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions, notifier: notifier), addinRegistry, log);
         var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var addinServer = new PipeServer(factory, peers, addinConnection, log,
@@ -135,12 +138,14 @@ internal static class Program
     }
 
     /// <summary>Methods served on the add-in pipe.</summary>
-    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null)
+    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null, SnapshotStore? snapshots = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
         AdapterDocumentsMethod.Register(registry, adapterSessions);
-        AdapterTakeWorkMethod.Register(registry, adapterSessions, workQueue ?? new AdapterWorkQueue());
+        var queue = workQueue ?? new AdapterWorkQueue();
+        AdapterTakeWorkMethod.Register(registry, adapterSessions, queue);
+        AdapterSnapshotChunkMethod.Register(registry, adapterSessions, queue, snapshots ?? new SnapshotStore(TimeProvider.System));
         return registry;
     }
 }
