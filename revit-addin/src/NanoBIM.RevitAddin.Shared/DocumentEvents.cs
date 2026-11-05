@@ -68,6 +68,21 @@ internal sealed class DocumentEvents : IDisposable
         _tracker.Dispose();
     }
 
+    /// <summary>The open document whose tracked key matches, or null. Call on Revit's thread.</summary>
+    public Document? FindDocument(string documentKey)
+    {
+        var handle = _tracker.GetHandle(documentKey);
+        if (handle is null) return null;
+        lock (_gate)
+        {
+            foreach (var kv in _handles)
+            {
+                if (kv.Value == handle.Value && kv.Key.IsValidObject) return kv.Key;
+            }
+        }
+        return null;
+    }
+
     private int HandleOf(Document doc)
     {
         lock (_gate)

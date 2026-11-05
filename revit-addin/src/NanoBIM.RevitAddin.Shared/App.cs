@@ -4,6 +4,7 @@ using System.Security.Principal;
 using Autodesk.Revit.UI;
 using NanoBIM.RevitAddin.Core;
 using NanoBIM.RevitAddin.Core.Documents;
+using NanoBIM.RevitAddin.Core.Work;
 
 namespace NanoBIM.RevitAddin;
 
@@ -57,7 +58,23 @@ public sealed class App : IExternalApplication
                 TimeProvider.System,
                 log);
             var tracker = new DocumentTracker(link, sessionId, TimeProvider.System, log);
-            _events = new DocumentEvents(application, tracker, log);
+            var events = new DocumentEvents(application, tracker, log);
+            _events = events;
+            var dispatcher = new ExternalEventDispatcher();
+            WorkPoller? poller = null;
+            var reader = new RevitSnapshotReader(events.FindDocument);
+            var queue = new RevitWorkQueue(
+                dispatcher,
+                link,
+                reader,
+                tracker,
+                TimeProvider.System,
+                log,
+                (workId, generation) => poller?.JobFinished(workId, generation),
+                link);
+            poller = new WorkPoller(link, link, queue, log);
+            var handler = new SnapshotEventHandler(queue, reader);
+            dispatcher.Attach(ExternalEvent.Create(handler));
             var cts = new CancellationTokenSource();
             _cts = cts;
             _run = Task.Run(() => link.RunAsync(cts.Token));

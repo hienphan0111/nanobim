@@ -139,6 +139,19 @@ public sealed class DocumentTracker : IDocumentStatusSource, IDisposable
         }
     }
 
+    /// <summary>Handle of the document with this key (same tie-break as GetStatus), or null when it is not open.</summary>
+    public int? GetHandle(string documentKey)
+    {
+        lock (_gate)
+        {
+            return _entries
+                .Where(kv => string.Equals(kv.Value.Identity.DocumentKey, documentKey, StringComparison.Ordinal))
+                .OrderByDescending(kv => kv.Value.Seq).ThenBy(kv => kv.Key)
+                .Select(kv => (int?)kv.Key)
+                .FirstOrDefault();
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)
