@@ -14,7 +14,7 @@ public static partial class AdapterSnapshotChunkMethod
     public const string Name = "adapter.snapshotChunk";
     private const int MaxChunkElements = 200;
 
-    [GeneratedRegex("^(builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")]
+    [GeneratedRegex(@"\A(builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\z")]
     private static partial Regex ParameterIdentity();
 
     public static void Register(MethodRegistry registry, AdapterSessionRegistry sessions, AdapterWorkQueue queue, SnapshotStore store) =>
@@ -32,8 +32,8 @@ public static partial class AdapterSnapshotChunkMethod
     private static bool TryParseWorkId(JsonNode? payload, out Guid workId)
     {
         workId = default;
-        return payload is JsonObject o && o.TryGetPropertyValue("workId", out var w) && w is JsonValue v
-            && v.TryGetValue<string>(out var s) && Guid.TryParseExact(s, "D", out workId);
+        return payload is JsonObject o && o.TryGetPropertyValue("workId", out var w)
+            && TryString(w, out var s) && Guid.TryParseExact(s, "D", out workId);
     }
 
     private static bool TryParse(JsonObject o, out long seq, out List<(JsonObject, int)> elements, out SnapshotFinal? final)
@@ -50,7 +50,7 @@ public static partial class AdapterSnapshotChunkMethod
         var f = o["final"];
         if (f is null) return true;
         if (f is not JsonObject fo || fo.Count != 3) return false;
-        if (!fo.TryGetPropertyValue("state", out var st) || st is not JsonValue sv || !sv.TryGetValue<string>(out var stateText)) return false;
+        if (!fo.TryGetPropertyValue("state", out var st) || !TryString(st, out var stateText)) return false;
         SnapshotState state;
         switch (stateText)
         {
@@ -82,7 +82,22 @@ public static partial class AdapterSnapshotChunkMethod
         return value >= 0;
     }
 
-    private static bool IsString(JsonNode? n) => n is JsonValue v && v.GetValueKind() == JsonValueKind.String;
+    private static bool TryString(JsonNode? n, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value)
+    {
+        value = null;
+        if (n is not JsonValue v) return false;
+        try
+        {
+            return v.TryGetValue<string>(out value) && value is not null;
+        }
+        catch (InvalidOperationException)
+        {
+            // A lone surrogate escape can parse as JSON but fail when its string is decoded.
+            return false;
+        }
+    }
+
+    private static bool IsString(JsonNode? n) => TryString(n, out _);
 
     private static bool ValidElement(JsonObject el)
     {
@@ -94,9 +109,10 @@ public static partial class AdapterSnapshotChunkMethod
             if (p is not JsonObject po || !po.ContainsKey("parameterIdentity") || !po.ContainsKey("value")) return false;
             var allowed = po.ContainsKey("unit") ? 3 : 2;
             if (po.Count != allowed) return false;
-            if (po["parameterIdentity"] is not JsonValue id || !id.TryGetValue<string>(out var ident) || !ParameterIdentity().IsMatch(ident)) return false;
+            if (!TryString(po["parameterIdentity"], out var ident) || !ParameterIdentity().IsMatch(ident)) return false;
             if (po["value"] is JsonNode val && val is not JsonValue) return false;
             if (po["value"] is JsonValue vv && vv.GetValueKind() is not (JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)) return false;
+            if (po["value"] is JsonValue str && str.GetValueKind() == JsonValueKind.String && !IsString(str)) return false;
             if (po.ContainsKey("unit") && !IsString(po["unit"])) return false;
         }
         return true;

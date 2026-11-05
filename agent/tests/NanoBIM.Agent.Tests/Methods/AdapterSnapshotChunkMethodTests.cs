@@ -78,11 +78,11 @@ public class AdapterSnapshotChunkMethodTests
         return new JsonObject { ["workId"] = workId.ToString("D"), ["seq"] = seq, ["elements"] = arr, ["final"] = final };
     }
 
-    internal static JsonObject Final(string state = "COMPLETE", long epochEnd = 5) => new()
+    internal static JsonObject Final(string state = "COMPLETE", long epochEnd = 5, int read = 1) => new()
     {
         ["state"] = state,
         ["epochEnd"] = epochEnd,
-        ["coverage"] = new JsonObject { ["expected"] = 1, ["read"] = 1, ["unsupported"] = 0, ["failed"] = 0 },
+        ["coverage"] = new JsonObject { ["expected"] = read, ["read"] = read, ["unsupported"] = 0, ["failed"] = 0 },
     };
 
     private static SnapshotView Single(Fixture f, Guid snapshotId)
@@ -108,13 +108,13 @@ public class AdapterSnapshotChunkMethodTests
         var (f, w, s) = Started();
         var r = await f.Call("A", Chunk(w, 0, 2));
         Assert.True(r!["continue"]!.GetValue<bool>());
-        r = await f.Call("A", Chunk(w, 1, 1, Final()));
+        r = await f.Call("A", Chunk(w, 1, 1, Final(read: 3)));
         Assert.True(r!["continue"]!.GetValue<bool>());
         var v = Single(f, s);
         Assert.Equal(SnapshotState.Complete, v.State);
         Assert.Equal(3, v.Elements.Count);
         Assert.Equal(2, v.NextSeq);
-        Assert.Equal(new SnapshotCoverage(1, 1, 0, 0), v.Coverage);
+        Assert.Equal(new SnapshotCoverage(3, 3, 0, 0), v.Coverage);
         Assert.NotNull(v.FinishedAt);
         Assert.True(f.Queue.TryEnqueue("A", AdapterWorkQueueTests.Item())); // queue item completed
     }
@@ -220,6 +220,55 @@ public class AdapterSnapshotChunkMethodTests
         Assert.Equal(5, v.EpochEnd);
     }
 
+    [Theory]
+    [InlineData(2, 1, 0, 0)]
+    [InlineData(1, 1, 1, 0)]
+    [InlineData(1, 1, 0, 1)]
+    [InlineData(2, 2, 0, 0)]
+    public async Task Complete_requires_full_coverage_of_the_stored_elements(int expected, int read, int unsupported, int failed)
+    {
+        var (f, w, s) = Started();
+        var final = Final();
+        final["coverage"] = new JsonObject { ["expected"] = expected, ["read"] = read, ["unsupported"] = unsupported, ["failed"] = failed };
+        await f.AssertInvalid("A", Chunk(w, 0, 1, final));
+        var view = Single(f, s);
+        Assert.Equal(SnapshotState.Failed, view.State);
+        Assert.Equal(view.EpochStart, view.EpochEnd);
+        Assert.NotNull(view.FinishedAt);
+        Assert.Empty(view.Elements);
+        Assert.True(f.Queue.TryEnqueue("A", AdapterWorkQueueTests.Item()));
+    }
+
+    [Fact]
+    public async Task Stored_elements_are_isolated_from_payload_and_view_mutations()
+    {
+        var (f, w, s) = Started();
+        var chunk = Chunk(w, 0, 1, Final());
+        await f.Call("A", chunk);
+        var before = Single(f, s);
+        chunk["elements"]![0]!["uniqueId"] = "changed input";
+        before.Elements[0].Element["parameters"]![0]!["value"] = "changed view";
+
+        var after = Single(f, s);
+        Assert.Equal("u", after.Elements[0].Element["uniqueId"]!.GetValue<string>());
+        Assert.Equal(1, after.Elements[0].Element["parameters"]![0]!["value"]!.GetValue<int>());
+        Assert.Equal(after.Elements[0].ByteSize, SnapshotStore.MeasureBytes(after.Elements[0].Element));
+        Assert.Equal(before.TotalBytes, after.TotalBytes);
+        Assert.Equal(SnapshotState.Complete, after.State);
+    }
+
+    [Theory]
+    [InlineData("builtin:WIDTH\\n")]
+    [InlineData("builtin:WIDTH\\uD800")]
+    public async Task Malformed_wire_identity_fails_owned_work(string encodedIdentity)
+    {
+        var (f, w, s) = Started();
+        var json = Chunk(w, 0).ToJsonString().Replace("builtin:WIDTH", encodedIdentity, StringComparison.Ordinal);
+        await f.AssertInvalid("A", JsonNode.Parse(json));
+        Assert.Equal(SnapshotState.Failed, Single(f, s).State);
+        Assert.True(f.Queue.TryEnqueue("A", AdapterWorkQueueTests.Item()));
+    }
+
     [Fact]
     public async Task Stale_final_keeps_given_epoch_end()
     {
@@ -248,11 +297,11 @@ public class AdapterSnapshotChunkMethodTests
 
     [Theory]
     [MemberData(nameof(Malformed))]
-    public async Task Malformed_payload_is_invalid(string _, Func<Guid, JsonObject> make)
+    public async Task Malformed_payload_is_invalid(string scenario, Func<Guid, JsonObject> make)
     {
         var (f, w, s) = Started();
         await f.AssertInvalid("A", make(w));
-        Assert.NotEqual(SnapshotState.Complete, Single(f, s).State);
+        Assert.Equal(scenario == "bad work id" ? SnapshotState.Reading : SnapshotState.Failed, Single(f, s).State);
         Assert.Empty(Single(f, s).Elements);
     }
 

@@ -158,10 +158,15 @@ public sealed class SnapshotStore
             long bytes = rec.TotalBytes;
             foreach (var (_, size) in elements) bytes += size;
             if (rec.Elements.Count + (long)elements.Count > MaxElements || bytes > MaxBytes) return FailChunk(rec, workId, completeWork);
-            // COMPLETE requires epochStart = epochEnd (PRD 06 § State model); never rewritten to STALE.
-            if (final is { State: SnapshotState.Complete } f && f.EpochEnd != rec.EpochStart) return FailChunk(rec, workId, completeWork);
+            // COMPLETE requires an unchanged epoch and full required coverage (PRD 06 § State model).
+            if (final is { State: SnapshotState.Complete } f
+                && (f.EpochEnd != rec.EpochStart || f.Coverage.Read != f.Coverage.Expected
+                    || f.Coverage.Unsupported != 0 || f.Coverage.Failed != 0
+                    || f.Coverage.Read != rec.Elements.Count + (long)elements.Count))
+                return FailChunk(rec, workId, completeWork);
 
-            foreach (var (el, size) in elements) rec.Elements.Add(new StoredElement(el, size));
+            // Own each JSON tree so input mutations cannot change a snapshot or invalidate its byte accounting.
+            foreach (var (el, size) in elements) rec.Elements.Add(new StoredElement((JsonObject)el.DeepClone(), size));
             rec.TotalBytes = bytes;
             rec.NextSeq++;
             if (final is not null)
@@ -198,5 +203,6 @@ public sealed class SnapshotStore
 
     private static SnapshotView View(Record r) => new(
         r.SnapshotId, r.ProjectId, r.Context, r.ScopeHash, r.EpochStart, r.EpochEnd, r.State,
-        r.Elements.ToArray(), r.TotalBytes, r.Coverage, r.WorkId, r.FinishedAt, r.NextSeq);
+        r.Elements.Select(e => new StoredElement((JsonObject)e.Element.DeepClone(), e.ByteSize)).ToArray(),
+        r.TotalBytes, r.Coverage, r.WorkId, r.FinishedAt, r.NextSeq);
 }
