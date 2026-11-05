@@ -9,6 +9,7 @@ import { formatInZone } from "../format-time.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
 import { ProjectDocumentsPage } from "./project-documents.js";
 import { RevitConnectionSection } from "./revit-connection.js";
+import type { RevitContext } from "./revit-connection-controller.js";
 
 const H = "a".repeat(64);
 const G = "c".repeat(64);
@@ -49,6 +50,8 @@ async function mount(opts: {
   hash?: string;
   agentState?: "READY" | "OFFLINE";
   store?: ExpectedAdapterHashStore;
+  projectId?: string;
+  onContexts?: (c: RevitContext[]) => void;
 } = {}) {
   const localHandshake = opts.handshake ?? vi.fn(async () => ctx());
   const localContext = opts.context ?? vi.fn(async () => ctx());
@@ -61,9 +64,10 @@ async function mount(opts: {
         <RevitConnectionSection
           api={api}
           bootstrap={{ agentState: opts.agentState ?? "READY", agentBuildHash: AGENT }}
-          projectId="p1"
+          projectId={opts.projectId ?? "p1"}
           timezone="Asia/Ho_Chi_Minh"
           store={store}
+          onContexts={opts.onContexts}
         />
       </StrictMode>,
     );
@@ -299,6 +303,59 @@ describe("RevitConnectionSection storage", () => {
     await flush();
     expect(localHandshake).toHaveBeenCalledTimes(1);
     expect(status()).toContain("Revit đã kết nối (PID 42).");
+  });
+});
+
+describe("RevitConnectionSection onContexts", () => {
+  const contexts = [1, 2].map((i) => ({
+    bindingId: `b${i}`, sessionId: "s", documentKey: `d${i}`, epoch: 1, revitBuild: "2025",
+  }));
+
+  it("passes the contexts as returned, then [] when the next poll errors", async () => {
+    const calls: RevitContext[][] = [];
+    const context = vi.fn(async () => ctx({ contexts }));
+    await mount({ hash: H, context, onContexts: (c) => calls.push(c) });
+    await flush(15_000);
+    expect(calls).toEqual([[], contexts]);
+    expect(calls[1]).toBe(contexts);
+    context.mockResolvedValue(err(409, "DEVICE_NOT_ENROLLED") as never);
+    await flush(15_000);
+    expect(calls).toEqual([[], contexts, []]);
+  });
+
+  it("clears contexts on a project prop change and ignores the old project's pending poll", async () => {
+    const calls: RevitContext[][] = [];
+    const onContexts = (c: RevitContext[]) => { calls.push(c); };
+    let resolveOld!: (value: ReturnType<typeof ctx>) => void;
+    const pending = new Promise<ReturnType<typeof ctx>>((resolve) => { resolveOld = resolve; });
+    const context = vi.fn(() => pending);
+    const nextContexts = contexts.slice(0, 1);
+    const handshake = vi.fn(async () => ctx({ contexts }));
+    const { store } = await mount({ hash: H, handshake, context, onContexts });
+    await flush(15_000);
+    expect(context).toHaveBeenCalledTimes(1);
+    calls.length = 0;
+    handshake.mockResolvedValue(ctx({ contexts: nextContexts }));
+    await mount({ store, handshake, context, onContexts, projectId: "p2" });
+    expect(calls).toEqual([[], nextContexts]);
+    expect(calls[1]).toBe(nextContexts);
+    await act(async () => { resolveOld(ctx({ contexts })); });
+    await flush();
+    expect(calls).toEqual([[], nextContexts]);
+  });
+
+  it("makes the same number of localContext calls with and without the prop", async () => {
+    const run = async (withProp: boolean) => {
+      const context = vi.fn(async () => ctx({ contexts }));
+      await mount({ hash: H, context, onContexts: withProp ? () => undefined : undefined });
+      await flush(30_000);
+      const n = context.mock.calls.length;
+      expect(n).toBe(2);
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      return n;
+    };
+    expect(await run(true)).toBe(await run(false));
   });
 });
 
