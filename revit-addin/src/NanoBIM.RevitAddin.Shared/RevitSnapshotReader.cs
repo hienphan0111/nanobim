@@ -24,8 +24,11 @@ internal sealed class RevitSnapshotReader : ISnapshotReader
 
     public void Leave() => _app = null;
 
-    public bool IsKnownBuiltin(string name) =>
-        Enum.TryParse<BuiltInParameter>(name, out var value) && Enum.IsDefined(typeof(BuiltInParameter), value);
+    public bool IsKnownBuiltin(string name) => TryParseBuiltin(name, out _);
+
+    // INVALID is a defined member but names no parameter; it is unknown like any other non-parameter name.
+    private static bool TryParseBuiltin(string name, out BuiltInParameter value) =>
+        Enum.TryParse(name, out value) && Enum.IsDefined(typeof(BuiltInParameter), value) && value != BuiltInParameter.INVALID;
 
     public ResolveResult Resolve(JsonObject scope, string documentKey)
     {
@@ -118,9 +121,7 @@ internal sealed class RevitSnapshotReader : ISnapshotReader
     {
         if (field.StartsWith("builtin:", StringComparison.Ordinal))
         {
-            var name = field.Substring("builtin:".Length);
-            if (!Enum.TryParse<BuiltInParameter>(name, out var bip) || !Enum.IsDefined(typeof(BuiltInParameter), bip)) return null;
-            return element.get_Parameter(bip);
+            return TryParseBuiltin(field.Substring("builtin:".Length), out var bip) ? element.get_Parameter(bip) : null;
         }
         if (field.StartsWith("shared:", StringComparison.Ordinal) && Guid.TryParse(field.Substring("shared:".Length), out var guid))
         {
