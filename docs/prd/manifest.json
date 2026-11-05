@@ -66,8 +66,8 @@
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 282773,
-      "sha256": "42399377500b95b47fbc7977486bb481e3823fd389ada2c80d4049b9dd0f8dfa"
+      "bytes": 282788,
+      "sha256": "e12f44772d97aeace713a06e5f2bbeccb6739349b14a65d353ef8877339ea3d0"
     },
     {
       "path": "contracts/desktop-bridge.json",
@@ -691,8 +691,8 @@
     },
     {
       "path": "contracts/schemas/agent-channel-reply.json",
-      "bytes": 2276,
-      "sha256": "9772da6c8de17a462107495599e7b79a18573e572d0c00e9f972e4f161f9dc29"
+      "bytes": 2405,
+      "sha256": "b8aff11b0b0bd0c9c2869e0fd466c14206bedaf10ced763a5ec68c4b1c47e30f"
     },
     {
       "path": "contracts/schemas/agent-channel-request.json",
@@ -1131,8 +1131,8 @@
     },
     {
       "path": "contracts/schemas/snapshot-request.json",
-      "bytes": 1285,
-      "sha256": "a87116605f6fa40668defeac34998de211737415c981fb3b703c73835b9ec7ae"
+      "bytes": 1300,
+      "sha256": "4573b4ed9ede2ca8f1eca33ae63bbefa19eae8c7589fefb370096c6d0cc8a608"
     },
     {
       "path": "contracts/schemas/upload-finalize.json",

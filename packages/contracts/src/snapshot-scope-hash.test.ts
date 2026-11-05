@@ -60,4 +60,9 @@ describe("snapshot-request scopeHash", () => {
     const empty: Request = { ...example, scope: { ...example.scope, viewUniqueId: "" } };
     expect(scopeHash(empty)).not.toBe(scopeHash(example));
   });
+
+  it("uses UTF-16 ordinal order where UTF-8 byte order differs", () => {
+    // U+10000 starts with code unit D800, before E000, but has larger UTF-8 bytes.
+    expect(ordinal(["\uE000", "\u{10000}", "\uE000"])).toEqual(["\u{10000}", "\uE000"]);
+  });
 });
