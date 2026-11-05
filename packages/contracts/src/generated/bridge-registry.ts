@@ -2259,6 +2259,9 @@ export interface Payload60 {
   header: {
     "Idempotency-Key": string;
   };
+  /**
+   * Snapshot start request. scope.scopeHash is the lowercase hex SHA-256 of the UTF-8 bytes of compact JSON (no whitespace) with keys in exactly this order: {"kind", "elementRefs" (deduped, ordinal-sorted), "viewUniqueId" (string, or null when absent; scope has no such member then), "includeLinks", "fields" (deduped, ordinal-sorted; taken from the request-level fields, not from scope)}. The scope.scopeHash member itself is excluded from the input. Ordinal sort = lexicographically by unsigned UTF-16 code units, culture-independent.
+   */
   body: {
     expectedContext: {
       bindingId: string;
@@ -2280,6 +2283,8 @@ export interface Payload60 {
       systemUniqueId?: string;
     };
     /**
+     * Field identities to read. Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST).
+     *
      * @minItems 1
      * @maxItems 100
      */
@@ -2298,6 +2303,9 @@ export interface Result60 {
     documentKey: string;
     linkInstancePath: string[];
     parameters: {
+      /**
+       * Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST).
+       */
       parameterIdentity: string;
       value: string | number | boolean | null;
       unit?: string;
@@ -2331,6 +2339,9 @@ export interface Result61 {
     documentKey: string;
     linkInstancePath: string[];
     parameters: {
+      /**
+       * Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST).
+       */
       parameterIdentity: string;
       value: string | number | boolean | null;
       unit?: string;
