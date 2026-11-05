@@ -31,12 +31,15 @@ public sealed class AdapterWorkQueue
     /// <summary>Raised (outside the lock) with the work id when a session's item is failed by <see cref="FailSession"/>.</summary>
     public event Action<Guid>? OnWorkFailed;
 
+    // Sessions that started closing. Session ids are unique per connection and never reused, so entries stay.
+    private readonly HashSet<Guid> _closed = new();
+
     public bool TryEnqueue(Guid sessionId, AdapterWorkItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
         lock (_gate)
         {
-            if (_bySession.ContainsKey(sessionId)) return false;
+            if (_closed.Contains(sessionId) || _bySession.ContainsKey(sessionId)) return false;
             _bySession[sessionId] = (item, AdapterWorkState.Queued);
             return true;
         }
@@ -73,12 +76,16 @@ public sealed class AdapterWorkQueue
         }
     }
 
-    /// <summary>Drops the session's item (queued or reading) and raises <see cref="OnWorkFailed"/> once for it.</summary>
+    /// <summary>
+    /// Closes the session atomically: later <see cref="TryEnqueue"/> calls for it fail, and the item admitted so far
+    /// (queued or reading) is dropped with <see cref="OnWorkFailed"/> raised once. Returns true when an item was failed.
+    /// </summary>
     public bool FailSession(Guid sessionId)
     {
         AdapterWorkItem item;
         lock (_gate)
         {
+            _closed.Add(sessionId);
             if (!_bySession.Remove(sessionId, out var e)) return false;
             item = e.Item;
         }

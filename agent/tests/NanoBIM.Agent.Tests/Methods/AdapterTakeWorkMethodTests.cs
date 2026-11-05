@@ -150,9 +150,11 @@ public class AdapterTakeWorkMethodTests
         var (b, runB) = await Connect("B", SessionB);
 
         await FrameCodec.WriteAsync(a, new JsonObject { ["requestId"] = 2, ["method"] = "test.slow", ["payload"] = new JsonObject() }, cts.Token);
-        await Task.Delay(100);
-        Assert.True(notifier.TryNotify(SessionA));
         gate.SetResult();
+        // Client is not reading: the ~200KB reply blocks mid-frame on the full pipe. Notify while it is partially written.
+        await Task.Delay(500);
+        Assert.True(notifier.TryNotify(SessionA));
+        await Task.Delay(100);
 
         var frames = new[] { (await FrameCodec.ReadAsync(a, cts.Token))!, (await FrameCodec.ReadAsync(a, cts.Token))! };
         Assert.Single(frames, f => f["kind"]?.GetValue<string>() == "notification" && f["type"]!.GetValue<string>() == "adapter.workAvailable" && f["payload"] is JsonObject { Count: 0 });

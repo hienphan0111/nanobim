@@ -83,7 +83,45 @@ public class AdapterWorkQueueTests
         Assert.True(q.FailSession(s));
         Assert.False(q.FailSession(s));
         Assert.Equal(new[] { item.WorkId }, failed);
-        Assert.True(q.TryEnqueue(s, Item()));
+        Assert.False(q.TryEnqueue(s, Item()));
+    }
+
+    [Fact]
+    public void Enqueue_after_session_closing_is_rejected_even_when_session_had_no_item()
+    {
+        var q = new AdapterWorkQueue();
+        var s = Guid.NewGuid();
+        var failed = new List<Guid>();
+        q.OnWorkFailed += failed.Add;
+        Assert.False(q.FailSession(s));
+        Assert.False(q.TryEnqueue(s, Item()));
+        Assert.False(q.HasWork(s));
+        Assert.Empty(failed);
+    }
+
+    [Fact]
+    public async Task Disconnect_racing_with_enqueue_never_orphans_an_item()
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            var q = new AdapterWorkQueue();
+            var s = Guid.NewGuid();
+            var failed = new List<Guid>();
+            q.OnWorkFailed += id => { lock (failed) failed.Add(id); };
+            var a = Item();
+            var b = Item();
+            var admitted = new List<AdapterWorkItem>();
+            var t1 = Task.Run(() => { if (q.TryEnqueue(s, a)) lock (admitted) admitted.Add(a); });
+            var t2 = Task.Run(() => q.FailSession(s));
+            var t3 = Task.Run(() => { if (q.TryEnqueue(s, b)) lock (admitted) admitted.Add(b); });
+            await Task.WhenAll(t1, t2, t3);
+            Assert.False(q.HasWork(s));
+            Assert.False(q.TryEnqueue(s, Item()));
+            // Every admitted item is failed exactly once, or was never leaked.
+            Assert.All(admitted, x => Assert.Single(failed, f => f == x.WorkId));
+            Assert.Equal(admitted.Count, failed.Count);
+            Assert.Null(q.TryTake(s));
+        }
     }
 
     [Fact]
