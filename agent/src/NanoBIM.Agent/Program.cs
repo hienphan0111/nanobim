@@ -136,7 +136,7 @@ internal static class Program
         PingMethod.Register(registry);
         DeviceCredentialMethods.Register(registry, credentials);
         ProjectBindingsMethods.Register(registry, bindings);
-        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, bindings, adapterSessions, time);
+        LocalContextMethods.Register(registry, buildHash, credentials, handshakes, bindings, adapterSessions, time, workQueue ??= new AdapterWorkQueue());
         OpenDocumentsMethods.Register(registry, credentials, adapterSessions);
         SnapshotMethods.Register(registry, credentials, handshakes, bindings, adapterSessions,
             workQueue ?? new AdapterWorkQueue(), notifier ?? new AdapterNotifier(), snapshots ?? new SnapshotStore(time),

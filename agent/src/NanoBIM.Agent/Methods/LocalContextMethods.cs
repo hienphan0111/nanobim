@@ -25,7 +25,8 @@ public static class LocalContextMethods
         LocalHandshakeStore handshakes,
         ProjectBindingStore bindings,
         AdapterSessionRegistry sessions,
-        TimeProvider time)
+        TimeProvider time,
+        Work.AdapterWorkQueue? queue = null)
     {
         registry.Register(HandshakeName, (payload, _) =>
         {
@@ -33,24 +34,26 @@ public static class LocalContextMethods
             if (!string.Equals(workerHash, buildHash.BuildHash, StringComparison.Ordinal)) throw new ChannelErrorException("AGENT_BUILD_HASH_MISMATCH");
             if (!credentials.TryGet(out var credential)) throw new ChannelErrorException("DEVICE_NOT_ENROLLED");
             handshakes.Put(projectId, new StoredHandshake(expectedHash, contractVersion));
-            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, bindings, time, projectId, expectedHash, contractVersion));
+            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, bindings, queue, time, projectId, expectedHash, contractVersion));
         });
         registry.Register(ContextName, (payload, _) =>
         {
             var projectId = ParseContext(payload);
             if (!handshakes.TryGet(projectId, out var stored)) throw new ChannelErrorException("LOCAL_HANDSHAKE_REQUIRED");
             if (!credentials.TryGet(out var credential)) throw new ChannelErrorException("DEVICE_NOT_ENROLLED");
-            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, bindings, time, projectId, stored.ExpectedAdapterBuildHash, stored.AdapterContractVersion));
+            return new ValueTask<JsonNode?>(BuildResult(buildHash, credential, sessions, bindings, queue, time, projectId, stored.ExpectedAdapterBuildHash, stored.AdapterContractVersion));
         });
     }
 
     private static JsonNode BuildResult(
         IBuildHashProvider buildHash, DeviceCredentialStore.Credential credential, AdapterSessionRegistry sessions,
-        ProjectBindingStore bindings, TimeProvider time, Guid projectId, string expectedAdapterBuildHash, string adapterContractVersion)
+        ProjectBindingStore bindings, Work.AdapterWorkQueue? queue, TimeProvider time, Guid projectId, string expectedAdapterBuildHash, string adapterContractVersion)
     {
         // shortcut: most recently connected session wins; multi-session selection comes with listModels/bindModel.
         var found = sessions.TryGetLatest(out var session);
         var state = found ? SessionState(session, expectedAdapterBuildHash) : "NO_REVIT";
+        // Queued or running work shows as BUSY, only on a session that is otherwise READY.
+        if (state == "READY" && queue is not null && sessions.TryGetConnectionId(session.SessionId, out var connectionId) && queue.IsBusy(connectionId)) state = "BUSY";
         return new JsonObject
         {
             ["contractVersion"] = "2.1",

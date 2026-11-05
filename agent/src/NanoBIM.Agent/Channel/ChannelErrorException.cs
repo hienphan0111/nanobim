@@ -13,6 +13,8 @@ public sealed class ChannelErrorException : Exception
         "SNAPSHOT_STALE",
         "REVIT_BUSY",
         "IDEMPOTENCY_CONFLICT",
+        "NOT_FOUND",
+        "CURSOR_INVALID",
     };
 
     public string Code { get; }

@@ -25,7 +25,8 @@ public sealed record SnapshotView(
     SnapshotCoverage? Coverage,
     Guid WorkId,
     DateTimeOffset? FinishedAt,
-    long NextSeq);
+    long NextSeq,
+    Guid SessionId = default);
 
 /// <summary>The terminal part of a chunk (addin-channel-snapshot-chunk.json "final").</summary>
 public sealed record SnapshotFinal(SnapshotState State, long EpochEnd, SnapshotCoverage Coverage);
@@ -204,5 +205,5 @@ public sealed class SnapshotStore
     private static SnapshotView View(Record r) => new(
         r.SnapshotId, r.ProjectId, r.Context, r.ScopeHash, r.EpochStart, r.EpochEnd, r.State,
         r.Elements.Select(e => new StoredElement((JsonObject)e.Element.DeepClone(), e.ByteSize)).ToArray(),
-        r.TotalBytes, r.Coverage, r.WorkId, r.FinishedAt, r.NextSeq);
+        r.TotalBytes, r.Coverage, r.WorkId, r.FinishedAt, r.NextSeq, r.SessionId);
 }

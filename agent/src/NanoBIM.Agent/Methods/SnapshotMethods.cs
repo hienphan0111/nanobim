@@ -14,6 +14,7 @@ namespace NanoBIM.Agent.Methods;
 public static partial class SnapshotMethods
 {
     public const string StartName = "local.startSnapshot";
+    public const string PageName = "local.getSnapshotPage";
     public const int FirstPageMaxElements = 200;
     public const int FirstPageMaxBytes = 512 * 1024;
 
@@ -45,6 +46,17 @@ public static partial class SnapshotMethods
     {
         // One gate makes "idempotency lookup, busy check, create, enqueue" atomic across concurrent starts.
         var gate = new object();
+        registry.Register(PageName, (payload, ct) =>
+        {
+            var req = ParsePage(payload);
+            if (!handshakes.TryGet(req.ProjectId, out _)) throw new ChannelErrorException("LOCAL_HANDSHAKE_REQUIRED");
+            if (!credentials.TryGet(out _)) throw new ChannelErrorException("DEVICE_NOT_ENROLLED");
+            if (!snapshots.TryGet(req.SnapshotId, out var view) || view.ProjectId != req.ProjectId) throw new ChannelErrorException("NOT_FOUND");
+            long offset = 0;
+            if (req.Cursor is not null && (!cursors.TryDecode(req.Cursor, out offset, out var cursorSnapshot) || cursorSnapshot != req.SnapshotId))
+                throw new ChannelErrorException("CURSOR_INVALID");
+            return new ValueTask<JsonNode?>(GetPage(view, offset, sessions, cursors));
+        });
         registry.Register(StartName, (payload, ct) =>
         {
             var req = Parse(payload);
@@ -100,7 +112,58 @@ public static partial class SnapshotMethods
         });
     }
 
-    private static string ContextKey(Request r) => $"{r.BindingId:D}|{r.SessionId:D}|{r.Epoch}";
+    private static GetPageRequest ParsePage(JsonNode? payload)
+    {
+        var root = Obj(payload, "path", "query");
+        var path = Obj(root["path"], "projectId", "snapshotId");
+        var projectId = Id(Str(path["projectId"]));
+        var snapshotId = Id(Str(path["snapshotId"]));
+        if (root["query"] is not JsonObject q) throw new InvalidPayloadException();
+        foreach (var (name, _) in q) if (name != "cursor") throw new InvalidPayloadException();
+        string? cursor = q.ContainsKey("cursor") ? Str(q["cursor"]) : null;
+        return new GetPageRequest(projectId, snapshotId, cursor);
+    }
+
+    private sealed record GetPageRequest(Guid ProjectId, Guid SnapshotId, string? Cursor);
+
+    private static JsonObject GetPage(SnapshotView v, long offset, AdapterSessionRegistry sessions, ISnapshotCursorCodec cursors)
+    {
+        if (offset > v.Elements.Count) throw new ChannelErrorException("CURSOR_INVALID");
+        // Staleness is decided before any element is read.
+        var documentKey = DocumentKeyOf(v.Context);
+        var current = false;
+        foreach (var (_, session, documents) in sessions.Snapshot())
+        {
+            if (session.SessionId != v.SessionId) continue;
+            current = documents.Any(d => string.Equals(d.DocumentKey, documentKey, StringComparison.Ordinal) && d.Epoch == v.EpochStart);
+            break;
+        }
+        if (!current) throw new ChannelErrorException("SNAPSHOT_STALE");
+
+        var elements = new JsonArray();
+        long bytes = 0;
+        var next = (int)offset;
+        while (next < v.Elements.Count)
+        {
+            var e = v.Elements[next];
+            if (elements.Count >= FirstPageMaxElements || (elements.Count > 0 && bytes + e.ByteSize > FirstPageMaxBytes)) break;
+            elements.Add(e.Element.DeepClone());
+            bytes += e.ByteSize;
+            next++;
+        }
+        var finished = v.State != SnapshotState.Reading;
+        var cursor = finished && next == v.Elements.Count ? null : cursors.Encode(next, v.SnapshotId);
+        return Page(v, elements, cursor);
+    }
+
+    private static string ContextKey(Request r) => $"{r.BindingId:D}|{r.SessionId:D}|{r.Epoch}|{r.DocumentKey}";
+
+    /// <summary>The document key stored as the fourth part of the context key; null when the key has none.</summary>
+    private static string? DocumentKeyOf(string context)
+    {
+        var parts = context.Split('|', 4);
+        return parts.Length == 4 ? parts[3] : null;
+    }
 
     /// <summary>The current first page (offset 0) of a snapshot. Replays may find it already finished.</summary>
     private static JsonObject FirstPage(SnapshotView v, ISnapshotCursorCodec cursors)
@@ -115,6 +178,11 @@ public static partial class SnapshotMethods
         }
         var finished = v.State != SnapshotState.Reading;
         var cursor = finished && elements.Count == v.Elements.Count ? null : cursors.Encode(elements.Count, v.SnapshotId);
+        return Page(v, elements, cursor);
+    }
+
+    private static JsonObject Page(SnapshotView v, JsonArray elements, string? cursor)
+    {
         var cov = v.Coverage ?? new SnapshotCoverage(0, 0, 0, 0);
         return new JsonObject
         {
