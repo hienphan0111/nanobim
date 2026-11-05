@@ -390,3 +390,141 @@ describe("createLocalForwarder project bindings push", () => {
     expect(t.logs.join("\n")).not.toContain(BID);
   });
 });
+
+describe("createLocalForwarder snapshots", () => {
+  const SNAP = "00000000-0000-4000-8000-000000000303";
+  const CURSOR = "SENTINEL-CURSOR";
+  const DOC = "SENTINEL-DOCUMENT-KEY";
+  const START_BODY = {
+    expectedContext: { bindingId: OTHER, sessionId: OTHER, documentKey: DOC, epoch: 1, revitBuild: "25.0" },
+    scope: { kind: "ALL_MODEL", elementRefs: [], includeLinks: false, scopeHash: "a".repeat(64) },
+    fields: ["builtin:ALL_MODEL_MARK"],
+  };
+  const PAGE = {
+    snapshotId: SNAP,
+    state: "COMPLETE",
+    epochStart: 1,
+    epochEnd: 1,
+    scopeHash: "a".repeat(64),
+    nextCursor: null,
+    elements: [],
+    coverage: { expected: 0, read: 0, unsupported: 0, failed: 0 },
+  };
+  const start = () =>
+    command("local.startSnapshot", { path: { projectId: PROJECT }, header: { "Idempotency-Key": KEY }, body: START_BODY });
+  const page = (query?: Record<string, unknown>) =>
+    command("local.getSnapshotPage", { path: { projectId: PROJECT, snapshotId: SNAP }, ...(query ? { query } : {}) });
+
+  it("sends {path, header, body} for startSnapshot, key included", async () => {
+    const t = setup({ kind: "OK", result: PAGE });
+    const out = await t.handler(start());
+    expect(t.calls).toEqual([
+      { method: "local.startSnapshot", payload: { path: { projectId: PROJECT }, header: { "Idempotency-Key": KEY }, body: START_BODY } },
+    ]);
+    expect(out).toEqual({ ok: true, statusCode: 200, result: PAGE });
+  });
+
+  it("sends {path, query} and the cursor only when present", async () => {
+    const t = setup({ kind: "OK", result: PAGE });
+    await t.handler(page());
+    await t.handler(page({ cursor: CURSOR }));
+    expect(t.calls.map((c) => c.payload)).toEqual([
+      { path: { projectId: PROJECT, snapshotId: SNAP }, query: {} },
+      { path: { projectId: PROJECT, snapshotId: SNAP }, query: { cursor: CURSOR } },
+    ]);
+  });
+
+  it("pushes bindings before startSnapshot and not before getSnapshotPage", async () => {
+    const events: string[] = [];
+    const handler = createLocalForwarder({
+      agentState: () => "READY",
+      channel: () => ({
+        request: async (method) => {
+          events.push(`forward ${method}`);
+          return { kind: "OK", result: PAGE };
+        },
+      }),
+      log: () => undefined,
+      bindings: {
+        source: {
+          get: async (p) => {
+            events.push(`get ${p}`);
+            return { kind: "OK", bindings: [] };
+          },
+          invalidate: () => undefined,
+          clear: () => undefined,
+        },
+        channel: () => ({
+          setProjectBindings: async () => {
+            events.push("push");
+            return "OK";
+          },
+        }),
+      },
+    });
+    await handler(start());
+    await handler(page());
+    expect(events).toEqual([`get ${PROJECT}`, "push", "forward local.startSnapshot", "forward local.getSnapshotPage"]);
+  });
+
+  it("still forwards startSnapshot when the push fails", async () => {
+    const calls: string[] = [];
+    const handler = createLocalForwarder({
+      agentState: () => "READY",
+      channel: () => ({
+        request: async (method) => {
+          calls.push(method);
+          return { kind: "OK", result: PAGE };
+        },
+      }),
+      log: () => undefined,
+      bindings: {
+        source: { get: async () => ({ kind: "OK", bindings: [] }), invalidate: () => undefined, clear: () => undefined },
+        channel: () => ({ setProjectBindings: async () => ({ kind: "FAILED", code: "UNAVAILABLE" }) }),
+      },
+    });
+    expect(await handler(start())).toMatchObject({ ok: true });
+    expect(calls).toEqual(["local.startSnapshot"]);
+  });
+
+  it.each([
+    ["SNAPSHOT_STALE", 409, false],
+    ["CONTEXT_MISMATCH", 409, false],
+    ["REVIT_BUSY", 409, true],
+    ["IDEMPOTENCY_CONFLICT", 409, false],
+    ["SCOPE_UNSUPPORTED", 400, false],
+    ["CURSOR_INVALID", 400, false],
+    ["NOT_FOUND", 404, false],
+  ])("maps %s to %i (retryable %s)", async (code, status, retryable) => {
+    const t = setup({ kind: "AGENT_ERROR", code });
+    const out = await t.handler(page({ cursor: CURSOR }));
+    expect(out).toMatchObject(fail(status, code, retryable));
+    expect(t.logs).toEqual([`local.forward local.getSnapshotPage ${code}`]);
+  });
+
+  it("maps other codes as before", async () => {
+    expect(await setup({ kind: "AGENT_ERROR", code: "INVALID_REQUEST" }).handler(start())).toMatchObject(fail(400, "VALIDATION_FAILED", false));
+    expect(await setup({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" }).handler(start())).toMatchObject(fail(503, "AGENT_UNAVAILABLE", true));
+    expect(await setup({ kind: "PROTOCOL_VIOLATION" }).handler(start())).toMatchObject(fail(503, "AGENT_UNAVAILABLE", false));
+  });
+
+  it("UNSUPPORTED is an unavailable outcome", async () => {
+    const t = setup({ kind: "UNSUPPORTED" });
+    expect(await t.handler(page())).toMatchObject(fail(503, "AGENT_UNAVAILABLE", true));
+  });
+
+  it("logs no payload values", async () => {
+    const t = setup({ kind: "OK", result: PAGE });
+    await t.handler(start());
+    await t.handler(page({ cursor: CURSOR }));
+    const all = t.logs.join("\n");
+    expect(t.logs).toEqual(["local.forward local.startSnapshot OK", "local.forward local.getSnapshotPage OK"]);
+    for (const v of [CURSOR, DOC, KEY, SNAP]) expect(all).not.toContain(v);
+  });
+
+  it("rejects a malformed snapshot command as INTERNAL without sending", async () => {
+    const t = setup({ kind: "OK", result: PAGE });
+    expect(await t.handler(command("local.startSnapshot", { path: { projectId: PROJECT } }))).toMatchObject(fail(500, "INTERNAL", false));
+    expect(t.calls).toEqual([]);
+  });
+});

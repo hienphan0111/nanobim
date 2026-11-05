@@ -24,13 +24,45 @@ const CONFLICT_MESSAGES = new Map([
   ["AGENT_BUILD_HASH_MISMATCH", "Local agent build does not match"],
   ["LOCAL_HANDSHAKE_REQUIRED", "Local handshake is required"],
   ["DEVICE_NOT_ENROLLED", "Device is not enrolled"],
+  ["SNAPSHOT_STALE", "Snapshot is stale"],
+  ["CONTEXT_MISMATCH", "Revit context does not match"],
+  ["REVIT_BUSY", "Revit is busy"],
+  ["IDEMPOTENCY_CONFLICT", "Idempotency key was reused with a different request"],
+]);
+const RETRYABLE_CONFLICTS = new Set(["REVIT_BUSY"]);
+const BAD_REQUEST_MESSAGES = new Map([
+  ["SCOPE_UNSUPPORTED", "Snapshot scope is not supported"],
+  ["CURSOR_INVALID", "Cursor is invalid"],
 ]);
 
-function isLocalMethod(method: string): method is LocalMethod {
-  return method === "local.localHandshake" || method === "local.localContext" || method === "local.listOpenDocuments";
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Builds the agent request for a snapshot method, or undefined when the command payload is malformed. */
+function snapshotRequest(method: "local.startSnapshot" | "local.getSnapshotPage", payload: Record<string, unknown>): object | undefined {
+  const { path, header, body, query } = payload;
+  if (!isRecord(path)) return undefined;
+  if (method === "local.startSnapshot") {
+    if (!isRecord(header) || !isRecord(body)) return undefined;
+    return { path, header, body };
+  }
+  const cursor = isRecord(query) ? query["cursor"] : undefined;
+  return {
+    path: { projectId: path["projectId"], snapshotId: path["snapshotId"] },
+    query: cursor === undefined ? {} : { cursor },
+  };
 }
 
-/** Serves `local.localHandshake`, `local.localContext` and `local.listOpenDocuments` over the agent link; never logs payload values. */
+function isLocalMethod(method: string): method is LocalMethod {
+  return (
+    method === "local.localHandshake" ||
+    method === "local.localContext" ||
+    method === "local.listOpenDocuments" ||
+    method === "local.startSnapshot" ||
+    method === "local.getSnapshotPage"
+  );
+}
+
+/** Serves the `local.*` methods (handshake, context, open documents, snapshots) over the agent link; never logs payload values. */
 export function createLocalForwarder(options: LocalForwarderOptions): BridgeHandler {
   const { bindings } = options;
   // Per-project tail so an older push can never land after a newer one.
@@ -65,8 +97,11 @@ export function createLocalForwarder(options: LocalForwarderOptions): BridgeHand
       options.log(`local.forward ${method} ${code}`);
       return outcome;
     };
-    // The read has no body/path envelope: the payload itself is the empty object.
-    const body = method === "local.listOpenDocuments" ? {} : command.payload["body"];
+    // Snapshot methods send the whole {path, header?, body? | query?} envelope; the list read sends the empty object.
+    const isSnapshot = method === "local.startSnapshot" || method === "local.getSnapshotPage";
+    const request = isSnapshot ? snapshotRequest(method, command.payload) : undefined;
+    if (isSnapshot && !request) return logged("INTERNAL", fail(500, "INTERNAL", "Internal error", false));
+    const body = request ?? (method === "local.listOpenDocuments" ? {} : command.payload["body"]);
     if (typeof body !== "object" || body === null) return logged("INTERNAL", fail(500, "INTERNAL", "Internal error", false));
     if (method === "local.localContext") {
       const pathProject = (command.payload["path"] as { projectId?: unknown } | undefined)?.projectId;
@@ -81,8 +116,10 @@ export function createLocalForwarder(options: LocalForwarderOptions): BridgeHand
     }
     const channel = options.channel();
     if (options.agentState() !== "READY" || !channel) return logged("AGENT_UNAVAILABLE", unavailable(true));
-    if (bindings && method !== "local.listOpenDocuments") {
-      const projectId = (body as { projectId?: unknown }).projectId;
+    if (bindings && method !== "local.listOpenDocuments" && method !== "local.getSnapshotPage") {
+      const projectId = isSnapshot
+        ? (command.payload["path"] as { projectId?: unknown } | undefined)?.projectId
+        : (body as { projectId?: unknown }).projectId;
       if (typeof projectId === "string") await pushBindings(projectId);
     }
     const outcome = await channel.request(method, body);
@@ -98,7 +135,10 @@ export function createLocalForwarder(options: LocalForwarderOptions): BridgeHand
       case "AGENT_ERROR": {
         const code = outcome.code;
         const conflict = CONFLICT_MESSAGES.get(code);
-        if (conflict !== undefined) return logged(code, fail(409, code, conflict, false));
+        if (conflict !== undefined) return logged(code, fail(409, code, conflict, RETRYABLE_CONFLICTS.has(code)));
+        const badRequest = BAD_REQUEST_MESSAGES.get(code);
+        if (badRequest !== undefined) return logged(code, fail(400, code, badRequest, false));
+        if (code === "NOT_FOUND" && isSnapshot) return logged(code, fail(404, code, "Snapshot not found", false));
         if (code === "INVALID_REQUEST") return logged(code, fail(400, "VALIDATION_FAILED", "Request is invalid", false));
         return logged(code, unavailable(code === "DEADLINE_EXCEEDED" || code === "BACKPRESSURE"));
       }
