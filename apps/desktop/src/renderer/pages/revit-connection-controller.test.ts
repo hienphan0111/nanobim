@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { validate } from "@mach-bim/contracts/browser";
-import { RevitConnectionController, type RevitConnectionInput } from "./revit-connection-controller.js";
+import { RevitConnectionController, type RevitConnectionInput, type RevitContext } from "./revit-connection-controller.js";
 
 const H = "a".repeat(64);
 const AGENT = "b".repeat(64);
@@ -14,14 +14,14 @@ const ctx = (over: Record<string, unknown> = {}) => ({
   },
 });
 const err = (statusCode: number, code: string) => ({ statusCode, error: { code, message: "x" } });
-const deferred = () => {
-  let resolve!: (v: unknown) => void;
-  const promise = new Promise((r) => (resolve = r));
+const deferred = <T = unknown>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
   return { promise, resolve };
 };
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-function setup(onContexts?: (c: unknown[]) => void) {
+function setup(onContexts?: (c: RevitContext[]) => void) {
   let now = 0;
   let nextId = 1;
   const timers = new Map<number, { at: number; fn: () => void }>();
@@ -47,7 +47,7 @@ function setup(onContexts?: (c: unknown[]) => void) {
     randomBytes: (n) => new Uint8Array(n).fill(++counter),
     newIntentId: () => `i${++intent}`,
     refreshBootstrap,
-    ...(onContexts ? { onContexts: onContexts as never } : {}),
+    onContexts,
   });
   const advance = async (ms: number) => {
     const end = now + ms;
@@ -318,15 +318,42 @@ describe("RevitConnectionController", () => {
     }));
 
     it("fires with the contexts of every successful poll, even when deep-equal", async () => {
-      const calls: unknown[][] = [];
+      const calls: RevitContext[][] = [];
+      const s = setup((c) => calls.push(c));
+      const equalContexts = contexts.map((c) => ({ ...c }));
+      const pending = deferred<ReturnType<typeof ctx>>();
+      s.localHandshake.mockResolvedValue(ctx({ contexts }));
+      s.localContext.mockImplementationOnce(() => pending.promise);
+      s.localContext.mockResolvedValue(ctx({ contexts: equalContexts }));
+      await s.go();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toBe(contexts);
+      await s.advance(15_000);
+      expect(calls).toHaveLength(1);
+      pending.resolve(ctx({ contexts }));
+      await flush();
+      expect(calls).toHaveLength(2);
+      expect(calls[1]).toBe(contexts);
+      await s.advance(15_000);
+      expect(calls).toHaveLength(3);
+      expect(calls[2]).toBe(equalContexts);
+      expect(calls[2]).toEqual(contexts);
+      expect(s.localContext).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      { agentState: "OFFLINE" as const },
+      { expectedHash: null },
+    ])("clears contexts once when leaving RESULT for %j", async (input) => {
+      const calls: RevitContext[][] = [];
       const s = setup((c) => calls.push(c));
       s.localHandshake.mockResolvedValue(ctx({ contexts }));
-      s.localContext.mockResolvedValue(ctx({ contexts }));
       await s.go();
-      await s.advance(15_000);
-      await s.advance(15_000);
-      expect(calls.length).toBeGreaterThanOrEqual(3);
-      expect(calls[calls.length - 1]).toEqual(contexts);
+      calls.length = 0;
+      await s.go(input);
+      await s.go(input);
+      await s.advance(30_000);
+      expect(calls).toEqual([[]]);
     });
 
     it("fires [] once when leaving RESULT, not again while the view stays non-RESULT", async () => {
@@ -356,7 +383,7 @@ describe("RevitConnectionController", () => {
       expect(calls).toEqual([[]]);
     });
 
-    it("fires [] on a project change, and drops a late reply for the old project", async () => {
+    it("fires [] on a project change while CHECKING, and drops the old handshake reply", async () => {
       const calls: unknown[][] = [];
       const s = setup((c) => calls.push(c));
       const late = deferred();
@@ -371,12 +398,38 @@ describe("RevitConnectionController", () => {
       expect(calls).toEqual([[], [contexts[0]]]);
     });
 
+    it("clears RESULT on a project change before new contexts and drops the old context reply", async () => {
+      const calls: RevitContext[][] = [];
+      const s = setup((c) => calls.push(c));
+      const late = deferred<ReturnType<typeof ctx>>();
+      const next = deferred<ReturnType<typeof ctx>>();
+      const nextContexts = contexts.slice(0, 1);
+      s.localHandshake.mockResolvedValueOnce(ctx({ contexts }));
+      s.localHandshake.mockImplementationOnce(() => next.promise);
+      s.localContext.mockImplementationOnce(() => late.promise);
+      await s.go();
+      await s.advance(15_000);
+      calls.length = 0;
+      await s.go({ projectId: P2 });
+      expect(calls).toEqual([[]]);
+      late.resolve(ctx({ contexts }));
+      await flush();
+      expect(calls).toEqual([[]]);
+      next.resolve(ctx({ contexts: nextContexts }));
+      await flush();
+      expect(calls).toEqual([[], nextContexts]);
+      expect(calls[1]).toBe(nextContexts);
+    });
+
     it("does not add localContext calls", async () => {
       const count = async (withProp: boolean) => {
         const s = setup(withProp ? () => undefined : undefined);
         await s.go();
         await s.advance(30_000);
-        return s.localContext.mock.calls.length;
+        const n = s.localContext.mock.calls.length;
+        expect(n).toBe(2);
+        s.c.dispose();
+        return n;
       };
       expect(await count(true)).toBe(await count(false));
     });
