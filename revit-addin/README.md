@@ -76,6 +76,25 @@ The dev hash field is a shortcut until the signed release manifest (P7).
 
 Document keys and titles are never written to the add-in or agent logs. Family and linked documents are not listed.
 
+## Run a snapshot from a dev call
+
+A snapshot is driven only through requests on the desktop pipe (`channel.hello` first). With Revit open on a
+saved, active document and the add-in connected:
+
+1. `local.localHandshake` with the agent hash, the expected add-in hash, the contract version, a nonce and the
+   project id; the device credential must already be stored.
+2. `agent.setProjectBindings` with a binding for the document (its `identityKind` and `documentKey` come from
+   `local.listOpenDocuments`).
+3. `local.localContext` returns the context (`bindingId`, `sessionId`, `documentKey`, `epoch`, `revitBuild`) and `state: READY`.
+4. `local.startSnapshot` with that context as `expectedContext`, a `scope` (for example `ACTIVE_VIEW` with a matching
+   `scopeHash`), `fields`, and an `Idempotency-Key` header. It returns the first page at once; `localContext` shows
+   `BUSY` while Revit reads.
+5. Repeat `local.getSnapshotPage` with `path.snapshotId` and `query.cursor` until `nextCursor` is null. `state` is
+   `COMPLETE` only with full coverage and `epochStart == epochEnd`.
+
+If the document changes between pages the next call fails with `SNAPSHOT_STALE` and returns no elements; start a new
+snapshot. The end-to-end test is `Integration/SnapshotEndToEndTests.cs`.
+
 ## Out of scope
 
 Installer/MSI, signed manifest, updater, ribbon UI, binding an open document to a model, and ExternalEvent.
