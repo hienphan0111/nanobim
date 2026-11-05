@@ -1637,4 +1637,50 @@ describe("local.* forwarding through the app dispatcher", () => {
     await tick();
     expect(await t.send("desktop.bootstrap", {}, 3)).toMatchObject({ result: { enabledMethods: expect.arrayContaining([method]) } });
   });
+
+  describe("snapshot methods", () => {
+    const SNAP = "00000000-0000-4000-8000-000000000303";
+    const CURSOR = "SENTINEL-CURSOR";
+    const START_BODY = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/snapshot-request.json", import.meta.url), "utf8"));
+    const PAGE = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/snapshot-page.json", import.meta.url), "utf8"));
+    const signedIn = async () => {
+      const request = vi.fn(async (_m: string, _p: object) => ({ kind: "OK" as const, result: PAGE }));
+      const logs: string[] = [];
+      const t = setup({ extra: { local: { agentState: () => "READY", channel: () => ({ request }) }, log: (l) => logs.push(l) } });
+      await t.send("auth.signIn", {}, 1);
+      t.returnFromBrowser();
+      await tick();
+      return { t, request, logs };
+    };
+
+    it.each([
+      ["local.startSnapshot", { path: { projectId: PROJECT }, body: START_BODY }],
+      ["local.getSnapshotPage", { path: { projectId: PROJECT, snapshotId: SNAP } }],
+    ] as const)("%s answers CAPABILITY_NOT_ENABLED signed out", async (method, payload) => {
+      const { t, request } = harness();
+      expect(await t.dispatch(commandFrame(method, payload, 5))).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it("local.startSnapshot signed in reaches the agent with the main-derived Idempotency-Key", async () => {
+      const { t, request, logs } = await signedIn();
+      const res = await t.dispatch(commandFrame("local.startSnapshot", { path: { projectId: PROJECT }, body: START_BODY }, 5));
+      expect(res).toMatchObject({ ok: true, statusCode: 200, result: PAGE });
+      expect(request).toHaveBeenCalledTimes(1);
+      const [method, sent] = request.mock.calls[0]!;
+      expect(method).toBe("local.startSnapshot");
+      expect(sent).toEqual({ path: { projectId: PROJECT }, header: { "Idempotency-Key": expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/) }, body: START_BODY });
+      expect(logs).toContain("local.forward local.startSnapshot OK");
+      expect(logs.join("\n")).not.toContain(START_BODY.expectedContext.documentKey);
+    });
+
+    it("local.getSnapshotPage signed in reaches the agent with the cursor", async () => {
+      const { t, request, logs } = await signedIn();
+      const payload = { path: { projectId: PROJECT, snapshotId: SNAP }, query: { cursor: CURSOR } };
+      expect(await t.dispatch(commandFrame("local.getSnapshotPage", payload, 5))).toMatchObject({ ok: true, statusCode: 200, result: PAGE });
+      expect(request).toHaveBeenCalledWith("local.getSnapshotPage", payload);
+      expect(logs).toContain("local.forward local.getSnapshotPage OK");
+      expect(logs.join("\n")).not.toContain(CURSOR);
+    });
+  });
 });

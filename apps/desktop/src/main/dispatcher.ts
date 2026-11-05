@@ -107,7 +107,13 @@ const ENTITLEMENTS_METHOD = "shared.getEntitlements" satisfies BridgeMethod;
 /** Mutation forwarded through a handler that cleans up when the revoked device is this machine. */
 const REVOKE_DEVICE_METHOD = "shared.revokeDevice" satisfies BridgeMethod;
 /** Agent-served methods, enabled only when signed in (the mutation path needs an actor). */
-const LOCAL_METHODS = ["local.localHandshake", "local.localContext", "local.listOpenDocuments"] as const satisfies readonly BridgeMethod[];
+const LOCAL_METHODS = [
+  "local.localHandshake",
+  "local.localContext",
+  "local.listOpenDocuments",
+  "local.startSnapshot",
+  "local.getSnapshotPage",
+] as const satisfies readonly BridgeMethod[];
 const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, ENTITLEMENTS_METHOD];
 
 /**

@@ -62,14 +62,13 @@ const LOCAL_METHODS: readonly LocalMethod[] = [
   "local.startSnapshot",
   "local.getSnapshotPage",
 ];
-const LOCAL_REQUEST_SCHEMA: Record<LocalMethod, string> = {
+/** Snapshot methods carry a {path, header?, body? | query?} envelope that validLocalRequest checks itself. */
+type EnvelopeLocalMethod = "local.startSnapshot" | "local.getSnapshotPage";
+const LOCAL_REQUEST_SCHEMA: Record<Exclude<LocalMethod, EnvelopeLocalMethod>, string> = {
   "local.localHandshake": "bridge-handshake-request",
   "local.localContext": "context-request",
   // Strict empty object (the same schema as the pipe-only empty payloads).
   "local.listOpenDocuments": "agent-device-credential-clear",
-  // Envelope methods: only the `body` is a named schema; see validLocalRequest.
-  "local.startSnapshot": "snapshot-request",
-  "local.getSnapshotPage": "snapshot-page",
 };
 const LOCAL_RESULT_SCHEMA: Record<LocalMethod, string> = {
   "local.localHandshake": "context-result",
