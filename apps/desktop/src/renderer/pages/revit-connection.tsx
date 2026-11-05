@@ -8,6 +8,7 @@ import {
   type RevitConnectionApi,
   type RevitConnectionDeps,
   type RevitConnectionView,
+  type RevitContext,
 } from "./revit-connection-controller.js";
 
 export interface RevitConnectionSectionProps {
@@ -16,6 +17,8 @@ export interface RevitConnectionSectionProps {
   projectId: string;
   timezone: string;
   refreshBootstrap?: () => void | Promise<void>;
+  /** Called after every successful context poll, and with `[]` when the view leaves RESULT or the project changes. */
+  onContexts?: (contexts: RevitContext[]) => void;
   /** Test seam. */
   store?: ExpectedAdapterHashStore;
   /** Test seam: overrides for the controller's clock / visibility / randomness / ids. */
@@ -101,6 +104,8 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
   const { localHandshake, localContext } = api;
   const refreshRef = useRef(refreshBootstrap);
   refreshRef.current = refreshBootstrap;
+  const onContextsRef = useRef(props.onContexts);
+  onContextsRef.current = props.onContexts;
   const depsRef = useRef(deps);
   depsRef.current = deps;
   const [controller, setController] = useState<RevitConnectionController | null>(null);
@@ -116,6 +121,7 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
       newIntentId: () => crypto.randomUUID(),
       ...depsRef.current,
       refreshBootstrap: () => refreshRef.current?.(),
+      onContexts: (contexts) => onContextsRef.current?.(contexts),
     });
     setController(c);
     return () => {
