@@ -144,7 +144,7 @@ public sealed class SnapshotJobTests
             var before = _dispatcher.Raises;
             _queue.RunSlice(Budget);
             if (_finished.Count > 0) return;
-            if (!WaitFor(() => _dispatcher.Raises > before || _finished.Count > 0 || _channel.Count == 0 && false)) return;
+            if (!WaitFor(() => _dispatcher.Raises > before || _finished.Count > 0)) return;
         }
     }
 
@@ -389,7 +389,8 @@ public sealed class SnapshotJobTests
         Assert.True(WaitFor(() => _finished.Count == 1));
         Thread.Sleep(50);
         Assert.Equal(1, _channel.Count);
-        Assert.False(_queue is null);
+        Assert.Null(_channel.Payload(0)["final"]);
+        Assert.Contains("snapshot.final|FAILED:AGENT_STOPPED", _log.All);
     }
 
     [Fact]
@@ -554,17 +555,25 @@ public sealed class SnapshotJobTests
     }
 
     [Fact]
-    public void Old_job_pending_send_after_reconnect_is_dropped_and_late_completion_is_ignored()
+    public void Late_final_reply_of_the_old_job_after_reconnect_is_ignored()
     {
+        _channel.AutoReply = false;
         _reader.Count = 3;
         Start(Work());
-        _signals.End(); // before the send task ever runs for anything
+        _queue.RunSlice(Budget); // the old job sends its final chunk; the reply stays pending
+        Assert.True(WaitFor(() => _channel.Count == 1));
+        Assert.NotNull(_channel.Payload(0)["final"]);
+        _signals.End();
         var next = Work() with { WorkId = Guid.Parse("00000000-0000-4000-8000-0000000000c2"), Generation = 4 };
         _queue.Accept(next);
-        _channel.AutoReply = false;
-        _queue.RunSlice(Budget);
-        Assert.True(WaitFor(() => _channel.Count == 1));
-        _channel.ReplyTo(0); // reply of the new job's final chunk
+        _channel.ReplyTo(0); // late completion of the old job, after the new job was accepted
+        Thread.Sleep(50);
+        Assert.Empty(_finished);
+        _queue.RunSlice(Budget); // the new job is still current and runs
+        Assert.True(WaitFor(() => _channel.Count == 2));
+        Assert.Equal(next.WorkId.ToString(), _channel.Payload(1)["workId"]!.GetValue<string>());
+        Assert.Equal(0L, _channel.Payload(1)["seq"]!.GetValue<long>());
+        _channel.ReplyTo(1);
         Assert.True(WaitFor(() => _finished.Count == 1));
         Assert.Equal(next.WorkId, _finished.Single());
         Thread.Sleep(50);

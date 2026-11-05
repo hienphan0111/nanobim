@@ -6,7 +6,8 @@ namespace NanoBIM.RevitAddin.Core.Work;
 /// </summary>
 public sealed class RevitWorkQueue : IWorkSink
 {
-    /// <summary>shortcut: 50 ms default; measure on real models and tune (06 §32).</summary>
+    /// <summary>Slice budget the shell passes to RunSlice.</summary>
+    // shortcut: 50 ms default; measure on real models and tune (06 §32).
     public static readonly TimeSpan DefaultBudget = TimeSpan.FromMilliseconds(50);
 
     private readonly IRevitDispatcher _dispatcher;
