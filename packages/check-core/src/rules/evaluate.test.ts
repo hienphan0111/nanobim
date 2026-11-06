@@ -171,8 +171,8 @@ describe("misc", () => {
     ]);
     expect(result.timedOut).toBe(true);
   });
-  it("UNIQUE is never PASS; reasons exported", () => {
-    expect(one(rule({ check: { kind: "UNIQUE", field: F } }), { [F]: "a" })?.status).toBe("NOT_EVALUATED");
+  it("reasons exported; UNIQUE singleton passes in a complete snapshot", () => {
+    expect(one(rule({ check: { kind: "UNIQUE", field: F } }), { [F]: "a" })?.status).toBe("PASS");
     expect(REASON_CODES).toContain("PARTIAL_SCOPE");
   });
 });

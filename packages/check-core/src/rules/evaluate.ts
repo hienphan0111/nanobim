@@ -16,9 +16,8 @@ export const REASON_CODES = [
 ] as const;
 export type ReasonCode = (typeof REASON_CODES)[number];
 
-/** Temporary placeholder reason; the UNIQUE issue replaces it. Not part of REASON_CODES. */
-export const UNIQUE_PENDING = "UNIQUE_PENDING";
-export type RowReason = ReasonCode | typeof UNIQUE_PENDING;
+export type RowReason = ReasonCode;
+export const MAX_RELATED = 20;
 
 export const MAX_VALUE_LENGTH = 256;
 export const DEFAULT_BUDGET_MS = 2000;
@@ -65,9 +64,26 @@ export interface RuleRow {
   readonly relatedUniqueIds?: readonly string[];
 }
 
+export interface RuleSummary {
+  readonly ruleId: string;
+  readonly ruleVersion: number;
+  readonly title: string;
+  readonly severity: FindingSeverity;
+  readonly counts: Record<FindingStatus, number>;
+}
+export interface RunStatus {
+  readonly status: "COMPLETE" | "PARTIAL";
+  readonly reasons: ("SNAPSHOT_PARTIAL" | "TIMEOUT")[];
+}
 export interface EvaluateResult {
   readonly rows: RuleRow[];
   readonly timedOut: boolean;
+  readonly summary: RuleSummary[];
+  readonly run: RunStatus;
+  readonly coverage: {
+    readonly elements: unknown;
+    readonly rules: { readonly rules: number; readonly evaluatedRows: number; readonly notEvaluatedRows: number };
+  };
 }
 
 const ABSENT = { absent: true } as const;
@@ -115,6 +131,40 @@ function expectedOf(rule: RuleVersion): Expected {
   }
 }
 
+function resolveUnique(
+  rows: RuleRow[],
+  candidates: readonly { index: number; key: string; uniqueId: string }[],
+  snapshotState: "COMPLETE" | "PARTIAL",
+  timedOut: boolean,
+): void {
+  const groups = new Map<string, { index: number; uniqueId: string }[]>();
+  for (const c of candidates) {
+    const g = groups.get(c.key);
+    if (g) g.push(c);
+    else groups.set(c.key, [c]);
+  }
+  for (const g of groups.values()) {
+    for (const [i, c] of g.entries()) {
+      const prev = rows[c.index]!;
+      if (g.length > 1) {
+        const related: string[] = [];
+        for (const [j, o] of g.entries()) {
+          if (j === i) continue;
+          related.push(o.uniqueId);
+          if (related.length >= MAX_RELATED) break;
+        }
+        rows[c.index] = { ...prev, status: "FAIL", relatedUniqueIds: related };
+      } else if (timedOut) {
+        rows[c.index] = { ...prev, status: "NOT_EVALUATED", reason: "TIMEOUT" };
+      } else if (snapshotState !== "COMPLETE") {
+        rows[c.index] = { ...prev, status: "NOT_EVALUATED", reason: "PARTIAL_SCOPE" };
+      } else {
+        rows[c.index] = { ...prev, status: "PASS" };
+      }
+    }
+  }
+}
+
 export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: EvaluateOptions): EvaluateResult {
   const budgetMs = opts.budgetMs ?? DEFAULT_BUDGET_MS;
   const start = opts.now();
@@ -122,6 +172,7 @@ export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: Ev
   const elements = Array.isArray(input.elements) ? input.elements : [];
   const preparedElements = Array.from(elements, (el) => ({ el, params: paramMap(el) }));
   const rows: RuleRow[] = [];
+  const summary: RuleSummary[] = [];
   let timedOut = false;
 
   for (const [ruleIndex, rule] of ruleset.rules.entries()) {
@@ -131,6 +182,9 @@ export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: Ev
     const checkField = rule?.check?.field;
     const fieldsRead: unknown[] = [checkField];
     if (!invalid) for (const p of rule.when ?? []) fieldsRead.push(p.field);
+    const ruleStart = rows.length;
+    const uniqueCandidates: { index: number; key: string; uniqueId: string }[] = [];
+    let uniqueTimedOut = false;
     const fieldMissing = invalid ? false : fieldsRead.some((f) => !fieldSet.has(f as FieldId));
 
     for (const { el, params } of preparedElements) {
@@ -148,6 +202,7 @@ export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: Ev
       const actualOf = (): Actual => (params.has(checkField) ? params.get(checkField) : ABSENT);
 
       if (timedOut) {
+        uniqueTimedOut = true;
         row("NOT_EVALUATED", actualOf(), "TIMEOUT");
         continue;
       }
@@ -161,6 +216,7 @@ export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: Ev
       }
       if (opts.now() - start > budgetMs) {
         timedOut = true;
+        uniqueTimedOut = true;
         row("NOT_EVALUATED", actualOf(), "TIMEOUT");
         continue;
       }
@@ -178,7 +234,17 @@ export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: Ev
       if (check.kind === "REQUIRED") {
         row(isEmpty(v) ? "FAIL" : "PASS", actual);
       } else if (check.kind === "UNIQUE") {
-        row("NOT_EVALUATED", actual, UNIQUE_PENDING);
+        if (isEmpty(v)) row("NOT_APPLICABLE", actual, "EMPTY_VALUE");
+        else if (typeof v !== "string") row("NOT_EVALUATED", actual, "UNSUPPORTED_VALUE_TYPE");
+        else if (v.length > MAX_VALUE_LENGTH) row("NOT_EVALUATED", actual, "VALUE_TOO_LONG");
+        else {
+          uniqueCandidates.push({
+            index: rows.length,
+            key: JSON.stringify([el.documentKey, el.linkInstancePath ?? null, v.trim()]),
+            uniqueId: el.uniqueId,
+          });
+          row("NOT_EVALUATED", actual);
+        }
       } else {
         if (isEmpty(v)) row("NOT_APPLICABLE", actual, "EMPTY_VALUE");
         else if (typeof v !== "string") row("NOT_EVALUATED", actual, "UNSUPPORTED_VALUE_TYPE");
@@ -188,6 +254,25 @@ export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: Ev
         else row("NOT_EVALUATED", actual, "RULE_INVALID");
       }
     }
+    resolveUnique(rows, uniqueCandidates, input.snapshotState, uniqueTimedOut);
+    const counts: Record<FindingStatus, number> = { PASS: 0, FAIL: 0, NOT_APPLICABLE: 0, NOT_EVALUATED: 0 };
+    for (let i = ruleStart; i < rows.length; i++) counts[rows[i]!.status]++;
+    summary.push({ ruleId: rule?.ruleId, ruleVersion: rule?.version, title: rule?.title, severity: rule?.severity, counts });
   }
-  return { rows, timedOut };
+  const reasons: RunStatus["reasons"] = [];
+  if (input.snapshotState === "PARTIAL") reasons.push("SNAPSHOT_PARTIAL");
+  if (timedOut) reasons.push("TIMEOUT");
+  let evaluatedRows = 0;
+  let notEvaluatedRows = 0;
+  for (const r of rows) {
+    if (r.status === "PASS" || r.status === "FAIL") evaluatedRows++;
+    else if (r.status === "NOT_EVALUATED") notEvaluatedRows++;
+  }
+  return {
+    rows,
+    timedOut,
+    summary,
+    run: { status: reasons.length === 0 ? "COMPLETE" : "PARTIAL", reasons },
+    coverage: { elements: input.coverage, rules: { rules: ruleset.rules.length, evaluatedRows, notEvaluatedRows } },
+  };
 }
