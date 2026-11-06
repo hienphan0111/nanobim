@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
+import snapshotPage from "../../../../../docs/prd/contracts/schemas/snapshot-page.json";
 import { REASON_CODES, evaluateRuleset, type EvaluateInput, type Ruleset } from "../../index.js";
 
 interface Row {
@@ -13,6 +16,7 @@ interface Run {
   reasons: string[];
 }
 interface Fixture {
+  manifest: { hash: string };
   ruleset: Ruleset;
   input: EvaluateInput;
   expected: Row[];
@@ -37,6 +41,21 @@ const timeout = () =>
   evaluateRuleset(fx.ruleset, fx.input, { now: stepClock(fx.timeout.clockStep), budgetMs: fx.timeout.budgetMs });
 
 describe("F-RVT-RULES golden fixture", () => {
+  it("uses contract-shaped snapshot elements and coverage", () => {
+    const ajv = new Ajv2020({ strict: false });
+    const validateElements = ajv.compile(snapshotPage.properties.elements);
+    const validateCoverage = ajv.compile(snapshotPage.properties.coverage);
+    for (const input of [fx.input, fx.partial.input]) {
+      expect(validateElements(input.elements), JSON.stringify(validateElements.errors)).toBe(true);
+      expect(validateCoverage(input.coverage), JSON.stringify(validateCoverage.errors)).toBe(true);
+    }
+  });
+
+  it("matches the reviewed fixture payload hash", () => {
+    const { manifest, ...payload } = fx;
+    expect(createHash("sha256").update(JSON.stringify(payload)).digest("hex")).toBe(manifest.hash);
+  });
+
   it("COMPLETE case", () => {
     const res = complete();
     expect(project(res.rows)).toEqual(fx.expected);

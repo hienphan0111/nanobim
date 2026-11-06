@@ -1,4 +1,17 @@
 {
+ "manifest": {
+  "id": "F-RVT-RULES",
+  "version": 1,
+  "hash": "e94eca337123a96703b66873bb79fb7ada8be276c02f853f584c5f8893da3f80",
+  "hashScope": "SHA-256 of JSON.stringify of the parsed fixture excluding manifest, preserving property order.",
+  "owner": "DATA (R2-MODEL-02)",
+  "rights": "Synthetic test data authored for this repository; no customer or third-party model content.",
+  "environment": "Repository package-lock.json; Vitest with an injected deterministic clock; no live Revit.",
+  "resetSteps": "Reload the JSON and create a fresh stepClock for each timeout evaluation; no persistent state.",
+  "oracle": "docs/intake/2026-11-06-model-rules.md decisions 3-5; docs/prd/docs/19_Requirements.md R2-MODEL-02. Expected rows are hand-written.",
+  "confidentialData": "None; all identities and parameter values are synthetic.",
+  "heldOut": false
+ },
  "description": "Hand-written golden fixture; expected rows come from the spec, not evaluator output.",
  "ruleset": {
   "rulesetId": "f-rvt-rules",
@@ -96,14 +109,16 @@
    "builtin:TAG"
   ],
   "coverage": {
-   "requested": 4,
-   "returned": 4
+   "expected": 4,
+   "read": 4,
+   "unsupported": 0,
+   "failed": 0
   },
   "elements": [
    {
     "uniqueId": "e1",
     "documentKey": "doc-1",
-    "linkInstancePath": null,
+    "linkInstancePath": [],
     "parameters": [
      {
       "parameterIdentity": "builtin:KIND",
@@ -130,7 +145,7 @@
    {
     "uniqueId": "e2",
     "documentKey": "doc-1",
-    "linkInstancePath": null,
+    "linkInstancePath": [],
     "parameters": [
      {
       "parameterIdentity": "builtin:KIND",
@@ -157,7 +172,7 @@
    {
     "uniqueId": "e3",
     "documentKey": "doc-1",
-    "linkInstancePath": null,
+    "linkInstancePath": [],
     "parameters": [
      {
       "parameterIdentity": "builtin:KIND",
@@ -180,7 +195,7 @@
    {
     "uniqueId": "e4",
     "documentKey": "doc-1",
-    "linkInstancePath": null,
+    "linkInstancePath": [],
     "parameters": [
      {
       "parameterIdentity": "builtin:KIND",
@@ -371,14 +386,16 @@
     "builtin:TAG"
    ],
    "coverage": {
-    "requested": 4,
-    "returned": 3
+    "expected": 4,
+    "read": 3,
+    "unsupported": 0,
+    "failed": 1
    },
    "elements": [
     {
      "uniqueId": "p1",
      "documentKey": "doc-1",
-     "linkInstancePath": null,
+     "linkInstancePath": [],
      "parameters": [
       {
        "parameterIdentity": "builtin:KIND",
@@ -405,7 +422,7 @@
     {
      "uniqueId": "p2",
      "documentKey": "doc-1",
-     "linkInstancePath": null,
+     "linkInstancePath": [],
      "parameters": [
       {
        "parameterIdentity": "builtin:KIND",
@@ -432,7 +449,7 @@
     {
      "uniqueId": "p3",
      "documentKey": "doc-1",
-     "linkInstancePath": null,
+     "linkInstancePath": [],
      "parameters": [
       {
        "parameterIdentity": "builtin:KIND",
