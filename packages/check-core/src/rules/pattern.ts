@@ -191,7 +191,8 @@ class Parser {
       } else if (isRange) {
         this.i++;
         const e = this.member();
-        if ("cls" in e || m.lit > e.lit) reject();
+        if ("cls" in e) return reject();
+        if (m.lit > e.lit) reject();
         ranges.push([m.lit, e.lit]);
       } else {
         ranges.push([m.lit, m.lit]);
