@@ -1,3 +1,4 @@
+using NanoBIM.Agent.Captures;
 using NanoBIM.Agent.Snapshots;
 using NanoBIM.Agent.Hosting;
 using NanoBIM.Agent.Channel;
@@ -93,6 +94,9 @@ internal static class Program
         var workQueue = new AdapterWorkQueue();
         var notifier = new AdapterNotifier();
         var snapshots = new SnapshotStore(TimeProvider.System);
+        // Captures never survive an agent restart: drop leftovers from a previous run.
+        var captures = new CaptureStore(CaptureStore.DefaultRoot(), TimeProvider.System);
+        captures.PurgeAll();
         var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System,
             workQueue, notifier, snapshots);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
