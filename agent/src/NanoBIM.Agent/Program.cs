@@ -146,10 +146,9 @@ internal static class Program
         LocalContextMethods.Register(registry, buildHash, credentials, handshakes, bindings, adapterSessions, time, workQueue ??= new AdapterWorkQueue());
         OpenDocumentsMethods.Register(registry, credentials, adapterSessions);
         SnapshotMethods.Register(registry, credentials, handshakes, bindings, adapterSessions,
-            workQueue ?? new AdapterWorkQueue(), notifier ?? new AdapterNotifier(), snapshots ?? new SnapshotStore(time),
+            workQueue, notifier ??= new AdapterNotifier(), snapshots ?? new SnapshotStore(time),
             new IdempotencyKeyStore(), new HmacSnapshotCursorCodec());
-        workQueue ??= new AdapterWorkQueue();
-        notifier ??= new AdapterNotifier();
+        // Snapshot and capture share one queue and notifier: a session holds at most one item of either kind.
         CaptureMethods.Register(registry, credentials, handshakes, bindings, adapterSessions, workQueue, notifier,
             captures ?? new CaptureStore(CaptureStore.DefaultRoot(), time), captureWaiters ?? new CaptureWaiters(), new IdempotencyKeyStore(), time);
         return registry;

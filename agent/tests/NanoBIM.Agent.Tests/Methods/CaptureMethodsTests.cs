@@ -316,6 +316,34 @@ public sealed class CaptureMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task Symlinked_image_is_capture_failed_and_its_target_is_not_read()
+    {
+        var e = NewEnv();
+        var outside = Path.Combine(_root, "outside.png");
+        var (_, code, work) = await e.Run(Request(), w =>
+        {
+            Directory.CreateDirectory(_root);
+            File.WriteAllBytes(outside, Png);
+            File.CreateSymbolicLink(Path.Combine(w.OutputDirectory, "capture.png"), outside);
+            return e.Result(w, fileName: null) with { FileName = "capture.png" };
+        });
+        Assert.Equal("CAPTURE_FAILED", code);
+        Assert.False(Directory.Exists(work.OutputDirectory));
+        Assert.True(File.Exists(outside));
+    }
+
+    [Fact]
+    public async Task Explicit_refs_are_counted_after_dedup()
+    {
+        var e = NewEnv();
+        var refs = Enumerable.Range(0, 1000).Select(i => "u" + i).Append("u0").ToArray();
+        var (ok, code, work) = await e.Run(Request(refs: refs), w => e.Result(w));
+        Assert.Null(code);
+        Assert.NotNull(ok);
+        Assert.Equal(1000, work.ElementRefs!.Count);
+    }
+
+    [Fact]
     public async Task Missing_file_is_capture_failed()
     {
         var e = NewEnv();
