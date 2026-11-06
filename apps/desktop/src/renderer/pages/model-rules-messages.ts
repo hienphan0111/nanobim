@@ -1,6 +1,6 @@
-import type { Expected, FindingSeverity, FindingStatus, RowReason } from "@mach-bim/check-core";
+import type { Expected, FindingSeverity, FindingStatus, RowReason, RunStatus } from "@mach-bim/check-core";
 
-export type RunReason = "SNAPSHOT_PARTIAL" | "TIMEOUT";
+export type RunReason = RunStatus["reasons"][number];
 
 const statusHeaders: Record<FindingStatus, string> = {
   PASS: "Đạt",
