@@ -121,6 +121,32 @@ gọi `local.startSnapshot` / `local.getSnapshotPage` với catalog `SCHEMA_BASE
    - Không thể chạy lần thứ hai khi một lần đang đọc: nút hiện "Đang đọc…".
 8. **Không bao gồm:** không xuất file và không lưu kết quả. Bảng biến mất khi bạn rời trang.
 
+### Kiểm tra theo quy tắc
+
+Sau khi snapshot xong, dưới bảng "Kết quả snapshot" có phần "Kiểm tra theo quy tắc" với bộ quy tắc
+"Bộ quy tắc cơ bản v1 · 3 quy tắc" (xem "Danh sách quy tắc"). Quy trình thử trên Revit thật:
+
+1. **Chuẩn bị:** trong Revit, đặt tham số Mark của bốn phần tử lần lượt là `A-1`, `A-1`, `abc` và để trống.
+2. **Chạy:** snapshot bốn phần tử này (ví dụ chọn chúng rồi dùng "Phần tử đang chọn") với danh sách field mặc định,
+   trong đó có `builtin:ALL_MODEL_MARK`. Khi snapshot xong, bấm **"Kiểm tra"**.
+3. **Kết quả mong đợi** (bảng "Kết quả theo quy tắc" và bảng "Các phần tử lỗi"; lọc bằng "Lọc theo quy tắc"):
+   - `mark-khong-trung` ("Mark không được trùng"): 2 dòng "Lỗi" cho hai phần tử `A-1`, mỗi dòng trỏ tới phần tử
+     kia trong cột "UniqueId liên quan";
+   - `mark-dinh-dang` ("Mark theo dạng ABC-123"): 1 dòng "Lỗi" cho phần tử `abc`; phần tử để trống là
+     "Không áp dụng";
+   - `mark-bat-buoc` ("Mark không được để trống"): 1 dòng "Lỗi" cho phần tử để trống.
+4. **Lưu ý:**
+   - Phía trên kết quả có thông báo "Kết quả kiểm tra cục bộ trên snapshot lúc {hh:mm}, chưa được lưu."; việc
+     kiểm tra chạy cục bộ và không lưu gì.
+   - Với snapshot `PARTIAL`, thông báo "Kết quả chưa đầy đủ: snapshot chưa đọc đủ phần tử." xuất hiện và các
+     phần tử không trùng của `mark-khong-trung` chuyển thành "Chưa đánh giá" ("Snapshot chưa đầy đủ nên chưa kết
+     luận được."); các cặp trùng vẫn là "Lỗi".
+   - Bỏ `builtin:ALL_MODEL_MARK` khỏi danh sách field rồi chạy lại snapshot và "Kiểm tra": hiện
+     "Chưa đánh giá được quy tắc nào. Kiểm tra các field đã đọc."
+   - Kết quả bị xóa khi một snapshot mới được chạy; bấm "Kiểm tra" lại để có kết quả mới.
+
+Ví dụ này được mã hóa trong `apps/desktop/src/renderer/pages/model-rules-baseline.test.ts`.
+
 ## Out of scope
 
 Installer/MSI, signed manifest, updater, ribbon UI, binding an open document to a model, and ExternalEvent.
