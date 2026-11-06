@@ -20,6 +20,9 @@ internal sealed class RevitSnapshotReader : ISnapshotReader
         _findDocument = findDocument;
     }
 
+    /// <summary>The UIApplication of the running slice; null outside Enter/Leave.</summary>
+    internal UIApplication? CurrentApp => _app;
+
     public void Enter(UIApplication app) => _app = app;
 
     public void Leave() => _app = null;

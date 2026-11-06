@@ -122,8 +122,8 @@ public class ShellTests
         var project = LaneProject(year);
 
         var compiles = project.Descendants("Compile").ToList();
-        Assert.Equal(4, compiles.Count);
-        foreach (var file in new[] { "App.cs", "DocumentEvents.cs", "RevitSnapshotReader.cs", "SnapshotEventHandler.cs" })
+        Assert.Equal(5, compiles.Count);
+        foreach (var file in new[] { "App.cs", "DocumentEvents.cs", "RevitSnapshotReader.cs", "RevitViewCapturer.cs", "SnapshotEventHandler.cs" })
         {
             var compile = Assert.Single(compiles, c => (string?)c.Attribute("Link") == file);
             Assert.Equal(@"..\..\NanoBIM.RevitAddin.Shared\" + file, (string?)compile.Attribute("Include"));
@@ -284,5 +284,12 @@ public class ShellTests
         {
             Assert.DoesNotContain("IntegerValue", File.ReadAllText(file), StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void RevitViewCapturer_never_opens_a_transaction()
+    {
+        var source = File.ReadAllText(Path.Combine(SharedDir(), "RevitViewCapturer.cs"));
+        Assert.DoesNotContain("Transaction", source, StringComparison.Ordinal);
     }
 }

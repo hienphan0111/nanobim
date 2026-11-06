@@ -15,6 +15,7 @@
     <Compile Include="..\..\NanoBIM.RevitAddin.Shared\App.cs" Link="App.cs" />
     <Compile Include="..\..\NanoBIM.RevitAddin.Shared\DocumentEvents.cs" Link="DocumentEvents.cs" />
     <Compile Include="..\..\NanoBIM.RevitAddin.Shared\RevitSnapshotReader.cs" Link="RevitSnapshotReader.cs" />
+    <Compile Include="..\..\NanoBIM.RevitAddin.Shared\RevitViewCapturer.cs" Link="RevitViewCapturer.cs" />
     <Compile Include="..\..\NanoBIM.RevitAddin.Shared\SnapshotEventHandler.cs" Link="SnapshotEventHandler.cs" />
     <None Include="..\..\NanoBIM.RevitAddin.Shared\NanoBIM.RevitAddin.addin" Link="NanoBIM.RevitAddin.addin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
