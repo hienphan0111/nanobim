@@ -320,4 +320,90 @@ public sealed class DocumentTrackerTests : IDisposable
         Assert.Null(_tracker.GetHandle(key));
         Assert.Null(_tracker.GetHandle("central:unknown"));
     }
+
+    private static ActiveViewFacts View(string id, string type = "ThreeD", bool template = false) => new(id, "name-" + id, type, template);
+
+    private static JsonObject? ViewOf(JsonObject payload, int index) => Doc(payload, index)["activeView"] as JsonObject;
+
+    [Fact]
+    public async Task SetActiveView_reports_activeView_for_the_active_document_only()
+    {
+        _channel.Hello();
+        await Until(() => _channel.Count == 1);
+        _tracker.Upsert(1, Central(Guid.NewGuid()));
+        _tracker.Upsert(2, Central(Guid.NewGuid()));
+        _tracker.SetActiveView(1, View("v1"));
+        _time.Advance(Debounce);
+        await Until(() => _channel.Count == 2);
+        var v = ViewOf(_channel.Last, 0);
+        Assert.NotNull(v);
+        Assert.Equal("v1", (string)v!["uniqueId"]!);
+        Assert.Equal("name-v1", (string)v["name"]!);
+        Assert.Equal("ThreeD", (string)v["viewType"]!);
+        Assert.Null(ViewOf(_channel.Last, 1));
+    }
+
+    [Theory]
+    [InlineData("Schedule", false)]
+    [InlineData("FloorPlan", true)]
+    public async Task Non_capturable_views_give_no_activeView(string type, bool template)
+    {
+        _channel.Hello();
+        await Until(() => _channel.Count == 1);
+        _tracker.Upsert(1, Central(Guid.NewGuid()));
+        _tracker.SetActiveView(1, View("v", type, template));
+        _time.Advance(Debounce);
+        await Until(() => _channel.Count == 2);
+        Assert.True((bool)Doc(_channel.Last, 0)["active"]!);
+        Assert.Null(ViewOf(_channel.Last, 0));
+    }
+
+    [Fact]
+    public async Task Activating_another_document_clears_the_view_of_the_first()
+    {
+        var g1 = Guid.NewGuid();
+        _tracker.Upsert(1, Central(g1));
+        _tracker.Upsert(2, Central(Guid.NewGuid()));
+        _tracker.SetActiveView(1, View("v1"));
+        Assert.NotNull(_tracker.GetActiveView($"central:{g1}"));
+        _tracker.SetActive(2);
+        Assert.Null(_tracker.GetActiveView($"central:{g1}"));
+        _channel.Hello();
+        await Until(() => _channel.Count == 1);
+        Assert.Null(ViewOf(_channel.Last, 0));
+        Assert.Null(ViewOf(_channel.Last, 1));
+    }
+
+    [Fact]
+    public void Remove_drops_the_view_and_unknown_key_is_null()
+    {
+        var g = Guid.NewGuid();
+        var key = $"central:{g}";
+        _tracker.Upsert(1, Central(g));
+        _tracker.SetActiveView(1, View("v1"));
+        Assert.Equal("v1", _tracker.GetActiveView(key)!.UniqueId);
+        _tracker.Remove(1);
+        Assert.Null(_tracker.GetActiveView(key));
+        Assert.Null(_tracker.GetActiveView("central:unknown"));
+    }
+
+    [Fact]
+    public async Task Two_SetActiveView_calls_in_the_window_push_once_with_the_latest()
+    {
+        _channel.Hello();
+        await Until(() => _channel.Count == 1);
+        _tracker.Upsert(1, Central(Guid.NewGuid()));
+        _time.Advance(Debounce);
+        await Until(() => _channel.Count == 2);
+        _tracker.SetActiveView(1, View("a"));
+        _time.Advance(TimeSpan.FromMilliseconds(20));
+        _tracker.SetActiveView(1, View("b", "Section"));
+        await Settle();
+        Assert.Equal(2, _channel.Count);
+        _time.Advance(Debounce);
+        await Until(() => _channel.Count == 3);
+        await Settle();
+        Assert.Equal(3, _channel.Count);
+        Assert.Equal("b", (string)ViewOf(_channel.Last, 0)!["uniqueId"]!);
+    }
 }
