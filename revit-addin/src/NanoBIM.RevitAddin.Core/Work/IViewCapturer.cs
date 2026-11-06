@@ -8,7 +8,7 @@ public sealed record CaptureCamera(CaptureVector Eye, CaptureVector Forward, Cap
 /// <summary>Result of one capture: a success with the written file, or a failure code. A plain DTO.</summary>
 public sealed class CaptureOutcome
 {
-    public static readonly IReadOnlySet<string> FailureCodes = new HashSet<string>(StringComparer.Ordinal)
+    public static readonly IReadOnlyCollection<string> FailureCodes = new HashSet<string>(StringComparer.Ordinal)
     {
         "DOCUMENT_NOT_ACTIVE", "VIEW_NOT_ACTIVE", "VIEW_NOT_CAPTURABLE", "EXPORT_FAILED", "TOO_LARGE",
     };
