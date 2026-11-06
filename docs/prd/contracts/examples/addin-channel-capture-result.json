@@ -1,0 +1,33 @@
+{
+  "workId": "00000000-0000-4000-8000-0000000000c2",
+  "documentKey": "PLACEHOLDER-DOCUMENT-KEY-1",
+  "epochStart": 7,
+  "epochEnd": 7,
+  "viewUniqueId": "PLACEHOLDER-VIEW-UNIQUE-ID",
+  "status": "CAPTURED",
+  "fileName": "capture-3D View.png",
+  "widthPx": 2048,
+  "heightPx": 1152,
+  "camera": {
+    "eye": {
+      "x": 12.5,
+      "y": -8.25,
+      "z": 9.0
+    },
+    "forward": {
+      "x": -0.57735,
+      "y": 0.57735,
+      "z": -0.57735
+    },
+    "up": {
+      "x": -0.40825,
+      "y": 0.40825,
+      "z": 0.8165
+    },
+    "coordinateSystem": "REVIT_INTERNAL",
+    "unit": "m"
+  },
+  "elementUniqueIds": [
+    "PLACEHOLDER-ELEMENT-UNIQUE-ID-1"
+  ]
+}

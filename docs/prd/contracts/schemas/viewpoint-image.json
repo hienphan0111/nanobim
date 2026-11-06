@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "viewpoint-image",
+  "description": "Result of local.getViewpointImage: the PNG of a local viewpoint captured by local.captureViewpoint, base64 encoded (byteLength is the decoded size). The agent re-hashes the file before answering; sha256 is the digest of the decoded bytes. Local only; not uploaded.",
+  "type": "object",
+  "properties": {
+    "viewpointId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "mediaType": {
+      "const": "image/png"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "byteLength": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8388608
+    },
+    "dataBase64": {
+      "type": "string",
+      "maxLength": 11184812
+    }
+  },
+  "required": [
+    "viewpointId",
+    "mediaType",
+    "sha256",
+    "byteLength",
+    "dataBase64"
+  ],
+  "additionalProperties": false
+}

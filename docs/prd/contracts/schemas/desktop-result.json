@@ -2675,6 +2675,44 @@
           "format": "uuid"
         },
         "method": {
+          "const": "local.getViewpointImage"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "viewpoint-image.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "const": "local.focusViewpoint"
         },
         "ok": {
@@ -3351,6 +3389,7 @@
             "local.startSnapshot",
             "local.getSnapshotPage",
             "local.captureViewpoint",
+            "local.getViewpointImage",
             "local.focusViewpoint",
             "local.listModels",
             "local.bindModel",

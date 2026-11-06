@@ -63,4 +63,40 @@ describe("addin-channel-work", () => {
       payload: {},
     });
   });
+
+  describe("viewpoint.capture", () => {
+    const cap = read("addin-channel-work-capture.json") as { work: Record<string, unknown> };
+    const capWork = (patch: Record<string, unknown> = {}): unknown => ({ work: { ...cap.work, ...patch } });
+
+    it("accepts the capture example, null and explicit elementRefs up to 1000", () => {
+      expect(ok(cap)).toBe(true);
+      expect(cap.work["elementRefs"]).toBeNull();
+      expect(ok(capWork({ elementRefs: [] }))).toBe(true);
+      expect(ok(capWork({ elementRefs: Array.from({ length: 1000 }, (_, i) => `e${i}`) }))).toBe(true);
+    });
+
+    it.each([
+      ["1001 elementRefs", capWork({ elementRefs: Array.from({ length: 1001 }, (_, i) => `e${i}`) })],
+      ["maxPixels 4096", capWork({ limits: { maxPixels: 4096, maxBytes: 8388608, maxElementRefs: 1000 } })],
+      ["other maxBytes", capWork({ limits: { maxPixels: 2048, maxBytes: 1, maxElementRefs: 1000 } })],
+      ["other maxElementRefs", capWork({ limits: { maxPixels: 2048, maxBytes: 8388608, maxElementRefs: 999 } })],
+      ["limits unknown member", capWork({ limits: { maxPixels: 2048, maxBytes: 8388608, maxElementRefs: 1000, x: 1 } })],
+      ["kind viewpoint.render", capWork({ kind: "viewpoint.render" })],
+      ["unknown member", capWork({ extra: 1 })],
+      ["empty viewUniqueId", capWork({ viewUniqueId: "" })],
+      ["empty outputDirectory", capWork({ outputDirectory: "" })],
+      ["empty documentKey", capWork({ documentKey: "" })],
+      ["negative epoch", capWork({ epoch: -1 })],
+      ["snapshot fields on a capture item", capWork({ fields: ["a"] })],
+    ])("rejects %s", (_n, v) => {
+      expect(ok(v)).toBe(false);
+    });
+
+    it("requires every capture member", () => {
+      for (const key of Object.keys(cap.work)) {
+        const rest = Object.fromEntries(Object.entries(cap.work).filter(([k]) => k !== key));
+        expect(ok({ work: rest })).toBe(false);
+      }
+    });
+  });
 });

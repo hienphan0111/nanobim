@@ -65,6 +65,7 @@ export type BridgeMethod =
   | "local.startSnapshot"
   | "local.getSnapshotPage"
   | "local.captureViewpoint"
+  | "local.getViewpointImage"
   | "local.focusViewpoint"
   | "local.listModels"
   | "local.bindModel"
@@ -153,6 +154,7 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "local.startSnapshot": { target: "local", operationId: "startSnapshot", route: "POST /projects/{projectId}/snapshots", phase: "P1", successStatus: 200, mutation: true },
   "local.getSnapshotPage": { target: "local", operationId: "getSnapshotPage", route: "GET /projects/{projectId}/snapshots/{snapshotId}", phase: "P1", successStatus: 200, mutation: false },
   "local.captureViewpoint": { target: "local", operationId: "captureViewpoint", route: "POST /projects/{projectId}/viewpoints", phase: "P3", successStatus: 200, mutation: true },
+  "local.getViewpointImage": { target: "local", operationId: "getViewpointImage", route: "GET /projects/{projectId}/viewpoints/{viewpointId}/image", phase: "P3", successStatus: 200, mutation: false },
   "local.focusViewpoint": { target: "local", operationId: "focusViewpoint", route: "POST /projects/{projectId}/viewpoint-focus", phase: "P3", successStatus: 200, mutation: true },
   "local.listModels": { target: "local", operationId: "listModels", route: "GET /projects/{projectId}/models", phase: "P1", successStatus: 200, mutation: false },
   "local.bindModel": { target: "local", operationId: "bindModel", route: "POST /projects/{projectId}/models", phase: "P1", successStatus: 201, mutation: true },
@@ -238,19 +240,20 @@ interface BridgePayloads {
   "local.startSnapshot": Payload60;
   "local.getSnapshotPage": Payload61;
   "local.captureViewpoint": Payload62;
-  "local.focusViewpoint": Payload63;
-  "local.listModels": Payload64;
-  "local.bindModel": Payload65;
-  "desktop.bootstrap": Payload66;
-  "auth.signIn": Payload67;
-  "auth.signOut": Payload68;
-  "assets.pick": Payload69;
-  "assets.upload": Payload70;
-  "assets.export": Payload71;
-  "links.openExternal": Payload72;
-  "drafts.save": Payload73;
-  "drafts.get": Payload74;
-  "shared.getEntitlements": Payload75;
+  "local.getViewpointImage": Payload63;
+  "local.focusViewpoint": Payload64;
+  "local.listModels": Payload65;
+  "local.bindModel": Payload66;
+  "desktop.bootstrap": Payload67;
+  "auth.signIn": Payload68;
+  "auth.signOut": Payload69;
+  "assets.pick": Payload70;
+  "assets.upload": Payload71;
+  "assets.export": Payload72;
+  "links.openExternal": Payload73;
+  "drafts.save": Payload74;
+  "drafts.get": Payload75;
+  "shared.getEntitlements": Payload76;
 }
 
 interface BridgeResults {
@@ -317,19 +320,20 @@ interface BridgeResults {
   "local.startSnapshot": Result60;
   "local.getSnapshotPage": Result61;
   "local.captureViewpoint": Result62;
-  "local.focusViewpoint": Result63;
-  "local.listModels": Result64;
-  "local.bindModel": Result65;
-  "desktop.bootstrap": Result66;
-  "auth.signIn": Result67;
-  "auth.signOut": Result68;
-  "assets.pick": Result69;
-  "assets.upload": Result70;
-  "assets.export": Result71;
-  "links.openExternal": Result72;
-  "drafts.save": Result73;
-  "drafts.get": Result74;
-  "shared.getEntitlements": Result75;
+  "local.getViewpointImage": Result63;
+  "local.focusViewpoint": Result64;
+  "local.listModels": Result65;
+  "local.bindModel": Result66;
+  "desktop.bootstrap": Result67;
+  "auth.signIn": Result68;
+  "auth.signOut": Result69;
+  "assets.pick": Result70;
+  "assets.upload": Result71;
+  "assets.export": Result72;
+  "links.openExternal": Result73;
+  "drafts.save": Result74;
+  "drafts.get": Result75;
+  "shared.getEntitlements": Result76;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -2235,7 +2239,7 @@ export interface Result58 {
 }
 export type Payload59 = Record<string, never>;
 /**
- * Result of the bridge-only local read local.listOpenDocuments: the documents open in Revit, served by the agent. deviceId is the enrolled device id (the same value model-bind.json#/properties/deviceSessionId expects). epoch is only comparable within one sessionId; never compare epochs across sessions. Not a catalog HTTP operation.
+ * Result of the bridge-only local read local.listOpenDocuments: the documents open in Revit, served by the agent. deviceId is the enrolled device id (the same value model-bind.json#/properties/deviceSessionId expects). epoch is only comparable within one sessionId; never compare epochs across sessions. Not a catalog HTTP operation. Each item may carry activeView, present only for the document that is active in its Revit window and only when that view can be captured.
  */
 export interface Result59 {
   deviceId: string;
@@ -2250,6 +2254,14 @@ export interface Result59 {
     displayName: string;
     epoch: number;
     active: boolean;
+    /**
+     * The active view of the Revit window. Present only for the document that is active in its Revit window, and only when that view can be captured; absent otherwise.
+     */
+    activeView?: {
+      uniqueId: string;
+      name: string;
+      viewType: string;
+    };
   }[];
 }
 export interface Payload60 {
@@ -2435,6 +2447,22 @@ export interface Result62 {
 export interface Payload63 {
   path: {
     projectId: string;
+    viewpointId: string;
+  };
+}
+/**
+ * Result of local.getViewpointImage: the PNG of a local viewpoint captured by local.captureViewpoint, base64 encoded (byteLength is the decoded size). The agent re-hashes the file before answering; sha256 is the digest of the decoded bytes. Local only; not uploaded.
+ */
+export interface Result63 {
+  viewpointId: string;
+  mediaType: "image/png";
+  sha256: string;
+  byteLength: number;
+  dataBase64: string;
+}
+export interface Payload64 {
+  path: {
+    projectId: string;
   };
   header: {
     "Idempotency-Key": string;
@@ -2451,7 +2479,7 @@ export interface Payload63 {
     reconciliationToken?: string;
   };
 }
-export interface Result63 {
+export interface Result64 {
   operationId: string;
   state: "APPLIED";
   actualContext: {
@@ -2465,7 +2493,7 @@ export interface Result63 {
   selectedUniqueIds: string[];
   warnings: string[];
 }
-export interface Payload64 {
+export interface Payload65 {
   path: {
     projectId: string;
   };
@@ -2477,7 +2505,7 @@ export interface Payload64 {
     discipline?: string;
   };
 }
-export interface Result64 {
+export interface Result65 {
   items: {
     id: string;
     projectId: string;
@@ -2491,7 +2519,7 @@ export interface Result64 {
   nextCursor: string | null;
   snapshotToken?: string;
 }
-export interface Payload65 {
+export interface Payload66 {
   path: {
     projectId: string;
   };
@@ -2507,7 +2535,7 @@ export interface Payload65 {
     lineageDecisionId?: string;
   };
 }
-export interface Result65 {
+export interface Result66 {
   id: string;
   projectId: string;
   documentKey: string;
@@ -2516,30 +2544,6 @@ export interface Result65 {
   displayName: string;
   state: "UNBOUND" | "CLOSED" | "MATCHED" | "MISMATCH" | "AMBIGUOUS" | "STALE";
   revision: number;
-}
-export type Payload66 = Record<string, never>;
-export interface Result66 {
-  bridgeVersion: 1;
-  specVersion: "2.2";
-  rendererSessionId: string;
-  authState: "SIGNED_OUT" | "AUTHENTICATING" | "SIGNED_IN" | "EXPIRED";
-  userId: string | null;
-  agentState: "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
-  /**
-   * SHA-256 build hash of the local agent that main verified in the hello ack; non-null only when agentState is READY. Not a secret.
-   */
-  agentBuildHash: string | null;
-  /**
-   * @maxItems 256
-   */
-  enabledMethods: string[];
-  /**
-   * Present only when authState is SIGNED_IN; copied by main from the entitlement policy.
-   */
-  settingsScopeIds?: {
-    user: string;
-    tenant: string;
-  };
 }
 export type Payload67 = Record<string, never>;
 export interface Result67 {
@@ -2589,11 +2593,35 @@ export interface Result68 {
     tenant: string;
   };
 }
-export interface Payload69 {
+export type Payload69 = Record<string, never>;
+export interface Result69 {
+  bridgeVersion: 1;
+  specVersion: "2.2";
+  rendererSessionId: string;
+  authState: "SIGNED_OUT" | "AUTHENTICATING" | "SIGNED_IN" | "EXPIRED";
+  userId: string | null;
+  agentState: "STARTING" | "READY" | "OFFLINE" | "INCOMPATIBLE";
+  /**
+   * SHA-256 build hash of the local agent that main verified in the hello ack; non-null only when agentState is READY. Not a secret.
+   */
+  agentBuildHash: string | null;
+  /**
+   * @maxItems 256
+   */
+  enabledMethods: string[];
+  /**
+   * Present only when authState is SIGNED_IN; copied by main from the entitlement policy.
+   */
+  settingsScopeIds?: {
+    user: string;
+    tenant: string;
+  };
+}
+export interface Payload70 {
   projectId: string;
   purpose: "DOCUMENT" | "ISSUE_EVIDENCE" | "REFERENCE";
 }
-export interface Result69 {
+export interface Result70 {
   cancelled: boolean;
   file: {
     handleId: string;
@@ -2602,51 +2630,51 @@ export interface Result69 {
     sizeBytes: number;
   } | null;
 }
-export interface Payload70 {
+export interface Payload71 {
   projectId: string;
   handleId: string;
   purpose: "PROJECT_REFERENCE" | "DESIGN_DOCUMENT" | "ISSUE_EVIDENCE" | "KNOWLEDGE" | "FAMILY" | "CAD";
 }
-export interface Result70 {
+export interface Result71 {
   uploadId: string;
   sha256: string;
   sizeBytes: number;
 }
-export interface Payload71 {
+export interface Payload72 {
   projectId: string;
   assetRevisionId: string;
 }
-export interface Result71 {
+export interface Result72 {
   cancelled: boolean;
   saved: boolean;
 }
-export interface Payload72 {
+export interface Payload73 {
   url: string;
 }
-export interface Result72 {
-  opened: boolean;
-}
-export interface Payload73 {
-  localDraftId: string;
-  projectId: string;
-  kind: "ISSUE" | "WORKSHEET";
-  baseRevision: number | null;
-  draftSchemaId: "issue-draft-v1" | "worksheet-draft-v1";
-  content: {
-    [k: string]: unknown;
-  };
-  payloadHash: string;
-}
 export interface Result73 {
-  localDraftId: string;
-  payloadHash: string;
-  savedAt: string;
+  opened: boolean;
 }
 export interface Payload74 {
   localDraftId: string;
   projectId: string;
+  kind: "ISSUE" | "WORKSHEET";
+  baseRevision: number | null;
+  draftSchemaId: "issue-draft-v1" | "worksheet-draft-v1";
+  content: {
+    [k: string]: unknown;
+  };
+  payloadHash: string;
 }
 export interface Result74 {
+  localDraftId: string;
+  payloadHash: string;
+  savedAt: string;
+}
+export interface Payload75 {
+  localDraftId: string;
+  projectId: string;
+}
+export interface Result75 {
   localDraftId: string;
   projectId: string;
   kind: "ISSUE" | "WORKSHEET";
@@ -2657,11 +2685,11 @@ export interface Result74 {
   };
   payloadHash: string;
 }
-export type Payload75 = Record<string, never>;
+export type Payload76 = Record<string, never>;
 /**
  * Renderer-facing bridge result of getEntitlements (EntitlementSummary): the EntitlementPolicy without licenseToken. INTERIM (pending DEC2-18; PRD 14:44, 19:765-771): product-owner defaults, replaced when DEC2-18 closes. Online entitlement check at sign-in and at least every 24 hours. Offline grace is 14 days from the last successful check, bounded by the signed token exp; the client never judges entitlement from its own clock alone. On EXPIRED or NO_SEAT, block new jobs and mutations but allow reading evidence, exporting permitted data and reconciling open operations. Module rights are claims (14:44).
  */
-export interface Result75 {
+export interface Result76 {
   tenantId: string;
   state: "ACTIVE" | "GRACE" | "EXPIRED" | "NO_SEAT";
   modules: {

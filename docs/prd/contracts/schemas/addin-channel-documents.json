@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "addin-channel-documents",
-  "description": "The payload of an agent-channel-request.json frame with method adapter.documents, pushed by the Revit add-in on the agent's add-in pipe mach-bim-addin-<SidHash> (not an HTTP operation). It lists the documents open in the add-in's Revit session. The reply result is {}. At most one item has active: true and each documentKey appears at most once; JSON Schema cannot express either rule, so the agent enforces both. Keys and titles never contain or replace a file path. No live Revit objects cross the pipe; only DTOs.",
+  "description": "The payload of an agent-channel-request.json frame with method adapter.documents, pushed by the Revit add-in on the agent's add-in pipe mach-bim-addin-<SidHash> (not an HTTP operation). It lists the documents open in the add-in's Revit session. The reply result is {}. At most one item has active: true and each documentKey appears at most once; JSON Schema cannot express either rule, so the agent enforces both. Keys and titles never contain or replace a file path. No live Revit objects cross the pipe; only DTOs. Each entry may carry activeView, present only for the document that is active in its Revit window and only when that view can be captured.",
   "type": "object",
   "properties": {
     "documents": {
@@ -35,6 +35,28 @@
           },
           "active": {
             "type": "boolean"
+          },
+          "activeView": {
+            "type": "object",
+            "properties": {
+              "uniqueId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "viewType": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "uniqueId",
+              "name",
+              "viewType"
+            ],
+            "additionalProperties": false,
+            "description": "The active view of the Revit window. Present only for the document that is active in its Revit window, and only when that view can be captured; absent otherwise."
           }
         },
         "required": [

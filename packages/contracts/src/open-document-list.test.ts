@@ -49,4 +49,13 @@ describe("open-document-list", () => {
     expect(validatePayload({})).toBe(true);
     expect(validatePayload({ x: 1 })).toBe(false);
   });
+
+  it("accepts an optional activeView and rejects an empty uniqueId or unknown member", () => {
+    expect(example.items.some((i) => "activeView" in i)).toBe(true);
+    expect(example.items.some((i) => !("activeView" in i))).toBe(true);
+    const view = { uniqueId: "u", name: "Level 1", viewType: "FloorPlan" };
+    expect(list({ items: [item({ activeView: view })] })).toBe(true);
+    expect(list({ items: [item({ activeView: { ...view, uniqueId: "" } })] })).toBe(false);
+    expect(list({ items: [item({ activeView: { ...view, extra: 1 } })] })).toBe(false);
+  });
 });

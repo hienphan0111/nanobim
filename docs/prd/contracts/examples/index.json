@@ -588,5 +588,30 @@
     "schema": "../schemas/addin-channel-snapshot-chunk.json#/$defs/reply",
     "example": "addin-channel-snapshot-chunk-reply.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-work.json",
+    "example": "addin-channel-work-capture.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-capture-result.json",
+    "example": "addin-channel-capture-result.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-capture-result.json",
+    "example": "addin-channel-capture-result-failed.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-capture-result.json#/$defs/reply",
+    "example": "addin-channel-capture-result-reply.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/viewpoint-image.json",
+    "example": "viewpoint-image.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
   }
 ]

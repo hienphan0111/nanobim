@@ -8565,7 +8565,7 @@
       },
       "resultSchema": {
         "type": "object",
-        "description": "Result of the bridge-only local read local.listOpenDocuments: the documents open in Revit, served by the agent. deviceId is the enrolled device id (the same value model-bind.json#/properties/deviceSessionId expects). epoch is only comparable within one sessionId; never compare epochs across sessions. Not a catalog HTTP operation.",
+        "description": "Result of the bridge-only local read local.listOpenDocuments: the documents open in Revit, served by the agent. deviceId is the enrolled device id (the same value model-bind.json#/properties/deviceSessionId expects). epoch is only comparable within one sessionId; never compare epochs across sessions. Not a catalog HTTP operation. Each item may carry activeView, present only for the document that is active in its Revit window and only when that view can be captured.",
         "properties": {
           "deviceId": {
             "type": "string",
@@ -8609,6 +8609,28 @@
                 },
                 "active": {
                   "type": "boolean"
+                },
+                "activeView": {
+                  "type": "object",
+                  "properties": {
+                    "uniqueId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "viewType": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "uniqueId",
+                    "name",
+                    "viewType"
+                  ],
+                  "additionalProperties": false,
+                  "description": "The active view of the Revit window. Present only for the document that is active in its Revit window, and only when that view can be captured; absent otherwise."
                 }
               },
               "required": [
@@ -9451,6 +9473,77 @@
           "imageSha256",
           "capturedAt",
           "sourceKind"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "local.getViewpointImage",
+      "target": "local",
+      "operationId": "getViewpointImage",
+      "route": "GET /projects/{projectId}/viewpoints/{viewpointId}/image",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "viewpointId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "viewpointId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "title": "viewpoint-image",
+        "description": "Result of local.getViewpointImage: the PNG of a local viewpoint captured by local.captureViewpoint, base64 encoded (byteLength is the decoded size). The agent re-hashes the file before answering; sha256 is the digest of the decoded bytes. Local only; not uploaded.",
+        "type": "object",
+        "properties": {
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mediaType": {
+            "const": "image/png"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8388608
+          },
+          "dataBase64": {
+            "type": "string",
+            "maxLength": 11184812
+          }
+        },
+        "required": [
+          "viewpointId",
+          "mediaType",
+          "sha256",
+          "byteLength",
+          "dataBase64"
         ],
         "additionalProperties": false
       },

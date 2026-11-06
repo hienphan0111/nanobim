@@ -58,4 +58,25 @@ describe("addin-channel-documents", () => {
     }
     expect(validate("addin-channel-documents", {}).ok).toBe(false);
   });
+
+  describe("activeView", () => {
+    const view = { uniqueId: "view-uid", name: "Level 1", viewType: "FloorPlan" };
+
+    it("accepts the example with and without activeView", () => {
+      expect(example.documents.some((d) => "activeView" in d)).toBe(true);
+      expect(example.documents.some((d) => !("activeView" in d))).toBe(true);
+      expect(check([item({ activeView: view })])).toBe(true);
+      expect(check([item({ activeView: { ...view, name: "" } })])).toBe(true);
+    });
+
+    it.each([
+      ["empty uniqueId", { ...view, uniqueId: "" }],
+      ["unknown member", { ...view, extra: 1 }],
+      ["missing name", { uniqueId: "u", viewType: "FloorPlan" }],
+      ["missing viewType", { uniqueId: "u", name: "n" }],
+      ["non-string name", { ...view, name: 1 }],
+    ])("rejects activeView with %s", (_n, activeView) => {
+      expect(check([item({ activeView })])).toBe(false);
+    });
+  });
 });
