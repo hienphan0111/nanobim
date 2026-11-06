@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Duplex, PassThrough } from "node:stream";
 import { FrameDecoder, encodeFrame, type ChannelClock } from "@mach-bim/agent-channel";
 import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
+import { validate } from "@mach-bim/contracts";
 import type { AgentState, BridgeCommand } from "@mach-bim/bridge-core";
 import { describe, expect, it, vi } from "vitest";
 import { createAgentLink } from "./agent-link";
@@ -634,6 +635,7 @@ describe("local.getViewpointImage", () => {
       result: { viewpointId: VP, mediaType: "image/png", sha256: SHA, byteLength: 30 },
     });
     const result = (out as { result: { imageUrl: string; expiresAt: string } }).result;
+    expect(validate("viewpoint-image", result).ok).toBe(true);
     expect(result.imageUrl).toMatch(/^app:\/\/mach-bim\/__viewpoint-image\/[0-9a-f-]{36}$/);
     expect(Number.isNaN(Date.parse(result.expiresAt))).toBe(false);
     const id = result.imageUrl.split("/").pop()!;

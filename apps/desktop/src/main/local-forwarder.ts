@@ -10,9 +10,9 @@ export interface LocalForwarderOptions {
   channel: () => LocalAgentChannel | undefined;
   /** Receives only `local.forward <method> <code|OK>`. */
   log: (line: string) => void;
-  /** When set, the project's bindings are pushed to the agent before each handshake/context forward. */
   /** Registry for `local.getViewpointImage` handles; without it the method answers AGENT_UNAVAILABLE. */
   images?: Pick<ViewpointImageAssets, "register">;
+  /** When set, the project's bindings are pushed to the agent before each handshake/context/snapshot/capture forward. */
   bindings?: { source: ProjectBindingsSource; channel: () => ProjectBindingsChannel | undefined };
 }
 
@@ -120,7 +120,7 @@ async function readImage(channel: LocalAgentChannel, projectId: string, viewpoin
   return { ok: true, bytes, sha256: meta.sha256 };
 }
 
-/** Serves the `local.*` methods (handshake, context, open documents, snapshots) over the agent link; never logs payload values. */
+/** Serves the `local.*` methods (handshake, context, open documents, snapshots, viewpoint capture and image) over the agent link; never logs payload values. */
 export function createLocalForwarder(options: LocalForwarderOptions): BridgeHandler {
   const { bindings } = options;
   // Per-project tail so an older push can never land after a newer one.
