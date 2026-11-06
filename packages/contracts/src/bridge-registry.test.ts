@@ -45,7 +45,8 @@ describe("bridge registry", () => {
       mediaType: "image/png",
       sha256: "a".repeat(64),
       byteLength: 1,
-      dataBase64: "AA==",
+      imageUrl: "https://example.com/image.png",
+      expiresAt: "2026-01-01T00:00:00Z",
     };
     expect(result.mediaType).toBe("image/png");
   });
