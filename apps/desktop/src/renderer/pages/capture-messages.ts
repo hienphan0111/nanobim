@@ -23,6 +23,7 @@ export const captureMessages = {
   noActiveView: "Mở model này và một view trong Revit để chụp.",
   includeSelection: "Kèm phần tử đang chọn",
   alt: (name: string) => `Ảnh chụp view ${name}`,
+  captured: (name: string) => `Đã chụp view ${name}.`,
   notUploaded: "Chưa lưu lên máy chủ.",
   capturedAtLabel: "Chụp lúc",
   viewLabel: "View",

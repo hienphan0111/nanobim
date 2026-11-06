@@ -91,6 +91,21 @@ describe("joinModelOptions", () => {
 });
 
 describe("ModelCheckPage", () => {
+  it("mounts the capture section only when a model is picked, with the activeView", async () => {
+    const t = setup();
+    const withView = { ...docs[0]!, activeView: { uniqueId: "v1", name: "Level 1", viewType: "FloorPlan" } };
+    t.listOpenDocuments.mockImplementation(async () => ({
+      ...frame, ok: true, statusCode: 200, result: { deviceId: "d", items: [withView, docs[1]!] },
+    }) as never);
+    await render(t.props);
+    await send([ctxA, ctxB]);
+    expect(container.textContent).not.toContain("Chụp view");
+    await change(select(), "0");
+    expect(container.textContent).toContain("View đang mở: Level 1");
+    await change(select(), "1");
+    expect(container.textContent).toContain("Mở model này và một view trong Revit để chụp.");
+  });
+
   it("registers the route", async () => {
     await render(setup().props);
     expect(container.textContent).not.toContain("Trang chưa");

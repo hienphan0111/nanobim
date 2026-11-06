@@ -18,6 +18,8 @@ import {
 import { load, save } from "./snapshot-last-used.js";
 import { snapshotErrorMessage, snapshotMessages as m } from "./snapshot-messages.js";
 import { ModelRulesSection } from "./model-rules-section.js";
+import { CaptureSection } from "./capture-section.js";
+import { CaptureController } from "./capture-controller.js";
 import { SnapshotResultView } from "./snapshot-result.js";
 
 type OpenDocument = BridgeResult<"local.listOpenDocuments">["items"][number];
@@ -234,6 +236,24 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
     controller?.setTarget(pickedContext === null ? null : { projectId, context: pickedContext });
   }, [controller, projectId, pickedContext]);
 
+  const { captureViewpoint, getViewpointImage } = api.local;
+  const [captureController] = useState(
+    () =>
+      new CaptureController({
+        api: { captureViewpoint, getViewpointImage },
+        newIntentId: () => crypto.randomUUID(),
+        ...(depsRef.current?.hashScope === undefined ? {} : { hashScope: depsRef.current.hashScope }),
+      }),
+  );
+  const pickedKey = pickedContext === null ? null : identityKey(pickedContext);
+  useEffect(() => {
+    captureController.reset();
+  }, [captureController, projectId, pickedKey]);
+  const pickedDoc =
+    pickedContext === null
+      ? undefined
+      : openDocs.find((d) => d.sessionId === pickedContext.sessionId && d.documentKey === pickedContext.documentKey);
+
   const view = useSyncExternalStore(
     controller?.subscribe ?? subscribeNone,
     controller?.getState ?? idleView,
@@ -342,6 +362,15 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             {running ? m.running : m.run}
           </button>
         </form>
+        {pickedContext !== null && (
+          <CaptureSection
+            controller={captureController}
+            projectId={projectId}
+            timezone={timezone}
+            context={pickedContext}
+            activeView={pickedDoc?.activeView}
+          />
+        )}
         <SnapshotResultView view={view} fields={ranFields} />
         <ModelRulesSection view={view} fields={ranFields} running={running} />
       </section>
