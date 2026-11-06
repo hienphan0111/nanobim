@@ -36,6 +36,17 @@ const runReasons: Record<RunReason, string> = {
 export const modelRulesMessages = {
   sectionTitle: "Kiểm tra theo quy tắc",
   run: "Kiểm tra",
+  rulesetSummary: (title: string, version: number, count: number) => `${title} v${version} · ${count} quy tắc`,
+  ruleList: "Danh sách quy tắc",
+  summaryCaption: "Kết quả theo quy tắc",
+  ruleHeader: "Quy tắc",
+  severityHeader: "Mức độ",
+  ruleFilter: "Lọc theo quy tắc",
+  failuresCaption: "Các phần tử lỗi",
+  actualHeader: "Giá trị hiện tại",
+  expectedHeader: "Yêu cầu",
+  relatedIdsHeader: "UniqueId liên quan",
+  checkAnnouncement: (sequence: number) => `Đã kiểm tra xong lần ${sequence}.`,
   localBanner: (hhmm: string) => `Kết quả kiểm tra cục bộ trên snapshot lúc ${hhmm}, chưa được lưu.`,
   partialBanner: (reasons: readonly RunReason[]) =>
     `Kết quả chưa đầy đủ: ${reasons.map((r) => runReasons[r]).join("; ")}.`,

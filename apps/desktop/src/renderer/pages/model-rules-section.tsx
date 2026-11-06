@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import { evaluateRuleset, type EvaluateResult, type FindingStatus, type Ruleset } from "@mach-bim/check-core";
 import { BASELINE_RULESET } from "./model-rules-baseline.js";
 import { modelRulesMessages as m } from "./model-rules-messages.js";
@@ -39,26 +40,38 @@ interface Computed {
 export function ModelRulesSection({ view, fields, running, ruleset = BASELINE_RULESET, now = Date.now }: ModelRulesSectionProps) {
   const [seen, setSeen] = useState<{ view: SnapshotView; time: string } | null>(null);
   const [computed, setComputed] = useState<Computed | null>(null);
-  const [paging, setPaging] = useState<{ view: unknown; page: number; rule: string }>({ view, page: 1, rule: ALL });
+  const [checking, setChecking] = useState(false);
+  const [paging, setPaging] = useState<{ view: SnapshotView; page: number; rule: string }>({ view, page: 1, rule: ALL });
 
   const visible = view.kind === "DONE" && (view.state === "COMPLETE" || view.state === "PARTIAL");
-  if (!visible) return null;
-
   let time = seen?.time ?? "";
   if (seen === null || seen.view !== view) {
-    time = hhmm(now());
+    time = visible ? hhmm(now()) : "";
     setSeen({ view, time });
+    setComputed(null);
+    setPaging({ view, page: 1, rule: ALL });
   }
+
+  if (!visible) return null;
+  const snapshotState = view.state;
+  if (snapshotState !== "COMPLETE" && snapshotState !== "PARTIAL") return null;
 
   const current = computed !== null && computed.view === view ? computed : null;
   const run = () => {
-    const result = evaluateRuleset(
-      ruleset,
-      { snapshotState: view.state as "COMPLETE" | "PARTIAL", fields, coverage: view.coverage, elements: view.elements },
-      { now },
-    );
-    setComputed({ view, result, seq: (computed?.seq ?? 0) + 1 });
-    setPaging({ view, page: 1, rule: ALL });
+    if (running || checking) return;
+    // Commit the disabled state before the synchronous evaluator occupies the renderer.
+    flushSync(() => setChecking(true));
+    try {
+      const result = evaluateRuleset(
+        ruleset,
+        { snapshotState, fields, coverage: view.coverage, elements: view.elements },
+        { now },
+      );
+      setComputed({ view, result, seq: (computed?.seq ?? 0) + 1 });
+      setPaging({ view, page: 1, rule: ALL });
+    } finally {
+      setChecking(false);
+    }
   };
 
   const sameView = paging.view === view;
@@ -78,18 +91,18 @@ export function ModelRulesSection({ view, fields, running, ruleset = BASELINE_RU
   return (
     <section aria-labelledby="model-rules-title">
       <h2 id="model-rules-title">{m.sectionTitle}</h2>
-      <p>{`${ruleset.title} v${ruleset.version} · ${ruleset.rules.length} quy tắc`}</p>
+      <p>{m.rulesetSummary(ruleset.title, ruleset.version, ruleset.rules.length)}</p>
       <details>
-        <summary>Danh sách quy tắc</summary>
+        <summary>{m.ruleList}</summary>
         <ul>
           {ruleset.rules.map((r) => (
             <li key={r.ruleId}>{r.title}</li>
           ))}
         </ul>
       </details>
-      <button type="button" disabled={running} onClick={run}>{m.run}</button>
+      <button type="button" disabled={running || checking} onClick={run}>{m.run}</button>
       <div aria-live="polite" role="status">
-        {current === null ? "" : m.doneAnnouncement + (current.seq % 2 === 0 ? " " : "")}
+        {current === null ? "" : m.checkAnnouncement(current.seq)}
       </div>
       {current !== null && res !== undefined && (
         <>
@@ -101,11 +114,11 @@ export function ModelRulesSection({ view, fields, running, ruleset = BASELINE_RU
             !anyFail && <p>{m.noFailures(evaluated)}</p>
           )}
           <table>
-            <caption>Kết quả theo quy tắc</caption>
+            <caption>{m.summaryCaption}</caption>
             <thead>
               <tr>
-                <th scope="col">Quy tắc</th>
-                <th scope="col">Mức độ</th>
+                <th scope="col">{m.ruleHeader}</th>
+                <th scope="col">{m.severityHeader}</th>
                 {STATUSES.map((s) => (
                   <th scope="col" key={s}>{m.statusHeaders[s]}</th>
                 ))}
@@ -126,7 +139,7 @@ export function ModelRulesSection({ view, fields, running, ruleset = BASELINE_RU
           {anyFail && (
             <>
               <label>
-                Lọc theo quy tắc{" "}
+                {m.ruleFilter}{" "}
                 <select value={rule} onChange={(e) => go(1, e.target.value)}>
                   <option value={ALL}>{m.filterAll}</option>
                   {ruleset.rules.map((r) => (
@@ -135,14 +148,14 @@ export function ModelRulesSection({ view, fields, running, ruleset = BASELINE_RU
                 </select>
               </label>
               <table>
-                <caption>Các phần tử lỗi</caption>
+                <caption>{m.failuresCaption}</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Quy tắc</th>
+                    <th scope="col">{m.ruleHeader}</th>
                     <th scope="col">{sm.uniqueIdHeader}</th>
-                    <th scope="col">Giá trị hiện tại</th>
-                    <th scope="col">Yêu cầu</th>
-                    <th scope="col">UniqueId liên quan</th>
+                    <th scope="col">{m.actualHeader}</th>
+                    <th scope="col">{m.expectedHeader}</th>
+                    <th scope="col">{m.relatedIdsHeader}</th>
                   </tr>
                 </thead>
                 <tbody>

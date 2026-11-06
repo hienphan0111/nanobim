@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as checkCore from "@mach-bim/check-core";
 import { ModelRulesSection } from "./model-rules-section.js";
 import { modelRulesMessages as m } from "./model-rules-messages.js";
 import type { SnapshotElement, SnapshotView } from "./snapshot-controller.js";
@@ -32,6 +33,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 const show = (view: SnapshotView, over: { fields?: string[]; running?: boolean } = {}) =>
   act(async () =>
@@ -132,6 +134,73 @@ describe("ModelRulesSection", () => {
     await show(done(bad(1)));
     expect(container.querySelector("table")).toBeNull();
     expect(live()).toBe("");
+  });
+
+  it.each<SnapshotView>([{ kind: "IDLE" }, done(bad(2))])("discards results permanently after switching through %j", async (other) => {
+    const original = done(bad(1));
+    await show(original);
+    await click(btn(m.run));
+    await show(other);
+    await show(original);
+    expect(container.querySelector("table")).toBeNull();
+    expect(live()).toBe("");
+  });
+
+  it("disables the button during evaluation and enables it afterwards", async () => {
+    const evaluate = checkCore.evaluateRuleset;
+    let disabledDuringEvaluation = false;
+    const spy = vi.spyOn(checkCore, "evaluateRuleset").mockImplementation((...args) => {
+      disabledDuringEvaluation = btn(m.run).disabled;
+      return evaluate(...args);
+    });
+    await show(done(bad(1)));
+    expect(spy).not.toHaveBeenCalled();
+    await click(btn(m.run));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(disabledDuringEvaluation).toBe(true);
+    expect(btn(m.run).disabled).toBe(false);
+  });
+
+  it("captures time on first seeing the view, before the click", async () => {
+    let time = now();
+    const view = done(bad(1));
+    const render = () => act(async () => root.render(
+      <ModelRulesSection view={view} fields={[MARK]} running={false} now={() => time} />,
+    ));
+    await render();
+    time += 60_000;
+    await render();
+    await click(btn(m.run));
+    expect(container.textContent).toContain(m.localBanner("09:05"));
+  });
+
+  it("changes the live text once per check, but never on rerenders, paging or filtering", async () => {
+    const view = done([...bad(250), el(251, "invalid")]);
+    await show(view);
+    const region = container.querySelector('[aria-live="polite"]')!;
+    const updates: string[] = [];
+    const observer = new MutationObserver(() => updates.push(region.textContent ?? ""));
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+    try {
+      await click(btn(m.run));
+      expect(updates).toHaveLength(1);
+      await show(view);
+      await click(btn("Trang sau"));
+      expect(failBody()).toBe(100);
+      const select = container.querySelector("select")!;
+      await act(async () => {
+        select.value = "mark-dinh-dang";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(failBody()).toBe(1);
+      expect(container.textContent).toContain("Trang 1/1");
+      expect(updates).toHaveLength(1);
+      await click(btn(m.run));
+      expect(updates).toHaveLength(2);
+      expect(updates[1]!.trim()).not.toBe(updates[0]!.trim());
+    } finally {
+      observer.disconnect();
+    }
   });
 
   it("has captions", async () => {
