@@ -163,11 +163,14 @@ trước giống phần "Kiểm tra snapshot trên Revit thật" (lane đã cài
    - "Chưa lưu lên máy chủ.".
 2. **Danh sách đã cũ:** sau khi chọn model trong trang, đổi sang view khác (hoặc model khác) trong Revit rồi mới
    bấm "Chụp view" với danh sách cũ. Mong đợi "View hoặc model đang mở đã đổi. Chọn lại rồi chụp." (`CONTEXT_MISMATCH`).
-3. **Model đổi trong lúc chụp:** chụp một view lớn (sheet lớn) và sửa model (ví dụ di chuyển một phần tử) trong
-   khi đang chụp. Mong đợi "Model đã thay đổi trong lúc chụp. Chụp lại." (`SNAPSHOT_STALE`), không có ảnh, và
-   không còn file nào dưới thư mục `captures\` của agent.
-4. **View không chụp được:** mở một schedule view. Mong đợi gợi ý "Mở model này và một view trong Revit để chụp."
-   hoặc, khi vẫn chụp, "Không chụp được view này. Thử một view khác." (`CAPTURE_FAILED`).
+3. **Model đổi trong lúc chụp:** khởi động lại agent để xóa các ảnh chụp trước đó, xác nhận thư mục `captures\`
+   không còn file, rồi chờ kết nối READY. Mở một sheet lớn trong Revit, tải lại trang **Model check** và chọn
+   lại model để lấy view và context mới. Bấm "Chụp view" và sửa model (ví dụ di chuyển một phần tử) trong khi
+   đang chụp. Mong đợi "Model đã thay đổi trong lúc chụp. Chụp lại." (`SNAPSHOT_STALE`), không có ảnh, và không
+   còn file nào dưới thư mục `captures\` của agent.
+4. **View không chụp được:** mở một schedule view, tải lại trang **Model check** và chọn lại model để cập nhật
+   view đang mở. Mong đợi gợi ý "Mở model này và một view trong Revit để chụp." hoặc, khi vẫn chụp,
+   "Không chụp được view này. Thử một view khác." (`CAPTURE_FAILED`).
 
 **File chụp:** nằm ở `<agent data dir>\captures\<workId>` (mặc định `%LOCALAPPDATA%\NanoBIM\Agent\captures`).
 Thư mục này được xóa sạch mỗi khi agent khởi động; ảnh chụp không tồn tại qua lần khởi động lại.
