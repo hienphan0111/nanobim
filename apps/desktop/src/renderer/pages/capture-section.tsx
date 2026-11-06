@@ -76,7 +76,6 @@ export function CaptureSection({ controller, projectId, timezone, context, activ
         {busy ? m.busy : m.button}
       </button>
       <div role="status" aria-live="polite" aria-atomic="true">{liveText(state)}</div>
-      {state.kind === "error" && <p>{captureErrorMessage(state.errorKind)}</p>}
       {state.kind === "done" && <CaptureImage key={state.image.imageUrl} state={state} timezone={timezone} />}
     </section>
   );

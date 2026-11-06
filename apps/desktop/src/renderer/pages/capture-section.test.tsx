@@ -118,12 +118,12 @@ describe("CaptureSection", () => {
     [422, "CAPTURE_FAILED", "CAPTURE_FAILED"],
     [400, "ZZ", "INVALID"],
     [500, "ZZ", "UNKNOWN"],
-  ] as const)("renders the message for %s %s", async (status, code, kind) => {
+  ] as const)("renders the message for %s %s once", async (status, code, kind) => {
     const s = setup();
     s.captureViewpoint.mockResolvedValueOnce(fail(status, code));
     await s.render();
     await click(button());
-    expect(container.textContent).toContain(captureErrorMessage(kind));
+    expect(container.textContent?.split(captureErrorMessage(kind)).length).toBe(2);
     expect(live().textContent).toBe(captureErrorMessage(kind));
     expect(container.querySelector("img")).toBeNull();
   });

@@ -25,6 +25,11 @@ const docs = [
   { sessionId: SESSION, documentKey: "DOCKEY-B", displayName: "B.rvt", active: false, revitMajor: 2025, identityKind: "CENTRAL", epoch: 1 },
 ];
 const frame = { bridgeVersion: 1, requestId: "r", rendererSessionId: "rs" } as const;
+const viewpoint = {
+  id: "vp1", imageRevisionId: "r1", imageSha256: "0123456789abcdef", capturedAt: "2026-11-06T00:00:00Z", sourceKind: "REVIT_CAPTURE",
+  target: { context: ctxA, viewUniqueId: "v1", elementUniqueIds: [] },
+};
+const image = { viewpointId: "vp1", mediaType: "image/png", sha256: "0123456789abcdef", byteLength: 3, imageUrl: "app://mach-bim/__viewpoint-image/u1", expiresAt: "x" };
 const page = (over: object = {}) => ({
   ...frame, method: "local.startSnapshot", ok: true, statusCode: 200,
   result: {
@@ -53,10 +58,12 @@ function setup(opts: { authState?: string; withProject?: boolean; startSnapshot?
   const listOpenDocuments = vi.fn(async () => ({ ...frame, ok: true, statusCode: 200, result: { deviceId: "d", items: docs } }));
   const startSnapshot = opts.startSnapshot ?? vi.fn(async () => page());
   const getSnapshotPage = vi.fn(async () => page());
+  const captureViewpoint = vi.fn(async () => ({ ...frame, method: "local.captureViewpoint", ok: true, statusCode: 200, result: viewpoint }));
+  const getViewpointImage = vi.fn(async () => ({ ...frame, method: "local.getViewpointImage", ok: true, statusCode: 200, result: image }));
   const project = new CurrentProjectStore();
   if (opts.withProject !== false) project.select({ projectId: "p1", code: "P", name: "P", timezone: "UTC" });
   const props = {
-    api: { local: { localHandshake: vi.fn(), localContext: vi.fn(), listOpenDocuments, startSnapshot, getSnapshotPage } },
+    api: { local: { localHandshake: vi.fn(), localContext: vi.fn(), listOpenDocuments, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage } },
     events: {},
     bootstrap: { authState: opts.authState ?? "SIGNED_IN", userId: "u1", enabledMethods: ["local.localHandshake", "local.localContext"], agentState: "READY", agentBuildHash: null },
     project,
@@ -68,7 +75,7 @@ function setup(opts: { authState?: string; withProject?: boolean; startSnapshot?
       hashScope: () => "hash",
     },
   } as unknown as PageProps;
-  return { props, project, listOpenDocuments, startSnapshot };
+  return { props, project, listOpenDocuments, startSnapshot, captureViewpoint, getViewpointImage };
 }
 const render = (props: PageProps) => act(async () => root.render(<PageOutlet route="model-check" {...props} />));
 const send = (c: RevitContext[]) => act(async () => emit?.(c));
@@ -80,6 +87,7 @@ const change = (el: HTMLElement, value: string) =>
     Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value);
     el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
   });
+const captureButton = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Chụp view" || b.textContent === "Đang chụp…") as HTMLButtonElement;
 const radio = (v: string) => container.querySelector(`input[type=radio][value=${v}]`) as HTMLInputElement;
 const click = (el: HTMLElement) => act(async () => el.click());
 
@@ -104,6 +112,42 @@ describe("ModelCheckPage", () => {
     expect(container.textContent).toContain("View đang mở: Level 1");
     await change(select(), "1");
     expect(container.textContent).toContain("Mở model này và một view trong Revit để chụp.");
+  });
+
+  it("clears a shown capture when the picked model changes", async () => {
+    const t = setup();
+    const withView = { ...docs[0]!, activeView: { uniqueId: "v1", name: "Level 1", viewType: "FloorPlan" } };
+    t.listOpenDocuments.mockImplementation(async () => ({
+      ...frame, ok: true, statusCode: 200, result: { deviceId: "d", items: [withView, docs[1]!] },
+    }) as never);
+    await render(t.props);
+    await send([ctxA, ctxB]);
+    await change(select(), "0");
+    await click(captureButton());
+    expect(container.querySelector("img")).not.toBeNull();
+    await change(select(), "1");
+    await change(select(), "0");
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("drops a capture reply that lands after the picked model changed", async () => {
+    const t = setup();
+    const withView = { ...docs[0]!, activeView: { uniqueId: "v1", name: "Level 1", viewType: "FloorPlan" } };
+    t.listOpenDocuments.mockImplementation(async () => ({
+      ...frame, ok: true, statusCode: 200, result: { deviceId: "d", items: [withView, { ...docs[1]!, activeView: withView.activeView }] },
+    }) as never);
+    let release: (v: never) => void = () => undefined;
+    t.captureViewpoint.mockImplementationOnce(() => new Promise((r) => { release = r; }));
+    await render(t.props);
+    await send([ctxA, ctxB]);
+    await change(select(), "0");
+    await click(captureButton());
+    expect(captureButton().textContent).toBe("Đang chụp…");
+    await change(select(), "1");
+    await act(async () => release({ ...frame, method: "local.captureViewpoint", ok: true, statusCode: 200, result: viewpoint } as never));
+    expect(t.getViewpointImage).not.toHaveBeenCalled();
+    expect(container.querySelector("img")).toBeNull();
+    expect(captureButton().disabled).toBe(false);
   });
 
   it("registers the route", async () => {
