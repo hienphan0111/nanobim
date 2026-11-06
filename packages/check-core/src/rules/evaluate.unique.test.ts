@@ -50,15 +50,19 @@ describe("UNIQUE", () => {
     ]);
     expect(r).toEqual({ status: "PARTIAL", reasons: ["SNAPSHOT_PARTIAL"] });
   });
-  it("timeout: singletons are never PASS, duplicates among visited stay FAIL", () => {
+  it.each(["COMPLETE", "PARTIAL"] as const)("timeout in a %s snapshot excludes unvisited duplicates and leaves singletons unevaluated", (state) => {
     let t = 0;
     const now = () => (t += 1);
-    const res = run([el("a", "x"), el("b", "x"), el("c", "y"), el("d", "q"), el("e", "q")], "COMPLETE", { now, budgetMs: 3 });
+    const res = run([el("a", "x"), el("b", "x"), el("c", "y"), el("d", "y"), el("e", "x")], state, { now, budgetMs: 3 });
     expect(res.timedOut).toBe(true);
-    expect(res.rows.some((r) => r.status === "PASS")).toBe(false);
-    expect(res.rows.filter((r) => r.reason === "TIMEOUT").length).toBeGreaterThan(0);
-    expect(res.run).toEqual({ status: "PARTIAL", reasons: ["TIMEOUT"] });
-    expect(res.rows[0]?.status).toBe("FAIL");
+    expect(res.rows.map((r) => [r.status, r.reason, r.relatedUniqueIds])).toEqual([
+      ["FAIL", undefined, ["b"]],
+      ["FAIL", undefined, ["a"]],
+      ["NOT_EVALUATED", "TIMEOUT", undefined],
+      ["NOT_EVALUATED", "TIMEOUT", undefined],
+      ["NOT_EVALUATED", "TIMEOUT", undefined],
+    ]);
+    expect(res.run).toEqual({ status: "PARTIAL", reasons: state === "PARTIAL" ? ["SNAPSHOT_PARTIAL", "TIMEOUT"] : ["TIMEOUT"] });
   });
 });
 
