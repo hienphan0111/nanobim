@@ -20,6 +20,10 @@ internal static class WorkItemParser
         {
             return true;
         }
+        if (node is JsonObject cw && cw["kind"] is JsonValue kv && kv.TryGetValue<string>(out var k) && k == CaptureWorkItem.KindName)
+        {
+            return TryParseCapture(cw, out work);
+        }
         if (node is not JsonObject w || w.Count != 7)
         {
             return false;
@@ -47,6 +51,46 @@ internal static class WorkItemParser
         }
         work = new WorkItem(workId, kind, key, epoch, (JsonObject)scope.DeepClone(), fields, me, mb);
         return true;
+    }
+
+    private static bool TryParseCapture(JsonObject w, out WorkItem? work)
+    {
+        work = null;
+        if (w.Count != 8
+            || !Str(w, "workId", out var id) || id.Length != 36 || !Guid.TryParseExact(id, "D", out var workId)
+            || !Str(w, "documentKey", out var key) || key.Length == 0
+            || !Long(w, "epoch", out var epoch) || epoch < 0
+            || !Str(w, "viewUniqueId", out var view) || view.Length == 0
+            || !Str(w, "outputDirectory", out var dir) || !IsAbsolutePath(dir)
+            || !w.ContainsKey("elementRefs")
+            || w["limits"] is not JsonObject limits || limits.Count != 3
+            || !Long(limits, "maxPixels", out var mp) || mp != CaptureWorkItem.LimitMaxPixels
+            || !Long(limits, "maxBytes", out var mb) || mb != CaptureWorkItem.LimitMaxBytes
+            || !Long(limits, "maxElementRefs", out var mr) || mr != CaptureWorkItem.LimitMaxElementRefs)
+        {
+            return false;
+        }
+        List<string>? refs = null;
+        if (w["elementRefs"] is not null)
+        {
+            if (w["elementRefs"] is not JsonArray arr || arr.Count > CaptureWorkItem.LimitMaxElementRefs) return false;
+            refs = new List<string>(arr.Count);
+            foreach (var r in arr)
+            {
+                if (r is not JsonValue rv || !rv.TryGetValue<string>(out var rs) || rs is null) return false;
+                refs.Add(rs);
+            }
+        }
+        work = new CaptureWorkItem(workId, key, epoch, view, refs, dir);
+        return true;
+    }
+
+    // Absolute on either platform: rooted POSIX path, UNC path or drive-letter path.
+    private static bool IsAbsolutePath(string p)
+    {
+        if (p.Length == 0) return false;
+        if (p[0] == '/' || p[0] == '\\') return true;
+        return p.Length >= 3 && char.IsLetter(p[0]) && p[1] == ':' && (p[2] == '\\' || p[2] == '/');
     }
 
     private static readonly HashSet<string> ScopeKinds = new()

@@ -17,8 +17,10 @@ public sealed class RevitWorkQueue : IWorkSink
     private readonly TimeProvider _time;
     private readonly IAdapterLog _log;
     private readonly Action<Guid, long> _jobFinished;
+    private readonly IViewCapturer? _capturer;
+    private readonly ICaptureDocumentSource? _captureDocuments;
     private readonly object _gate = new();
-    private SnapshotJob? _current;
+    private IWorkJob? _current;
 
     public RevitWorkQueue(
         IRevitDispatcher dispatcher,
@@ -28,7 +30,9 @@ public sealed class RevitWorkQueue : IWorkSink
         TimeProvider time,
         IAdapterLog log,
         Action<Guid, long> jobFinished,
-        IAdapterLinkSignals signals)
+        IAdapterLinkSignals signals,
+        IViewCapturer? capturer = null,
+        ICaptureDocumentSource? captureDocuments = null)
     {
         if (signals is null) throw new ArgumentNullException(nameof(signals));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -38,13 +42,15 @@ public sealed class RevitWorkQueue : IWorkSink
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _jobFinished = jobFinished ?? throw new ArgumentNullException(nameof(jobFinished));
+        _capturer = capturer;
+        _captureDocuments = captureDocuments;
         signals.SessionEnded += OnSessionEnded;
     }
 
     // Any job held now belongs to the ended session: it stops and sends nothing more.
     private void OnSessionEnded()
     {
-        SnapshotJob? job;
+        IWorkJob? job;
         lock (_gate)
         {
             job = _current;
@@ -56,15 +62,24 @@ public sealed class RevitWorkQueue : IWorkSink
     public void Accept(WorkItem work)
     {
         if (work is null) throw new ArgumentNullException(nameof(work));
-        SnapshotJob job = null!;
-        SnapshotJob? replaced;
+        IWorkJob job = null!;
+        IWorkJob? replaced;
         lock (_gate)
         {
             replaced = _current;
             // A running job of the same or a newer session blocks new work; a finished or older one is replaced.
             if (replaced is not null && !replaced.IsDone && replaced.Generation >= work.Generation)
                 throw new InvalidOperationException("A job is already running.");
-            job = new SnapshotJob(work, _channel, _reader, _documents, _time, _log, _dispatcher.Raise, w => Finished(job, w));
+            if (work is CaptureWorkItem capture)
+            {
+                if (_capturer is null || _captureDocuments is null)
+                    throw new InvalidOperationException("Capture is not supported.");
+                job = new CaptureJob(capture, _channel, _capturer, _captureDocuments, _log, w => Finished(job, w));
+            }
+            else
+            {
+                job = new SnapshotJob(work, _channel, _reader, _documents, _time, _log, _dispatcher.Raise, w => Finished(job, w));
+            }
             _current = job;
         }
         replaced?.Invalidate();
@@ -85,13 +100,13 @@ public sealed class RevitWorkQueue : IWorkSink
     /// <summary>Called by the shell on Revit's thread. Never throws.</summary>
     public void RunSlice(TimeSpan budget)
     {
-        SnapshotJob? job;
+        IWorkJob? job;
         lock (_gate) job = _current;
         if (job is null) return;
         job.RunSlice(budget);
     }
 
-    private void Finished(SnapshotJob job, WorkItem work)
+    private void Finished(IWorkJob job, WorkItem work)
     {
         lock (_gate)
         {
