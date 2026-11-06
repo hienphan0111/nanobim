@@ -1,4 +1,5 @@
 import { FINDING_SEVERITIES } from "../triage.js";
+import { isSafePattern } from "./pattern.js";
 
 export type RuleErrorCode =
   | "FIELD_INVALID"
@@ -23,105 +24,11 @@ export type ValidationResult = { ok: true } | { ok: false; errors: RuleError[] }
 export const MAX_RULES = 100;
 export const MAX_WHEN = 5;
 export const MAX_VALUES = 200;
-export const MAX_PATTERN_LENGTH = 200;
-export const MAX_QUANTIFIERS = 10;
-export const MAX_REPEAT = 100;
 
 // Copied from apps/desktop/src/renderer/pages/snapshot-form.ts (FIELD_PATTERN); check-core cannot import the renderer.
 const FIELD_PATTERN =
   /^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const RULE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-
-const ESCAPES = new Set(["d", "w", "s", ".", "-", "/", "\\", "(", ")", "[", "]", "{", "}", "*", "+", "?", "|"]);
-
-// shortcut: a subset grammar plus 256-char values stands in for a regex engine with step limits; revisit if rule authors need groups with quantifiers.
-export function isSafePattern(pattern: unknown): boolean {
-  if (typeof pattern !== "string" || pattern.length > MAX_PATTERN_LENGTH) return false;
-  const chars = Array.from(pattern);
-  if (chars.length > MAX_PATTERN_LENGTH) return false;
-  let depth = 0;
-  let quantifiers = 0;
-  let quantifiable = false; // previous token is a literal, escape, `.` or class
-  let i = 0;
-  while (i < chars.length) {
-    const c = chars[i]!;
-    if (c === "\\") {
-      const n = chars[i + 1];
-      if (n === undefined || !ESCAPES.has(n)) return false;
-      i += 2;
-      quantifiable = true;
-    } else if (c === "[") {
-      i++;
-      if (chars[i] === "^") i++;
-      let count = 0;
-      for (;;) {
-        const d = chars[i];
-        if (d === undefined) return false;
-        if (d === "]") break;
-        if (d === "[" || d === "^" || d === "$") return false;
-        if (d === "\\") {
-          const n = chars[i + 1];
-          if (n === undefined || !ESCAPES.has(n)) return false;
-          i += 2;
-        } else {
-          i++;
-        }
-        count++;
-      }
-      if (count === 0) return false;
-      i++;
-      quantifiable = true;
-    } else if (c === "(") {
-      if (chars[i + 1] === "?") {
-        if (chars[i + 2] !== ":") return false;
-        i += 3;
-      } else {
-        i++;
-      }
-      depth++;
-      quantifiable = false;
-    } else if (c === ")") {
-      if (depth === 0) return false;
-      depth--;
-      i++;
-      quantifiable = false;
-    } else if (c === "|") {
-      i++;
-      quantifiable = false;
-    } else if (c === "?" || c === "*" || c === "+") {
-      if (!quantifiable || ++quantifiers > MAX_QUANTIFIERS) return false;
-      i++;
-      quantifiable = false;
-    } else if (c === "{") {
-      if (!quantifiable || ++quantifiers > MAX_QUANTIFIERS) return false;
-      const end = i + 1 + chars.slice(i + 1).indexOf("}");
-      if (end <= i) return false;
-      const m = /^(\d{1,3})(?:(,)(\d{0,3}))?$/.exec(chars.slice(i + 1, end).join(""));
-      if (!m) return false;
-      const lo = Number(m[1]);
-      const hi = m[2] === undefined ? lo : m[3] === "" ? lo : Number(m[3]);
-      if (lo > MAX_REPEAT || hi > MAX_REPEAT || lo > hi) return false;
-      i = end + 1;
-      quantifiable = false;
-    } else if (c === "}" || c === "]" || c === "^" || c === "$") {
-      return false;
-    } else {
-      i++;
-      quantifiable = true;
-    }
-  }
-  return depth === 0;
-}
-
-/** Full-string RegExp, or null when the pattern is outside the safe grammar. */
-export function compilePattern(pattern: string): RegExp | null {
-  if (!isSafePattern(pattern)) return null;
-  try {
-    return new RegExp("^(?:" + pattern + ")$", "u");
-  } catch {
-    return null;
-  }
-}
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { compilePattern, isSafePattern, validateRule, validateRuleset } from "../index.js";
 
@@ -101,7 +102,7 @@ describe("validateRuleset bounds", () => {
 });
 
 describe("pattern grammar", () => {
-  it.each(["[A-Z]{1,4}-\\d{1,4}", "(ab|cd)", "(?:x|y)z", "a.b?", "[^0-9]+", "a{2,}", "\\(\\)", "a/b-c", "[\\d.-]+"])(
+  it.each(["[A-Z]{1,4}-\\d{1,4}", "(ab|cd)", "(?:x|y)z", "a.b?", "[^0-9]+", "a{2,}", "\\(\\)", "a/b-c", "[\\d.-]+", "\\-", "[\\-a]", "[\\d_]", "a*a*a*a*a*a*a*a*a*a*b"])(
     "accepts %s",
     (p) => expect(isSafePattern(p)).toBe(true),
   );
@@ -124,6 +125,11 @@ describe("pattern grammar", () => {
     "a{1,101}",
     "[a[b]]",
     "[ab",
+    "[z-a]",
+    "[a-\\d]",
+    "[\\d-z]",
+    "a{2}{3}",
+    "(ab){2}",
     "\\p{L}",
     "\\b",
     "+a",
@@ -150,8 +156,30 @@ describe("pattern grammar", () => {
   it("compiled pattern matches the full string", () => {
     const re = compilePattern("[A-Z]{1,4}-\\d{1,4}")!;
     expect(re.test("AB-12")).toBe(true);
+    expect(re.test("ABCDE-1")).toBe(false);
+    expect(compilePattern("(ab|cd)")!.test("cd")).toBe(true);
+    expect(compilePattern("(ab|cd)")!.test("abcd")).toBe(false);
+    expect(compilePattern("a.b?")!.test("ax")).toBe(true);
+    expect(compilePattern("a.b?")!.test("axb")).toBe(true);
+    expect(compilePattern("a.b?")!.test("a\n")).toBe(false);
+    expect(compilePattern("\\-")!.test("-")).toBe(true);
     expect(re.test("xA-1x")).toBe(false);
     expect(compilePattern("(ab)+")).toBeNull();
     expect(compilePattern("[z-a]")).toBeNull();
+  });
+  it("rejects patterns compiling to more than 2000 states", () => {
+    expect(compilePattern("a{0,100}".repeat(9))).not.toBeNull();
+    expect(compilePattern("a{0,100}".repeat(10))).toBeNull();
+  });
+  it("runs in linear time on overlapping quantifiers", () => {
+    const m = compilePattern("a*a*a*a*a*a*a*a*a*a*b")!;
+    const t0 = performance.now();
+    for (let k = 0; k < 10; k++) expect(m.test("a".repeat(256))).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(200);
+    expect(m.test("aaab")).toBe(true);
+  });
+  it("pattern.ts builds no RegExp from the pattern", () => {
+    const src = readFileSync(new URL("./pattern.ts", import.meta.url), "utf8");
+    expect(src).not.toMatch(/new RegExp\(/);
   });
 });
