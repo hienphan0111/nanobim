@@ -1,5 +1,5 @@
 import { FINDING_SEVERITIES } from "../triage.js";
-import { isSafePattern } from "./pattern.js";
+import { compilePattern, type PatternMatcher } from "./pattern.js";
 
 export type RuleErrorCode =
   | "FIELD_INVALID"
@@ -45,10 +45,19 @@ function valuesOk(v: unknown): boolean {
 
 /** Validates one rule. Error paths are prefixed with `rules[index]`. */
 export function validateRule(rule: unknown, index = 0): RuleError[] {
+  return validateRuleWithPattern(rule, index).errors;
+}
+
+/** Retains the matcher built during validation so evaluation need not compile it again. */
+export function validateRuleWithPattern(rule: unknown, index = 0): {
+  errors: RuleError[];
+  matcher: PatternMatcher | null;
+} {
   const base = `rules[${index}]`;
   const r: Rec = isRec(rule) ? rule : {};
   const ruleId = typeof r.ruleId === "string" ? r.ruleId : null;
   const errors: RuleError[] = [];
+  let matcher: PatternMatcher | null = null;
   const add = (path: string, code: RuleErrorCode): void => {
     errors.push({ ruleId, path: `${base}.${path}`, code });
   };
@@ -94,12 +103,13 @@ export function validateRule(rule: unknown, index = 0): RuleError[] {
       if (!valuesOk(c.allowed)) add("check.allowed", "VALUES_OUT_OF_BOUNDS");
       break;
     case "PATTERN":
-      if (!isSafePattern(c.pattern)) add("check.pattern", "PATTERN_UNSAFE");
+      matcher = typeof c.pattern === "string" ? compilePattern(c.pattern) : null;
+      if (matcher === null) add("check.pattern", "PATTERN_UNSAFE");
       break;
     default:
       add("check.kind", "FIELD_INVALID");
   }
-  return errors;
+  return { errors, matcher };
 }
 
 /** Pure validator; never throws on malformed input. */

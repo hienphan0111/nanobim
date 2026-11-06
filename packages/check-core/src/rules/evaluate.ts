@@ -1,8 +1,7 @@
 // shortcut: local-only rule results; server check runs (R2-MODEL-03) and triage (R2-MODEL-04) replace this.
 import type { FindingSeverity, FindingStatus } from "../triage.js";
-import { compilePattern, type PatternMatcher } from "./pattern.js";
 import type { FieldId, Predicate, RuleVersion, Ruleset } from "./types.js";
-import { validateRule } from "./validate.js";
+import { validateRuleWithPattern } from "./validate.js";
 
 export const REASON_CODES = [
   "RULE_INVALID",
@@ -103,7 +102,7 @@ function predicateHolds(p: Predicate, params: Map<string, unknown>): boolean {
 }
 
 function expectedOf(rule: RuleVersion): Expected {
-  const c = rule.check as { kind?: unknown; allowed?: unknown; pattern?: unknown } | undefined;
+  const c = rule?.check as { kind?: unknown; allowed?: unknown; pattern?: unknown } | undefined;
   switch (c?.kind) {
     case "ENUM":
       return { kind: "ENUM", allowed: Array.isArray(c.allowed) ? (c.allowed as string[]) : [] };
@@ -121,23 +120,20 @@ export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: Ev
   const start = opts.now();
   const fieldSet = new Set(input.fields);
   const elements = Array.isArray(input.elements) ? input.elements : [];
-  const maps = elements.map(paramMap);
+  const preparedElements = Array.from(elements, (el) => ({ el, params: paramMap(el) }));
   const rows: RuleRow[] = [];
   let timedOut = false;
 
   for (const [ruleIndex, rule] of ruleset.rules.entries()) {
-    const invalid = validateRule(rule, ruleIndex).length > 0;
+    const { errors, matcher } = validateRuleWithPattern(rule, ruleIndex);
+    const invalid = errors.length > 0;
     const expected = expectedOf(rule);
     const checkField = rule?.check?.field;
     const fieldsRead: unknown[] = [checkField];
     if (!invalid) for (const p of rule.when ?? []) fieldsRead.push(p.field);
     const fieldMissing = invalid ? false : fieldsRead.some((f) => !fieldSet.has(f as FieldId));
-    let matcher: PatternMatcher | null = null;
-    if (!invalid && rule.check.kind === "PATTERN") matcher = compilePattern(rule.check.pattern);
-    const patternBroken = !invalid && rule.check.kind === "PATTERN" && matcher === null;
 
-    for (const [i, el] of elements.entries()) {
-      const params = maps[i] as Map<string, unknown>;
+    for (const { el, params } of preparedElements) {
       const base = {
         ruleId: rule?.ruleId,
         ruleVersion: rule?.version,
@@ -147,19 +143,15 @@ export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: Ev
         expected,
       };
       const row = (status: FindingStatus, actual: Actual, reason?: RowReason): void => {
-        rows.push({ ...base, status, actual, ...(reason ? { reason } : {}) } as RuleRow);
+        rows.push({ ...base, status, actual, ...(reason ? { reason } : {}) });
       };
-      const actualOf = (): Actual => (!invalid && params.has(checkField) ? params.get(checkField) : ABSENT);
+      const actualOf = (): Actual => (params.has(checkField) ? params.get(checkField) : ABSENT);
 
       if (timedOut) {
         row("NOT_EVALUATED", actualOf(), "TIMEOUT");
         continue;
       }
       if (invalid) {
-        row("NOT_EVALUATED", ABSENT, "RULE_INVALID");
-        continue;
-      }
-      if (patternBroken) {
         row("NOT_EVALUATED", actualOf(), "RULE_INVALID");
         continue;
       }
@@ -191,10 +183,9 @@ export function evaluateRuleset(ruleset: Ruleset, input: EvaluateInput, opts: Ev
         if (isEmpty(v)) row("NOT_APPLICABLE", actual, "EMPTY_VALUE");
         else if (typeof v !== "string") row("NOT_EVALUATED", actual, "UNSUPPORTED_VALUE_TYPE");
         else if (v.length > MAX_VALUE_LENGTH) row("NOT_EVALUATED", actual, "VALUE_TOO_LONG");
-        else {
-          const ok = check.kind === "ENUM" ? check.allowed.includes(v) : (matcher as PatternMatcher).test(v);
-          row(ok ? "PASS" : "FAIL", actual);
-        }
+        else if (check.kind === "ENUM") row(check.allowed.includes(v) ? "PASS" : "FAIL", actual);
+        else if (matcher !== null) row(matcher.test(v) ? "PASS" : "FAIL", actual);
+        else row("NOT_EVALUATED", actual, "RULE_INVALID");
       }
     }
   }

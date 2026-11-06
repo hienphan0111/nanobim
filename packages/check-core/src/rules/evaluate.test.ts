@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { evaluateRuleset, REASON_CODES, type EvalElement, type RuleVersion } from "../index.js";
+import * as pattern from "./pattern.js";
 
 const F = "builtin:A";
 const G = "builtin:B";
@@ -45,6 +46,30 @@ describe("precedence", () => {
     const rows = run([rule({ ruleId: "a" }), rule({ ruleId: "b", severity: "x" }), rule({ ruleId: "c" })], [el({ [F]: "v" })]).rows;
     expect(rows.map((r) => r.status)).toEqual(["PASS", "NOT_EVALUATED", "PASS"]);
   });
+  it("preserves actual values for invalid rules", () => {
+    const invalid = rule({ title: "" });
+    for (const value of ["raw", null, 0, false]) {
+      expect(one(invalid, { [F]: value })).toMatchObject({
+        status: "NOT_EVALUATED", reason: "RULE_INVALID", actual: value,
+      });
+    }
+  });
+  it("a null rule does not prevent later valid rules from running", () => {
+    // Deliberately malformed input must be rejected by the per-rule validator.
+    const invalid = null as unknown as RuleVersion;
+    const rows = run([rule({ ruleId: "a" }), invalid, rule({ ruleId: "c" })], [el({ [F]: "v" })]).rows;
+    expect(rows.map((r) => r.reason ?? r.status)).toEqual(["PASS", "RULE_INVALID", "PASS"]);
+  });
+  it("a missing when field prevents evaluation", () => {
+    const r = rule({ when: [{ field: G, op: "EMPTY" }] });
+    expect(one(r, { [F]: "x", [G]: null }, [F])?.reason).toBe("FIELD_NOT_IN_SNAPSHOT");
+  });
+  it("timeout beats a false when and an absent check parameter", () => {
+    let t = 0;
+    const r = rule({ when: [{ field: G, op: "EQUALS", value: "x" }] });
+    expect(run([r], [el({ [G]: "y" })], [F, G], { now: () => t++, budgetMs: 0 }).rows[0])
+      .toMatchObject({ status: "NOT_EVALUATED", reason: "TIMEOUT" });
+  });
 });
 
 describe("REQUIRED", () => {
@@ -59,6 +84,20 @@ describe("REQUIRED", () => {
 describe("ENUM and PATTERN", () => {
   const e = rule({ check: { kind: "ENUM", field: F, allowed: ["a", "B"] } });
   const p = rule({ check: { kind: "PATTERN", field: F, pattern: "a+" } });
+  it("compiles each pattern once and reuses it for every element", () => {
+    const compile = vi.spyOn(pattern, "compilePattern");
+    // isSafePattern also compiles, so validation must not call it separately.
+    const validatePattern = vi.spyOn(pattern, "isSafePattern");
+    try {
+      const rows = run([p], [el({ [F]: "aa" }), el({ [F]: "b" })]).rows;
+      expect(rows.map((r) => r.status)).toEqual(["PASS", "FAIL"]);
+      expect(compile).toHaveBeenCalledExactlyOnceWith("a+");
+      expect(validatePattern).not.toHaveBeenCalled();
+    } finally {
+      compile.mockRestore();
+      validatePattern.mockRestore();
+    }
+  });
   for (const r of [e, p]) {
     const k = r.check.kind;
     it(`${k} empty`, () => {
@@ -69,11 +108,11 @@ describe("ENUM and PATTERN", () => {
       expect(one(r, { [F]: 5 })?.reason).toBe("UNSUPPORTED_VALUE_TYPE");
       expect(one(r, { [F]: true })?.status).toBe("NOT_EVALUATED");
     });
+    it(`${k} evaluates 256 characters and rejects 257`, () => {
+      expect(one(r, { [F]: "a".repeat(257) })?.reason).toBe("VALUE_TOO_LONG");
+      expect(one(r, { [F]: "a".repeat(256) })?.status).toBe(k === "ENUM" ? "FAIL" : "PASS");
+    });
   }
-  it("length limit", () => {
-    expect(one(p, { [F]: "a".repeat(257) })?.reason).toBe("VALUE_TOO_LONG");
-    expect(one(p, { [F]: "a".repeat(256) })?.status).toBe("PASS");
-  });
   it("matching", () => {
     expect(one(e, { [F]: "a" })?.status).toBe("PASS");
     expect(one(e, { [F]: "b" })?.status).toBe("FAIL");
@@ -113,6 +152,24 @@ describe("misc", () => {
     expect(rows.map((r) => `${r.ruleId}${r.uniqueId}${r.status}`)).toEqual([
       "ae1PASS", "ae2NOT_APPLICABLE", "be1PASS", "be2NOT_APPLICABLE",
     ]);
+  });
+  it("treats holes and null elements as having no parameters", () => {
+    // Sparse and null entries exercise the malformed-element guarantee.
+    const elements = new Array<EvalElement>(1);
+    elements.push(null as unknown as EvalElement, el({ [F]: "v" }));
+    const rows = run([rule()], elements).rows;
+    expect(rows.map((r) => r.reason ?? r.status)).toEqual(["PARAMETER_ABSENT", "PARAMETER_ABSENT", "PASS"]);
+  });
+  it("keeps all later rules timed out, including invalid and missing-field rules", () => {
+    let t = 0;
+    const rules = [rule(), rule({ title: "" }), rule({ check: { kind: "REQUIRED", field: G } })];
+    const result = run(rules, [el({ [F]: "raw" })], [F], { now: () => t++, budgetMs: 0 });
+    expect(result.rows.map((r) => [r.status, r.reason, r.actual])).toEqual([
+      ["NOT_EVALUATED", "TIMEOUT", "raw"],
+      ["NOT_EVALUATED", "TIMEOUT", "raw"],
+      ["NOT_EVALUATED", "TIMEOUT", { absent: true }],
+    ]);
+    expect(result.timedOut).toBe(true);
   });
   it("UNIQUE is never PASS; reasons exported", () => {
     expect(one(rule({ check: { kind: "UNIQUE", field: F } }), { [F]: "a" })?.status).toBe("NOT_EVALUATED");
