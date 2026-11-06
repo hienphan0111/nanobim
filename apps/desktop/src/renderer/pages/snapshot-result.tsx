@@ -4,7 +4,7 @@ import { snapshotErrorMessage, snapshotMessages as m } from "./snapshot-messages
 import type { SnapshotElement, SnapshotView } from "./snapshot-controller.js";
 
 export const SNAPSHOT_PAGE_SIZE = 100;
-const UNIQUE_ID_CHARS = 12;
+export const UNIQUE_ID_CHARS = 12;
 
 /** Strip namespace and version; preserve raw TypeIds without a namespace or usable label. */
 export function formatUnit(unit: string): string {
