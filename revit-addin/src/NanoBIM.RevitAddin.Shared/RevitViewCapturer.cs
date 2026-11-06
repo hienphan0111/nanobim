@@ -10,7 +10,7 @@ namespace NanoBIM.RevitAddin;
 /// </summary>
 internal sealed class RevitViewCapturer : IViewCapturer
 {
-    private const int PixelSize = 2048;
+    private const int PixelSize = (int)CaptureWorkItem.LimitMaxPixels;
 
     private readonly RevitSnapshotReader _host;
     private readonly Func<string, Document?> _findDocument;
@@ -55,9 +55,10 @@ internal sealed class RevitViewCapturer : IViewCapturer
         var ids = new List<string>();
         if (item.ElementRefs is null)
         {
-            foreach (var id in uidoc.Selection.GetElementIds())
+            var selected = uidoc.Selection.GetElementIds();
+            if (selected.Count > CaptureWorkItem.LimitMaxElementRefs) return CaptureOutcome.Failure("TOO_LARGE");
+            foreach (var id in selected)
             {
-                if (ids.Count >= CaptureWorkItem.LimitMaxElementRefs) return CaptureOutcome.Failure("TOO_LARGE");
                 var e = doc.GetElement(id);
                 if (e is not null) ids.Add(e.UniqueId);
             }

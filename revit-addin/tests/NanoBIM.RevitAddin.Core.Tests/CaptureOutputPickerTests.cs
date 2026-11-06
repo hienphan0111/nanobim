@@ -56,6 +56,26 @@ public sealed class CaptureOutputPickerTests : IDisposable
     }
 
     [Fact]
+    public void Png_of_exactly_max_bytes_is_accepted()
+    {
+        var p = Write("capture.png", (int)Max);
+        Assert.Equal("capture.png", CaptureOutputPicker.Pick(_dir, Max).FileName);
+        Assert.True(File.Exists(p));
+    }
+
+    [Fact]
+    public void Missing_directory_is_export_failed()
+        => Assert.Equal("EXPORT_FAILED", CaptureOutputPicker.Pick(Path.Combine(_dir, "missing"), Max).FailureCode);
+
+    [Fact]
+    public void Stray_txt_is_deleted_even_without_a_png()
+    {
+        var txt = Write("note.txt");
+        Assert.Equal("EXPORT_FAILED", CaptureOutputPicker.Pick(_dir, Max).FailureCode);
+        Assert.False(File.Exists(txt));
+    }
+
+    [Fact]
     public void Stray_txt_is_deleted()
     {
         var txt = Write("note.txt");
@@ -81,6 +101,32 @@ public sealed class CaptureOutputPickerTests : IDisposable
         var b = Png(2048, 10);
         b[1] = 0;
         File.WriteAllBytes(p, b);
+        Assert.False(PngHeader.TryReadSize(p, out _, out _));
+    }
+
+    [Fact]
+    public void Header_reader_rejects_a_truncated_header()
+    {
+        var p = Path.Combine(_dir, "x.png");
+        File.WriteAllBytes(p, Png(2048, 10).AsSpan(0, 20).ToArray());
+        Assert.False(PngHeader.TryReadSize(p, out _, out _));
+    }
+
+    [Fact]
+    public void Header_reader_rejects_a_first_chunk_other_than_ihdr()
+    {
+        var p = Path.Combine(_dir, "x.png");
+        var b = Png(2048, 10);
+        b[12] = (byte)'X';
+        File.WriteAllBytes(p, b);
+        Assert.False(PngHeader.TryReadSize(p, out _, out _));
+    }
+
+    [Fact]
+    public void Header_reader_rejects_zero_height()
+    {
+        var p = Path.Combine(_dir, "x.png");
+        File.WriteAllBytes(p, Png(2048, 0));
         Assert.False(PngHeader.TryReadSize(p, out _, out _));
     }
 
