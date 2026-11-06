@@ -66,7 +66,7 @@ public static partial class SnapshotMethods
             lock (gate)
             {
                 // A missing snapshot expires the key's meaning too: run normal checks and replace it on success.
-                if (keys.TryGet(req.ProjectId, req.Key, out var known) && snapshots.TryGet(known.SnapshotId, out var existing))
+                if (keys.TryGet(req.ProjectId, req.Key, out var known) && snapshots.TryGet(known.ResultId, out var existing))
                 {
                     if (!string.Equals(known.PayloadHash, req.PayloadHash, StringComparison.Ordinal)) throw new ChannelErrorException("IDEMPOTENCY_CONFLICT");
                     // A replay never re-queues or re-notifies.
@@ -286,14 +286,14 @@ public static partial class SnapshotMethods
             scopeHash, dedupedFields, hasLevelOrSystem, canonicalScope, payloadHash);
     }
 
-    private static JsonObject Obj(JsonNode? node, params string[] keys)
+    internal static JsonObject Obj(JsonNode? node, params string[] keys)
     {
         if (node is not JsonObject o || o.Count != keys.Length) throw new InvalidPayloadException();
         foreach (var k in keys) if (!o.ContainsKey(k)) throw new InvalidPayloadException();
         return o;
     }
 
-    private static string Str(JsonNode? n)
+    internal static string Str(JsonNode? n)
     {
         try
         {
@@ -306,12 +306,12 @@ public static partial class SnapshotMethods
         }
     }
 
-    private static bool Bool(JsonNode? n) =>
+    internal static bool Bool(JsonNode? n) =>
         n is JsonValue v && v.TryGetValue<bool>(out var b) ? b : throw new InvalidPayloadException();
 
-    private static long NonNegativeInt(JsonNode? n) =>
+    internal static long NonNegativeInt(JsonNode? n) =>
         n is JsonValue v && v.TryGetValue<long>(out var l) && l >= 0 ? l : throw new InvalidPayloadException();
 
-    private static Guid Id(string s) =>
+    internal static Guid Id(string s) =>
         Guid.TryParseExact(s, "D", out var g) && g.ToString("D") == s ? g : throw new InvalidPayloadException();
 }

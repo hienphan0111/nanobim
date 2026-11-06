@@ -15,6 +15,8 @@ public sealed class ChannelErrorException : Exception
         "IDEMPOTENCY_CONFLICT",
         "NOT_FOUND",
         "CURSOR_INVALID",
+        "CAPTURE_FAILED",
+        "DEADLINE_EXCEEDED",
     };
 
     public string Code { get; }

@@ -97,15 +97,15 @@ internal static class Program
         // Captures never survive an agent restart: drop leftovers from a previous run.
         var captures = new CaptureStore(CaptureStore.DefaultRoot(), TimeProvider.System);
         captures.PurgeAll();
+        var captureWaiters = new CaptureWaiters();
         var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System,
-            workQueue, notifier, snapshots);
+            workQueue, notifier, snapshots, captures, captureWaiters);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
         var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
         workQueue.OnWorkFailed += snapshots.OnWorkFailed;
-        var captureWaiters = new CaptureWaiters();
         var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue, snapshots, captureWaiters);
         var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions, notifier: notifier), addinRegistry, log);
         var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -135,7 +135,9 @@ internal static class Program
         TimeProvider time,
         AdapterWorkQueue? workQueue = null,
         AdapterNotifier? notifier = null,
-        SnapshotStore? snapshots = null)
+        SnapshotStore? snapshots = null,
+        CaptureStore? captures = null,
+        CaptureWaiters? captureWaiters = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
@@ -146,6 +148,10 @@ internal static class Program
         SnapshotMethods.Register(registry, credentials, handshakes, bindings, adapterSessions,
             workQueue ?? new AdapterWorkQueue(), notifier ?? new AdapterNotifier(), snapshots ?? new SnapshotStore(time),
             new IdempotencyKeyStore(), new HmacSnapshotCursorCodec());
+        workQueue ??= new AdapterWorkQueue();
+        notifier ??= new AdapterNotifier();
+        CaptureMethods.Register(registry, credentials, handshakes, bindings, adapterSessions, workQueue, notifier,
+            captures ?? new CaptureStore(CaptureStore.DefaultRoot(), time), captureWaiters ?? new CaptureWaiters(), new IdempotencyKeyStore(), time);
         return registry;
     }
 
