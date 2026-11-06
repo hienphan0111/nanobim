@@ -305,6 +305,18 @@ public sealed class CaptureJobTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_name_with_a_colon_is_export_failed_and_deleted()
+    {
+        _capturer.Behavior = i =>
+        {
+            if (!OperatingSystem.IsWindows()) File.WriteAllBytes(Path.Combine(i.OutputDirectory, "C:view.png"), new byte[] { 1 });
+            return CaptureOutcome.Success("C:view.png", 1, 1, null, Array.Empty<string>());
+        };
+        AssertFailed(await RunAsync(Item()), "EXPORT_FAILED");
+        Assert.Empty(Directory.GetFileSystemEntries(_dir));
+    }
+
+    [Fact]
     public async Task A_throwing_capturer_gives_export_failed_and_the_queue_serves_the_next_item()
     {
         _capturer.Behavior = _ => throw new InvalidOperationException("boom");

@@ -287,6 +287,13 @@ public sealed class WorkPollerTests
     [InlineData("captures", false)]
     [InlineData("/tmp/out", false)]
     [InlineData("C:\\x\\a|b", false)]
+    [InlineData(@"C:\x/../y", false)]
+    [InlineData(@"\\srv\share/../other", false)]
+    [InlineData(@"C:\x\.. \y", false)]
+    [InlineData(@"C:\x\..\", false)]
+    [InlineData(@"\\srv\..", false)]
+    [InlineData("C:\\x\\a\tb", false)]
+    [InlineData(@"C:\x\a:b", false)]
     public async Task The_output_directory_must_be_fully_qualified(string dir, bool accepted)
     {
         _f.Hello();

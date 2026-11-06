@@ -86,29 +86,31 @@ internal static class WorkItemParser
     }
 
     // Fully qualified Windows path only: X:\... or UNC \\server\share\... Not Path.IsPathRooted (accepts \x, C:x).
+    // '/' is rejected because Windows treats it as a separator (C:\x/../y would escape the '..' check), control
+    // characters because Path.GetInvalidPathChars is platform-dependent, and a segment ending in '.' or ' ' because
+    // Windows strips those (".. " normalizes to "..").
     internal static bool IsFullyQualifiedWindowsPath(string p)
     {
         if (string.IsNullOrEmpty(p) || p.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return false;
-        if (p.IndexOfAny(new[] { '*', '?', '"', '<', '>', '|' }) >= 0) return false;
-        string rest;
+        if (p.IndexOfAny(new[] { '*', '?', '"', '<', '>', '|', '/' }) >= 0 || p.Any(c => c < ' ')) return false;
+        string[] segments;
         if (p.Length >= 3 && IsAsciiLetter(p[0]) && p[1] == ':' && p[2] == '\\')
         {
-            rest = p.Substring(3);
+            var rest = p.Substring(3);
             if (rest.IndexOf(':') >= 0) return false;
+            segments = rest.Split('\\');
         }
         else if (p.StartsWith("\\\\", StringComparison.Ordinal))
         {
-            var parts = p.Substring(2).Split('\\');
-            if (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0) return false;
-            if (parts[0] == "?" || parts[0] == ".") return false;
-            if (p.IndexOf(':') >= 0) return false;
-            rest = string.Join("\\", parts.Skip(1));
+            segments = p.Substring(2).Split('\\');
+            if (segments.Length < 2 || segments[0].Length == 0 || segments[1].Length == 0) return false;
+            if (segments[0] == "?" || segments[0] == "." || p.IndexOf(':') >= 0) return false;
         }
         else
         {
             return false;
         }
-        return !rest.Split('\\').Contains("..");
+        return !segments.Any(s => s.Length > 0 && (s[s.Length - 1] == '.' || s[s.Length - 1] == ' '));
     }
 
     private static bool IsAsciiLetter(char c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');

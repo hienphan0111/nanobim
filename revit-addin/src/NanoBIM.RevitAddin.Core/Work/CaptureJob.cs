@@ -131,7 +131,8 @@ public sealed class CaptureJob : IWorkJob
     {
         var name = o.FileName;
         if (string.IsNullOrEmpty(name) || o.WidthPx < 1 || o.HeightPx < 1) return false;
-        if (name.IndexOfAny(new[] { '/', '\\' }) >= 0 || name == "." || name == "..") return false;
+        // ':' would make Path.Combine drive-relative (C:x) or name an NTFS stream.
+        if (name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || name == "." || name == "..") return false;
         return File.Exists(Path.Combine(_work.OutputDirectory, name));
     }
 
