@@ -9,7 +9,9 @@ public sealed record AdapterSession(
     string AdapterContractVersion,
     DateTimeOffset ConnectedAt);
 
-public sealed record OpenDocument(string DocumentKey, string IdentityKind, string DisplayName, long Epoch, bool Active);
+public sealed record ActiveView(string UniqueId, string Name, string ViewType);
+
+public sealed record OpenDocument(string DocumentKey, string IdentityKind, string DisplayName, long Epoch, bool Active, ActiveView? ActiveView = null);
 
 /// <summary>Thread-safe registry of connected Revit sessions. "Latest" is insertion order, never ConnectedAt.</summary>
 public sealed class AdapterSessionRegistry
@@ -84,6 +86,21 @@ public sealed class AdapterSessionRegistry
             if (!_byConnection.TryGetValue(connectionId, out var e)) return false;
             _byConnection[connectionId] = (e.Seq, e.Session, copy);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// For captureViewpoint: whether <paramref name="documentKey"/> is the active document on the connection, and its active
+    /// view's uniqueId. The view is returned only for the active document; unknown connection or document is (false, null).
+    /// </summary>
+    public (bool IsActive, string? ActiveViewUniqueId) GetActiveView(string connectionId, string documentKey)
+    {
+        lock (_gate)
+        {
+            if (connectionId is null || documentKey is null || !_byConnection.TryGetValue(connectionId, out var e)) return (false, null);
+            var doc = e.Documents.FirstOrDefault(d => string.Equals(d.DocumentKey, documentKey, StringComparison.Ordinal));
+            if (doc is null || !doc.Active) return (false, null);
+            return (true, doc.ActiveView?.UniqueId);
         }
     }
 
