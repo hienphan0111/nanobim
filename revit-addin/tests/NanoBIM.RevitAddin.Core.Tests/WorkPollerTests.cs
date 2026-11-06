@@ -251,7 +251,7 @@ public sealed class WorkPollerTests
             ["epoch"] = 3,
             ["viewUniqueId"] = "V",
             ["elementRefs"] = null,
-            ["outputDirectory"] = "/tmp/out",
+            ["outputDirectory"] = @"C:\x\out",
             ["limits"] = new JsonObject { ["maxPixels"] = 2048, ["maxBytes"] = 8388608, ["maxElementRefs"] = 1000 },
         };
         tweak?.Invoke(w);
@@ -270,7 +270,38 @@ public sealed class WorkPollerTests
         Assert.Equal(3, c.Epoch);
         Assert.Equal("V", c.ViewUniqueId);
         Assert.Equal(new[] { "a", "b" }, c.ElementRefs);
-        Assert.Equal("/tmp/out", c.OutputDirectory);
+        Assert.Equal(@"C:\x\out", c.OutputDirectory);
+    }
+
+    [Theory]
+    [InlineData(@"C:\x\captures", true)]
+    [InlineData(@"\\srv\share\c", true)]
+    [InlineData(@"\captures", false)]
+    [InlineData("C:captures", false)]
+    [InlineData(@"\\?\C:\x", false)]
+    [InlineData(@"\\.\C:\x", false)]
+    [InlineData(@"\\", false)]
+    [InlineData(@"\\srv", false)]
+    [InlineData(@"\\srv\", false)]
+    [InlineData(@"C:\x\..\y", false)]
+    [InlineData("captures", false)]
+    [InlineData("/tmp/out", false)]
+    [InlineData("C:\\x\\a|b", false)]
+    public async Task The_output_directory_must_be_fully_qualified(string dir, bool accepted)
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, CaptureWork(w => w["outputDirectory"] = dir));
+        if (accepted)
+        {
+            await Until(() => _sink.Items.Count == 1);
+            Assert.Equal(dir, ((CaptureWorkItem)_sink.Items.Single()).OutputDirectory);
+        }
+        else
+        {
+            await Until(() => _log.Lines.Any());
+            Assert.Empty(_sink.Items);
+        }
     }
 
     [Fact]

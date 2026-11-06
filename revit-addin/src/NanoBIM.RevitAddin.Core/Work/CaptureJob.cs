@@ -5,8 +5,8 @@ namespace NanoBIM.RevitAddin.Core.Work;
 
 /// <summary>
 /// One viewpoint.capture. The first RunSlice does the whole capture on Revit's thread: check document, view and
-/// epoch, call the capturer, check them again, then send exactly one adapter.captureResult. Any failure deletes the
-/// files in the output directory (never the directory). A result whose send fails is not retried. Never throws.
+/// epoch, call the capturer, check them again, then send exactly one adapter.captureResult. A failure after the capturer ran deletes only the
+/// top-level regular files it created (never directories or links); a preflight failure deletes nothing. A result whose send fails is not retried. Never throws.
 /// </summary>
 public sealed class CaptureJob : IWorkJob
 {
@@ -24,6 +24,7 @@ public sealed class CaptureJob : IWorkJob
     private bool _started;
     private bool _finished;
     private bool _invalidated;
+    private HashSet<string>? _before;
 
     public CaptureJob(
         CaptureWorkItem work,
@@ -99,6 +100,7 @@ public sealed class CaptureJob : IWorkJob
         if (status.Epoch != _work.Epoch) return Fail("STALE", status.Epoch, status.Epoch);
 
         var epochStart = status.Epoch;
+        RecordListing();
         CaptureOutcome outcome;
         try
         {
@@ -142,18 +144,54 @@ public sealed class CaptureJob : IWorkJob
         return Build("FAILED", code, epochStart, epochEnd, null);
     }
 
-    // Deletes every file under the output directory, keeping the directory itself.
+    // Cleanup touches only capture-owned files: top-level regular files that were not listed before the capturer ran.
+    // Never recurses, never deletes a directory, never touches reparse points. Null listing = capturer not called.
     private void Cleanup()
     {
+        var before = _before;
+        if (before is null) return;
         var dir = _work.OutputDirectory;
         if (!Directory.Exists(dir)) return;
-        foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).ToList())
+        List<string> entries;
+        try
         {
-            try { File.Delete(f); } catch (Exception ex) { SafeLog("capture.cleanup_failed", ex.GetType().Name); }
+            entries = Directory.EnumerateFileSystemEntries(dir).ToList();
         }
-        foreach (var d in Directory.EnumerateDirectories(dir).ToList())
+        catch (Exception ex)
         {
-            try { Directory.Delete(d, true); } catch (Exception ex) { SafeLog("capture.cleanup_failed", ex.GetType().Name); }
+            SafeLog("capture.cleanup_failed", ex.GetType().Name);
+            return;
+        }
+        foreach (var path in entries)
+        {
+            try
+            {
+                if (before.Contains(Path.GetFileName(path))) continue;
+                var attrs = new FileInfo(path).Attributes;
+                if ((attrs & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) continue;
+                File.Delete(path);
+            }
+            catch (Exception ex)
+            {
+                SafeLog("capture.cleanup_failed", ex.GetType().Name);
+            }
+        }
+    }
+
+    private void RecordListing()
+    {
+        try
+        {
+            var dir = _work.OutputDirectory;
+            _before = Directory.Exists(dir)
+                ? new HashSet<string>(Directory.EnumerateFileSystemEntries(dir).Select(p => Path.GetFileName(p)), StringComparer.Ordinal)
+                : new HashSet<string>(StringComparer.Ordinal);
+        }
+        catch (Exception ex)
+        {
+            // Without a listing nothing can be proven capture-owned, so nothing will be deleted.
+            _before = null;
+            SafeLog("capture.listing_failed", ex.GetType().Name);
         }
     }
 

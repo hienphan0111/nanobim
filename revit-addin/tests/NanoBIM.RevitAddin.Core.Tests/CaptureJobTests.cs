@@ -227,6 +227,60 @@ public sealed class CaptureJobTests : IDisposable
     }
 
     [Fact]
+    public async Task Preflight_failure_deletes_nothing()
+    {
+        var pre = Path.Combine(_dir, "keep.txt");
+        File.WriteAllText(pre, "x");
+        _docs.Status = null;
+        AssertFailed(await RunAsync(Item()), "DOCUMENT_CLOSED");
+        Assert.Equal(0, _capturer.Calls);
+        Assert.True(File.Exists(pre));
+    }
+
+    [Fact]
+    public async Task Post_capture_failure_keeps_preexisting_files_and_subdirectories()
+    {
+        var pre = Path.Combine(_dir, "keep.txt");
+        var sub = Path.Combine(_dir, "sub");
+        Directory.CreateDirectory(sub);
+        File.WriteAllText(pre, "x");
+        File.WriteAllText(Path.Combine(sub, "inner.txt"), "y");
+        _capturer.Behavior = _ => { _docs.Status = new DocumentStatus(6, true); return CaptureOutcome.Success("view.png", 1, 1, null, Array.Empty<string>()); };
+        AssertFailed(await RunAsync(Item()), "STALE");
+        Assert.False(File.Exists(Path.Combine(_dir, "view.png")));
+        Assert.True(File.Exists(pre));
+        Assert.True(File.Exists(Path.Combine(sub, "inner.txt")));
+    }
+
+    [Fact]
+    public async Task A_link_made_by_the_capturer_is_not_followed()
+    {
+        var outside = Directory.CreateTempSubdirectory("capture-outside").FullName;
+        var target = Path.Combine(outside, "secret.txt");
+        File.WriteAllText(target, "s");
+        try
+        {
+            _capturer.Behavior = _ =>
+            {
+                try { Directory.CreateSymbolicLink(Path.Combine(_dir, "link"), outside); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+                {
+                    Console.WriteLine("symlink creation denied: " + ex.GetType().Name);
+                    return CaptureOutcome.Failure("EXPORT_FAILED");
+                }
+                return CaptureOutcome.Failure("EXPORT_FAILED");
+            };
+            AssertFailed(await RunAsync(Item()), "EXPORT_FAILED");
+            Assert.True(File.Exists(target));
+        }
+        finally
+        {
+            try { Directory.Delete(_dir, true); } catch (IOException) { }
+            Directory.Delete(outside, true);
+        }
+    }
+
+    [Fact]
     public async Task Document_closed_during_capture_is_reported_and_files_deleted()
     {
         _capturer.Behavior = _ => { _docs.Status = null; return CaptureOutcome.Success("view.png", 1, 1, null, Array.Empty<string>()); };

@@ -61,7 +61,7 @@ internal static class WorkItemParser
             || !Str(w, "documentKey", out var key) || key.Length == 0
             || !Long(w, "epoch", out var epoch) || epoch < 0
             || !Str(w, "viewUniqueId", out var view) || view.Length == 0
-            || !Str(w, "outputDirectory", out var dir) || !IsAbsolutePath(dir)
+            || !Str(w, "outputDirectory", out var dir) || !IsFullyQualifiedWindowsPath(dir)
             || !w.ContainsKey("elementRefs")
             || w["limits"] is not JsonObject limits || limits.Count != 3
             || !Long(limits, "maxPixels", out var mp) || mp != CaptureWorkItem.LimitMaxPixels
@@ -85,13 +85,33 @@ internal static class WorkItemParser
         return true;
     }
 
-    // Absolute on either platform: rooted POSIX path, UNC path or drive-letter path.
-    private static bool IsAbsolutePath(string p)
+    // Fully qualified Windows path only: X:\... or UNC \\server\share\... Not Path.IsPathRooted (accepts \x, C:x).
+    internal static bool IsFullyQualifiedWindowsPath(string p)
     {
-        if (p.Length == 0) return false;
-        if (p[0] == '/' || p[0] == '\\') return true;
-        return p.Length >= 3 && char.IsLetter(p[0]) && p[1] == ':' && (p[2] == '\\' || p[2] == '/');
+        if (string.IsNullOrEmpty(p) || p.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return false;
+        if (p.IndexOfAny(new[] { '*', '?', '"', '<', '>', '|' }) >= 0) return false;
+        string rest;
+        if (p.Length >= 3 && IsAsciiLetter(p[0]) && p[1] == ':' && p[2] == '\\')
+        {
+            rest = p.Substring(3);
+            if (rest.IndexOf(':') >= 0) return false;
+        }
+        else if (p.StartsWith("\\\\", StringComparison.Ordinal))
+        {
+            var parts = p.Substring(2).Split('\\');
+            if (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0) return false;
+            if (parts[0] == "?" || parts[0] == ".") return false;
+            if (p.IndexOf(':') >= 0) return false;
+            rest = string.Join("\\", parts.Skip(1));
+        }
+        else
+        {
+            return false;
+        }
+        return !rest.Split('\\').Contains("..");
     }
+
+    private static bool IsAsciiLetter(char c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 
     private static readonly HashSet<string> ScopeKinds = new()
     {
