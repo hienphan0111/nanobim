@@ -22,12 +22,14 @@ public static class AdapterCaptureResultMethod
             if (!TryParse(payload, out var result)) throw new InvalidPayloadException();
 
             // Work held by another connection is never touched. Unknown or timed-out work is a late result: answered and ignored.
-            var owner = queue.OwnerOf(result.WorkId) ?? waiters.OwnerOf(result.WorkId);
+            var work = queue.Find(result.WorkId);
+            var owner = work?.ConnectionId ?? waiters.OwnerOf(result.WorkId);
             if (owner is not null && owner != ctx.ConnectionId) throw new InvalidPayloadException();
+            if (work is not null && work.Value.Item is not AdapterCaptureWorkItem) throw new InvalidPayloadException();
             if (owner is not null)
             {
-                waiters.TryComplete(result.WorkId, ctx.ConnectionId, result);
                 queue.Complete(result.WorkId);
+                waiters.TryComplete(result.WorkId, ctx.ConnectionId, result);
             }
             return new ValueTask<JsonNode?>(new JsonObject());
         });

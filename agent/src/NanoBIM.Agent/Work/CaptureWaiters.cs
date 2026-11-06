@@ -19,17 +19,21 @@ public sealed class CaptureWaiters
 
     private readonly object _gate = new();
     private readonly Dictionary<Guid, Waiter> _waiters = new();
+    private readonly HashSet<string> _closed = new(StringComparer.Ordinal);
 
     public void Register(Guid workId, string connectionId)
     {
         lock (_gate)
         {
             if (_waiters.ContainsKey(workId)) throw new InvalidOperationException("workId already registered");
-            _waiters[workId] = new Waiter(connectionId, new(TaskCreationOptions.RunContinuationsAsynchronously));
+            var waiter = new Waiter(connectionId, new(TaskCreationOptions.RunContinuationsAsynchronously));
+            _waiters[workId] = waiter;
+            // Registration can race the pipe's disconnect cleanup; connection ids are never reused.
+            if (_closed.Contains(connectionId)) waiter.Tcs.TrySetResult(new CaptureOutcome(CaptureOutcomeKind.AdapterLost));
         }
     }
 
-    /// <summary>The connection that owns the pending waiter, or null when none is pending.</summary>
+    /// <summary>The connection that owns the waiter until its outcome has been consumed.</summary>
     public string? OwnerOf(Guid workId)
     {
         lock (_gate) return _waiters.TryGetValue(workId, out var w) ? w.ConnectionId : null;
@@ -65,26 +69,22 @@ public sealed class CaptureWaiters
     /// <summary>Completes the waiter. Unknown, finished or foreign-connection work is ignored (returns false).</summary>
     public bool TryComplete(Guid workId, string connectionId, CaptureResult result)
     {
-        Waiter w;
         lock (_gate)
         {
             if (!_waiters.TryGetValue(workId, out var found) || found.ConnectionId != connectionId) return false;
-            _waiters.Remove(workId);
-            w = found;
+            // Keep the completed task until Await consumes it: a fast add-in may reply before Await starts.
+            return found.Tcs.TrySetResult(new CaptureOutcome(CaptureOutcomeKind.Completed, result));
         }
-        return w.Tcs.TrySetResult(new CaptureOutcome(CaptureOutcomeKind.Completed, result));
     }
 
     /// <summary>Connection lost: fails every waiter of it with <see cref="CaptureOutcomeKind.AdapterLost"/>.</summary>
     public void FailConnection(string connectionId)
     {
-        List<Waiter> lost;
         lock (_gate)
         {
-            var ids = _waiters.Where(p => p.Value.ConnectionId == connectionId).Select(p => p.Key).ToList();
-            lost = ids.Select(i => _waiters[i]).ToList();
-            foreach (var i in ids) _waiters.Remove(i);
+            _closed.Add(connectionId);
+            foreach (var w in _waiters.Values)
+                if (w.ConnectionId == connectionId) w.Tcs.TrySetResult(new CaptureOutcome(CaptureOutcomeKind.AdapterLost));
         }
-        foreach (var w in lost) w.Tcs.TrySetResult(new CaptureOutcome(CaptureOutcomeKind.AdapterLost));
     }
 }

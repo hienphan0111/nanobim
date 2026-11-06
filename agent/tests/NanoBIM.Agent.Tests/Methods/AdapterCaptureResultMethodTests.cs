@@ -18,9 +18,10 @@ public class AdapterCaptureResultMethodTests
         public AdapterWorkQueue Queue = new();
         public CaptureWaiters Waiters = new();
         public MethodRegistry Methods = new();
+        public AdapterSessionRegistry Sessions = new();
         public Env()
         {
-            var sessions = new AdapterSessionRegistry();
+            var sessions = Sessions;
             sessions.TryAdd("A", S(1));
             sessions.TryAdd("B", S(2));
             AdapterTakeWorkMethod.Register(Methods, sessions, Queue);
@@ -137,13 +138,26 @@ public class AdapterCaptureResultMethodTests
     }
 
     [Fact]
+    public async Task Capture_result_cannot_complete_snapshot_work()
+    {
+        var e = new Env();
+        var snapshot = Tests.Work.AdapterWorkQueueTests.Item();
+        Assert.True(e.Queue.TryEnqueue("A", snapshot));
+        await Assert.ThrowsAsync<InvalidPayloadException>(() => e.Call(AdapterCaptureResultMethod.Name, "A", Captured(snapshot.WorkId)));
+        Assert.True(e.Queue.IsBusy("A"));
+        Assert.Same(snapshot, e.Queue.TryTake("A"));
+    }
+
+    [Fact]
     public async Task Disconnect_fails_the_pending_waiter_with_adapter_lost()
     {
         var e = new Env();
         var id = e.Start("A");
         var task = e.Waiters.Await(id, TimeSpan.FromSeconds(5), CancellationToken.None);
-        e.Waiters.FailConnection("A");
+        AdapterDisconnect.Handle("A", e.Sessions, new AdapterNotifier(), e.Queue, e.Waiters);
         Assert.Equal(CaptureOutcomeKind.AdapterLost, (await task).Kind);
+        Assert.False(e.Queue.IsBusy("A"));
+        Assert.False(e.Sessions.TryGetSessionId("A", out _));
     }
 
     private static readonly (string Name, Action<JsonObject> Mutate)[] Cases =

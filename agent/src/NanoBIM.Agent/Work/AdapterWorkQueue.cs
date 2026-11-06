@@ -96,10 +96,15 @@ public sealed class AdapterWorkQueue
         lock (_gate) return _byConnection.TryGetValue(connectionId, out var e) && e.State == AdapterWorkState.Queued;
     }
 
-    /// <summary>The connection holding the item with this id, or null.</summary>
-    public string? OwnerOf(Guid workId)
+    /// <summary>The item and its owning connection, or null when the work is no longer queued or running.</summary>
+    public (string ConnectionId, AdapterWork Item)? Find(Guid workId)
     {
-        lock (_gate) return _byConnection.FirstOrDefault(p => p.Value.Item.WorkId == workId).Key;
+        lock (_gate)
+        {
+            foreach (var (connectionId, entry) in _byConnection)
+                if (entry.Item.WorkId == workId) return (connectionId, entry.Item);
+            return null;
+        }
     }
 
     /// <summary>Removes the item with this id, whatever its state, so the session may enqueue again.</summary>

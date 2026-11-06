@@ -10,6 +10,34 @@ public class CaptureWaitersTests
         new(id, true, null, "doc", 3, 3, "view", "a.png", 10, 10, null, Array.Empty<string>());
 
     [Fact]
+    public async Task Result_before_await_is_retained_and_duplicate_is_ignored()
+    {
+        var w = new CaptureWaiters();
+        var id = Guid.NewGuid();
+        w.Register(id, "A");
+        Assert.True(w.TryComplete(id, "A", Result(id)));
+        Assert.False(w.TryComplete(id, "A", Result(id)));
+        w.FailConnection("A");
+        Assert.Equal(CaptureOutcomeKind.Completed, (await w.Await(id, TimeSpan.Zero, CancellationToken.None)).Kind);
+        Assert.Null(w.OwnerOf(id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Disconnect_before_await_is_retained_even_when_registration_races(bool registerAfterDisconnect)
+    {
+        var w = new CaptureWaiters();
+        var id = Guid.NewGuid();
+        if (!registerAfterDisconnect) w.Register(id, "A");
+        w.FailConnection("A");
+        if (registerAfterDisconnect) w.Register(id, "A");
+        Assert.False(w.TryComplete(id, "A", Result(id)));
+        Assert.Equal(CaptureOutcomeKind.AdapterLost, (await w.Await(id, TimeSpan.Zero, CancellationToken.None)).Kind);
+        Assert.Null(w.OwnerOf(id));
+    }
+
+    [Fact]
     public async Task Owner_completes_the_awaited_task()
     {
         var w = new CaptureWaiters();
