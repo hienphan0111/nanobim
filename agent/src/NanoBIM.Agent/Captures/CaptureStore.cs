@@ -38,13 +38,19 @@ public sealed class CaptureStore
     /// <param name="root">The captures directory, e.g. <c>&lt;agent data dir&gt;\captures</c>.</param>
     public CaptureStore(string root, TimeProvider time)
     {
+        // A relative root would resolve against the working directory, possibly next to the executable.
+        if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("capture root must be an absolute path", nameof(root));
         _root = Path.GetFullPath(root);
         _time = time;
     }
 
     /// <summary><c>%LOCALAPPDATA%\NanoBIM\Agent\captures</c>.</summary>
-    public static string DefaultRoot() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NanoBIM", "Agent", "captures");
+    public static string DefaultRoot()
+    {
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrEmpty(localAppData)) throw new InvalidOperationException("no local application data folder");
+        return Path.Combine(localAppData, "NanoBIM", "Agent", "captures");
+    }
 
     /// <summary>Creates the empty directory for a work. Throws <see cref="IOException"/> if it already exists.</summary>
     public string CreateWorkDirectory(Guid workId)
@@ -66,8 +72,16 @@ public sealed class CaptureStore
         lock (_gate) DeleteDir(WorkPath(workId));
     }
 
+    /// <summary>
+    /// Stores a copy of the viewpoint. Throws <see cref="ArgumentException"/> if its file is not inside its work
+    /// directory, since only that directory is deleted when the entry is dropped.
+    /// </summary>
     public void Add(StoredViewpoint viewpoint)
     {
+        var workDir = WorkPath(viewpoint.WorkId) + Path.DirectorySeparatorChar;
+        if (!Path.GetFullPath(viewpoint.FilePath).StartsWith(workDir, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("viewpoint file must be inside its capture work directory", nameof(viewpoint));
+        viewpoint = Copy(viewpoint);
         lock (_gate)
         {
             ExpireLocked();
@@ -81,7 +95,10 @@ public sealed class CaptureStore
         }
     }
 
-    /// <summary>The entry, or null if unknown or past the TTL (an expired entry is removed with its files).</summary>
+    /// <summary>
+    /// A copy of the entry (safe to use without the lock), or null if unknown or past the TTL (an expired entry is
+    /// removed with its files).
+    /// </summary>
     public StoredViewpoint? TryGet(Guid viewpointId)
     {
         lock (_gate)
@@ -93,7 +110,7 @@ public sealed class CaptureStore
                 DropLocked(i, deleteFiles: true);
                 return null;
             }
-            return _entries[i].Value;
+            return Copy(_entries[i].Value);
         }
     }
 
@@ -120,6 +137,9 @@ public sealed class CaptureStore
             }
         }
     }
+
+    // JsonNode is mutable and not thread-safe, even for reads, so callers never share the stored instance.
+    private static StoredViewpoint Copy(StoredViewpoint v) => v with { Viewpoint = (JsonObject)v.Viewpoint.DeepClone() };
 
     private string WorkPath(Guid workId) => Path.Combine(_root, workId.ToString("D"));
 
