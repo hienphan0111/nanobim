@@ -17,6 +17,7 @@ import {
 } from "./snapshot-form.js";
 import { load, save } from "./snapshot-last-used.js";
 import { snapshotErrorMessage, snapshotMessages as m } from "./snapshot-messages.js";
+import { ModelRulesSection } from "./model-rules-section.js";
 import { SnapshotResultView } from "./snapshot-result.js";
 
 type OpenDocument = BridgeResult<"local.listOpenDocuments">["items"][number];
@@ -342,6 +343,7 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
           </button>
         </form>
         <SnapshotResultView view={view} fields={ranFields} />
+        <ModelRulesSection view={view} fields={ranFields} running={running} />
       </section>
     </>
   );

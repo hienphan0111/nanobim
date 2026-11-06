@@ -1,0 +1,654 @@
+{
+ "manifest": {
+  "id": "F-RVT-RULES",
+  "version": 1,
+  "hash": "e94eca337123a96703b66873bb79fb7ada8be276c02f853f584c5f8893da3f80",
+  "hashScope": "SHA-256 of JSON.stringify of the parsed fixture excluding manifest, preserving property order.",
+  "owner": "DATA (R2-MODEL-02)",
+  "rights": "Synthetic test data authored for this repository; no customer or third-party model content.",
+  "environment": "Repository package-lock.json; Vitest with an injected deterministic clock; no live Revit.",
+  "resetSteps": "Reload the JSON and create a fresh stepClock for each timeout evaluation; no persistent state.",
+  "oracle": "docs/intake/2026-11-06-model-rules.md decisions 3-5; docs/prd/docs/19_Requirements.md R2-MODEL-02. Expected rows are hand-written.",
+  "confidentialData": "None; all identities and parameter values are synthetic.",
+  "heldOut": false
+ },
+ "description": "Hand-written golden fixture; expected rows come from the spec, not evaluator output.",
+ "ruleset": {
+  "rulesetId": "f-rvt-rules",
+  "version": 1,
+  "title": "F-RVT-RULES",
+  "rules": [
+   {
+    "ruleId": "r-required",
+    "version": 1,
+    "title": "r-required",
+    "message": "r-required",
+    "severity": "HIGH",
+    "check": {
+     "kind": "REQUIRED",
+     "field": "builtin:NAME"
+    }
+   },
+   {
+    "ruleId": "r-enum",
+    "version": 1,
+    "title": "r-enum",
+    "message": "r-enum",
+    "severity": "HIGH",
+    "check": {
+     "kind": "ENUM",
+     "field": "builtin:STATUS",
+     "allowed": [
+      "NEW",
+      "DONE"
+     ]
+    },
+    "when": [
+     {
+      "field": "builtin:KIND",
+      "op": "EQUALS",
+      "value": "wall"
+     }
+    ]
+   },
+   {
+    "ruleId": "r-pattern",
+    "version": 1,
+    "title": "r-pattern",
+    "message": "r-pattern",
+    "severity": "HIGH",
+    "check": {
+     "kind": "PATTERN",
+     "field": "builtin:CODE",
+     "pattern": "[A-Z]-[0-9]+"
+    }
+   },
+   {
+    "ruleId": "r-unique",
+    "version": 1,
+    "title": "r-unique",
+    "message": "r-unique",
+    "severity": "HIGH",
+    "check": {
+     "kind": "UNIQUE",
+     "field": "builtin:TAG"
+    }
+   },
+   {
+    "ruleId": "r-unsafe",
+    "version": 1,
+    "title": "r-unsafe",
+    "message": "r-unsafe",
+    "severity": "HIGH",
+    "check": {
+     "kind": "PATTERN",
+     "field": "builtin:CODE",
+     "pattern": "(ab)+"
+    }
+   },
+   {
+    "ruleId": "r-ghost",
+    "version": 1,
+    "title": "r-ghost",
+    "message": "r-ghost",
+    "severity": "HIGH",
+    "check": {
+     "kind": "REQUIRED",
+     "field": "builtin:GHOST"
+    }
+   }
+  ]
+ },
+ "input": {
+  "snapshotState": "COMPLETE",
+  "fields": [
+   "builtin:KIND",
+   "builtin:NAME",
+   "builtin:STATUS",
+   "builtin:CODE",
+   "builtin:TAG"
+  ],
+  "coverage": {
+   "expected": 4,
+   "read": 4,
+   "unsupported": 0,
+   "failed": 0
+  },
+  "elements": [
+   {
+    "uniqueId": "e1",
+    "documentKey": "doc-1",
+    "linkInstancePath": [],
+    "parameters": [
+     {
+      "parameterIdentity": "builtin:KIND",
+      "value": "wall"
+     },
+     {
+      "parameterIdentity": "builtin:NAME",
+      "value": "W1"
+     },
+     {
+      "parameterIdentity": "builtin:STATUS",
+      "value": "NEW"
+     },
+     {
+      "parameterIdentity": "builtin:CODE",
+      "value": "A-1"
+     },
+     {
+      "parameterIdentity": "builtin:TAG",
+      "value": "t1"
+     }
+    ]
+   },
+   {
+    "uniqueId": "e2",
+    "documentKey": "doc-1",
+    "linkInstancePath": [],
+    "parameters": [
+     {
+      "parameterIdentity": "builtin:KIND",
+      "value": "door"
+     },
+     {
+      "parameterIdentity": "builtin:NAME",
+      "value": null
+     },
+     {
+      "parameterIdentity": "builtin:STATUS",
+      "value": "BAD"
+     },
+     {
+      "parameterIdentity": "builtin:CODE",
+      "value": ""
+     },
+     {
+      "parameterIdentity": "builtin:TAG",
+      "value": "t1"
+     }
+    ]
+   },
+   {
+    "uniqueId": "e3",
+    "documentKey": "doc-1",
+    "linkInstancePath": [],
+    "parameters": [
+     {
+      "parameterIdentity": "builtin:KIND",
+      "value": "wall"
+     },
+     {
+      "parameterIdentity": "builtin:NAME",
+      "value": ""
+     },
+     {
+      "parameterIdentity": "builtin:CODE",
+      "value": 5
+     },
+     {
+      "parameterIdentity": "builtin:TAG",
+      "value": "t3"
+     }
+    ]
+   },
+   {
+    "uniqueId": "e4",
+    "documentKey": "doc-1",
+    "linkInstancePath": [],
+    "parameters": [
+     {
+      "parameterIdentity": "builtin:KIND",
+      "value": "wall"
+     },
+     {
+      "parameterIdentity": "builtin:NAME",
+      "value": "W4"
+     },
+     {
+      "parameterIdentity": "builtin:STATUS",
+      "value": "BAD"
+     },
+     {
+      "parameterIdentity": "builtin:CODE",
+      "value": "A-111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     }
+    ]
+   }
+  ]
+ },
+ "expected": [
+  {
+   "ruleId": "r-required",
+   "uniqueId": "e1",
+   "status": "PASS"
+  },
+  {
+   "ruleId": "r-required",
+   "uniqueId": "e2",
+   "status": "FAIL"
+  },
+  {
+   "ruleId": "r-required",
+   "uniqueId": "e3",
+   "status": "FAIL"
+  },
+  {
+   "ruleId": "r-required",
+   "uniqueId": "e4",
+   "status": "PASS"
+  },
+  {
+   "ruleId": "r-enum",
+   "uniqueId": "e1",
+   "status": "PASS"
+  },
+  {
+   "ruleId": "r-enum",
+   "uniqueId": "e2",
+   "status": "NOT_APPLICABLE",
+   "reason": "CONDITION_FALSE"
+  },
+  {
+   "ruleId": "r-enum",
+   "uniqueId": "e3",
+   "status": "NOT_APPLICABLE",
+   "reason": "PARAMETER_ABSENT"
+  },
+  {
+   "ruleId": "r-enum",
+   "uniqueId": "e4",
+   "status": "FAIL"
+  },
+  {
+   "ruleId": "r-pattern",
+   "uniqueId": "e1",
+   "status": "PASS"
+  },
+  {
+   "ruleId": "r-pattern",
+   "uniqueId": "e2",
+   "status": "NOT_APPLICABLE",
+   "reason": "EMPTY_VALUE"
+  },
+  {
+   "ruleId": "r-pattern",
+   "uniqueId": "e3",
+   "status": "NOT_EVALUATED",
+   "reason": "UNSUPPORTED_VALUE_TYPE"
+  },
+  {
+   "ruleId": "r-pattern",
+   "uniqueId": "e4",
+   "status": "NOT_EVALUATED",
+   "reason": "VALUE_TOO_LONG"
+  },
+  {
+   "ruleId": "r-unique",
+   "uniqueId": "e1",
+   "status": "FAIL"
+  },
+  {
+   "ruleId": "r-unique",
+   "uniqueId": "e2",
+   "status": "FAIL"
+  },
+  {
+   "ruleId": "r-unique",
+   "uniqueId": "e3",
+   "status": "PASS"
+  },
+  {
+   "ruleId": "r-unique",
+   "uniqueId": "e4",
+   "status": "NOT_APPLICABLE",
+   "reason": "PARAMETER_ABSENT"
+  },
+  {
+   "ruleId": "r-unsafe",
+   "uniqueId": "e1",
+   "status": "NOT_EVALUATED",
+   "reason": "RULE_INVALID"
+  },
+  {
+   "ruleId": "r-unsafe",
+   "uniqueId": "e2",
+   "status": "NOT_EVALUATED",
+   "reason": "RULE_INVALID"
+  },
+  {
+   "ruleId": "r-unsafe",
+   "uniqueId": "e3",
+   "status": "NOT_EVALUATED",
+   "reason": "RULE_INVALID"
+  },
+  {
+   "ruleId": "r-unsafe",
+   "uniqueId": "e4",
+   "status": "NOT_EVALUATED",
+   "reason": "RULE_INVALID"
+  },
+  {
+   "ruleId": "r-ghost",
+   "uniqueId": "e1",
+   "status": "NOT_EVALUATED",
+   "reason": "FIELD_NOT_IN_SNAPSHOT"
+  },
+  {
+   "ruleId": "r-ghost",
+   "uniqueId": "e2",
+   "status": "NOT_EVALUATED",
+   "reason": "FIELD_NOT_IN_SNAPSHOT"
+  },
+  {
+   "ruleId": "r-ghost",
+   "uniqueId": "e3",
+   "status": "NOT_EVALUATED",
+   "reason": "FIELD_NOT_IN_SNAPSHOT"
+  },
+  {
+   "ruleId": "r-ghost",
+   "uniqueId": "e4",
+   "status": "NOT_EVALUATED",
+   "reason": "FIELD_NOT_IN_SNAPSHOT"
+  }
+ ],
+ "run": {
+  "status": "COMPLETE",
+  "reasons": []
+ },
+ "partial": {
+  "ruleset": {
+   "rulesetId": "f-rvt-rules-partial",
+   "version": 1,
+   "title": "partial",
+   "rules": [
+    {
+     "ruleId": "r-unique",
+     "version": 1,
+     "title": "r-unique",
+     "message": "r-unique",
+     "severity": "HIGH",
+     "check": {
+      "kind": "UNIQUE",
+      "field": "builtin:TAG"
+     }
+    }
+   ]
+  },
+  "input": {
+   "snapshotState": "PARTIAL",
+   "fields": [
+    "builtin:KIND",
+    "builtin:NAME",
+    "builtin:STATUS",
+    "builtin:CODE",
+    "builtin:TAG"
+   ],
+   "coverage": {
+    "expected": 4,
+    "read": 3,
+    "unsupported": 0,
+    "failed": 1
+   },
+   "elements": [
+    {
+     "uniqueId": "p1",
+     "documentKey": "doc-1",
+     "linkInstancePath": [],
+     "parameters": [
+      {
+       "parameterIdentity": "builtin:KIND",
+       "value": "wall"
+      },
+      {
+       "parameterIdentity": "builtin:NAME",
+       "value": null
+      },
+      {
+       "parameterIdentity": "builtin:STATUS",
+       "value": null
+      },
+      {
+       "parameterIdentity": "builtin:CODE",
+       "value": null
+      },
+      {
+       "parameterIdentity": "builtin:TAG",
+       "value": "x"
+      }
+     ]
+    },
+    {
+     "uniqueId": "p2",
+     "documentKey": "doc-1",
+     "linkInstancePath": [],
+     "parameters": [
+      {
+       "parameterIdentity": "builtin:KIND",
+       "value": "wall"
+      },
+      {
+       "parameterIdentity": "builtin:NAME",
+       "value": null
+      },
+      {
+       "parameterIdentity": "builtin:STATUS",
+       "value": null
+      },
+      {
+       "parameterIdentity": "builtin:CODE",
+       "value": null
+      },
+      {
+       "parameterIdentity": "builtin:TAG",
+       "value": "y"
+      }
+     ]
+    },
+    {
+     "uniqueId": "p3",
+     "documentKey": "doc-1",
+     "linkInstancePath": [],
+     "parameters": [
+      {
+       "parameterIdentity": "builtin:KIND",
+       "value": "wall"
+      },
+      {
+       "parameterIdentity": "builtin:NAME",
+       "value": null
+      },
+      {
+       "parameterIdentity": "builtin:STATUS",
+       "value": null
+      },
+      {
+       "parameterIdentity": "builtin:CODE",
+       "value": null
+      },
+      {
+       "parameterIdentity": "builtin:TAG",
+       "value": "y"
+      }
+     ]
+    }
+   ]
+  },
+  "expected": [
+   {
+    "ruleId": "r-unique",
+    "uniqueId": "p1",
+    "status": "NOT_EVALUATED",
+    "reason": "PARTIAL_SCOPE"
+   },
+   {
+    "ruleId": "r-unique",
+    "uniqueId": "p2",
+    "status": "FAIL"
+   },
+   {
+    "ruleId": "r-unique",
+    "uniqueId": "p3",
+    "status": "FAIL"
+   }
+  ],
+  "run": {
+   "status": "PARTIAL",
+   "reasons": [
+    "SNAPSHOT_PARTIAL"
+   ]
+  }
+ },
+ "timeout": {
+  "clockStep": 1,
+  "budgetMs": 5,
+  "expected": [
+   {
+    "ruleId": "r-required",
+    "uniqueId": "e1",
+    "status": "PASS"
+   },
+   {
+    "ruleId": "r-required",
+    "uniqueId": "e2",
+    "status": "FAIL"
+   },
+   {
+    "ruleId": "r-required",
+    "uniqueId": "e3",
+    "status": "FAIL"
+   },
+   {
+    "ruleId": "r-required",
+    "uniqueId": "e4",
+    "status": "PASS"
+   },
+   {
+    "ruleId": "r-enum",
+    "uniqueId": "e1",
+    "status": "PASS"
+   },
+   {
+    "ruleId": "r-enum",
+    "uniqueId": "e2",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-enum",
+    "uniqueId": "e3",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-enum",
+    "uniqueId": "e4",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-pattern",
+    "uniqueId": "e1",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-pattern",
+    "uniqueId": "e2",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-pattern",
+    "uniqueId": "e3",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-pattern",
+    "uniqueId": "e4",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-unique",
+    "uniqueId": "e1",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-unique",
+    "uniqueId": "e2",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-unique",
+    "uniqueId": "e3",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-unique",
+    "uniqueId": "e4",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-unsafe",
+    "uniqueId": "e1",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-unsafe",
+    "uniqueId": "e2",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-unsafe",
+    "uniqueId": "e3",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-unsafe",
+    "uniqueId": "e4",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-ghost",
+    "uniqueId": "e1",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-ghost",
+    "uniqueId": "e2",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-ghost",
+    "uniqueId": "e3",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   },
+   {
+    "ruleId": "r-ghost",
+    "uniqueId": "e4",
+    "status": "NOT_EVALUATED",
+    "reason": "TIMEOUT"
+   }
+  ],
+  "run": {
+   "status": "PARTIAL",
+   "reasons": [
+    "TIMEOUT"
+   ]
+  }
+ }
+}
