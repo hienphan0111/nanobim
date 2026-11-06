@@ -15,6 +15,10 @@ export const PING_INTERVAL_MS = 30_000;
 export const PING_DEADLINE_MS = 5_000;
 export const CREDENTIAL_DEADLINE_MS = 5_000;
 export const LOCAL_DEADLINE_MS = 5_000;
+/** Image export in Revit is slow; the whole capture round trip gets 25 s. */
+export const CAPTURE_DEADLINE_MS = 25_000;
+/** Budget for reading a whole viewpoint image (all chunks) in main; each chunk request has LOCAL_DEADLINE_MS. */
+export const IMAGE_DEADLINE_MS = 10_000;
 export const BINDINGS_DEADLINE_MS = 5_000;
 
 const SET_CAPABILITY = "agent.setDeviceCredential";
@@ -42,7 +46,9 @@ export type LocalMethod =
   | "local.localContext"
   | "local.listOpenDocuments"
   | "local.startSnapshot"
-  | "local.getSnapshotPage";
+  | "local.getSnapshotPage"
+  | "local.captureViewpoint"
+  | "agent.readViewpointImage";
 
 export type LocalRequestOutcome =
   | { kind: "OK"; result: unknown } // already validated against the method's result schema
@@ -61,14 +67,20 @@ const LOCAL_METHODS: readonly LocalMethod[] = [
   "local.listOpenDocuments",
   "local.startSnapshot",
   "local.getSnapshotPage",
+  "local.captureViewpoint",
+  "agent.readViewpointImage",
 ];
-/** Snapshot methods carry a {path, header?, body? | query?} envelope that validLocalRequest checks itself. */
-type EnvelopeLocalMethod = "local.startSnapshot" | "local.getSnapshotPage";
+const LOCAL_DEADLINE: Partial<Record<LocalMethod, number>> = {
+  "local.captureViewpoint": CAPTURE_DEADLINE_MS,
+};
+/** Snapshot/capture methods carry a {path, header?, body? | query?} envelope that validLocalRequest checks itself. */
+type EnvelopeLocalMethod = "local.startSnapshot" | "local.getSnapshotPage" | "local.captureViewpoint";
 const LOCAL_REQUEST_SCHEMA: Record<Exclude<LocalMethod, EnvelopeLocalMethod>, string> = {
   "local.localHandshake": "bridge-handshake-request",
   "local.localContext": "context-request",
   // Strict empty object (the same schema as the pipe-only empty payloads).
   "local.listOpenDocuments": "agent-device-credential-clear",
+  "agent.readViewpointImage": "agent-viewpoint-image-read",
 };
 const LOCAL_RESULT_SCHEMA: Record<LocalMethod, string> = {
   "local.localHandshake": "context-result",
@@ -76,6 +88,8 @@ const LOCAL_RESULT_SCHEMA: Record<LocalMethod, string> = {
   "local.listOpenDocuments": "open-document-list",
   "local.startSnapshot": "snapshot-page",
   "local.getSnapshotPage": "snapshot-page",
+  "local.captureViewpoint": "viewpoint",
+  "agent.readViewpointImage": "agent-viewpoint-image-chunk",
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -93,6 +107,17 @@ function validLocalRequest(method: LocalMethod, payload: object): boolean {
       hasOnlyKeys(header, ["Idempotency-Key"]) &&
       typeof header["Idempotency-Key"] === "string" &&
       validate("snapshot-request", body).ok
+    );
+  }
+  if (method === "local.captureViewpoint") {
+    if (!hasOnlyKeys(payload, ["path", "header", "body"])) return false;
+    const { path, header, body } = payload;
+    return (
+      hasOnlyKeys(path, ["projectId"]) &&
+      typeof path["projectId"] === "string" &&
+      hasOnlyKeys(header, ["Idempotency-Key"]) &&
+      typeof header["Idempotency-Key"] === "string" &&
+      validate("capture-request", body).ok
     );
   }
   if (method === "local.getSnapshotPage") {
@@ -275,7 +300,7 @@ export function createAgentLink(
           }
           let res;
           try {
-            res = await c.request({ method, payload }, LOCAL_DEADLINE_MS);
+            res = await c.request({ method, payload }, LOCAL_DEADLINE[method] ?? LOCAL_DEADLINE_MS);
           } catch (err) {
             if (phase === "ready" && isViolation(err)) return violation(method);
             if (
