@@ -26,7 +26,7 @@ public static class OpenDocumentsMethods
                 .Take(MaxItems);
             foreach (var (session, d) in ordered)
             {
-                items.Add(new JsonObject
+                var item = new JsonObject
                 {
                     ["sessionId"] = session.SessionId.ToString("D"),
                     ["revitMajor"] = session.RevitMajor,
@@ -35,7 +35,10 @@ public static class OpenDocumentsMethods
                     ["displayName"] = d.DisplayName,
                     ["epoch"] = d.Epoch,
                     ["active"] = d.Active,
-                });
+                };
+                if (d.ActiveView is { } v)
+                    item["activeView"] = new JsonObject { ["uniqueId"] = v.UniqueId, ["name"] = v.Name, ["viewType"] = v.ViewType };
+                items.Add(item);
             }
             return new ValueTask<JsonNode?>(new JsonObject { ["deviceId"] = credential.DeviceId.ToString("D"), ["items"] = items });
         });
