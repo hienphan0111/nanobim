@@ -20,4 +20,7 @@ public interface IChannelLog
 
     /// <summary>Disconnecting a finished pipe instance for reuse failed.</summary>
     void PipeInstanceResetFailed(string reason) { }
+
+    /// <summary>A stored capture no longer matched its recorded hash or size (or was unreadable) and was dropped. Prefixes only, never bytes.</summary>
+    void CaptureIntegrityFailed(Guid viewpointId, string storedHashPrefix, string actualHashPrefix) { }
 }

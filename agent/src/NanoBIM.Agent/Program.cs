@@ -99,7 +99,7 @@ internal static class Program
         captures.PurgeAll();
         var captureWaiters = new CaptureWaiters();
         var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System,
-            workQueue, notifier, snapshots, captures, captureWaiters);
+            workQueue, notifier, snapshots, captures, captureWaiters, log);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
@@ -137,7 +137,8 @@ internal static class Program
         AdapterNotifier? notifier = null,
         SnapshotStore? snapshots = null,
         CaptureStore? captures = null,
-        CaptureWaiters? captureWaiters = null)
+        CaptureWaiters? captureWaiters = null,
+        IChannelLog? log = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
@@ -150,7 +151,9 @@ internal static class Program
             new IdempotencyKeyStore(), new HmacSnapshotCursorCodec());
         // Snapshot and capture share one queue and notifier: a session holds at most one item of either kind.
         CaptureMethods.Register(registry, credentials, handshakes, bindings, adapterSessions, workQueue, notifier,
-            captures ?? new CaptureStore(CaptureStore.DefaultRoot(), time), captureWaiters ?? new CaptureWaiters(), new IdempotencyKeyStore(), time);
+            captures ??= new CaptureStore(CaptureStore.DefaultRoot(), time), captureWaiters ?? new CaptureWaiters(), new IdempotencyKeyStore(), time);
+        // agent.readViewpointImage is pipe-only: main forwards it, it is not a local.* operation.
+        ViewpointImageMethods.Register(registry, credentials, handshakes, captures, log);
         return registry;
     }
 

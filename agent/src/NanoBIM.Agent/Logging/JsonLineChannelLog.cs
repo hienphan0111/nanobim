@@ -32,6 +32,9 @@ public sealed class JsonLineChannelLog : IChannelLog
 
     public void PipeInstanceResetFailed(string reason) => Emit("pipe.instance_reset_failed", "server", ("reason", reason));
 
+    public void CaptureIntegrityFailed(Guid viewpointId, string storedHashPrefix, string actualHashPrefix) =>
+        Emit("capture.integrity_error", "agent", ("viewpointId", viewpointId.ToString("D")), ("storedSha256Prefix", storedHashPrefix), ("actualSha256Prefix", actualHashPrefix));
+
     private void Emit(string evt, string connectionId, params (string Key, string? Value)[] fields)
     {
         var line = new JsonObject
