@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "agent-viewpoint-image-read",
+  "description": "Payload of the pipe-only request agent.readViewpointImage (main to agent, not a local.* operation and not in desktop-bridge.json). Reads one chunk of the captured PNG of a viewpoint starting at byte offset; the result is agent-viewpoint-image-chunk.json.",
+  "type": "object",
+  "properties": {
+    "projectId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "viewpointId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "projectId",
+    "viewpointId",
+    "offset"
+  ],
+  "additionalProperties": false
+}

@@ -2451,14 +2451,15 @@ export interface Payload63 {
   };
 }
 /**
- * Result of local.getViewpointImage: the PNG of a local viewpoint captured by local.captureViewpoint, base64 encoded (byteLength is the decoded size). The agent re-hashes the file before answering; sha256 is the digest of the decoded bytes. Local only; not uploaded.
+ * Result of local.getViewpointImage: a handle to the PNG of a local viewpoint captured by local.captureViewpoint. It carries no image bytes (images never cross IPC as base64; PRD 22): main serves the bytes at imageUrl, reading them from the agent in chunks of at most 512 KiB through the pipe-only agent.readViewpointImage. sha256 and byteLength describe the PNG. Local only; not uploaded.
  */
 export interface Result63 {
   viewpointId: string;
   mediaType: "image/png";
   sha256: string;
   byteLength: number;
-  dataBase64: string;
+  imageUrl: string;
+  expiresAt: string;
 }
 export interface Payload64 {
   path: {

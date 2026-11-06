@@ -10643,10 +10643,11 @@ components:
       additionalProperties: false
     viewpoint-image:
       title: viewpoint-image
-      description: 'Result of local.getViewpointImage: the PNG of a local viewpoint
-        captured by local.captureViewpoint, base64 encoded (byteLength is the decoded
-        size). The agent re-hashes the file before answering; sha256 is the digest
-        of the decoded bytes. Local only; not uploaded.'
+      description: 'Result of local.getViewpointImage: a handle to the PNG of a local
+        viewpoint captured by local.captureViewpoint. It carries no image bytes (images
+        never cross IPC as base64; PRD 22): main serves the bytes at imageUrl, reading
+        them from the agent in chunks of at most 512 KiB through the pipe-only agent.readViewpointImage.
+        sha256 and byteLength describe the PNG. Local only; not uploaded.'
       type: object
       properties:
         viewpointId:
@@ -10661,13 +10662,17 @@ components:
           type: integer
           minimum: 1
           maximum: 8388608
-        dataBase64:
+        imageUrl:
           type: string
-          maxLength: 11184812
+          pattern: ^app://mach-bim/__viewpoint-image/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        expiresAt:
+          type: string
+          format: date-time
       required:
       - viewpointId
       - mediaType
       - sha256
       - byteLength
-      - dataBase64
+      - imageUrl
+      - expiresAt
       additionalProperties: false

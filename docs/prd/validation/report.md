@@ -25,10 +25,10 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | all60 P1-P3 APIs complete | PASS | [] |
 | catalog82 unique operations | PASS |  |
 | bundled refs internal only | PASS |  |
-| 114 Draft2020-12 schemas and123 examples | PASS | [] |
+| 116 Draft2020-12 schemas and128 examples (1 expected-invalid rejected) | PASS | [] |
 | raw MCP refs resolve after unzip | PASS |  |
 | MCP bundle has no external schema refs | PASS | [] |
-| 52 malformed payloads rejected | PASS | [] |
+| 59 malformed payloads rejected | PASS | [] |
 | 24 chapters internal references | PASS | [] |
 | chapter19 requirement phases | PASS |  |
 | UI reference unchanged | PASS |  |

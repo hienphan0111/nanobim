@@ -613,5 +613,31 @@
     "schema": "../schemas/viewpoint-image.json",
     "example": "viewpoint-image.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/agent-viewpoint-image-read.json",
+    "example": "agent-viewpoint-image-read.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/agent-viewpoint-image-chunk.json",
+    "example": "agent-viewpoint-image-chunk.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-capture-result.json",
+    "example": "addin-channel-capture-result-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/agent-channel-request.json",
+    "example": "agent-channel-request-read-viewpoint-image.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/agent-channel-reply.json",
+    "example": "agent-channel-reply-read-viewpoint-image.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
   }
 ]
