@@ -139,8 +139,8 @@ Sau khi snapshot xong, dưới bảng "Kết quả snapshot" có phần "Kiểm 
    - Phía trên kết quả có thông báo "Kết quả kiểm tra cục bộ trên snapshot lúc {hh:mm}, chưa được lưu."; việc
      kiểm tra chạy cục bộ và không lưu gì.
    - Với snapshot `PARTIAL`, thông báo "Kết quả chưa đầy đủ: snapshot chưa đọc đủ phần tử." xuất hiện và các
-     phần tử không trùng của `mark-khong-trung` chuyển thành "Chưa đánh giá" ("Snapshot chưa đầy đủ nên chưa kết
-     luận được."); các cặp trùng vẫn là "Lỗi".
+     phần tử có Mark không trống và không trùng của `mark-khong-trung` chuyển thành "Chưa đánh giá"
+     ("Snapshot chưa đầy đủ nên chưa kết luận được."); các cặp trùng vẫn là "Lỗi", Mark trống vẫn là "Không áp dụng".
    - Bỏ `builtin:ALL_MODEL_MARK` khỏi danh sách field rồi chạy lại snapshot và "Kiểm tra": hiện
      "Chưa đánh giá được quy tắc nào. Kiểm tra các field đã đọc."
    - Kết quả bị xóa khi một snapshot mới được chạy; bấm "Kiểm tra" lại để có kết quả mới.
