@@ -9,7 +9,7 @@ namespace NanoBIM.RevitAddin.Core.Documents;
 /// method only takes a short lock and never waits on the network, so it is safe to call from Revit's thread.
 /// Handles are opaque per-session ids supplied by the shell. Keys and titles are never logged.
 /// </summary>
-public sealed class DocumentTracker : IDocumentStatusSource, IDisposable
+public sealed class DocumentTracker : ICaptureDocumentSource, IDisposable
 {
     public const string Method = "adapter.documents";
     public const int MaxDocuments = 64;
