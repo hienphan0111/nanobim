@@ -235,6 +235,28 @@ public class ShellTests
     }
 
     [Fact]
+    public void View_activation_records_view_facts_guarded_and_keeps_no_Revit_view()
+    {
+        var source = DocumentEventsSource();
+        var start = source.IndexOf("private void OnViewActivated(", StringComparison.Ordinal);
+        Assert.True(start >= 0);
+        var handler = source.Substring(start, source.IndexOf('\n', start) - start);
+        Assert.Contains("=> Guarded(", handler, StringComparison.Ordinal);
+        Assert.Contains("_tracker.SetActiveView(", handler, StringComparison.Ordinal);
+        Assert.Contains("e.CurrentActiveView", handler, StringComparison.Ordinal);
+
+        // Open/create/save-as also report the active view, but only for the document in the active window.
+        var upsert = source.Substring(source.IndexOf("private void UpsertIfSucceeded(", StringComparison.Ordinal));
+        upsert = upsert.Substring(0, upsert.IndexOf("\n    }", StringComparison.Ordinal));
+        Assert.Contains("ActiveUIDocument", upsert, StringComparison.Ordinal);
+        Assert.Contains(".Document.Equals(doc)", upsert, StringComparison.Ordinal);
+        Assert.Contains("_tracker.SetActiveView(", upsert, StringComparison.Ordinal);
+
+        // Only strings reach the tracker: no Revit view or UI object is held in a field.
+        Assert.DoesNotMatch(@"private\s+(readonly\s+)?(View|UIDocument|UIApplication)\??\s+_", source);
+    }
+
+    [Fact]
     public void App_has_no_Core_typed_field_for_document_events()
     {
         var app = File.ReadAllText(Path.Combine(SharedDir(), "App.cs"));
