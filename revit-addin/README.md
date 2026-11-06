@@ -147,6 +147,31 @@ Sau khi snapshot xong, dưới bảng "Kết quả snapshot" có phần "Kiểm 
 
 Ví dụ này được mã hóa trong `apps/desktop/src/renderer/pages/model-rules-baseline.test.ts`.
 
+## Chụp view trên Revit thật
+
+Quy trình để REV kiểm tra đường chụp view bằng giao diện desktop trên một model Revit thật. Giao diện gọi
+`captureViewpoint` / `getViewpointImage` với catalog `SCHEMA_BASELINE`; bạn không cần gửi request tay. Điều kiện
+trước giống phần "Kiểm tra snapshot trên Revit thật" (lane đã cài, add-in READY, đã đăng nhập và chọn dự án).
+
+1. **Chụp thành công:** mở một model đã gắn với dự án và một view 3D, chọn hai phần tử, mở **Model check**
+   ("Kiểm tra mô hình"), chọn model trong danh sách "Model" rồi bấm "Chụp view" (tích "Kèm phần tử đang chọn").
+   Mong đợi:
+   - ảnh của view (nút chuyển thành "Đang chụp…" trong lúc chờ, sau đó "Đã chụp view {tên}.");
+   - "Số phần tử" bằng 2;
+   - camera của view trong log của agent hoặc trong kết quả;
+   - mã băm SHA-256 hiển thị 12 ký tự;
+   - "Chưa lưu lên máy chủ.".
+2. **Danh sách đã cũ:** sau khi chọn model trong trang, đổi sang view khác (hoặc model khác) trong Revit rồi mới
+   bấm "Chụp view" với danh sách cũ. Mong đợi "View hoặc model đang mở đã đổi. Chọn lại rồi chụp." (`CONTEXT_MISMATCH`).
+3. **Model đổi trong lúc chụp:** chụp một view lớn (sheet lớn) và sửa model (ví dụ di chuyển một phần tử) trong
+   khi đang chụp. Mong đợi "Model đã thay đổi trong lúc chụp. Chụp lại." (`SNAPSHOT_STALE`), không có ảnh, và
+   không còn file nào dưới thư mục `captures\` của agent.
+4. **View không chụp được:** mở một schedule view. Mong đợi gợi ý "Mở model này và một view trong Revit để chụp."
+   hoặc, khi vẫn chụp, "Không chụp được view này. Thử một view khác." (`CAPTURE_FAILED`).
+
+**File chụp:** nằm ở `<agent data dir>\captures\<workId>` (mặc định `%LOCALAPPDATA%\NanoBIM\Agent\captures`).
+Thư mục này được xóa sạch mỗi khi agent khởi động; ảnh chụp không tồn tại qua lần khởi động lại.
+
 ## Out of scope
 
 Installer/MSI, signed manifest, updater, ribbon UI, binding an open document to a model, and ExternalEvent.

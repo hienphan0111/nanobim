@@ -41,3 +41,27 @@ describe("captureMessages", () => {
     expect(captureErrorMessage("UNKNOWN")).toBe(revitConnectionMessages.unknown);
   });
 });
+
+describe("revit-addin/README.md capture section", () => {
+  const readme = readFileSync(new URL("../../../../../revit-addin/README.md", import.meta.url), "utf8");
+  const start = readme.indexOf("## Chụp view trên Revit thật");
+  const section = readme.slice(start, readme.indexOf("## Out of scope", start));
+
+  it("quotes the exact UI strings", () => {
+    expect(start).toBeGreaterThan(-1);
+    const strings = [
+      captureMessages.button,
+      captureMessages.notUploaded,
+      captureMessages.noActiveView,
+      captureErrorMessage("CONTEXT_MISMATCH"),
+      captureErrorMessage("SNAPSHOT_STALE"),
+      captureErrorMessage("CAPTURE_FAILED"),
+    ];
+    for (const s of strings) expect(section).toContain(`"${s}"`);
+  });
+
+  it("names the captures directory and the purge on start", () => {
+    expect(section).toContain("<agent data dir>\\captures\\<workId>");
+    expect(section).toMatch(/khởi động/);
+  });
+});
