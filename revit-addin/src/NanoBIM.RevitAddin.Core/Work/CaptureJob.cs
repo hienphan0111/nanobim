@@ -205,7 +205,7 @@ public sealed class CaptureJob : IWorkJob
             foreach (var id in o.ElementUniqueIds)
             {
                 if (ids.Count >= MaxElementIds) break;
-                if (id is not null && seen.Add(id)) ids.Add(id);
+                if (id is not null && seen.Add(id)) ids.Add((JsonNode?)JsonValue.Create(id));
             }
         }
         var p = new JsonObject

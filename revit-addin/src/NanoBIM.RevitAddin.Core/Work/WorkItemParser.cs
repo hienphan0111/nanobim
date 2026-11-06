@@ -8,7 +8,7 @@ internal static class WorkItemParser
     private const long MaxBytes = 33554432;
 
     /// <summary>Parses a full takeWork reply frame. Returns false when malformed; work is null for an empty queue.</summary>
-    public static bool TryParse(JsonObject reply, out WorkItem? work)
+    public static bool TryParse(JsonObject reply, out WorkItem? work, Func<string, bool>? isValidOutputDirectory = null)
     {
         work = null;
         if (reply["result"] is not JsonObject result || result.Count != 1 || !result.ContainsKey("work"))
@@ -22,7 +22,7 @@ internal static class WorkItemParser
         }
         if (node is JsonObject cw && cw["kind"] is JsonValue kv && kv.TryGetValue<string>(out var k) && k == CaptureWorkItem.KindName)
         {
-            return TryParseCapture(cw, out work);
+            return TryParseCapture(cw, out work, isValidOutputDirectory ?? IsFullyQualifiedWindowsPath);
         }
         if (node is not JsonObject w || w.Count != 7)
         {
@@ -53,7 +53,7 @@ internal static class WorkItemParser
         return true;
     }
 
-    private static bool TryParseCapture(JsonObject w, out WorkItem? work)
+    private static bool TryParseCapture(JsonObject w, out WorkItem? work, Func<string, bool> isValidOutputDirectory)
     {
         work = null;
         if (w.Count != 8
@@ -61,7 +61,7 @@ internal static class WorkItemParser
             || !Str(w, "documentKey", out var key) || key.Length == 0
             || !Long(w, "epoch", out var epoch) || epoch < 0
             || !Str(w, "viewUniqueId", out var view) || view.Length == 0
-            || !Str(w, "outputDirectory", out var dir) || !IsFullyQualifiedWindowsPath(dir)
+            || !Str(w, "outputDirectory", out var dir) || !isValidOutputDirectory(dir)
             || !w.ContainsKey("elementRefs")
             || w["limits"] is not JsonObject limits || limits.Count != 3
             || !Long(limits, "maxPixels", out var mp) || mp != CaptureWorkItem.LimitMaxPixels
