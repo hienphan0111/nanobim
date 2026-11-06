@@ -37,7 +37,10 @@ const isVersion = (v: unknown): boolean => typeof v === "number" && Number.isInt
 const isText = (v: unknown): boolean => typeof v === "string" && v.trim() !== "";
 
 function valuesOk(v: unknown): boolean {
-  return Array.isArray(v) && v.length >= 1 && v.length <= MAX_VALUES && v.every((x) => typeof x === "string");
+  if (!Array.isArray(v) || v.length < 1 || v.length > MAX_VALUES) return false;
+  // Iteration visits holes as undefined, so sparse lists cannot pass validation.
+  for (const value of v) if (typeof value !== "string") return false;
+  return true;
 }
 
 /** Validates one rule. Error paths are prefixed with `rules[index]`. */
@@ -58,9 +61,10 @@ export function validateRule(rule: unknown, index = 0): RuleError[] {
   if (r.when !== undefined) {
     if (!Array.isArray(r.when)) {
       add("when", "WHEN_TOO_MANY");
+    } else if (r.when.length > MAX_WHEN) {
+      add("when", "WHEN_TOO_MANY");
     } else {
-      if (r.when.length > MAX_WHEN) add("when", "WHEN_TOO_MANY");
-      r.when.forEach((p: unknown, j) => {
+      for (const [j, p] of r.when.entries()) {
         const pr: Rec = isRec(p) ? p : {};
         if (!isField(pr.field)) add(`when[${j}].field`, "FIELD_INVALID");
         switch (pr.op) {
@@ -76,7 +80,7 @@ export function validateRule(rule: unknown, index = 0): RuleError[] {
           default:
             add(`when[${j}].op`, "FIELD_INVALID");
         }
-      });
+      }
     }
   }
 
@@ -108,16 +112,16 @@ export function validateRuleset(ruleset: unknown): ValidationResult {
   if (!Array.isArray(s.rules) || s.rules.length < 1 || s.rules.length > MAX_RULES) {
     errors.push({ ruleId: null, path: "rules", code: "RULES_OUT_OF_BOUNDS" });
   }
-  if (Array.isArray(s.rules)) {
+  if (Array.isArray(s.rules) && s.rules.length <= MAX_RULES) {
     const seen = new Set<string>();
-    s.rules.forEach((rule: unknown, i) => {
+    for (const [i, rule] of s.rules.entries()) {
       errors.push(...validateRule(rule, i));
       const id = isRec(rule) ? rule.ruleId : undefined;
       if (typeof id === "string") {
         if (seen.has(id)) errors.push({ ruleId: id, path: `rules[${i}].ruleId`, code: "DUPLICATE_RULE_ID" });
         seen.add(id);
       }
-    });
+    }
   }
   return errors.length === 0 ? { ok: true } : { ok: false, errors };
 }

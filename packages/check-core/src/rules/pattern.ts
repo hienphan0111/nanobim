@@ -110,17 +110,31 @@ class Parser {
     else if (c === "*") [min, max] = [0, null];
     else if (c === "+") [min, max] = [1, null];
     else {
-      const end = this.s.indexOf("}", this.i);
-      if (end < 0) return reject();
-      const m = /^(\d{1,3})(?:(,)(\d{1,3})?)?$/.exec(this.s.slice(this.i, end).join(""));
-      if (!m) return reject();
-      min = Number(m[1]);
-      max = m[2] === undefined ? min : m[3] === undefined ? null : Number(m[3]);
-      if (min > MAX_REPEAT || (max !== null && (max > MAX_REPEAT || min > max))) reject();
-      this.i = end + 1;
+      min = this.repeatCount();
+      max = min;
+      if (this.s[this.i] === ",") {
+        this.i++;
+        max = this.s[this.i] === "}" ? null : this.repeatCount();
+      }
+      if (this.s[this.i] !== "}" || (max !== null && min > max)) reject();
+      this.i++;
     }
     if (isQuant(this.s[this.i])) reject(); // quantifier after quantifier
     return { t: "rep", atom, min, max };
+  }
+
+  private repeatCount(): number {
+    const start = this.i;
+    let count = 0;
+    for (;;) {
+      const digit = this.s[this.i];
+      if (digit === undefined || digit < "0" || digit > "9") break;
+      count = count * 10 + Number(digit);
+      if (count > MAX_REPEAT) reject();
+      this.i++;
+    }
+    if (this.i === start) reject();
+    return count;
   }
 
   private escape(): string {

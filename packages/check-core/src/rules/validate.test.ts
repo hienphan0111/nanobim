@@ -95,6 +95,22 @@ describe("validateRuleset bounds", () => {
     expect(validateRule(rule())).toEqual([]);
     expect(validateRule(rule({ severity: "x" }), 2)[0]?.path).toBe("rules[2].severity");
   });
+  it("rejects holes in rules, predicates, and value lists", () => {
+    const sparse = new Array<unknown>(1);
+    expect(codes(set({ rules: sparse }))).toContain("rules[0].ruleId:RULE_ID_INVALID");
+    expect(codes(set({ rules: [rule({ when: sparse })] }))).toContain("rules[0].when[0].op:FIELD_INVALID");
+    expect(codes(set({ rules: [rule({ when: [{ field: "builtin:A", op: "IN", values: sparse }] })] }))).toEqual([
+      "rules[0].when[0].values:VALUES_OUT_OF_BOUNDS",
+    ]);
+    expect(codes(set({ rules: [rule({ check: { kind: "ENUM", field: "builtin:A", allowed: sparse } })] }))).toEqual([
+      "rules[0].check.allowed:VALUES_OUT_OF_BOUNDS",
+    ]);
+  });
+  it("rejects oversized collections before validating their entries", () => {
+    const oversized = Array.from({ length: 100_000 }, () => null);
+    expect(codes(set({ rules: oversized }))).toEqual(["rules:RULES_OUT_OF_BOUNDS"]);
+    expect(codes(set({ rules: [rule({ when: oversized })] }))).toEqual(["rules[0].when:WHEN_TOO_MANY"]);
+  });
   it("reports PATTERN_UNSAFE through the ruleset", () => {
     expect(pat("(ab)+")).toEqual(["rules[0].check.pattern:PATTERN_UNSAFE"]);
     expect(pat("a+")).toEqual([]);
@@ -141,6 +157,11 @@ describe("pattern grammar", () => {
     "a)",
     "a{",
     "a{x}",
+    "a{}",
+    "a{,2}",
+    "a{1,2,3}",
+    "a{1\n}",
+    "a{1,2\r}",
     "[]",
     "a]",
     "a}",
@@ -169,7 +190,35 @@ describe("pattern grammar", () => {
   });
   it("rejects patterns compiling to more than 2000 states", () => {
     expect(compilePattern("a{0,100}".repeat(9))).not.toBeNull();
+    expect(compilePattern("a{0,100}".repeat(9) + "a{0,99}b")).not.toBeNull(); // exactly 2000 states
     expect(compilePattern("a{0,100}".repeat(10))).toBeNull();
+  });
+  it("matches counted quantifiers at their inclusive bounds", () => {
+    for (const pattern of ["a{2}", "a{2,4}", "a{2,}", "a{0002,0004}"]) {
+      const matcher = compilePattern(pattern)!;
+      expect(matcher.test("a")).toBe(false);
+      expect(matcher.test("aa")).toBe(true);
+      expect(matcher.test("aaaaa")).toBe(pattern === "a{2,}");
+    }
+    expect(compilePattern("a{0}")!.test("")).toBe(true);
+    expect(compilePattern("a{0}")!.test("a")).toBe(false);
+    const hundred = compilePattern("a{100}")!;
+    expect(hundred.test("a".repeat(99))).toBe(false);
+    expect(hundred.test("a".repeat(100))).toBe(true);
+    expect(hundred.test("a".repeat(101))).toBe(false);
+  });
+  it("matches code points and the specified ASCII and whitespace classes", () => {
+    expect(compilePattern(".")!.test("😀")).toBe(true);
+    expect(compilePattern("😀{2}")!.test("😀😀")).toBe(true);
+    expect(compilePattern("[😀-🙏]")!.test("😁")).toBe(true);
+    expect(compilePattern(".")!.test("\r")).toBe(false);
+    expect(compilePattern("\\d+")!.test("0123456789")).toBe(true);
+    expect(compilePattern("\\d")!.test("١")).toBe(false);
+    expect(compilePattern("\\w+")!.test("Az09_")).toBe(true);
+    expect(compilePattern("\\w")!.test("é")).toBe(false);
+    expect(compilePattern("\\s+")!.test(" \t\n\r\f\v\u00a0")).toBe(true);
+    expect(compilePattern("\\s")!.test("\u2003")).toBe(false);
+    expect(compilePattern("A")!.test("a")).toBe(false);
   });
   it("runs in linear time on overlapping quantifiers", () => {
     const m = compilePattern("a*a*a*a*a*a*a*a*a*a*b")!;
