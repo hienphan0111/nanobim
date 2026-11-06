@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Duplex, PassThrough } from "node:stream";
 import { FrameDecoder, encodeFrame, type ChannelClock } from "@mach-bim/agent-channel";
 import { describe, expect, it } from "vitest";
@@ -51,7 +52,7 @@ const PIPE = "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32);
 const ctx: ListeningContext = { pipePath: PIPE, expectedAgentBuildHash: AGENT_HASH, childPid: 1 };
 
 const BOTH = ["agent.ping", "agent.setDeviceCredential", "agent.clearDeviceCredential"];
-const LOCALS = ["local.localHandshake", "local.localContext", "local.listOpenDocuments", "local.startSnapshot", "local.getSnapshotPage"];
+const LOCALS = ["local.localHandshake", "local.localContext", "local.listOpenDocuments", "local.startSnapshot", "local.getSnapshotPage", "local.captureViewpoint", "agent.readViewpointImage"];
 const CRED = {
   deviceId: "00000000-0000-4000-8000-0000000000d1",
   token: "SENTINEL-TOKEN-xyz",
@@ -567,6 +568,88 @@ describe("createAgentLink", () => {
         await tick();
         t.send(t.okReply(PAGE));
         await expect(p).resolves.toMatchObject({ kind: "OK" });
+      });
+    });
+
+    describe("viewpoint capture", () => {
+      const PID = "00000000-0000-4000-8000-000000000101";
+      const VID = "00000000-0000-4000-8000-0000000000d1";
+      const example = (name: string) => JSON.parse(readFileSync(new URL(`../../../../docs/prd/contracts/examples/${name}.json`, import.meta.url), "utf8"));
+      const CAPTURE = { path: { projectId: PID }, header: { "Idempotency-Key": VID }, body: example("capture-request") };
+      const VIEWPOINT = example("viewpoint");
+      const READ = { projectId: PID, viewpointId: VID, offset: 0 };
+
+      it("passes a valid viewpoint through", async () => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("local.captureViewpoint", CAPTURE);
+        await tick();
+        t.send(t.okReply(VIEWPOINT));
+        await expect(p).resolves.toEqual({ kind: "OK", result: VIEWPOINT });
+        expect(t.received[1]).toMatchObject({ method: "local.captureViewpoint", payload: CAPTURE });
+      });
+
+      it("fails the link on an invalid viewpoint result", async () => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("local.captureViewpoint", CAPTURE);
+        await tick();
+        t.send(t.okReply({ ...VIEWPOINT, extra: 1 }));
+        await expect(p).resolves.toEqual({ kind: "PROTOCOL_VIOLATION" });
+      });
+
+      it("passes a valid image chunk through and rejects an invalid one", async () => {
+        const chunk = example("agent-viewpoint-image-chunk");
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("agent.readViewpointImage", { ...READ });
+        await tick();
+        t.send(t.okReply(chunk));
+        await expect(p).resolves.toEqual({ kind: "OK", result: chunk });
+        const q = t.locals[0]!.request("agent.readViewpointImage", { ...READ });
+        await tick();
+        t.send(t.okReply({ ...chunk, dataBase64: 5 }));
+        await expect(q).resolves.toEqual({ kind: "PROTOCOL_VIOLATION" });
+      });
+
+      it.each([
+        ["local.captureViewpoint", CAPTURE],
+        ["agent.readViewpointImage", READ],
+      ] as const)("%s is UNSUPPORTED and sends nothing without the capability", async (method, req) => {
+        const t = await ready([...BOTH, "local.localHandshake"]);
+        await expect(t.locals[0]!.request(method, req)).resolves.toEqual({ kind: "UNSUPPORTED" });
+        expect(t.received).toHaveLength(1);
+      });
+
+      it.each([
+        ["an extra key", { ...CAPTURE, extra: 1 }],
+        ["an extra path key", { ...CAPTURE, path: { projectId: PID, x: 1 } }],
+        ["a missing header", { path: CAPTURE.path, body: CAPTURE.body }],
+        ["a body failing capture-request", { ...CAPTURE, body: {} }],
+      ])("rejects %s before sending", async (_n, req) => {
+        const t = await ready(ALL);
+        await expect(t.locals[0]!.request("local.captureViewpoint", req)).resolves.toEqual({ kind: "UNAVAILABLE" });
+        await expect(t.locals[0]!.request("agent.readViewpointImage", { ...READ, viewpointId: "nope" })).resolves.toEqual({ kind: "UNAVAILABLE" });
+        expect(t.received).toHaveLength(1);
+      });
+
+      it("keeps the capture pending at 5 s and fails with DEADLINE_EXCEEDED after 25 s", async () => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("local.captureViewpoint", CAPTURE);
+        let settled = false;
+        void p.then(() => (settled = true));
+        await tick();
+        await t.clock.advance(5_000);
+        expect(settled).toBe(false);
+        await t.clock.advance(19_999);
+        expect(settled).toBe(false);
+        await t.clock.advance(1);
+        await expect(p).resolves.toEqual({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" });
+      });
+
+      it("keeps the 5 s deadline for an image chunk read", async () => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("agent.readViewpointImage", { ...READ });
+        await tick();
+        await t.clock.advance(5_000);
+        await expect(p).resolves.toEqual({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" });
       });
     });
 

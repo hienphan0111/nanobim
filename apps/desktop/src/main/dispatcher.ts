@@ -31,6 +31,7 @@ import { createOpenExternalHandler } from "./links-handler.js";
 import type { OpenExternalOptions } from "./links-handler.js";
 import { createLocalForwarder } from "./local-forwarder.js";
 import type { LocalAgentChannel, ProjectBindingsChannel } from "./agent-link.js";
+import type { ViewpointImageAssets } from "./viewpoint-image-assets.js";
 import type { ProjectBindingsSource } from "./project-bindings-source.js";
 import { createProjectBindingsSource } from "./project-bindings-source.js";
 
@@ -113,6 +114,8 @@ const LOCAL_METHODS = [
   "local.listOpenDocuments",
   "local.startSnapshot",
   "local.getSnapshotPage",
+  "local.captureViewpoint",
+  "local.getViewpointImage",
 ] as const satisfies readonly BridgeMethod[];
 const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, ENTITLEMENTS_METHOD];
 
@@ -164,7 +167,7 @@ export interface AppDispatcherDeps {
   /** Agent build hash verified in the hello ack; only reported while the agent is READY. Never logged. */
   agentBuildHash?: () => string | null;
   /** Registers `local.localHandshake`/`local.localContext` (signed-in only), served by the agent link. */
-  local?: { agentState(): AgentState; channel(): LocalAgentChannel | undefined; bindings?(): ProjectBindingsChannel | undefined };
+  local?: { agentState(): AgentState; channel(): LocalAgentChannel | undefined; bindings?(): ProjectBindingsChannel | undefined; images?: ViewpointImageAssets };
   /** With `auth` and `backend`, enables `shared.revokeDevice` (signed-in only) and cleans up when this device is revoked. */
   device?: { vault: CredentialVault; onThisDeviceRevoked(): Promise<"OK" | "CLEANUP_FAILED"> };
 }
@@ -345,6 +348,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
         agentState: deps.local.agentState,
         channel: deps.local.channel,
         log: (line) => deps.log?.(line),
+        ...(deps.local.images ? { images: deps.local.images } : {}),
         ...(source && deps.local.bindings ? { bindings: { source, channel: deps.local.bindings } } : {}),
       })
     : undefined;

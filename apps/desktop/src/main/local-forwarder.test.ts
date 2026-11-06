@@ -1,12 +1,16 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { Duplex, PassThrough } from "node:stream";
 import { FrameDecoder, encodeFrame, type ChannelClock } from "@mach-bim/agent-channel";
 import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
+import { validate } from "@mach-bim/contracts";
 import type { AgentState, BridgeCommand } from "@mach-bim/bridge-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createAgentLink } from "./agent-link";
 import type { LocalAgentChannel, LocalMethod, LocalRequestOutcome, ProjectBindingsChannel, ProjectBindingsResult as ProjectBindingsChannelResult } from "./agent-link";
 import type { ProjectBindingsResult, ProjectBindingsSource } from "./project-bindings-source";
 import { createLocalForwarder } from "./local-forwarder";
+import { ViewpointImageAssets } from "./viewpoint-image-assets";
 
 const NONCE = "SENTINEL-NONCE-0123456789";
 const PROJECT = "00000000-0000-4000-8000-000000000101";
@@ -33,7 +37,7 @@ const RESULT = {
   processId: null,
 };
 
-const command = (method: LocalMethod, payload: Record<string, unknown>): BridgeCommand => ({
+const command = (method: Exclude<LocalMethod, "agent.readViewpointImage"> | "local.getViewpointImage", payload: Record<string, unknown>): BridgeCommand => ({
   bridgeVersion: BRIDGE_VERSION,
   requestId: "00000000-0000-4000-8000-000000000001",
   rendererSessionId: "00000000-0000-4000-8000-000000000002",
@@ -526,5 +530,184 @@ describe("createLocalForwarder snapshots", () => {
     const t = setup({ kind: "OK", result: PAGE });
     expect(await t.handler(command("local.startSnapshot", { path: { projectId: PROJECT } }))).toMatchObject(fail(500, "INTERNAL", false));
     expect(t.calls).toEqual([]);
+  });
+});
+
+describe("viewpoint capture", () => {
+  const VP = "00000000-0000-4000-8000-0000000000d1";
+  const CAPTURE_BODY = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/capture-request.json", import.meta.url), "utf8"));
+  const VIEWPOINT = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/viewpoint.json", import.meta.url), "utf8"));
+  const capture = () =>
+    command("local.captureViewpoint", { path: { projectId: PROJECT }, header: { "Idempotency-Key": KEY }, body: CAPTURE_BODY });
+
+  it("sends {path, header, body} for captureViewpoint", async () => {
+    const t = setup({ kind: "OK", result: VIEWPOINT });
+    expect(await t.handler(capture())).toEqual({ ok: true, statusCode: 200, result: VIEWPOINT });
+    expect(t.calls).toEqual([
+      { method: "local.captureViewpoint", payload: { path: { projectId: PROJECT }, header: { "Idempotency-Key": KEY }, body: CAPTURE_BODY } },
+    ]);
+  });
+
+  it("rejects a capture without a body before sending", async () => {
+    const t = setup({ kind: "OK", result: VIEWPOINT });
+    const out = await t.handler(command("local.captureViewpoint", { path: { projectId: PROJECT } }));
+    expect(out).toMatchObject({ ok: false, statusCode: 500 });
+    expect(t.calls).toEqual([]);
+  });
+
+  it("passes CAPTURE_FAILED and SNAPSHOT_STALE through as 409", async () => {
+    for (const code of ["CAPTURE_FAILED", "SNAPSHOT_STALE"]) {
+      const t = setup({ kind: "AGENT_ERROR", code });
+      expect(await t.handler(capture())).toMatchObject({ ok: false, statusCode: 409, error: { code } });
+    }
+  });
+
+  it("pushes bindings before captureViewpoint but not before getViewpointImage", async () => {
+    const events: string[] = [];
+    const handler = createLocalForwarder({
+      agentState: () => "READY",
+      channel: () => ({
+        request: async (method) => {
+          events.push(`forward ${method}`);
+          return method === "local.captureViewpoint"
+            ? { kind: "OK", result: VIEWPOINT }
+            : { kind: "AGENT_ERROR", code: "NOT_FOUND" };
+        },
+      }),
+      images: new ViewpointImageAssets(),
+      log: () => undefined,
+      bindings: {
+        source: { get: async (p) => (events.push(`get ${p}`), { kind: "OK", bindings: [] }), invalidate: () => undefined, clear: () => undefined },
+        channel: () => ({ setProjectBindings: async () => (events.push("push"), "OK") }),
+      },
+    });
+    await handler(capture());
+    await handler(command("local.getViewpointImage", { path: { projectId: PROJECT, viewpointId: VP } }));
+    expect(events).toEqual([`get ${PROJECT}`, "push", "forward local.captureViewpoint", "forward agent.readViewpointImage"]);
+  });
+});
+
+describe("local.getViewpointImage", () => {
+  const VP = "00000000-0000-4000-8000-0000000000d1";
+  const PNG = Buffer.from(Array.from({ length: 30 }, (_, i) => (i * 7 + 1) % 256));
+  const SHA = createHash("sha256").update(PNG).digest("hex");
+  const get = (path: Record<string, unknown> = { projectId: PROJECT, viewpointId: VP }) => command("local.getViewpointImage", { path });
+  const chunk = (from: number, to: number, over: Record<string, unknown> = {}): LocalRequestOutcome => ({
+    kind: "OK",
+    result: {
+      viewpointId: VP,
+      sha256: SHA,
+      byteLength: PNG.length,
+      offset: from,
+      dataBase64: PNG.subarray(from, to).toString("base64"),
+      nextOffset: to >= PNG.length ? null : to,
+      ...over,
+    },
+  });
+  const THREE = [chunk(0, 10), chunk(10, 20), chunk(20, 30)];
+  function build(script: (offset: number, n: number) => Promise<LocalRequestOutcome> | LocalRequestOutcome) {
+    const images = new ViewpointImageAssets();
+    const register = vi.spyOn(images, "register");
+    const calls: { method: LocalMethod; payload: object }[] = [];
+    const logs: string[] = [];
+    const handler = createLocalForwarder({
+      agentState: () => "READY",
+      channel: () => ({
+        request: async (method, payload) => {
+          calls.push({ method, payload });
+          return script((payload as { offset: number }).offset, calls.length - 1);
+        },
+      }),
+      images,
+      log: (l) => logs.push(l),
+    });
+    return { handler, images, register, calls, logs };
+  }
+  const scripted = (list: LocalRequestOutcome[]) => build((_o, n) => list[n]!);
+
+  it("assembles three chunks, verifies the hash and returns an asset handle", async () => {
+    const t = scripted(THREE);
+    const out = await t.handler(get());
+    expect(t.calls.map((c) => c.payload)).toEqual([0, 10, 20].map((offset) => ({ projectId: PROJECT, viewpointId: VP, offset })));
+    expect(out).toMatchObject({
+      ok: true,
+      statusCode: 200,
+      result: { viewpointId: VP, mediaType: "image/png", sha256: SHA, byteLength: 30 },
+    });
+    const result = (out as { result: { imageUrl: string; expiresAt: string } }).result;
+    expect(validate("viewpoint-image", result).ok).toBe(true);
+    expect(result.imageUrl).toMatch(/^app:\/\/mach-bim\/__viewpoint-image\/[0-9a-f-]{36}$/);
+    expect(Number.isNaN(Date.parse(result.expiresAt))).toBe(false);
+    const id = result.imageUrl.split("/").pop()!;
+    expect(Buffer.from(t.images.get(id)!)).toEqual(PNG);
+    expect(JSON.stringify(t.logs)).not.toContain(SHA);
+  });
+
+  it.each([
+    ["a hash mismatch", [chunk(0, 10, { sha256: "0".repeat(64) }), chunk(10, 20, { sha256: "0".repeat(64) }), chunk(20, 30, { sha256: "0".repeat(64) })]],
+    ["a gap in offsets", [chunk(0, 10), chunk(10, 20, { offset: 11 })]],
+    ["a skipped nextOffset", [chunk(0, 10, { nextOffset: 12 })]],
+    ["a changed byteLength", [chunk(0, 10), chunk(10, 20, { byteLength: 31 })]],
+    ["a changed sha256", [chunk(0, 10), chunk(10, 20, { sha256: "1".repeat(64) })]],
+    ["too few bytes", [chunk(0, 10, { nextOffset: null })]],
+    ["more bytes than byteLength", [chunk(0, 30, { byteLength: 5 })]],
+    ["a different viewpoint", [chunk(0, 10, { viewpointId: "00000000-0000-4000-8000-0000000000d2" })]],
+  ])("answers AGENT_UNAVAILABLE and registers nothing on %s", async (_n, list) => {
+    const t = scripted(list);
+    expect(await t.handler(get())).toMatchObject({ ok: false, statusCode: 503, error: { code: "AGENT_UNAVAILABLE" } });
+    expect(t.register).not.toHaveBeenCalled();
+  });
+
+  it("passes agent errors through", async () => {
+    const t = scripted([{ kind: "AGENT_ERROR", code: "NOT_FOUND" }]);
+    expect(await t.handler(get())).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND" } });
+    expect(t.register).not.toHaveBeenCalled();
+  });
+
+  it("answers AGENT_UNAVAILABLE for UNSUPPORTED and a protocol violation", async () => {
+    for (const kind of ["UNSUPPORTED", "PROTOCOL_VIOLATION"] as const) {
+      const t = scripted([{ kind }]);
+      expect(await t.handler(get())).toMatchObject({ ok: false, statusCode: 503, error: { code: "AGENT_UNAVAILABLE" } });
+    }
+  });
+
+  it.each([
+    ["an extra path key", { projectId: PROJECT, viewpointId: VP, x: 1 }],
+    ["a non-uuid viewpointId", { projectId: PROJECT, viewpointId: "nope" }],
+    ["a missing projectId", { viewpointId: VP }],
+  ])("rejects %s before sending", async (_n, path) => {
+    const t = scripted(THREE);
+    expect(await t.handler(get(path))).toMatchObject({ ok: false, statusCode: 400 });
+    expect(t.calls).toEqual([]);
+  });
+
+  it("rejects a body or other top-level key", async () => {
+    const t = scripted(THREE);
+    const out = await t.handler(command("local.getViewpointImage", { path: { projectId: PROJECT, viewpointId: VP }, body: {} }));
+    expect(out).toMatchObject({ ok: false, statusCode: 400 });
+    expect(t.calls).toEqual([]);
+  });
+
+  it("is unavailable when the agent is not READY", async () => {
+    const handler = createLocalForwarder({ agentState: () => "OFFLINE", channel: () => undefined, images: new ViewpointImageAssets(), log: () => undefined });
+    expect(await handler(get())).toMatchObject({ ok: false, statusCode: 503 });
+  });
+
+  it("gives up after the 10 s image deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = build(() => new Promise<LocalRequestOutcome>(() => undefined));
+      const p = t.handler(get());
+      await vi.advanceTimersByTimeAsync(9_999);
+      let settled = false;
+      void p.then(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await p).toMatchObject({ ok: false, statusCode: 503, error: { code: "AGENT_UNAVAILABLE", retryable: true } });
+      expect(t.register).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

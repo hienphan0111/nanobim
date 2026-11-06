@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { ViewpointImageAssets } from "./viewpoint-image-assets.js";
 import * as bridgeCore from "@mach-bim/bridge-core";
 import { BRIDGE_VERSION, FileIntentStore, IntentStoreCorruptError, IntentStoreLockedError, createDispatcher, InFlightTracker, systemClock } from "@mach-bim/bridge-core";
 import type { Dispatcher, FrameContext, ReleasePhase } from "@mach-bim/bridge-core";
@@ -1672,6 +1673,57 @@ describe("local.* forwarding through the app dispatcher", () => {
       expect(sent).toEqual({ path: { projectId: PROJECT }, header: { "Idempotency-Key": expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/) }, body: START_BODY });
       expect(logs).toContain("local.forward local.startSnapshot OK");
       expect(logs.join("\n")).not.toContain(START_BODY.expectedContext.documentKey);
+    });
+
+    describe("viewpoint capture", () => {
+      const VP = "00000000-0000-4000-8000-0000000000d1";
+      const CAPTURE_BODY = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/capture-request.json", import.meta.url), "utf8"));
+      const VIEWPOINT = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/viewpoint.json", import.meta.url), "utf8"));
+
+      it.each([
+        ["local.captureViewpoint", { path: { projectId: PROJECT }, body: CAPTURE_BODY }],
+        ["local.getViewpointImage", { path: { projectId: PROJECT, viewpointId: VP } }],
+      ] as const)("%s answers CAPABILITY_NOT_ENABLED signed out", async (method, payload) => {
+        const { t, request } = harness();
+        expect(await t.dispatch(commandFrame(method, payload, 5))).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+        expect(request).not.toHaveBeenCalled();
+      });
+
+      it("local.captureViewpoint signed in reaches the agent with a main-derived key, stable per intentId", async () => {
+        const { t, request } = await signedIn();
+        request.mockImplementation(async () => ({ kind: "OK" as const, result: VIEWPOINT }));
+        const payload = { path: { projectId: PROJECT }, body: CAPTURE_BODY };
+        const a = await t.dispatch(commandFrame("local.captureViewpoint", payload, 5));
+        expect(a).toMatchObject({ ok: true, statusCode: 200, result: VIEWPOINT });
+        const [method, sent] = request.mock.calls[0]!;
+        expect(method).toBe("local.captureViewpoint");
+        const key = (sent as { header: { "Idempotency-Key": string } }).header["Idempotency-Key"];
+        expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+        expect(sent).toEqual({ path: { projectId: PROJECT }, header: { "Idempotency-Key": key }, body: CAPTURE_BODY });
+        await t.dispatch(commandFrame("local.captureViewpoint", payload, 5));
+        const again = request.mock.calls[1]![1] as { header: { "Idempotency-Key": string } };
+        expect(again.header["Idempotency-Key"]).toBe(key);
+      });
+
+      it("local.getViewpointImage signed in is served by main from agent chunks", async () => {
+        const png = Buffer.from("PNGDATA-0123456789");
+        const { createHash } = await import("node:crypto");
+        const sha256 = createHash("sha256").update(png).digest("hex");
+        const request = vi.fn(async (_m: string, _p: object) => ({
+          kind: "OK" as const,
+          result: { viewpointId: VP, sha256, byteLength: png.length, offset: 0, dataBase64: png.toString("base64"), nextOffset: null },
+        }));
+        const images = new ViewpointImageAssets();
+        const t = setup({ extra: { local: { agentState: () => "READY", channel: () => ({ request }), images } } });
+        await t.send("auth.signIn", {}, 1);
+        t.returnFromBrowser();
+        await tick();
+        const res = await t.dispatch(commandFrame("local.getViewpointImage", { path: { projectId: PROJECT, viewpointId: VP } }, 5));
+        expect(res).toMatchObject({ ok: true, statusCode: 200, result: { viewpointId: VP, sha256, byteLength: png.length } });
+        const url = (res as { result: { imageUrl: string } }).result.imageUrl;
+        expect(Buffer.from(images.get(url.split("/").pop()!)!)).toEqual(png);
+        expect(request).toHaveBeenCalledWith("agent.readViewpointImage", { projectId: PROJECT, viewpointId: VP, offset: 0 });
+      });
     });
 
     it("local.getSnapshotPage signed in reaches the agent with the cursor", async () => {
