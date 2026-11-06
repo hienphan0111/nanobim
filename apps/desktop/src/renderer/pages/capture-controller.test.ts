@@ -74,11 +74,23 @@ describe("CaptureController", () => {
     [504, "DEADLINE_EXCEEDED", "DEADLINE_EXCEEDED"],
     [422, "CAPTURE_FAILED", "CAPTURE_FAILED"],
     [409, "CONTEXT_MISMATCH", "CONTEXT_MISMATCH"],
+    [409, "REVIT_BUSY", "REVIT_BUSY"],
+    [422, "SCOPE_UNSUPPORTED", "SCOPE_UNSUPPORTED"],
+    [409, "LOCAL_HANDSHAKE_REQUIRED", "LOCAL_HANDSHAKE_REQUIRED"],
+    [403, "DEVICE_NOT_ENROLLED", "DEVICE_NOT_ENROLLED"],
+    [503, "AGENT_UNAVAILABLE", "AGENT_UNAVAILABLE"],
   ])("maps %i %s to %s", async (status, code, kind) => {
     const s = setup();
     s.captureViewpoint.mockResolvedValueOnce(fail(status, code) as never);
     await s.c.capture(INPUT);
     expect(s.c.getState()).toEqual({ kind: "error", errorKind: kind });
+  });
+
+  it("maps a rejected bridge call to AGENT_UNAVAILABLE", async () => {
+    const s = setup();
+    s.captureViewpoint.mockRejectedValueOnce(new Error("ipc"));
+    await s.c.capture(INPUT);
+    expect(s.c.getState()).toEqual({ kind: "error", errorKind: "AGENT_UNAVAILABLE" });
   });
 
   it("is a no-op while capturing", async () => {
