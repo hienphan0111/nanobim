@@ -182,7 +182,7 @@ public static class CaptureMethods
                 ["sourceKind"] = "REVIT_CAPTURE",
                 ["target"] = target,
             };
-            captures.Add(new StoredViewpoint(id, workId, (JsonObject)viewpoint.DeepClone(), path, sha, length, req.ProjectId));
+            captures.Add(new StoredViewpoint(id, req.ProjectId, workId, (JsonObject)viewpoint.DeepClone(), path, sha, length));
             done = true;
             return viewpoint;
         }

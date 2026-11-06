@@ -24,24 +24,26 @@ public static class ViewpointImageMethods
             var projectId = SnapshotMethods.Id(SnapshotMethods.Str(o["projectId"]));
             var viewpointId = SnapshotMethods.Id(SnapshotMethods.Str(o["viewpointId"]));
             var offset = ParseOffset(o["offset"]);
+            // Alignment is a shape check (step 1); the upper bound needs the stored byteLength.
+            if (offset % ChunkBytes != 0) throw new InvalidPayloadException();
 
             if (!handshakes.TryGet(projectId, out _)) throw new ChannelErrorException("LOCAL_HANDSHAKE_REQUIRED");
             if (!credentials.TryGet(out _)) throw new ChannelErrorException("DEVICE_NOT_ENROLLED");
 
             var stored = captures.TryGet(viewpointId);
             if (stored is null || stored.ProjectId != projectId) throw new ChannelErrorException("NOT_FOUND");
-            if (stored.ByteLength < 1 || stored.ByteLength > CaptureMethods.MaxImageBytes) return Fail(captures, log, stored, "");
-            if (offset >= stored.ByteLength || offset % ChunkBytes != 0) throw new InvalidPayloadException();
+            if (stored.ByteLength < 1 || stored.ByteLength > CaptureMethods.MaxImageBytes) throw Drop(captures, log, stored, "");
+            if (offset >= stored.ByteLength) throw new InvalidPayloadException();
 
             byte[] data;
             try
             {
                 using var stream = new FileStream(stored.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                if (stream.Length != stored.ByteLength) return Fail(captures, log, stored, "");
+                if (stream.Length != stored.ByteLength) throw Drop(captures, log, stored, "");
                 if (offset == 0)
                 {
                     var actual = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-                    if (!string.Equals(actual, stored.Sha256, StringComparison.Ordinal)) return Fail(captures, log, stored, actual);
+                    if (!string.Equals(actual, stored.Sha256, StringComparison.Ordinal)) throw Drop(captures, log, stored, actual);
                     stream.Position = 0;
                 }
                 else stream.Position = offset;
@@ -51,7 +53,7 @@ public static class ViewpointImageMethods
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
             {
-                return Fail(captures, log, stored, "");
+                throw Drop(captures, log, stored, "");
             }
 
             var next = offset + data.Length;
@@ -72,11 +74,13 @@ public static class ViewpointImageMethods
         throw new InvalidPayloadException();
     }
 
-    private static ValueTask<JsonNode?> Fail(CaptureStore captures, IChannelLog? log, StoredViewpoint stored, string actual)
+    /// <summary>Deletes an entry that no longer matches what was reported, logs it, and returns the NOT_FOUND to throw.</summary>
+    /// <param name="actual">The re-computed hash, or empty when the file was missing, unreadable or of the wrong size.</param>
+    private static ChannelErrorException Drop(CaptureStore captures, IChannelLog? log, StoredViewpoint stored, string actual)
     {
         captures.Remove(stored.ViewpointId);
         log?.CaptureIntegrityFailed(stored.ViewpointId, Prefix(stored.Sha256), Prefix(actual));
-        throw new ChannelErrorException("NOT_FOUND");
+        return new ChannelErrorException("NOT_FOUND");
     }
 
     private static string Prefix(string hash) => hash.Length <= 8 ? hash : hash[..8];

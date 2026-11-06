@@ -25,6 +25,8 @@ public sealed class ViewpointImageMethodsTests : IDisposable
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
+    private sealed class FixedHash : IBuildHashProvider { public string BuildHash { get; } = Fixtures.ExpectedHash; }
+
     private sealed class Log : IChannelLog
     {
         public readonly List<(Guid Id, string Stored, string Actual)> Integrity = new();
@@ -65,7 +67,7 @@ public sealed class ViewpointImageMethodsTests : IDisposable
             File.WriteAllBytes(path, bytes);
             var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             var id = Guid.NewGuid();
-            Captures.Add(new StoredViewpoint(id, work, new JsonObject(), path, sha, size, project ?? Project));
+            Captures.Add(new StoredViewpoint(id, project ?? Project, work, new JsonObject(), path, sha, size));
             return (id, path, bytes, sha);
         }
 
@@ -135,6 +137,7 @@ public sealed class ViewpointImageMethodsTests : IDisposable
         Assert.Equal("INVALID_REQUEST", await e.Code(extra));
         var frac = Req(Guid.NewGuid()); frac["offset"] = 1.5;
         Assert.Equal("INVALID_REQUEST", await e.Code(frac));
+        Assert.Equal("INVALID_REQUEST", await e.Code(Req(Guid.NewGuid(), 1)));
     }
 
     [Fact]
@@ -215,6 +218,9 @@ public sealed class ViewpointImageMethodsTests : IDisposable
     {
         Assert.Contains(ViewpointImageMethods.Name, HelloHandler.SupportedCapabilities);
         Assert.DoesNotContain("local.getViewpointImage", HelloHandler.SupportedCapabilities);
+        var desktop = Program.BuildDesktopRegistry(new FixedHash(), new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(),
+            new AdapterSessionRegistry(), TimeProvider.System, captures: new CaptureStore(_root, TimeProvider.System));
+        Assert.True(desktop.TryGet(ViewpointImageMethods.Name, out _));
         Assert.False(Program.BuildAddinRegistry(new AdapterSessionRegistry()).TryGet(ViewpointImageMethods.Name, out _));
     }
 

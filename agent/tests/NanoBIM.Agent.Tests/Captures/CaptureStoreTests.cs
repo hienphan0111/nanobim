@@ -31,7 +31,7 @@ public sealed class CaptureStoreTests : IDisposable
         var dir = _store.CreateWorkDirectory(work);
         var file = Path.Combine(dir, "image.png");
         File.WriteAllBytes(file, [1, 2, 3]);
-        var vp = new StoredViewpoint(Guid.NewGuid(), work, new JsonObject(), file, new string('a', 64), 3);
+        var vp = new StoredViewpoint(Guid.NewGuid(), Guid.NewGuid(), work, new JsonObject(), file, new string('a', 64), 3);
         _store.Add(vp);
         return vp;
     }
@@ -122,7 +122,7 @@ public sealed class CaptureStoreTests : IDisposable
         var work = Guid.NewGuid();
         _store.CreateWorkDirectory(work);
         var outside = Path.Combine(_root, "..", "elsewhere.png");
-        var vp = new StoredViewpoint(Guid.NewGuid(), work, new JsonObject(), outside, new string('a', 64), 3);
+        var vp = new StoredViewpoint(Guid.NewGuid(), Guid.NewGuid(), work, new JsonObject(), outside, new string('a', 64), 3);
         Assert.Throws<ArgumentException>(() => _store.Add(vp));
         Assert.Null(_store.TryGet(vp.ViewpointId));
     }
@@ -139,7 +139,7 @@ public sealed class CaptureStoreTests : IDisposable
         var work = Guid.NewGuid();
         var dir = _store.CreateWorkDirectory(work);
         var json = new JsonObject { ["name"] = "a" };
-        var vp = new StoredViewpoint(Guid.NewGuid(), work, json, Path.Combine(dir, "image.png"), new string('a', 64), 3);
+        var vp = new StoredViewpoint(Guid.NewGuid(), Guid.NewGuid(), work, json, Path.Combine(dir, "image.png"), new string('a', 64), 3);
         _store.Add(vp);
         json["name"] = "changed";
         _store.TryGet(vp.ViewpointId)!.Viewpoint["name"] = "changed again";

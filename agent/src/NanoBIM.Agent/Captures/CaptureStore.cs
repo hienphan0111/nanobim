@@ -4,20 +4,20 @@ namespace NanoBIM.Agent.Captures;
 
 /// <summary>A captured viewpoint kept locally: the viewpoint JSON plus the image file that backs it.</summary>
 /// <param name="ViewpointId">Key of the entry.</param>
+/// <param name="ProjectId">The project the capture was made for (viewpoint.json has no projectId in its context).</param>
 /// <param name="WorkId">The capture work whose directory <c>captures\&lt;workId&gt;\</c> holds the file.</param>
 /// <param name="Viewpoint">The stored viewpoint.json.</param>
 /// <param name="FilePath">Absolute path of the image file.</param>
 /// <param name="Sha256">Hex SHA-256 of the file.</param>
 /// <param name="ByteLength">File length in bytes.</param>
-/// <param name="ProjectId">The project the capture was made for (viewpoint.json has no projectId in its context).</param>
 public sealed record StoredViewpoint(
     Guid ViewpointId,
+    Guid ProjectId,
     Guid WorkId,
     JsonObject Viewpoint,
     string FilePath,
     string Sha256,
-    long ByteLength,
-    Guid ProjectId = default);
+    long ByteLength);
 
 // shortcut: local, in-memory viewpoints; upload to the server (READY image + immutable Viewpoint, 06 step 2) replaces this.
 /// <summary>
