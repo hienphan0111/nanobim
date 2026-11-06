@@ -31,7 +31,7 @@ const one = (r: RuleVersion, params: Record<string, unknown>, fields = [F, G]) =
 describe("precedence", () => {
   it("invalid rule beats missing field", () => {
     const r = rule({ title: "", check: { kind: "REQUIRED", field: "builtin:Z" } });
-    expect(one(r, {}).reason).toBe("RULE_INVALID");
+    expect(one(r, {})?.reason).toBe("RULE_INVALID");
   });
   it("missing field beats false when", () => {
     const r = rule({ when: [{ field: G, op: "EQUALS", value: "x" }] });
