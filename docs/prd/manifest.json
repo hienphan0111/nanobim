@@ -56,8 +56,8 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 206346,
-      "sha256": "c14bf86a8c3c4924aa0b2b7da6435dcfa4d678e0be8aa8157b57c4bdd2e0d272"
+      "bytes": 206660,
+      "sha256": "396f79b0e0bd16b4bf0502afac5ce436e059498e1bdae3c07cadba41cbee4292"
     },
     {
       "path": "contracts/counts.json",
@@ -1682,7 +1682,7 @@
     {
       "path": "validation/report.json",
       "bytes": 4824,
-      "sha256": "b0a39f0c488bb0acc46012941cf2416102d87c364cd2219ad4f21894bdd41ff0"
+      "sha256": "dd44ebb06dab851188ed5d63bf053e0b3de85a140473a05bf0ad0fb54610f89a"
     },
     {
       "path": "validation/report.md",
@@ -1707,7 +1707,7 @@
     {
       "path": "validation/validate_package.py",
       "bytes": 17017,
-      "sha256": "1726dad184aa86557b71fbfc787dc8818e32e8a863ea6f58b1d9ab96031dacf2"
+      "sha256": "aca1845fe5666c25beaf8110027079059a4a866c4c8e0939838ca27baecf9b52"
     }
   ]
 }

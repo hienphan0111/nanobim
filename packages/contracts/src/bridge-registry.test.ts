@@ -45,7 +45,7 @@ describe("bridge registry", () => {
       mediaType: "image/png",
       sha256: "a".repeat(64),
       byteLength: 1,
-      imageUrl: "https://example.com/image.png",
+      imageUrl: "app://mach-bim/__viewpoint-image/00000000-0000-4000-8000-0000000000d1",
       expiresAt: "2026-01-01T00:00:00Z",
     };
     expect(result.mediaType).toBe("image/png");
