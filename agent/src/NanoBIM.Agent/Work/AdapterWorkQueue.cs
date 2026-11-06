@@ -4,13 +4,20 @@ namespace NanoBIM.Agent.Work;
 
 public enum AdapterWorkState { Queued, Reading }
 
-/// <summary>A snapshot.read item (addin-channel-work.json). Holds DTO data only; never logged.</summary>
+/// <summary>One item of add-in work (addin-channel-work.json): a snapshot.read or a viewpoint.capture. DTO data only; never logged.</summary>
+public abstract record AdapterWork(Guid WorkId, string DocumentKey, long Epoch)
+{
+    public abstract JsonObject ToJson();
+}
+
+/// <summary>A snapshot.read item.</summary>
 public sealed record AdapterWorkItem(Guid WorkId, string DocumentKey, long Epoch, JsonObject Scope, IReadOnlyList<string> Fields)
+    : AdapterWork(WorkId, DocumentKey, Epoch)
 {
     public const long MaxElements = 10000;
     public const long MaxBytes = 33554432;
 
-    public JsonObject ToJson() => new()
+    public override JsonObject ToJson() => new()
     {
         ["workId"] = WorkId.ToString("D"),
         ["kind"] = "snapshot.read",
@@ -22,11 +29,32 @@ public sealed record AdapterWorkItem(Guid WorkId, string DocumentKey, long Epoch
     };
 }
 
+/// <summary>A viewpoint.capture item. ElementRefs null means the current selection.</summary>
+public sealed record AdapterCaptureWorkItem(Guid WorkId, string DocumentKey, long Epoch, string ViewUniqueId, IReadOnlyList<string>? ElementRefs, string OutputDirectory)
+    : AdapterWork(WorkId, DocumentKey, Epoch)
+{
+    public const long MaxPixels = 2048;
+    public const long MaxBytes = 8388608;
+    public const long MaxElementRefs = 1000;
+
+    public override JsonObject ToJson() => new()
+    {
+        ["workId"] = WorkId.ToString("D"),
+        ["kind"] = "viewpoint.capture",
+        ["documentKey"] = DocumentKey,
+        ["epoch"] = Epoch,
+        ["viewUniqueId"] = ViewUniqueId,
+        ["elementRefs"] = ElementRefs is null ? null : new JsonArray(ElementRefs.Select(r => (JsonNode?)JsonValue.Create(r)).ToArray()),
+        ["outputDirectory"] = OutputDirectory,
+        ["limits"] = new JsonObject { ["maxPixels"] = MaxPixels, ["maxBytes"] = MaxBytes, ["maxElementRefs"] = MaxElementRefs },
+    };
+}
+
 /// <summary>Per add-in connection queue (keyed by ConnectionContext.ConnectionId) holding at most one item. Every operation runs under one lock.</summary>
 public sealed class AdapterWorkQueue
 {
     private readonly object _gate = new();
-    private readonly Dictionary<string, (AdapterWorkItem Item, AdapterWorkState State)> _byConnection = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (AdapterWork Item, AdapterWorkState State)> _byConnection = new(StringComparer.Ordinal);
 
     /// <summary>Raised (outside the lock) with the work id when a connection's item is failed by <see cref="FailConnection"/>.</summary>
     public event Action<Guid>? OnWorkFailed;
@@ -35,7 +63,7 @@ public sealed class AdapterWorkQueue
     // sessionId gets a new one), so a closed id is rejected for good and a stale caller can never enqueue on it.
     private readonly HashSet<string> _closed = new(StringComparer.Ordinal);
 
-    public bool TryEnqueue(string connectionId, AdapterWorkItem item)
+    public bool TryEnqueue(string connectionId, AdapterWork item)
     {
         ArgumentNullException.ThrowIfNull(item);
         lock (_gate)
@@ -47,7 +75,7 @@ public sealed class AdapterWorkQueue
     }
 
     /// <summary>Returns the QUEUED item once and moves it to READING.</summary>
-    public AdapterWorkItem? TryTake(string connectionId)
+    public AdapterWork? TryTake(string connectionId)
     {
         lock (_gate)
         {
@@ -66,6 +94,12 @@ public sealed class AdapterWorkQueue
     public bool HasWork(string connectionId)
     {
         lock (_gate) return _byConnection.TryGetValue(connectionId, out var e) && e.State == AdapterWorkState.Queued;
+    }
+
+    /// <summary>The connection holding the item with this id, or null.</summary>
+    public string? OwnerOf(Guid workId)
+    {
+        lock (_gate) return _byConnection.FirstOrDefault(p => p.Value.Item.WorkId == workId).Key;
     }
 
     /// <summary>Removes the item with this id, whatever its state, so the session may enqueue again.</summary>
@@ -89,7 +123,7 @@ public sealed class AdapterWorkQueue
     /// </summary>
     public bool FailConnection(string connectionId)
     {
-        AdapterWorkItem item;
+        AdapterWork item;
         lock (_gate)
         {
             _closed.Add(connectionId);

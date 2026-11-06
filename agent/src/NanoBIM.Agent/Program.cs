@@ -105,13 +105,14 @@ internal static class Program
         var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
         workQueue.OnWorkFailed += snapshots.OnWorkFailed;
-        var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue, snapshots);
+        var captureWaiters = new CaptureWaiters();
+        var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue, snapshots, captureWaiters);
         var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions, notifier: notifier), addinRegistry, log);
         var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var addinServer = new PipeServer(factory, peers, addinConnection, log,
             onFirstInstance: () => { addinListening.TrySetResult(); return true; },
             maxConnections: AdapterSessionRegistry.MaxSessions,
-            onConnectionClosed: ctx => AdapterDisconnect.Handle(ctx.ConnectionId, adapterSessions, notifier, workQueue));
+            onConnectionClosed: ctx => AdapterDisconnect.Handle(ctx.ConnectionId, adapterSessions, notifier, workQueue, captureWaiters));
         var addinName = PipeNames.AddinPipeShortName(identity.GetUserSid());
 
         return await AgentHost.RunAsync(
@@ -149,7 +150,7 @@ internal static class Program
     }
 
     /// <summary>Methods served on the add-in pipe.</summary>
-    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null, SnapshotStore? snapshots = null)
+    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null, SnapshotStore? snapshots = null, CaptureWaiters? captureWaiters = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
@@ -157,6 +158,7 @@ internal static class Program
         var queue = workQueue ?? new AdapterWorkQueue();
         AdapterTakeWorkMethod.Register(registry, adapterSessions, queue);
         AdapterSnapshotChunkMethod.Register(registry, adapterSessions, queue, snapshots ?? new SnapshotStore(TimeProvider.System));
+        AdapterCaptureResultMethod.Register(registry, adapterSessions, queue, captureWaiters ?? new CaptureWaiters());
         return registry;
     }
 }

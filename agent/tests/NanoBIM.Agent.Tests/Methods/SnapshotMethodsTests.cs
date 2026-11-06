@@ -233,7 +233,7 @@ public class SnapshotMethodsTests
         Assert.Equal(ActiveEpoch, r["epochStart"]!.GetValue<long>());
         Assert.Equal(ActiveEpoch, r["epochEnd"]!.GetValue<long>());
         Assert.Equal(1, e.Notifications);
-        var work = e.Queue.TryTake(Conn);
+        var work = Assert.IsType<AdapterWorkItem>(e.Queue.TryTake(Conn));
         Assert.NotNull(work);
         Assert.Equal(ActiveKey, work.DocumentKey);
         Assert.Equal(ActiveEpoch, work.Epoch);
