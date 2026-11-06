@@ -425,7 +425,8 @@ public class CaptureEndToEndTests
         AssertNoFiles(rig.Capturer.OutputDirectory);
         AssertNoFiles(Path.Combine(rig.Root, "captures", rig.Capturer.WorkId.ToString("D")));
         AssertNoFiles(Path.Combine(rig.Root, "captures"));
-        // Nothing is stored: reading any viewpoint at offset 0 finds nothing.
+        // The empty captures root above is the proof that no viewpoint is stored (a stored entry keeps its file under
+        // captures\<workId>). The stale reply carries no viewpoint id, so this read only checks the NOT_FOUND contract.
         var read = await rig.ReadImageAsync(Guid.NewGuid().ToString("D"), 0, d.Token);
         Assert.False(read["ok"]!.GetValue<bool>(), read.ToJsonString());
         Assert.Equal("NOT_FOUND", read["error"]!["code"]!.GetValue<string>());

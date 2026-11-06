@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Json.Schema;
+using NanoBIM.Agent.Channel;
 using NanoBIM.RevitAddin.Core.Documents;
 using NanoBIM.RevitAddin.Core.Work;
 using Xunit;
@@ -48,7 +49,9 @@ public sealed class CaptureJobTests : IDisposable
         public Task<JsonObject> SendRequestAsync(string method, JsonObject payload, CancellationToken ct = default)
         {
             Assert.Equal("adapter.captureResult", method);
-            Sent.Enqueue((JsonObject)payload.DeepClone());
+            // Record what the pipe would carry: the real channel encodes with FrameCodec, which a DeepClone alone does not prove.
+            var wire = FrameCodec.Encode(payload);
+            Sent.Enqueue(JsonNode.Parse(wire.AsSpan(4))!.AsObject());
             return Fail
                 ? Task.FromException<JsonObject>(new IOException("link lost"))
                 : Task.FromResult(new JsonObject { ["ok"] = true, ["result"] = new JsonObject() });
