@@ -6,6 +6,7 @@ using NanoBIM.Agent.Credentials;
 using NanoBIM.Agent.Handshake;
 using NanoBIM.Agent.Methods;
 using NanoBIM.Agent.Snapshots;
+using NanoBIM.Agent.Tests.Captures;
 using NanoBIM.Agent.Tests.Handshake;
 using NanoBIM.Agent.Work;
 using Xunit;
@@ -35,13 +36,14 @@ public sealed class FocusMethodsTests : IDisposable
         public readonly AdapterWorkQueue Queue = new();
         public readonly AdapterNotifier Notifier = new();
         public readonly WorkWaiters Waiters = new();
+        public readonly FakeTimeProvider Time = new(new DateTimeOffset(2026, 11, 7, 0, 0, 0, TimeSpan.Zero));
         public readonly CaptureStore Captures;
         public readonly MethodRegistry Registry = new();
         public int Notifications;
 
         public Env(string root, bool handshake, bool enroll, bool activeDoc, TimeSpan? deadline)
         {
-            Captures = new CaptureStore(root, TimeProvider.System);
+            Captures = new CaptureStore(root, Time);
             if (handshake) Handshakes.Put(Project, new StoredHandshake(new string('c', 64), "2.1"));
             if (enroll) Credentials.Set(new DeviceCredentialStore.Credential(Guid.NewGuid(), "T", "2026-12-01T00:00:00Z"));
             Bindings.Replace(Project, new[] { new ProjectBinding(BindingActive, "CLOUD", ActiveKey), new ProjectBinding(BindingOther, "CLOUD", OtherKey) });
@@ -88,7 +90,7 @@ public sealed class FocusMethodsTests : IDisposable
             catch (ChannelErrorException e) { return (null, e.Code, work); }
         }
 
-        public void Store(Guid? id = null, Guid? project = null, Guid? binding = null, string doc = ActiveKey, long epoch = ActiveEpoch, Guid? session = null, bool camera = false, DateTimeOffset? _ = null)
+        public void Store(Guid? id = null, Guid? project = null, Guid? binding = null, string doc = ActiveKey, long epoch = ActiveEpoch, Guid? session = null, bool camera = false)
         {
             var vid = id ?? VpId;
             var wid = Guid.NewGuid();
@@ -186,6 +188,16 @@ public sealed class FocusMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task Check5_expired_viewpoint_is_not_found()
+    {
+        var e = NewEnv(activeDoc: false);
+        e.Queue.TryEnqueue(Conn, new AdapterFocusWorkItem(Guid.NewGuid(), ActiveKey, 1, View, Array.Empty<string>(), false));
+        e.Store();
+        e.Time.Advance(CaptureStore.Ttl + TimeSpan.FromSeconds(1));
+        Assert.Equal("NOT_FOUND", await e.Code(Request(binding: Guid.NewGuid(), epoch: 99)));
+    }
+
+    [Fact]
     public async Task Check6_context_mismatch_no_current_context()
     {
         var e = NewEnv(activeDoc: false);
@@ -203,6 +215,18 @@ public sealed class FocusMethodsTests : IDisposable
         e.Queue.TryEnqueue(Conn, new AdapterFocusWorkItem(Guid.NewGuid(), ActiveKey, 1, View, Array.Empty<string>(), false));
         if (binding) e.Store(binding: BindingOther); else e.Store(doc: OtherKey);
         Assert.Equal("CONTEXT_MISMATCH", await e.Code(Request(epoch: 99)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Stored_binding_or_document_differs_queues_no_work(bool binding)
+    {
+        var e = NewEnv();
+        if (binding) e.Store(binding: BindingOther); else e.Store(doc: OtherKey);
+        Assert.Equal("CONTEXT_MISMATCH", await e.Code(Request()));
+        Assert.False(e.Queue.IsBusy(Conn));
+        Assert.Equal(0, e.Notifications);
     }
 
     [Fact]
