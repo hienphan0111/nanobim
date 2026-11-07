@@ -587,6 +587,54 @@ describe("viewpoint capture", () => {
   });
 });
 
+describe("viewpoint focus", () => {
+  const FOCUS_BODY = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/focus-request.json", import.meta.url), "utf8"));
+  const RESULT = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/focus-result.json", import.meta.url), "utf8"));
+  const focus = () =>
+    command("local.focusViewpoint", { path: { projectId: PROJECT }, header: { "Idempotency-Key": KEY }, body: FOCUS_BODY });
+
+  it("sends {path, header, body} verbatim", async () => {
+    const t = setup({ kind: "OK", result: RESULT });
+    expect(await t.handler(focus())).toEqual({ ok: true, statusCode: 200, result: RESULT });
+    expect(t.calls).toEqual([
+      { method: "local.focusViewpoint", payload: { path: { projectId: PROJECT }, header: { "Idempotency-Key": KEY }, body: FOCUS_BODY } },
+    ]);
+  });
+
+  it("rejects a focus without a body before sending", async () => {
+    const t = setup({ kind: "OK", result: RESULT });
+    const out = await t.handler(command("local.focusViewpoint", { path: { projectId: PROJECT } }));
+    expect(out).toMatchObject({ ok: false, statusCode: 500 });
+    expect(t.calls).toEqual([]);
+  });
+
+  it("is unavailable without a call when the capability is missing", async () => {
+    const t = setup({ kind: "UNSUPPORTED" });
+    expect(await t.handler(focus())).toMatchObject({ ok: false, error: { code: "AGENT_UNAVAILABLE" } });
+  });
+
+  it("passes an agent error code through", async () => {
+    const t = setup({ kind: "AGENT_ERROR", code: "FOCUS_FAILED" });
+    expect(await t.handler(focus())).toMatchObject({ ok: false, statusCode: 409, error: { code: "FOCUS_FAILED" } });
+  });
+
+  it("pushes bindings before the forward", async () => {
+    const events: string[] = [];
+    const handler = createLocalForwarder({
+      agentState: () => "READY",
+      channel: () => ({ request: async (method) => (events.push(`forward ${method}`), { kind: "OK", result: RESULT }) }),
+      images: new ViewpointImageAssets(),
+      log: () => undefined,
+      bindings: {
+        source: { get: async (p) => (events.push(`get ${p}`), { kind: "OK", bindings: [] }), invalidate: () => undefined, clear: () => undefined },
+        channel: () => ({ setProjectBindings: async () => (events.push("push"), "OK") }),
+      },
+    });
+    await handler(focus());
+    expect(events).toEqual([`get ${PROJECT}`, "push", "forward local.focusViewpoint"]);
+  });
+});
+
 describe("local.getViewpointImage", () => {
   const VP = "00000000-0000-4000-8000-0000000000d1";
   const PNG = Buffer.from(Array.from({ length: 30 }, (_, i) => (i * 7 + 1) % 256));

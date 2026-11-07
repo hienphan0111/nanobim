@@ -34,6 +34,7 @@ const CONFLICT_MESSAGES = new Map([
   ["REVIT_BUSY", "Revit is busy"],
   ["IDEMPOTENCY_CONFLICT", "Idempotency key was reused with a different request"],
   ["CAPTURE_FAILED", "The view could not be captured"],
+  ["FOCUS_FAILED", "The viewpoint could not be focused"],
 ]);
 const RETRYABLE_CONFLICTS = new Set(["REVIT_BUSY"]);
 const BAD_REQUEST_MESSAGES = new Map([
@@ -45,12 +46,12 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 /** Builds the agent request for a snapshot/capture method, or undefined when the command payload is malformed. */
 function snapshotRequest(
-  method: "local.startSnapshot" | "local.getSnapshotPage" | "local.captureViewpoint",
+  method: "local.startSnapshot" | "local.getSnapshotPage" | "local.captureViewpoint" | "local.focusViewpoint",
   payload: Record<string, unknown>,
 ): object | undefined {
   const { path, header, body, query } = payload;
   if (!isRecord(path)) return undefined;
-  if (method === "local.startSnapshot" || method === "local.captureViewpoint") {
+  if (method === "local.startSnapshot" || method === "local.captureViewpoint" || method === "local.focusViewpoint") {
     if (!isRecord(header) || !isRecord(body)) return undefined;
     return { path, header, body };
   }
@@ -68,7 +69,8 @@ function isLocalMethod(method: string): method is LocalMethod {
     method === "local.listOpenDocuments" ||
     method === "local.startSnapshot" ||
     method === "local.getSnapshotPage" ||
-    method === "local.captureViewpoint"
+    method === "local.captureViewpoint" ||
+    method === "local.focusViewpoint"
   );
 }
 
@@ -220,7 +222,7 @@ export function createLocalForwarder(options: LocalForwarderOptions): BridgeHand
       return outcome;
     };
     // Snapshot methods send the whole {path, header?, body? | query?} envelope; the list read sends the empty object.
-    const isSnapshot = method === "local.startSnapshot" || method === "local.getSnapshotPage" || method === "local.captureViewpoint";
+    const isSnapshot = method === "local.startSnapshot" || method === "local.getSnapshotPage" || method === "local.captureViewpoint" || method === "local.focusViewpoint";
     const request = isSnapshot ? snapshotRequest(method, command.payload) : undefined;
     if (isSnapshot && !request) return logged("INTERNAL", fail(500, "INTERNAL", "Internal error", false));
     const body = request ?? (method === "local.listOpenDocuments" ? {} : command.payload["body"]);
