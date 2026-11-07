@@ -246,6 +246,26 @@ describe("app dispatcher auth flow", () => {
     });
   });
 
+  it("assets.getViewpointImage and shared.getViewpoint are advertised only when signed in; getViewpoint forwards as a read", async () => {
+    const images = new ViewpointImageAssets();
+    const t = setup({ extra: { local: { agentState: () => "OFFLINE", channel: () => undefined, images }, viewpointImager: { fetch: vi.fn() } } });
+    const methods = ["assets.getViewpointImage", "shared.getViewpoint"];
+    const boot = await t.send("desktop.bootstrap", {}, 1);
+    for (const m of methods) expect(boot).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining([m]) } });
+    expect(await t.send("assets.getViewpointImage", { projectId: ID, viewpointId: SUB }, 2)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    await t.send("auth.signIn", {}, 3);
+    t.returnFromBrowser();
+    await tick();
+    const signedIn = await t.send("desktop.bootstrap", {}, 4);
+    for (const m of methods) expect(signedIn).toMatchObject({ result: { enabledMethods: expect.arrayContaining([m]) } });
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ code: "NOT_FOUND", message: "m", correlationId: ID, retryable: false }), { status: 404 }));
+    await t.send("shared.getViewpoint", { path: { projectId: ID, viewpointId: SUB } }, 5);
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(url).toBe(`https://api.example/v2/projects/${ID}/viewpoints/${SUB}`);
+    expect(init.method).toBe("GET");
+    expect(init.headers["Idempotency-Key"]).toBeUndefined();
+  });
+
   it("shared.createUploadIntent is not in any forwarded list", () => {
     expect(FORWARDED_METHODS).not.toContain("shared.createUploadIntent");
     expect(FORWARDED_MUTATIONS).not.toContain("shared.createUploadIntent");
@@ -728,6 +748,14 @@ describe("forwarded mutations", () => {
     "shared.sendChatMessage": {
       httpMethod: "POST", route: `/projects/${P}/chat/messages`, status: 202, result: "job",
       payload: { path: { projectId: P }, body: example("chat-request") },
+    },
+    "shared.createViewpoint": {
+      httpMethod: "POST", route: `/projects/${P}/viewpoints`, status: 201, result: "viewpoint",
+      payload: { path: { projectId: P }, header: {}, body: example("viewpoint-create") },
+    },
+    "shared.finalizeUpload": {
+      httpMethod: "POST", route: `/projects/${P}/uploads/${J}/finalize`, status: 202, result: "uploaded-asset",
+      payload: { path: { projectId: P, uploadId: J }, header: {}, body: example("upload-finalize") },
     },
   };
   const withIntent = (method: string, payload: Record<string, unknown>, n: number, intentId: string | null = INTENT, timeoutMs = 1000) =>
