@@ -16,6 +16,7 @@ public sealed class ChannelErrorException : Exception
         "NOT_FOUND",
         "CURSOR_INVALID",
         "CAPTURE_FAILED",
+        "FOCUS_FAILED",
         "DEADLINE_EXCEEDED",
     };
 

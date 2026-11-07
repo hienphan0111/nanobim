@@ -50,6 +50,22 @@ public sealed record AdapterCaptureWorkItem(Guid WorkId, string DocumentKey, lon
     };
 }
 
+/// <summary>A viewpoint.focus item: activate the view and select the elements (empty clears the selection).</summary>
+public sealed record AdapterFocusWorkItem(Guid WorkId, string DocumentKey, long Epoch, string ViewUniqueId, IReadOnlyList<string> ElementUniqueIds, bool HasCamera)
+    : AdapterWork(WorkId, DocumentKey, Epoch)
+{
+    public override JsonObject ToJson() => new()
+    {
+        ["workId"] = WorkId.ToString("D"),
+        ["kind"] = "viewpoint.focus",
+        ["documentKey"] = DocumentKey,
+        ["epoch"] = Epoch,
+        ["viewUniqueId"] = ViewUniqueId,
+        ["elementUniqueIds"] = new JsonArray(ElementUniqueIds.Select(r => (JsonNode?)JsonValue.Create(r)).ToArray()),
+        ["hasCamera"] = HasCamera,
+    };
+}
+
 /// <summary>Per add-in connection queue (keyed by ConnectionContext.ConnectionId) holding at most one item. Every operation runs under one lock.</summary>
 public sealed class AdapterWorkQueue
 {

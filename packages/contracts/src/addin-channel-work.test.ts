@@ -99,4 +99,36 @@ describe("addin-channel-work", () => {
       }
     });
   });
+
+  describe("viewpoint.focus", () => {
+    const foc = read("addin-channel-work-focus.json") as { work: Record<string, unknown> };
+    const focWork = (patch: Record<string, unknown> = {}): unknown => ({ work: { ...foc.work, ...patch } });
+
+    it("accepts the focus example, an empty element list and 1000 ids", () => {
+      expect(ok(foc)).toBe(true);
+      expect(ok(focWork({ elementUniqueIds: [] }))).toBe(true);
+      expect(ok(focWork({ hasCamera: false }))).toBe(true);
+      expect(ok(focWork({ elementUniqueIds: Array.from({ length: 1000 }, (_, i) => `e${i}`) }))).toBe(true);
+    });
+
+    it.each([
+      ["1001 elementUniqueIds", focWork({ elementUniqueIds: Array.from({ length: 1001 }, (_, i) => `e${i}`) })],
+      ["an empty element id", focWork({ elementUniqueIds: [""] })],
+      ["empty viewUniqueId", focWork({ viewUniqueId: "" })],
+      ["empty documentKey", focWork({ documentKey: "" })],
+      ["negative epoch", focWork({ epoch: -1 })],
+      ["non-boolean hasCamera", focWork({ hasCamera: "yes" })],
+      ["unknown member", focWork({ extra: 1 })],
+      ["capture member on a focus item", focWork({ elementRefs: null })],
+    ])("rejects %s", (_n, v) => {
+      expect(ok(v)).toBe(false);
+    });
+
+    it("requires every focus member", () => {
+      for (const key of Object.keys(foc.work)) {
+        const rest = Object.fromEntries(Object.entries(foc.work).filter(([k]) => k !== key));
+        expect(ok({ work: rest })).toBe(false);
+      }
+    });
+  });
 });

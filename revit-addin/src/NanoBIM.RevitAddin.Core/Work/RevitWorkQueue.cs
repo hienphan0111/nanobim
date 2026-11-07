@@ -19,6 +19,8 @@ public sealed class RevitWorkQueue : IWorkSink
     private readonly Action<Guid, long> _jobFinished;
     private readonly IViewCapturer? _capturer;
     private readonly ICaptureDocumentSource? _captureDocuments;
+    private readonly IViewFocuser? _focuser;
+    private readonly IFocusDocumentSource? _focusDocuments;
     private readonly object _gate = new();
     private IWorkJob? _current;
 
@@ -32,7 +34,9 @@ public sealed class RevitWorkQueue : IWorkSink
         Action<Guid, long> jobFinished,
         IAdapterLinkSignals signals,
         IViewCapturer? capturer = null,
-        ICaptureDocumentSource? captureDocuments = null)
+        ICaptureDocumentSource? captureDocuments = null,
+        IViewFocuser? focuser = null,
+        IFocusDocumentSource? focusDocuments = null)
     {
         if (signals is null) throw new ArgumentNullException(nameof(signals));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
@@ -44,6 +48,8 @@ public sealed class RevitWorkQueue : IWorkSink
         _jobFinished = jobFinished ?? throw new ArgumentNullException(nameof(jobFinished));
         _capturer = capturer;
         _captureDocuments = captureDocuments;
+        _focuser = focuser;
+        _focusDocuments = focusDocuments;
         signals.SessionEnded += OnSessionEnded;
     }
 
@@ -75,6 +81,12 @@ public sealed class RevitWorkQueue : IWorkSink
                 if (_capturer is null || _captureDocuments is null)
                     throw new InvalidOperationException("Capture is not supported.");
                 job = new CaptureJob(capture, _channel, _capturer, _captureDocuments, _log, w => Finished(job, w));
+            }
+            else if (work is FocusWorkItem focus)
+            {
+                if (_focuser is null || _focusDocuments is null)
+                    throw new InvalidOperationException("Focus is not supported.");
+                job = new FocusJob(focus, _channel, _focuser, _focusDocuments, _log, w => Finished(job, w));
             }
             else
             {

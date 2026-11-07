@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import type { LocalRequestOutcome } from "./agent-link.js";
 import { ViewpointImageAssets } from "./viewpoint-image-assets.js";
 import * as bridgeCore from "@mach-bim/bridge-core";
 import { BRIDGE_VERSION, FileIntentStore, IntentStoreCorruptError, IntentStoreLockedError, createDispatcher, InFlightTracker, systemClock } from "@mach-bim/bridge-core";
@@ -1511,7 +1512,7 @@ describe("local.* forwarding through the app dispatcher", () => {
       payload,
     });
   const harness = () => {
-    const request = vi.fn(async (_m: string, _p: object) => ({ kind: "OK" as const, result: RESULT }));
+    const request = vi.fn(async (_m: string, _p: object): Promise<LocalRequestOutcome> => ({ kind: "OK", result: RESULT }));
     const logs: string[] = [];
     const t = setup({
       extra: { local: { agentState: () => "READY", channel: () => ({ request }) }, log: (l) => logs.push(l) },
@@ -1645,7 +1646,7 @@ describe("local.* forwarding through the app dispatcher", () => {
     const START_BODY = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/snapshot-request.json", import.meta.url), "utf8"));
     const PAGE = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/snapshot-page.json", import.meta.url), "utf8"));
     const signedIn = async () => {
-      const request = vi.fn(async (_m: string, _p: object) => ({ kind: "OK" as const, result: PAGE }));
+      const request = vi.fn(async (_m: string, _p: object): Promise<LocalRequestOutcome> => ({ kind: "OK", result: PAGE }));
       const logs: string[] = [];
       const t = setup({ extra: { local: { agentState: () => "READY", channel: () => ({ request }) }, log: (l) => logs.push(l) } });
       await t.send("auth.signIn", {}, 1);
@@ -1723,6 +1724,60 @@ describe("local.* forwarding through the app dispatcher", () => {
         const url = (res as { result: { imageUrl: string } }).result.imageUrl;
         expect(Buffer.from(images.get(url.split("/").pop()!)!)).toEqual(png);
         expect(request).toHaveBeenCalledWith("agent.readViewpointImage", { projectId: PROJECT, viewpointId: VP, offset: 0 });
+      });
+    });
+
+    describe("viewpoint focus", () => {
+      const FOCUS_BODY = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/focus-request.json", import.meta.url), "utf8"));
+      const RESULT = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/focus-result.json", import.meta.url), "utf8"));
+      const payload = { path: { projectId: PROJECT }, body: FOCUS_BODY };
+
+      it("answers CAPABILITY_NOT_ENABLED signed out", async () => {
+        const { t, request } = harness();
+        expect(await t.dispatch(commandFrame("local.focusViewpoint", payload, 5))).toMatchObject({ ok: false, statusCode: 403, error: { code: "CAPABILITY_NOT_ENABLED" } });
+        expect(request).not.toHaveBeenCalled();
+      });
+
+      it("signed in forwards with a main-derived key, stable per intentId", async () => {
+        const { t, request } = await signedIn();
+        request.mockImplementation(async () => ({ kind: "OK" as const, result: RESULT }));
+        expect(await t.dispatch(commandFrame("local.focusViewpoint", payload, 5))).toMatchObject({ ok: true, statusCode: 200, result: RESULT });
+        const [method, sent] = request.mock.calls[0]!;
+        expect(method).toBe("local.focusViewpoint");
+        const key = (sent as { header: { "Idempotency-Key": string } }).header["Idempotency-Key"];
+        expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+        expect(sent).toEqual({ path: { projectId: PROJECT }, header: { "Idempotency-Key": key }, body: FOCUS_BODY });
+        await t.dispatch(commandFrame("local.focusViewpoint", payload, 5));
+        expect((request.mock.calls[1]![1] as { header: { "Idempotency-Key": string } }).header["Idempotency-Key"]).toBe(key);
+      });
+
+      it("rejects the same intentId with a different body before the agent call", async () => {
+        const { t, request } = await signedIn();
+        request.mockImplementation(async () => ({ kind: "OK" as const, result: RESULT }));
+        await t.dispatch(commandFrame("local.focusViewpoint", payload, 5));
+        const other = { path: { projectId: PROJECT }, body: { ...FOCUS_BODY, viewpointId: "00000000-0000-4000-8000-0000000000ee" } };
+        const res = await t.dispatch(commandFrame("local.focusViewpoint", other, 5));
+        expect(res).toMatchObject({ ok: false, statusCode: 409 });
+        expect(request).toHaveBeenCalledTimes(1);
+      });
+
+      it("rejects a renderer-supplied Idempotency-Key before the agent call", async () => {
+        const { t, request } = await signedIn();
+        const forged = { ...payload, header: { "Idempotency-Key": "00000000-0000-4000-8000-0000000000ee" } };
+        expect(await t.dispatch(commandFrame("local.focusViewpoint", forged, 5))).toMatchObject({ ok: false, statusCode: 400, error: { code: "VALIDATION_FAILED" } });
+        expect(request).not.toHaveBeenCalled();
+      });
+
+      it("preserves the focus link deadline error for the renderer", async () => {
+        const { t, request } = await signedIn();
+        request.mockImplementationOnce(async () => ({ kind: "AGENT_ERROR" as const, code: "DEADLINE_EXCEEDED" }));
+        expect(await t.dispatch(commandFrame("local.focusViewpoint", payload, 5))).toMatchObject({ ok: false, statusCode: 504, error: { code: "DEADLINE_EXCEEDED", retryable: true } });
+      });
+
+      it("passes an agent error code through", async () => {
+        const { t, request } = await signedIn();
+        request.mockImplementationOnce(async () => ({ kind: "AGENT_ERROR" as const, code: "FOCUS_FAILED" }));
+        expect(await t.dispatch(commandFrame("local.focusViewpoint", payload, 5))).toMatchObject({ ok: false, statusCode: 409, error: { code: "FOCUS_FAILED" } });
       });
     });
 

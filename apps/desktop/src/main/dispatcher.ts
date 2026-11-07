@@ -115,6 +115,7 @@ const LOCAL_METHODS = [
   "local.startSnapshot",
   "local.getSnapshotPage",
   "local.captureViewpoint",
+  "local.focusViewpoint",
   "local.getViewpointImage",
 ] as const satisfies readonly BridgeMethod[];
 const ALL_FORWARDED: readonly BridgeMethod[] = [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, ENTITLEMENTS_METHOD];

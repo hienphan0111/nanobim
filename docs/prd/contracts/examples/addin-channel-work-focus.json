@@ -1,0 +1,14 @@
+{
+  "work": {
+    "workId": "00000000-0000-4000-8000-0000000000f1",
+    "kind": "viewpoint.focus",
+    "documentKey": "PLACEHOLDER-DOCUMENT-KEY-1",
+    "epoch": 7,
+    "viewUniqueId": "PLACEHOLDER-VIEW-UNIQUE-ID",
+    "elementUniqueIds": [
+      "PLACEHOLDER-ELEMENT-UNIQUE-ID-1",
+      "PLACEHOLDER-ELEMENT-UNIQUE-ID-2"
+    ],
+    "hasCamera": true
+  }
+}

@@ -17,6 +17,8 @@ export const CREDENTIAL_DEADLINE_MS = 5_000;
 export const LOCAL_DEADLINE_MS = 5_000;
 /** Image export in Revit is slow; the whole capture round trip gets 25 s. */
 export const CAPTURE_DEADLINE_MS = 25_000;
+/** Focus waits up to 20 s in the agent for the add-in; main allows 25 s for the round trip. */
+export const FOCUS_DEADLINE_MS = 25_000;
 /** Budget for reading a whole viewpoint image (all chunks) in main; each chunk request has LOCAL_DEADLINE_MS. */
 export const IMAGE_DEADLINE_MS = 10_000;
 export const BINDINGS_DEADLINE_MS = 5_000;
@@ -48,6 +50,7 @@ export type LocalMethod =
   | "local.startSnapshot"
   | "local.getSnapshotPage"
   | "local.captureViewpoint"
+  | "local.focusViewpoint"
   | "agent.readViewpointImage";
 
 export type LocalRequestOutcome =
@@ -68,13 +71,15 @@ const LOCAL_METHODS: readonly LocalMethod[] = [
   "local.startSnapshot",
   "local.getSnapshotPage",
   "local.captureViewpoint",
+  "local.focusViewpoint",
   "agent.readViewpointImage",
 ];
 const LOCAL_DEADLINE: Partial<Record<LocalMethod, number>> = {
   "local.captureViewpoint": CAPTURE_DEADLINE_MS,
+  "local.focusViewpoint": FOCUS_DEADLINE_MS,
 };
 /** Snapshot/capture methods carry a {path, header?, body? | query?} envelope that validLocalRequest checks itself. */
-type EnvelopeLocalMethod = "local.startSnapshot" | "local.getSnapshotPage" | "local.captureViewpoint";
+type EnvelopeLocalMethod = "local.startSnapshot" | "local.getSnapshotPage" | "local.captureViewpoint" | "local.focusViewpoint";
 const LOCAL_REQUEST_SCHEMA: Record<Exclude<LocalMethod, EnvelopeLocalMethod>, string> = {
   "local.localHandshake": "bridge-handshake-request",
   "local.localContext": "context-request",
@@ -89,6 +94,7 @@ const LOCAL_RESULT_SCHEMA: Record<LocalMethod, string> = {
   "local.startSnapshot": "snapshot-page",
   "local.getSnapshotPage": "snapshot-page",
   "local.captureViewpoint": "viewpoint",
+  "local.focusViewpoint": "focus-result",
   "agent.readViewpointImage": "agent-viewpoint-image-chunk",
 };
 
@@ -109,7 +115,7 @@ function validLocalRequest(method: LocalMethod, payload: object): boolean {
       validate("snapshot-request", body).ok
     );
   }
-  if (method === "local.captureViewpoint") {
+  if (method === "local.captureViewpoint" || method === "local.focusViewpoint") {
     if (!hasOnlyKeys(payload, ["path", "header", "body"])) return false;
     const { path, header, body } = payload;
     return (
@@ -117,7 +123,7 @@ function validLocalRequest(method: LocalMethod, payload: object): boolean {
       typeof path["projectId"] === "string" &&
       hasOnlyKeys(header, ["Idempotency-Key"]) &&
       typeof header["Idempotency-Key"] === "string" &&
-      validate("capture-request", body).ok
+      validate(method === "local.focusViewpoint" ? "focus-request" : "capture-request", body).ok
     );
   }
   if (method === "local.getSnapshotPage") {

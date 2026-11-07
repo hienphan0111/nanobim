@@ -16,7 +16,7 @@ public class AdapterCaptureResultMethodTests
     private sealed class Env
     {
         public AdapterWorkQueue Queue = new();
-        public CaptureWaiters Waiters = new();
+        public WorkWaiters Waiters = new();
         public MethodRegistry Methods = new();
         public AdapterSessionRegistry Sessions = new();
         public Env()
@@ -73,7 +73,7 @@ public class AdapterCaptureResultMethodTests
     }
 
     [Fact]
-    public async Task Owner_result_completes_waiter_and_queue_item_and_duplicate_is_ignored()
+    public async Task Owner_result_completes_waiter_and_queue_item_and_duplicate_is_rejected()
     {
         var e = new Env();
         var id = e.Start("A");
@@ -82,11 +82,11 @@ public class AdapterCaptureResultMethodTests
         AssertSchema("addin-channel-capture-result.json", payload);
         Assert.Empty(((JsonObject)(await e.Call(AdapterCaptureResultMethod.Name, "A", payload))!));
         var o = await task;
-        Assert.Equal(CaptureOutcomeKind.Completed, o.Kind);
+        Assert.Equal(WorkOutcomeKind.Completed, o.Kind);
         Assert.Equal("c.png", o.Result!.FileName);
         Assert.Equal(7, o.Result.EpochEnd);
         Assert.False(e.Queue.IsBusy("A"));
-        Assert.Empty(((JsonObject)(await e.Call(AdapterCaptureResultMethod.Name, "A", Captured(id)))!));
+        await Assert.ThrowsAsync<InvalidPayloadException>(() => e.Call(AdapterCaptureResultMethod.Name, "A", Captured(id)));
     }
 
     [Fact]
@@ -117,24 +117,26 @@ public class AdapterCaptureResultMethodTests
         Assert.False(task.IsCompleted);
         Assert.True(e.Queue.IsBusy("A"));
         await e.Call(AdapterCaptureResultMethod.Name, "A", Captured(id));
-        Assert.Equal(CaptureOutcomeKind.Completed, (await task).Kind);
+        Assert.Equal(WorkOutcomeKind.Completed, (await task).Kind);
     }
 
     [Fact]
-    public async Task Late_result_after_timeout_is_answered_and_frees_the_queue()
+    public async Task Late_result_after_timeout_and_queue_release_is_acknowledged_without_effect()
     {
         var e = new Env();
         var id = e.Start("A");
-        Assert.Equal(CaptureOutcomeKind.TimedOut, (await e.Waiters.Await(id, TimeSpan.FromMilliseconds(20), CancellationToken.None)).Kind);
+        Assert.Equal(WorkOutcomeKind.TimedOut, (await e.Waiters.Await(id, TimeSpan.FromMilliseconds(20), CancellationToken.None)).Kind);
+        e.Queue.Complete(id); // the caller releases the slot, as CaptureMethods does
         Assert.Empty(((JsonObject)(await e.Call(AdapterCaptureResultMethod.Name, "A", Captured(id)))!));
         Assert.False(e.Queue.IsBusy("A"));
+        Assert.Equal(WorkState.Expired, e.Waiters.StateOf(id));
     }
 
     [Fact]
-    public async Task Unknown_work_is_answered_and_ignored()
+    public async Task Unknown_work_is_rejected()
     {
         var e = new Env();
-        Assert.Empty((JsonObject)(await e.Call(AdapterCaptureResultMethod.Name, "A", Captured(Guid.NewGuid())))!);
+        await Assert.ThrowsAsync<InvalidPayloadException>(() => e.Call(AdapterCaptureResultMethod.Name, "A", Captured(Guid.NewGuid())));
     }
 
     [Fact]
@@ -155,7 +157,7 @@ public class AdapterCaptureResultMethodTests
         var id = e.Start("A");
         var task = e.Waiters.Await(id, TimeSpan.FromSeconds(5), CancellationToken.None);
         AdapterDisconnect.Handle("A", e.Sessions, new AdapterNotifier(), e.Queue, e.Waiters);
-        Assert.Equal(CaptureOutcomeKind.AdapterLost, (await task).Kind);
+        Assert.Equal(WorkOutcomeKind.AdapterLost, (await task).Kind);
         Assert.False(e.Queue.IsBusy("A"));
         Assert.False(e.Sessions.TryGetSessionId("A", out _));
     }

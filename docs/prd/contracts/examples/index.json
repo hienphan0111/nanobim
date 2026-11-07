@@ -639,5 +639,31 @@
     "schema": "../schemas/agent-channel-reply.json",
     "example": "agent-channel-reply-read-viewpoint-image.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-work.json",
+    "example": "addin-channel-work-focus.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-focus-result.json",
+    "example": "addin-channel-focus-result.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-focus-result.json",
+    "example": "addin-channel-focus-result-failed.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-focus-result.json#/$defs/reply",
+    "example": "addin-channel-focus-result-reply.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/addin-channel-focus-result.json",
+    "example": "addin-channel-focus-result-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
   }
 ]

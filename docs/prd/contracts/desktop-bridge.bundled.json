@@ -9649,6 +9649,7 @@
         "additionalProperties": false
       },
       "resultSchema": {
+        "description": "Applied ACK of local.focusViewpoint. In this feature the warnings strings are CAMERA_NOT_RESTORED, ELEMENTS_NOT_FOUND and MODEL_CHANGED_SINCE_CAPTURE.",
         "type": "object",
         "properties": {
           "operationId": {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RevitContext } from "./revit-connection-controller.js";
 import { CurrentProjectStore } from "../current-project.js";
 import { PageOutlet, type PageProps } from "./registry.js";
+import { FocusController, type FocusApi } from "./focus-controller.js";
 import { joinModelOptions } from "./model-check.js";
 import { SNAPSHOT_LAST_USED_KEY } from "./snapshot-last-used.js";
 
@@ -30,6 +31,10 @@ const viewpoint = {
   target: { context: ctxA, viewUniqueId: "v1", elementUniqueIds: [] },
 };
 const image = { viewpointId: "vp1", mediaType: "image/png", sha256: "0123456789abcdef", byteLength: 3, imageUrl: "app://mach-bim/__viewpoint-image/u1", expiresAt: "x" };
+const focusFailure = (): Awaited<ReturnType<FocusApi["focusViewpoint"]>> => ({
+  ...frame, method: "local.focusViewpoint", ok: false, statusCode: 422,
+  error: { code: "FOCUS_FAILED", message: "x", correlationId: "c", retryable: false },
+});
 const page = (over: object = {}) => ({
   ...frame, method: "local.startSnapshot", ok: true, statusCode: 200,
   result: {
@@ -52,6 +57,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function setup(opts: { authState?: string; withProject?: boolean; startSnapshot?: ReturnType<typeof vi.fn> } = {}) {
@@ -60,10 +66,11 @@ function setup(opts: { authState?: string; withProject?: boolean; startSnapshot?
   const getSnapshotPage = vi.fn(async () => page());
   const captureViewpoint = vi.fn(async () => ({ ...frame, method: "local.captureViewpoint", ok: true, statusCode: 200, result: viewpoint }));
   const getViewpointImage = vi.fn(async () => ({ ...frame, method: "local.getViewpointImage", ok: true, statusCode: 200, result: image }));
+  const focusViewpoint = vi.fn<FocusApi["focusViewpoint"]>(async () => focusFailure());
   const project = new CurrentProjectStore();
   if (opts.withProject !== false) project.select({ projectId: "p1", code: "P", name: "P", timezone: "UTC" });
   const props = {
-    api: { local: { localHandshake: vi.fn(), localContext: vi.fn(), listOpenDocuments, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage } },
+    api: { local: { localHandshake: vi.fn(), localContext: vi.fn(), listOpenDocuments, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage, focusViewpoint } },
     events: {},
     bootstrap: { authState: opts.authState ?? "SIGNED_IN", userId: "u1", enabledMethods: ["local.localHandshake", "local.localContext"], agentState: "READY", agentBuildHash: null },
     project,
@@ -75,7 +82,7 @@ function setup(opts: { authState?: string; withProject?: boolean; startSnapshot?
       hashScope: () => "hash",
     },
   } as unknown as PageProps;
-  return { props, project, listOpenDocuments, startSnapshot, captureViewpoint, getViewpointImage };
+  return { props, project, listOpenDocuments, startSnapshot, captureViewpoint, getViewpointImage, focusViewpoint };
 }
 const render = (props: PageProps) => act(async () => root.render(<PageOutlet route="model-check" {...props} />));
 const send = (c: RevitContext[]) => act(async () => emit?.(c));
@@ -148,6 +155,50 @@ describe("ModelCheckPage", () => {
     expect(t.getViewpointImage).not.toHaveBeenCalled();
     expect(container.querySelector("img")).toBeNull();
     expect(captureButton().disabled).toBe(false);
+  });
+
+  it.each(["model", "project"] as const)("clears focus results and drops pending replies on a %s change", async (target) => {
+    const t = setup();
+    const focusSpy = vi.spyOn(FocusController.prototype, "focus");
+    const resetSpy = vi.spyOn(FocusController.prototype, "reset");
+    const activeView = { uniqueId: "v1", name: "Level 1", viewType: "FloorPlan" };
+    t.listOpenDocuments.mockResolvedValue({
+      ...frame, ok: true, statusCode: 200,
+      result: { deviceId: "d", items: docs.map((doc) => ({ ...doc, activeView })) },
+    });
+    await render(t.props);
+    await send([ctxA, ctxB]);
+    await change(select(), "0");
+    const changeTarget = () => {
+      if (target === "model") return change(select(), select().value === "0" ? "1" : "0");
+      return act(async () => t.project.select({
+        projectId: t.project.getState()?.projectId === "p1" ? "p2" : "p1", code: "P", name: "P", timezone: "UTC",
+      }));
+    };
+    const reopen = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Mở lại trong Revit")!;
+    await click(captureButton());
+    await click(reopen());
+    const controller = focusSpy.mock.contexts[0];
+    if (!(controller instanceof FocusController)) throw new Error("Expected the page focus controller");
+    expect(controller.getState().kind).toBe("error");
+    expect(container.textContent).toContain("View đã chụp không còn trong model hoặc không mở được.");
+    resetSpy.mockClear();
+    await changeTarget();
+    expect(resetSpy).toHaveBeenCalled();
+    expect(controller.getState().kind).toBe("idle");
+    expect(container.textContent).not.toContain("View đã chụp không còn trong model hoặc không mở được.");
+
+    let release: ((reply: Awaited<ReturnType<FocusApi["focusViewpoint"]>>) => void) | undefined;
+    t.focusViewpoint.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    await click(captureButton());
+    await click(reopen());
+    expect(controller.getState().kind).toBe("busy");
+    await changeTarget();
+    expect(controller.getState().kind).toBe("idle");
+    expect(release).toBeDefined();
+    await act(async () => release?.(focusFailure()));
+    expect(controller.getState().kind).toBe("idle");
+    expect(container.textContent).not.toContain("View đã chụp không còn trong model hoặc không mở được.");
   });
 
   it("registers the route", async () => {

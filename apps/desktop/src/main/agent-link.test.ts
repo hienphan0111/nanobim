@@ -52,7 +52,7 @@ const PIPE = "\\\\.\\pipe\\mach-bim-agent-" + "0".repeat(32);
 const ctx: ListeningContext = { pipePath: PIPE, expectedAgentBuildHash: AGENT_HASH, childPid: 1 };
 
 const BOTH = ["agent.ping", "agent.setDeviceCredential", "agent.clearDeviceCredential"];
-const LOCALS = ["local.localHandshake", "local.localContext", "local.listOpenDocuments", "local.startSnapshot", "local.getSnapshotPage", "local.captureViewpoint", "agent.readViewpointImage"];
+const LOCALS = ["local.localHandshake", "local.localContext", "local.listOpenDocuments", "local.startSnapshot", "local.getSnapshotPage", "local.captureViewpoint", "local.focusViewpoint", "agent.readViewpointImage"];
 const CRED = {
   deviceId: "00000000-0000-4000-8000-0000000000d1",
   token: "SENTINEL-TOKEN-xyz",
@@ -649,6 +649,59 @@ describe("createAgentLink", () => {
         const p = t.locals[0]!.request("agent.readViewpointImage", { ...READ });
         await tick();
         await t.clock.advance(5_000);
+        await expect(p).resolves.toEqual({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" });
+      });
+    });
+
+    describe("viewpoint focus", () => {
+      const PID = "00000000-0000-4000-8000-000000000101";
+      const KEYV = "00000000-0000-4000-8000-0000000000d1";
+      const example = (name: string) => JSON.parse(readFileSync(new URL(`../../../../docs/prd/contracts/examples/${name}.json`, import.meta.url), "utf8"));
+      const FOCUS = { path: { projectId: PID }, header: { "Idempotency-Key": KEYV }, body: example("focus-request") };
+      const RESULT = example("focus-result");
+
+      it("passes a valid focus result through", async () => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("local.focusViewpoint", FOCUS);
+        await tick();
+        t.send(t.okReply(RESULT));
+        await expect(p).resolves.toEqual({ kind: "OK", result: RESULT });
+        expect(t.received[1]).toMatchObject({ method: "local.focusViewpoint", payload: FOCUS });
+      });
+
+      it("fails the link on an invalid focus result", async () => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("local.focusViewpoint", FOCUS);
+        await tick();
+        t.send(t.okReply({ ...RESULT, extra: 1 }));
+        await expect(p).resolves.toEqual({ kind: "PROTOCOL_VIOLATION" });
+      });
+
+      it("is UNSUPPORTED and sends nothing without the capability", async () => {
+        const t = await ready([...BOTH, "local.localHandshake"]);
+        await expect(t.locals[0]!.request("local.focusViewpoint", FOCUS)).resolves.toEqual({ kind: "UNSUPPORTED" });
+        expect(t.received).toHaveLength(1);
+      });
+
+      it.each([
+        ["an extra key", { ...FOCUS, extra: 1 }],
+        ["a missing header", { path: FOCUS.path, body: FOCUS.body }],
+        ["a body failing focus-request", { ...FOCUS, body: {} }],
+      ])("rejects %s before sending", async (_n, req) => {
+        const t = await ready(ALL);
+        await expect(t.locals[0]!.request("local.focusViewpoint", req)).resolves.toEqual({ kind: "UNAVAILABLE" });
+        expect(t.received).toHaveLength(1);
+      });
+
+      it("keeps the focus pending until 25 s, then DEADLINE_EXCEEDED", async () => {
+        const t = await ready(ALL);
+        const p = t.locals[0]!.request("local.focusViewpoint", FOCUS);
+        let settled = false;
+        void p.then(() => (settled = true));
+        await tick();
+        await t.clock.advance(24_999);
+        expect(settled).toBe(false);
+        await t.clock.advance(1);
         await expect(p).resolves.toEqual({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" });
       });
     });
