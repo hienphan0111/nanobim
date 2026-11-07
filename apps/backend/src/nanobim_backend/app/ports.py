@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from types import TracebackType
-from typing import BinaryIO, Literal, Protocol, Self
+from typing import Any, BinaryIO, Literal, Protocol, Self
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -1163,6 +1163,31 @@ class ModelBindingRow:
     created_at: datetime
 
 
+@dataclass(frozen=True)
+class ViewpointRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    image_revision_id: uuid.UUID
+    image_sha256: str
+    captured_at: datetime
+    source_kind: str  # REVIT_CAPTURE | DOCUMENT_CROP | MANUAL_UPLOAD
+    target: dict[str, Any]  # the posted object, stored and returned verbatim
+    binding_id: uuid.UUID
+    created_by: uuid.UUID
+    created_at: datetime
+
+
+class ViewpointRepository(Protocol):
+    """Append-only: there is deliberately no update or delete."""
+
+    def insert(self, row: ViewpointRow) -> None: ...
+
+    def get(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, viewpoint_id: uuid.UUID
+    ) -> ViewpointRow | None: ...
+
+
 class ModelBindingRepository(Protocol):
     def insert(self, row: ModelBindingRow) -> None:
         """Raises ``ModelIdentityTaken`` on a duplicate (tenant, identity_kind, document_key)."""
@@ -1625,6 +1650,9 @@ class UnitOfWork(Protocol):
 
     @property
     def model_bindings(self) -> ModelBindingRepository: ...
+
+    @property
+    def viewpoints(self) -> ViewpointRepository: ...
 
     @property
     def families(self) -> FamilyRepository: ...
