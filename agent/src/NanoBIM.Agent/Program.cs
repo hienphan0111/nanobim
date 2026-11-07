@@ -97,7 +97,7 @@ internal static class Program
         // Captures never survive an agent restart: drop leftovers from a previous run.
         var captures = new CaptureStore(CaptureStore.DefaultRoot(), TimeProvider.System);
         captures.PurgeAll();
-        var captureWaiters = new CaptureWaiters();
+        var captureWaiters = new WorkWaiters();
         var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System,
             workQueue, notifier, snapshots, captures, captureWaiters, log);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
@@ -137,7 +137,7 @@ internal static class Program
         AdapterNotifier? notifier = null,
         SnapshotStore? snapshots = null,
         CaptureStore? captures = null,
-        CaptureWaiters? captureWaiters = null,
+        WorkWaiters? captureWaiters = null,
         IChannelLog? log = null)
     {
         var registry = new MethodRegistry();
@@ -151,14 +151,14 @@ internal static class Program
             new IdempotencyKeyStore(), new HmacSnapshotCursorCodec());
         // Snapshot and capture share one queue and notifier: a session holds at most one item of either kind.
         CaptureMethods.Register(registry, credentials, handshakes, bindings, adapterSessions, workQueue, notifier,
-            captures ??= new CaptureStore(CaptureStore.DefaultRoot(), time), captureWaiters ?? new CaptureWaiters(), new IdempotencyKeyStore(), time);
+            captures ??= new CaptureStore(CaptureStore.DefaultRoot(), time), captureWaiters ?? new WorkWaiters(), new IdempotencyKeyStore(), time);
         // agent.readViewpointImage is pipe-only: main forwards it, it is not a local.* operation.
         ViewpointImageMethods.Register(registry, credentials, handshakes, captures, log);
         return registry;
     }
 
     /// <summary>Methods served on the add-in pipe.</summary>
-    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null, SnapshotStore? snapshots = null, CaptureWaiters? captureWaiters = null)
+    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null, SnapshotStore? snapshots = null, WorkWaiters? captureWaiters = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
@@ -166,7 +166,9 @@ internal static class Program
         var queue = workQueue ?? new AdapterWorkQueue();
         AdapterTakeWorkMethod.Register(registry, adapterSessions, queue);
         AdapterSnapshotChunkMethod.Register(registry, adapterSessions, queue, snapshots ?? new SnapshotStore(TimeProvider.System));
-        AdapterCaptureResultMethod.Register(registry, adapterSessions, queue, captureWaiters ?? new CaptureWaiters());
+        var waiters = captureWaiters ?? new WorkWaiters();
+        AdapterCaptureResultMethod.Register(registry, adapterSessions, queue, waiters);
+        AdapterFocusResultMethod.Register(registry, adapterSessions, queue, waiters);
         return registry;
     }
 }

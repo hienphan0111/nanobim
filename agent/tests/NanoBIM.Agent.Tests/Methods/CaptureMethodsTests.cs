@@ -41,7 +41,7 @@ public sealed class CaptureMethodsTests : IDisposable
         public readonly AdapterSessionRegistry Sessions = new();
         public readonly AdapterWorkQueue Queue = new();
         public readonly AdapterNotifier Notifier = new();
-        public readonly CaptureWaiters Waiters = new();
+        public readonly WorkWaiters Waiters = new();
         public readonly CaptureStore Captures;
         public readonly FakeClock Clock = new();
         public readonly MethodRegistry Registry = new();

@@ -15,7 +15,7 @@ public static class AdapterCaptureResultMethod
     private static readonly string[] FailureCodes =
         { "STALE", "DOCUMENT_CLOSED", "DOCUMENT_NOT_ACTIVE", "VIEW_NOT_ACTIVE", "VIEW_NOT_CAPTURABLE", "EXPORT_FAILED", "TOO_LARGE" };
 
-    public static void Register(MethodRegistry registry, AdapterSessionRegistry sessions, AdapterWorkQueue queue, CaptureWaiters waiters) =>
+    public static void Register(MethodRegistry registry, AdapterSessionRegistry sessions, AdapterWorkQueue queue, WorkWaiters waiters) =>
         registry.Register(Name, (payload, ctx, ct) =>
         {
             if (!sessions.TryGetSessionId(ctx.ConnectionId, out _)) throw new InvalidPayloadException();
@@ -26,6 +26,7 @@ public static class AdapterCaptureResultMethod
             var owner = work?.ConnectionId ?? waiters.OwnerOf(result.WorkId);
             if (owner is not null && owner != ctx.ConnectionId) throw new InvalidPayloadException();
             if (work is not null && work.Value.Item is not AdapterCaptureWorkItem) throw new InvalidPayloadException();
+            if (work is null && waiters.KindOf(result.WorkId) is { } kind && kind != WorkKind.Capture) throw new InvalidPayloadException();
             if (owner is not null)
             {
                 queue.Complete(result.WorkId);
