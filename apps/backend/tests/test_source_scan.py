@@ -28,6 +28,11 @@ from tests.test_uploads_finalize import BoundedUnitOfWork, finalize
 
 LIMIT = 1000
 PDF_ARGS = ("DESIGN_DOCUMENT", "a.pdf", "application/pdf")
+# A complete synthetic 1x1 grayscale PNG, including IHDR, IDAT and IEND chunks.
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b55"
+    "0000000a49444154789c636000000002000148afa4710000000049454e44ae426082"
+)
 
 
 @pytest.mark.parametrize(
@@ -436,8 +441,8 @@ def test_unusable_pdf_ends_rejected_with_reason_and_object_deleted(
 @pytest.mark.parametrize(
     ("data", "state", "reason"),
     [
-        (b"\x89PNG\r\n\x1a\n" + bytes(32), "READY", None),
-        (b"%PDF-1.7 renamed", "REJECTED", "CONTENT_TYPE_MISMATCH"),
+        (PNG, "READY", None),
+        (pdf_bytes(three_pages()), "REJECTED", "CONTENT_TYPE_MISMATCH"),
     ],
 )
 def test_issue_evidence_png_scan_end_to_end(
