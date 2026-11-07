@@ -23,6 +23,9 @@ def _uuid(name: str) -> sa.Column[uuid.UUID]:
 
 
 def upgrade() -> None:
+    op.create_unique_constraint(
+        "uq_model_bindings_scope_id", "model_bindings", ["tenant_id", "project_id", "id"]
+    )
     op.create_table(
         "viewpoints",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
@@ -56,7 +59,9 @@ def upgrade() -> None:
             name="fk_viewpoints_image_revision",
         ),
         sa.ForeignKeyConstraint(
-            ["binding_id"], ["model_bindings.id"], name="fk_viewpoints_binding"
+            ["tenant_id", "project_id", "binding_id"],
+            ["model_bindings.tenant_id", "model_bindings.project_id", "model_bindings.id"],
+            name="fk_viewpoints_binding",
         ),
         sa.ForeignKeyConstraint(
             ["tenant_id", "created_by"],
@@ -81,3 +86,4 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION viewpoints_append_only()")
     op.drop_index("ix_viewpoints_project_id", table_name="viewpoints")
     op.drop_table("viewpoints")
+    op.drop_constraint("uq_model_bindings_scope_id", "model_bindings", type_="unique")

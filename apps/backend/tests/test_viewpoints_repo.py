@@ -98,7 +98,7 @@ def test_insert_get_roundtrip(db_engine: Engine) -> None:
     assert got is not None
     assert got.target == row.target
     assert got.target["elementUniqueIds"] == []
-    assert got.target["camera"]["eye"] == [1.5, -2.25, 3e-3]
+    assert got.target["camera"] == {"eye": [1.5, -2.25, 3e-3], "fov": 45.0}
 
 
 def test_get_is_scoped_by_tenant_and_project(db_engine: Engine) -> None:
@@ -140,6 +140,26 @@ def test_unknown_binding_or_revision_rejected(db_engine: Engine) -> None:
         w.put(w.viewpoint(binding_id=uuid.uuid4()))
     with pytest.raises(IntegrityError, match="fk_viewpoints_image_revision"):
         w.put(w.viewpoint(image_revision_id=uuid.uuid4()))
+
+
+def test_foreign_binding_or_revision_rejected(db_engine: Engine) -> None:
+    w = Ctx(db_engine)
+    other_project = _project(db_engine, w.tenant, code="P-2")
+    other = Ctx(db_engine)
+    project_binding = w.row("K2", project_id=other_project)
+    w.store(project_binding)
+    intent = _intent(w.tenant, other_project, w.user)
+    asset = _asset(intent, intent.id)
+    project_revision = _revision(intent, asset.id)
+    with SqlUnitOfWork(db_engine) as uow:
+        uow.sources.insert_intent(intent)
+        uow.sources.insert_asset_with_revision(asset, project_revision)
+    for binding_id in (project_binding.id, other.binding_row.id):
+        with pytest.raises(IntegrityError, match="fk_viewpoints_binding"):
+            w.put(w.viewpoint(binding_id=binding_id))
+    for revision_id in (project_revision.id, other.revision.id):
+        with pytest.raises(IntegrityError, match="fk_viewpoints_image_revision"):
+            w.put(w.viewpoint(image_revision_id=revision_id))
 
 
 def test_update_and_delete_refused_by_trigger(db_engine: Engine) -> None:
