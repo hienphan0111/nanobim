@@ -1591,3 +1591,122 @@ describe("mock scan jobs and document pages", () => {
     expect(await pages(bridge, "00000000-0000-4000-8000-0000000000aa")).toMatchObject({ ok: false, statusCode: 404 });
   });
 });
+
+describe("viewpoint upload, create and image", () => {
+  const projectId = [...createFixtures().issuesByProject.keys()][0]!;
+  const otherProjectId = [...createFixtures().issuesByProject.keys()][1]!;
+  const BINDING = "00000000-0000-4000-8000-0000000000b1";
+  const context = { bindingId: BINDING, sessionId: "00000000-0000-4000-8000-0000000000b2", documentKey: "mau.rvt", epoch: 3, revitBuild: "2025" };
+
+  const must = <T extends { ok: boolean }>(frame: T): Extract<T, { ok: true }> => {
+    expectValid(frame);
+    if (!frame.ok) throw new Error(`unexpected error frame ${JSON.stringify(frame)}`);
+    return frame as Extract<T, { ok: true }>;
+  };
+  const errorOf = (frame: BridgeResponse<BridgeMethod>) => {
+    expectValid(frame);
+    if (frame.ok) throw new Error("expected an error frame");
+    return frame;
+  };
+
+  const capture = async (bridge: ReturnType<typeof make>, intentId = "cap-1") =>
+    must(await bridge.local.captureViewpoint({
+      path: { projectId },
+      body: {
+        expectedContext: context,
+        viewUniqueId: "view-1",
+        scope: { kind: "ACTIVE_VIEW", elementRefs: ["e-1"], includeLinks: false, scopeHash: "h" },
+      },
+    }, { intentId })).result;
+
+  const evidence = async (bridge: ReturnType<typeof make>) => {
+    const local = await capture(bridge);
+    const up = must(await bridge.assets.uploadViewpointImage({ projectId, viewpointId: local.id })).result;
+    const asset = must(await bridge.shared.finalizeUpload({ path: { projectId, uploadId: up.uploadId }, body: { sha256: up.sha256, sizeBytes: up.sizeBytes } }, { intentId: "fin-1" }));
+    return { local, up, asset: asset.result };
+  };
+  const create = (bridge: ReturnType<typeof make>, body: object, intentId = "vp-1") =>
+    bridge.shared.createViewpoint({
+      path: { projectId },
+      body: { capturedAt: "2026-11-07T00:00:00Z", sourceKind: "REVIT_CAPTURE", target: { context, viewUniqueId: "view-1", elementUniqueIds: ["e-1"] }, ...body } as never,
+    }, { intentId });
+  const issueBody = (extra: object) => ({
+    path: { projectId },
+    header: {},
+    body: { title: "T", description: "d", severity: "LOW" as const, assigneeId: MOCK_USER_ID, ...extra } as never,
+  });
+
+  it("runs upload -> finalize -> createViewpoint -> createIssue and loads the image on the second call", async () => {
+    const bridge = make();
+    const { local, up, asset } = await evidence(bridge);
+    expect(up).toMatchObject({ sha256: local.imageSha256 });
+    expect(asset.state).toBe("QUARANTINED");
+    const vp = must(await create(bridge, { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 }));
+    expect(vp.statusCode).toBe(201);
+    const issue = must(await bridge.shared.createIssue(issueBody({ source: { kind: "MODEL", bindingId: BINDING }, viewpointId: vp.result.id }), { intentId: "iss-1" }));
+    expect(issue.result).toMatchObject({ viewpointId: vp.result.id, source: { kind: "MODEL", bindingId: BINDING } });
+    expect(must(await bridge.shared.getIssue({ path: { projectId, issueId: issue.result.id } })).result.viewpointId).toBe(vp.result.id);
+    expect(must(await bridge.shared.listIssues({ path: { projectId }, query: { limit: 1 } })).result.items[0]).toMatchObject({ viewpointId: vp.result.id });
+    expect(must(await bridge.shared.getViewpoint({ path: { projectId, viewpointId: vp.result.id } })).result).toEqual(vp.result);
+    // Dev aid: the first image call is SOURCE_NOT_READY, the second succeeds.
+    expect(errorOf(await bridge.assets.getViewpointImage({ projectId, viewpointId: vp.result.id }))).toMatchObject({ error: { code: "SOURCE_NOT_READY" } });
+    expect(must(await bridge.assets.getViewpointImage({ projectId, viewpointId: vp.result.id })).result).toMatchObject({ viewpointId: vp.result.id, mediaType: "image/png" });
+  });
+
+  it("answers an unknown capture id with NOT_FOUND", async () => {
+    const bridge = make();
+    await capture(bridge);
+    expect(errorOf(await bridge.assets.uploadViewpointImage({ projectId, viewpointId: "00000000-0000-4000-8000-0000000000ee" }))).toMatchObject({ statusCode: 404, error: { code: "NOT_FOUND" } });
+  });
+
+  it("returns the same viewpoint for the same intentId and 404 for unknown ones", async () => {
+    const bridge = make();
+    const { up, asset } = await evidence(bridge);
+    const body = { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 };
+    expect(await create(bridge, body)).toEqual(await create(bridge, body));
+    const missing = "00000000-0000-4000-8000-0000000000ee";
+    expect(errorOf(await bridge.shared.getViewpoint({ path: { projectId, viewpointId: missing } }))).toMatchObject({ statusCode: 404 });
+  });
+
+  it("mirrors the backend codes for createViewpoint", async () => {
+    const bridge = make();
+    const { up, asset } = await evidence(bridge);
+    const good = { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 };
+    expect(errorOf(await create(bridge, { ...good, imageRevisionId: "00000000-0000-4000-8000-0000000000ee" }, "a"))).toMatchObject({ statusCode: 422, error: { code: "VIEWPOINT_IMAGE_INVALID" } });
+    expect(errorOf(await create(bridge, { ...good, imageSha256: "1".repeat(64) }, "b"))).toMatchObject({ statusCode: 422, error: { code: "VIEWPOINT_IMAGE_INVALID" } });
+    const unknownBinding = { target: { context: { ...context, bindingId: "00000000-0000-4000-8000-0000000000ee" }, viewUniqueId: "v", elementUniqueIds: [] } };
+    expect(errorOf(await create(bridge, { ...good, ...unknownBinding }, "c"))).toMatchObject({ statusCode: 422, error: { code: "VIEWPOINT_BINDING_INVALID" } });
+  });
+
+  it("rejects a REJECTED image revision", async () => {
+    const bridge = make({ rejectUploads: () => true });
+    const local = await capture(bridge);
+    const up = must(await bridge.assets.uploadViewpointImage({ projectId, viewpointId: local.id })).result;
+    const asset = must(await bridge.shared.finalizeUpload({ path: { projectId, uploadId: up.uploadId }, body: { sha256: up.sha256, sizeBytes: up.sizeBytes } })).result;
+    expect(asset.state).toBe("REJECTED");
+    expect(errorOf(await create(bridge, { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 }))).toMatchObject({ error: { code: "VIEWPOINT_IMAGE_INVALID" } });
+  });
+
+  it("mirrors the backend 422s for createIssue sources", async () => {
+    const bridge = make();
+    const { up, asset } = await evidence(bridge);
+    const vp = must(await create(bridge, { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 })).result;
+    const model = { kind: "MODEL", bindingId: BINDING };
+    const paths = async (extra: object) => {
+      const frame = errorOf(await bridge.shared.createIssue(issueBody(extra)));
+      expect(frame).toMatchObject({ statusCode: 422, error: { code: "ISSUE_SOURCE_UNAVAILABLE" } });
+      return frame.error.fieldErrors?.map((f) => f.path);
+    };
+    expect(await paths({ source: model })).toEqual(["/body/viewpointId"]);
+    expect(await paths({ source: { ...model, snapshotId: vp.id }, viewpointId: vp.id })).toEqual(["/body/source/snapshotId"]);
+    expect(await paths({ source: { kind: "MODEL", bindingId: "00000000-0000-4000-8000-0000000000ee" }, viewpointId: vp.id })).toEqual(["/body/source/bindingId"]);
+    expect(await paths({ source: model, viewpointId: "00000000-0000-4000-8000-0000000000ee" })).toEqual(["/body/viewpointId"]);
+    expect(await paths({ source: { kind: "DOCUMENT" } })).toEqual(["/body/source/kind"]);
+    expect(await paths({ source: { kind: "GENERAL" }, findingId: vp.id })).toEqual(["/body/findingId"]);
+    // Another project's viewpoint is not usable.
+    const other = errorOf(await bridge.shared.createIssue({ ...issueBody({ source: { kind: "GENERAL" }, viewpointId: vp.id }), path: { projectId: otherProjectId } }));
+    expect(other).toMatchObject({ error: { code: "ISSUE_SOURCE_UNAVAILABLE" } });
+    // A GENERAL issue may carry a checked viewpointId.
+    expect(must(await bridge.shared.createIssue(issueBody({ source: { kind: "GENERAL" }, viewpointId: vp.id }))).result).toMatchObject({ viewpointId: vp.id });
+  });
+});

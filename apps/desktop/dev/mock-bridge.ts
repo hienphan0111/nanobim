@@ -302,6 +302,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "assets.export",
             "assets.pick",
             "assets.upload",
+            "assets.uploadViewpointImage",
+            "assets.getViewpointImage",
+            "shared.createViewpoint",
+            "shared.getViewpoint",
+            "local.captureViewpoint",
           ] as const)
         : []),
     ],
@@ -515,6 +520,27 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
       const records = issuesByProject.get(projectId);
       if (!records) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      const { source: requested, viewpointId, findingId } = payload.body;
+      // Same 422s as the backend issue: ISSUE_SOURCE_UNAVAILABLE names the offending field.
+      const unavailable = (path: string, message: string) =>
+        fail(method, 422, "ISSUE_SOURCE_UNAVAILABLE", message, false, undefined, [{ path, code: "invalid", message }]);
+      if (requested.kind === "DOCUMENT") return unavailable("/body/source/kind", "DOCUMENT sources are not supported yet");
+      if (findingId !== undefined) return unavailable("/body/findingId", "findingId cannot be verified yet");
+      if (requested.kind === "MODEL") {
+        // R2-ISSUE-01: a review source has its image.
+        if (viewpointId === undefined) return unavailable("/body/viewpointId", "a MODEL source needs a viewpointId");
+        if (requested.snapshotId !== undefined) return unavailable("/body/source/snapshotId", "server snapshots do not exist yet");
+        if (requested.bindingId === undefined || !bindingsByProject.get(projectId)?.has(requested.bindingId)) {
+          return unavailable("/body/source/bindingId", "bindingId is not a binding of this project");
+        }
+      }
+      if (viewpointId !== undefined) {
+        const stored = viewpoints.get(viewpointId);
+        if (stored?.projectId !== projectId) return unavailable("/body/viewpointId", "viewpointId is not a viewpoint of this project");
+        if (requested.kind === "MODEL" && stored.viewpoint.target?.context.bindingId !== requested.bindingId) {
+          return unavailable("/body/viewpointId", "the viewpoint belongs to another binding");
+        }
+      }
       createdIssueCount += 1;
       const issue = {
         id: `00000000-0000-4000-8000-${(0xc0000000 + createdIssueCount).toString(16).padStart(12, "0")}`,
@@ -523,7 +549,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         status: "OPEN" as const,
         title: payload.body.title,
         assigneeId: payload.body.assigneeId,
-        source: { kind: "GENERAL" as const },
+        source: requested.kind === "MODEL" ? { kind: "MODEL" as const, bindingId: requested.bindingId } : { kind: "GENERAL" as const },
+        ...(viewpointId !== undefined ? { viewpointId } : {}),
         createdAt: new Date().toISOString(),
       };
       // Newest first, matching the seeded order (createdAt descending).
@@ -959,13 +986,17 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const denied = unauthenticated(method);
     if (denied) return denied;
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
-      const state = shouldReject() ? "REJECTED" : "READY";
+      const evidence = evidenceUploads.get(payload.path.uploadId);
+      const terminal = shouldReject() ? "REJECTED" : "READY";
+      // An ISSUE_EVIDENCE upload is answered QUARANTINED until its scan job finishes (the job decides READY below).
+      const state: BridgeResult<"shared.finalizeUpload">["state"] = evidence !== undefined && terminal === "READY" ? "QUARANTINED" : terminal;
       const sourceRevisionId = mockUuid(0xf2000000, sources.size + 1);
-      sources.set(sourceRevisionId, state);
-      assetSources.set(mockUuid(0xf3000000, sources.size), { sourceRevisionId, state });
+      sources.set(sourceRevisionId, terminal);
+      if (evidence !== undefined) evidenceRevisions.set(sourceRevisionId, { projectId: payload.path.projectId, sha256: payload.body.sha256 });
+      assetSources.set(mockUuid(0xf3000000, sources.size), { sourceRevisionId, state: terminal });
       const jobId = mockUuid(0xf4000000, sources.size);
       // A rejected upload keeps today's instant verdict: its job is already finished.
-      scanJobs.set(jobId, state === "REJECTED"
+      scanJobs.set(jobId, terminal === "REJECTED"
         ? { state: "SUCCEEDED", revision: 1, sourceRevisionId, polls: 0, progress: 1, fails: false }
         : { state: "RUNNING", revision: 1, sourceRevisionId, polls: 0, progress: 0, fails: shouldFail() });
       return ok(method, {
@@ -975,6 +1006,129 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         state,
         jobId,
       }, { statusCode: 202 });
+    });
+  };
+
+  type MockViewpoint = BridgeResult<"shared.getViewpoint">;
+  type ViewpointTarget = NonNullable<MockViewpoint["target"]>;
+  /** The one PNG every mock capture returns (the contract example image). */
+  const MOCK_CAPTURE_IMAGE = { sha256: "b26679c9006f519b516401e0a0d2351bac2d3377ca99d83ad56135e1c4f9970d", sizeBytes: 70 } as const;
+  /** localId -> capture made by local.captureViewpoint. */
+  const captures = new Map<string, { projectId: string; target: ViewpointTarget; capturedAt: string }>();
+  /** projectId -> bindings the mock has seen in a capture; only these bind a viewpoint or an issue. */
+  const bindingsByProject = new Map<string, Set<string>>();
+  /** uploadId -> upload begun by assets.uploadViewpointImage; finalize turns it into an ISSUE_EVIDENCE asset. */
+  const evidenceUploads = new Map<string, { projectId: string; sha256: string }>();
+  /** sourceRevisionId -> sha256 of an ISSUE_EVIDENCE revision created by finalize. */
+  const evidenceRevisions = new Map<string, { projectId: string; sha256: string }>();
+  /** Server viewpoints by id; never updated or deleted. */
+  const viewpoints = new Map<string, { projectId: string; viewpoint: MockViewpoint }>();
+  /** Server viewpoint ids whose image the mock has already reported as not ready once. */
+  const imageNotReadyServed = new Set<string>();
+  let captureCount = 0;
+  let viewpointCount = 0;
+
+  const captureViewpoint = async (payload: Parameters<BridgeApi["local"]["captureViewpoint"]>[0], options?: BridgeCallOptions): Promise<BridgeResponse<"local.captureViewpoint">> => {
+    const method = "local.captureViewpoint";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { projectId } = payload.path;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      if (!issuesByProject.has(projectId)) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      captureCount += 1;
+      const id = mockUuid(0xf6000000, captureCount);
+      const target: ViewpointTarget = {
+        context: payload.body.expectedContext,
+        viewUniqueId: payload.body.viewUniqueId,
+        elementUniqueIds: [...payload.body.scope.elementRefs],
+      };
+      const capturedAt = new Date().toISOString();
+      captures.set(id, { projectId, target, capturedAt });
+      const known = bindingsByProject.get(projectId) ?? new Set<string>();
+      known.add(target.context.bindingId);
+      bindingsByProject.set(projectId, known);
+      return ok(method, {
+        id,
+        imageRevisionId: mockUuid(0xf7000000, captureCount),
+        imageSha256: MOCK_CAPTURE_IMAGE.sha256,
+        capturedAt,
+        sourceKind: "REVIT_CAPTURE",
+        target,
+      });
+    });
+  };
+
+  const uploadViewpointImage = async (payload: Parameters<BridgeApi["assets"]["uploadViewpointImage"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.uploadViewpointImage">> => {
+    const method = "assets.uploadViewpointImage";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const capture = captures.get(payload.viewpointId);
+    if (capture?.projectId !== payload.projectId) return fail(method, 404, "NOT_FOUND", "Unknown capture (mock).");
+    uploadSeq.n += 1;
+    const uploadId = mockUuid(0xf1000000, uploadSeq.n);
+    evidenceUploads.set(uploadId, { projectId: payload.projectId, sha256: MOCK_CAPTURE_IMAGE.sha256 });
+    return ok(method, { uploadId, sha256: MOCK_CAPTURE_IMAGE.sha256, sizeBytes: MOCK_CAPTURE_IMAGE.sizeBytes });
+  };
+
+  const createViewpoint = async (payload: Payload<"createViewpoint">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createViewpoint">> => {
+    const method = "shared.createViewpoint";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { projectId } = payload.path;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      if (!issuesByProject.has(projectId)) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      const { imageRevisionId, imageSha256, capturedAt, sourceKind, target } = payload.body;
+      const image = evidenceRevisions.get(imageRevisionId);
+      // A QUARANTINED or PROCESSING revision is accepted; a REJECTED one, another project's, or a different hash is not.
+      if (image?.projectId !== projectId || sources.get(imageRevisionId) === "REJECTED" || image.sha256 !== imageSha256) {
+        return fail(method, 422, "VIEWPOINT_IMAGE_INVALID", "The image revision is unknown, rejected or does not match the hash (mock).", false, undefined, [
+          { path: "/body/imageRevisionId", code: "invalid", message: "The image revision cannot back a viewpoint." },
+        ]);
+      }
+      if (!bindingsByProject.get(projectId)?.has(target.context.bindingId)) {
+        return fail(method, 422, "VIEWPOINT_BINDING_INVALID", "The binding is not a binding of this project (mock).", false, undefined, [
+          { path: "/body/target/context/bindingId", code: "invalid", message: "Unknown binding." },
+        ]);
+      }
+      viewpointCount += 1;
+      const viewpoint: MockViewpoint = { id: mockUuid(0xf5000000, viewpointCount), imageRevisionId, imageSha256, capturedAt, sourceKind, target };
+      viewpoints.set(viewpoint.id, { projectId, viewpoint });
+      return ok(method, { ...viewpoint }, { statusCode: 201 });
+    });
+  };
+
+  const getViewpoint = async (payload: Payload<"getViewpoint">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getViewpoint">> => {
+    const method = "shared.getViewpoint";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const stored = viewpoints.get(payload.path.viewpointId);
+    if (stored?.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown viewpoint (mock).");
+    return ok(method, { ...stored.viewpoint });
+  };
+
+  const getViewpointImage = async (payload: Parameters<BridgeApi["assets"]["getViewpointImage"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.getViewpointImage">> => {
+    const method = "assets.getViewpointImage";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const stored = viewpoints.get(payload.viewpointId);
+    if (stored?.projectId !== payload.projectId) return fail(method, 404, "NOT_FOUND", "Unknown viewpoint (mock).");
+    // Dev aid, not a contract: the first call per viewpoint reports SOURCE_NOT_READY (the scan is still running) so the reload path can be seen.
+    if (!imageNotReadyServed.has(payload.viewpointId)) {
+      imageNotReadyServed.add(payload.viewpointId);
+      return fail(method, 409, "SOURCE_NOT_READY", "The image is still being scanned (mock).", true);
+    }
+    return ok(method, {
+      viewpointId: payload.viewpointId,
+      mediaType: "image/png",
+      sha256: MOCK_CAPTURE_IMAGE.sha256,
+      byteLength: MOCK_CAPTURE_IMAGE.sizeBytes,
+      imageUrl: `app://mach-bim/__viewpoint-image/${payload.viewpointId}`,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     });
   };
 
@@ -1571,8 +1725,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       listBasisVersions,
       createBasisVersion,
       approveBasis,
+      createViewpoint,
+      getViewpoint,
     },
-    assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset },
+    local: { ...fallback.local, captureViewpoint },
+    assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage },
     events,
   } satisfies Window["machBim"];
 }
