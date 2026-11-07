@@ -1761,6 +1761,19 @@ describe("local.* forwarding through the app dispatcher", () => {
         expect(request).toHaveBeenCalledTimes(1);
       });
 
+      it("rejects a renderer-supplied Idempotency-Key before the agent call", async () => {
+        const { t, request } = await signedIn();
+        const forged = { ...payload, header: { "Idempotency-Key": "00000000-0000-4000-8000-0000000000ee" } };
+        expect(await t.dispatch(commandFrame("local.focusViewpoint", forged, 5))).toMatchObject({ ok: false, statusCode: 400, error: { code: "VALIDATION_FAILED" } });
+        expect(request).not.toHaveBeenCalled();
+      });
+
+      it("preserves the focus link deadline error for the renderer", async () => {
+        const { t, request } = await signedIn();
+        request.mockImplementationOnce(async () => ({ kind: "AGENT_ERROR" as const, code: "DEADLINE_EXCEEDED" }));
+        expect(await t.dispatch(commandFrame("local.focusViewpoint", payload, 5))).toMatchObject({ ok: false, statusCode: 504, error: { code: "DEADLINE_EXCEEDED", retryable: true } });
+      });
+
       it("passes an agent error code through", async () => {
         const { t, request } = await signedIn();
         request.mockImplementationOnce(async () => ({ kind: "AGENT_ERROR" as const, code: "FOCUS_FAILED" }));

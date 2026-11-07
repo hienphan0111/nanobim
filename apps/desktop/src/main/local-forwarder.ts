@@ -258,6 +258,9 @@ export function createLocalForwarder(options: LocalForwarderOptions): BridgeHand
         return logged(outcome.kind, unavailable(false));
       case "AGENT_ERROR": {
         const code = outcome.code;
+        if (method === "local.focusViewpoint" && code === "DEADLINE_EXCEEDED") {
+          return logged(code, fail(504, code, "Request deadline exceeded", true));
+        }
         const conflict = CONFLICT_MESSAGES.get(code);
         if (conflict !== undefined) return logged(code, fail(409, code, conflict, RETRYABLE_CONFLICTS.has(code)));
         const badRequest = BAD_REQUEST_MESSAGES.get(code);
