@@ -42,7 +42,7 @@ afterEach(async () => {
 function setup() {
   const listIssues = vi.fn();
   const getIssue = vi.fn();
-  const api = { shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), addIssueComment: vi.fn() } };
+  const api = { shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
   const project = new CurrentProjectStore();
   const events = fakeEvents();
   const mount = () => act(async () => {

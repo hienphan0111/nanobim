@@ -6,6 +6,7 @@ import type { OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
+import type { IssueImageApi } from "./issue-image-controller.js";
 import { IssueCreateForm } from "./issue-create.js";
 import type { IssueCreateApi } from "./issue-create-controller.js";
 import { issueCreateMessages } from "./issue-create-messages.js";
@@ -24,7 +25,7 @@ const m = desktopMessages.issueList;
 const LIVE_EVENT_TYPES = ["issue.created", "issue.assigned", "issue.transitioned"] as const;
 
 /** The list page also opens the detail panel, so it needs both reads. */
-export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi;
+export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueImageApi;
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
 export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
