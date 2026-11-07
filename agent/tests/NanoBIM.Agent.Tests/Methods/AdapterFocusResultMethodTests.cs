@@ -209,8 +209,40 @@ public class AdapterFocusResultMethodTests
         var id = e.Start("A");
         Assert.Equal(WorkOutcomeKind.TimedOut, (await e.Waiters.Await(id, TimeSpan.FromMilliseconds(20), CancellationToken.None)).Kind);
         Assert.Empty((JsonObject)(await e.Focus("A", Applied(id)))!);
+        Assert.Equal(WorkState.Expired, e.Waiters.StateOf(id));
+    }
+
+    [Fact]
+    public async Task Late_result_after_timeout_and_queue_release_is_acknowledged_without_effect()
+    {
+        var e = new Env();
+        var id = e.Start("A");
+        Assert.Equal(WorkOutcomeKind.TimedOut, (await e.Waiters.Await(id, TimeSpan.FromMilliseconds(20), CancellationToken.None)).Kind);
+        e.Queue.Complete(id);
+        Assert.Empty((JsonObject)(await e.Focus("A", Applied(id)))!);
         Assert.False(e.Queue.IsBusy("A"));
-        Assert.Null(e.Waiters.OwnerOf(id));
+        Assert.Equal(WorkState.Expired, e.Waiters.StateOf(id));
+    }
+
+    [Fact]
+    public async Task Concurrent_duplicate_results_get_exactly_one_acknowledgement()
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            var e = new Env();
+            var id = e.Start("A");
+            var task = e.Waiters.Await(id, TimeSpan.FromSeconds(5), CancellationToken.None);
+            using var barrier = new Barrier(2);
+            var calls = Enumerable.Range(0, 2).Select(_ => Task.Factory.StartNew(() =>
+            {
+                barrier.SignalAndWait();
+                try { e.Focus("A", Applied(id)).GetAwaiter().GetResult(); return true; }
+                catch (InvalidPayloadException) { return false; }
+            }, TaskCreationOptions.LongRunning)).ToArray();
+            var outcomes = await Task.WhenAll(calls);
+            Assert.Equal(1, outcomes.Count(o => o));
+            Assert.Equal(WorkOutcomeKind.Completed, (await task).Kind);
+        }
     }
 
     [Fact]

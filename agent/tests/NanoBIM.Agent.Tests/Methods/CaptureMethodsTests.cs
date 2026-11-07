@@ -93,7 +93,7 @@ public sealed class CaptureMethodsTests : IDisposable
                 failure is null ? fileName : null, failure is null ? 100 : null, failure is null ? 50 : null, camera, new[] { "e1" });
         }
 
-        public void Reply(CaptureResult r) => Assert.True(Waiters.TryComplete(r.WorkId, Conn, r));
+        public void Reply(CaptureResult r) => Assert.Equal(AcceptResult.Accepted, Waiters.TryAccept(r.WorkId, Conn, r));
 
         public async Task<(JsonNode? Ok, string? Code, AdapterCaptureWorkItem Work)> Run(JsonNode payload, Func<AdapterCaptureWorkItem, CaptureResult> make)
         {

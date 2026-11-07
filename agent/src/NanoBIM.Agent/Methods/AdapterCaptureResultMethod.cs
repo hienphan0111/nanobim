@@ -21,16 +21,12 @@ public static class AdapterCaptureResultMethod
             if (!sessions.TryGetSessionId(ctx.ConnectionId, out _)) throw new InvalidPayloadException();
             if (!TryParse(payload, out var result)) throw new InvalidPayloadException();
 
-            // Work held by another connection is never touched. Unknown or timed-out work is a late result: answered and ignored.
-            var work = queue.Find(result.WorkId);
-            var owner = work?.ConnectionId ?? waiters.OwnerOf(result.WorkId);
-            if (owner is not null && owner != ctx.ConnectionId) throw new InvalidPayloadException();
-            if (work is not null && work.Value.Item is not AdapterCaptureWorkItem) throw new InvalidPayloadException();
-            if (work is null && waiters.KindOf(result.WorkId) is { } kind && kind != WorkKind.Capture) throw new InvalidPayloadException();
-            if (owner is not null)
+            // Only the waiter decides: Accepted and Late are acknowledged, Duplicate and Unknown are rejected.
+            switch (waiters.TryAccept(result.WorkId, ctx.ConnectionId, result))
             {
-                queue.Complete(result.WorkId);
-                waiters.TryComplete(result.WorkId, ctx.ConnectionId, result);
+                case AcceptResult.Accepted: queue.Complete(result.WorkId); break;
+                case AcceptResult.Late: break;
+                default: throw new InvalidPayloadException();
             }
             return new ValueTask<JsonNode?>(new JsonObject());
         });

@@ -22,18 +22,13 @@ public static class AdapterFocusResultMethod
             if (!sessions.TryGetSessionId(ctx.ConnectionId, out _)) throw new InvalidPayloadException();
             if (!TryParse(payload, out var result)) throw new InvalidPayloadException();
 
-            // Work this connection does not hold (unknown, finished, another session, capture/snapshot kind) is rejected.
-            // A late result (waiter gone after timeout/cancel, item still queued) is acknowledged and dropped.
-            var work = queue.Find(result.WorkId);
-            if (work is null) throw new InvalidPayloadException();
-            if (work.Value.ConnectionId != ctx.ConnectionId || work.Value.Item is not AdapterFocusWorkItem) throw new InvalidPayloadException();
-            var owner = waiters.OwnerOf(result.WorkId);
-            if (owner is not null)
+            // Only the waiter decides: Accepted and Late are acknowledged, Duplicate and Unknown are rejected.
+            switch (waiters.TryAccept(result.WorkId, ctx.ConnectionId, result))
             {
-                if (owner != ctx.ConnectionId || waiters.KindOf(result.WorkId) != WorkKind.Focus) throw new InvalidPayloadException();
-                if (!waiters.TryComplete(result.WorkId, ctx.ConnectionId, result)) throw new InvalidPayloadException();
+                case AcceptResult.Accepted: queue.Complete(result.WorkId); break;
+                case AcceptResult.Late: break;
+                default: throw new InvalidPayloadException();
             }
-            queue.Complete(result.WorkId);
             return new ValueTask<JsonNode?>(new JsonObject());
         });
 

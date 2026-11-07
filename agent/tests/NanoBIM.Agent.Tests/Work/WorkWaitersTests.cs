@@ -15,11 +15,11 @@ public class WorkWaitersTests
         var w = new WorkWaiters();
         var id = Guid.NewGuid();
         w.Register(id, "A");
-        Assert.True(w.TryComplete(id, "A", Result(id)));
-        Assert.False(w.TryComplete(id, "A", Result(id)));
+        Assert.Equal(AcceptResult.Accepted, w.TryAccept(id, "A", Result(id)));
+        Assert.Equal(AcceptResult.Duplicate, w.TryAccept(id, "A", Result(id)));
         w.FailConnection("A");
         Assert.Equal(WorkOutcomeKind.Completed, (await w.Await(id, TimeSpan.Zero, CancellationToken.None)).Kind);
-        Assert.Null(w.OwnerOf(id));
+        Assert.Equal(WorkState.Completed, w.StateOf(id));
     }
 
     [Theory]
@@ -32,9 +32,9 @@ public class WorkWaitersTests
         if (!registerAfterDisconnect) w.Register(id, "A");
         w.FailConnection("A");
         if (registerAfterDisconnect) w.Register(id, "A");
-        Assert.False(w.TryComplete(id, "A", Result(id)));
+        Assert.Equal(AcceptResult.Late, w.TryAccept(id, "A", Result(id)));
         Assert.Equal(WorkOutcomeKind.AdapterLost, (await w.Await(id, TimeSpan.Zero, CancellationToken.None)).Kind);
-        Assert.Null(w.OwnerOf(id));
+        Assert.Equal(WorkState.Expired, w.StateOf(id));
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public class WorkWaitersTests
         var id = Guid.NewGuid();
         w.Register(id, "A");
         var task = w.Await(id, TimeSpan.FromSeconds(5), CancellationToken.None);
-        Assert.True(w.TryComplete(id, "A", Result(id)));
+        Assert.Equal(AcceptResult.Accepted, w.TryAccept(id, "A", Result(id)));
         var o = await task;
         Assert.Equal(WorkOutcomeKind.Completed, o.Kind);
         Assert.Equal("a.png", o.Result!.FileName);
@@ -56,12 +56,12 @@ public class WorkWaitersTests
         var w = new WorkWaiters();
         var id = Guid.NewGuid();
         w.Register(id, "A");
-        Assert.False(w.TryComplete(id, "B", Result(id)));
-        Assert.False(w.TryComplete(Guid.NewGuid(), "A", Result(id)));
+        Assert.Equal(AcceptResult.Unknown, w.TryAccept(id, "B", Result(id)));
+        Assert.Equal(AcceptResult.Unknown, w.TryAccept(Guid.NewGuid(), "A", Result(id)));
         var task = w.Await(id, TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.False(task.IsCompleted);
-        Assert.True(w.TryComplete(id, "A", Result(id)));
-        Assert.False(w.TryComplete(id, "A", Result(id)));
+        Assert.Equal(AcceptResult.Accepted, w.TryAccept(id, "A", Result(id)));
+        Assert.Equal(AcceptResult.Duplicate, w.TryAccept(id, "A", Result(id)));
         Assert.Equal(WorkOutcomeKind.Completed, (await task).Kind);
     }
 
@@ -87,8 +87,8 @@ public class WorkWaitersTests
         var id = Guid.NewGuid();
         w.Register(id, "A");
         Assert.Equal(WorkOutcomeKind.TimedOut, (await w.Await(id, TimeSpan.FromMilliseconds(20), CancellationToken.None)).Kind);
-        Assert.False(w.TryComplete(id, "A", Result(id)));
-        Assert.Null(w.OwnerOf(id));
+        Assert.Equal(AcceptResult.Late, w.TryAccept(id, "A", Result(id)));
+        Assert.Equal(WorkState.Expired, w.StateOf(id));
     }
 
     [Fact]
@@ -101,6 +101,87 @@ public class WorkWaitersTests
         var task = w.Await(id, TimeSpan.FromSeconds(5), cts.Token);
         cts.Cancel();
         Assert.Equal(WorkOutcomeKind.Cancelled, (await task).Kind);
+    }
+
+    [Fact]
+    public async Task Cancellation_expires_the_record_and_a_later_result_is_late()
+    {
+        var w = new WorkWaiters();
+        var id = Guid.NewGuid();
+        w.Register(id, "A", WorkKind.Focus);
+        using var cts = new CancellationTokenSource();
+        var task = w.Await(id, TimeSpan.FromSeconds(5), cts.Token);
+        cts.Cancel();
+        await task;
+        Assert.Equal(AcceptResult.Late, w.TryAccept(id, "A", WorkKind.Focus, new WorkOutcome(WorkOutcomeKind.Completed)));
+    }
+
+    [Fact]
+    public void Kind_mismatch_is_unknown_and_leaves_the_record_pending()
+    {
+        var w = new WorkWaiters();
+        var id = Guid.NewGuid();
+        w.Register(id, "A", WorkKind.Focus);
+        Assert.Equal(AcceptResult.Unknown, w.TryAccept(id, "A", Result(id)));
+        Assert.Equal(WorkState.Pending, w.StateOf(id));
+    }
+
+    [Fact]
+    public void Concurrent_duplicates_accept_exactly_one()
+    {
+        for (var i = 0; i < 300; i++)
+        {
+            var w = new WorkWaiters();
+            var id = Guid.NewGuid();
+            w.Register(id, "A");
+            using var barrier = new Barrier(2);
+            var results = new AcceptResult[2];
+            var threads = Enumerable.Range(0, 2).Select(n => new Thread(() =>
+            {
+                barrier.SignalAndWait();
+                results[n] = w.TryAccept(id, "A", Result(id));
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+            Assert.Equal(1, results.Count(r => r == AcceptResult.Accepted));
+            Assert.Equal(1, results.Count(r => r == AcceptResult.Duplicate));
+        }
+    }
+
+    [Fact]
+    public void Terminal_records_are_pruned_after_ten_minutes_but_pending_ones_never()
+    {
+        var time = new Tests.Captures.FakeTimeProvider(new DateTimeOffset(2026, 11, 7, 0, 0, 0, TimeSpan.Zero));
+        var w = new WorkWaiters(time);
+        var done = Guid.NewGuid();
+        var pending = Guid.NewGuid();
+        w.Register(done, "A");
+        w.Register(pending, "A");
+        w.TryAccept(done, "A", Result(done));
+        time.Advance(TimeSpan.FromMinutes(9));
+        Assert.Equal(AcceptResult.Duplicate, w.TryAccept(done, "A", Result(done)));
+        time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(AcceptResult.Unknown, w.TryAccept(done, "A", Result(done)));
+        time.Advance(TimeSpan.FromHours(5));
+        Assert.Equal(WorkState.Pending, w.StateOf(pending));
+        Assert.Equal(AcceptResult.Accepted, w.TryAccept(pending, "A", Result(pending)));
+    }
+
+    [Fact]
+    public void Terminal_records_beyond_256_prune_the_oldest_first_and_never_a_pending_one()
+    {
+        var w = new WorkWaiters(new Tests.Captures.FakeTimeProvider(DateTimeOffset.UnixEpoch));
+        var pending = Guid.NewGuid();
+        w.Register(pending, "A");
+        var ids = Enumerable.Range(0, WorkWaiters.MaxTerminalRecords + 5).Select(_ => Guid.NewGuid()).ToList();
+        foreach (var id in ids)
+        {
+            w.Register(id, "A");
+            w.TryAccept(id, "A", Result(id));
+        }
+        for (var i = 0; i < 5; i++) Assert.Null(w.StateOf(ids[i]));
+        for (var i = 5; i < ids.Count; i++) Assert.Equal(WorkState.Completed, w.StateOf(ids[i]));
+        Assert.Equal(WorkState.Pending, w.StateOf(pending));
     }
 
     [Fact]
