@@ -18,14 +18,14 @@ public class AdapterFocusResultMethodTests
         public AdapterWorkQueue Queue = new();
         public WorkWaiters Waiters = new();
         public MethodRegistry Methods = new();
+        public AdapterSessionRegistry Sessions = new();
         public Env()
         {
-            var sessions = new AdapterSessionRegistry();
-            sessions.TryAdd("A", S(1));
-            sessions.TryAdd("B", S(2));
-            AdapterTakeWorkMethod.Register(Methods, sessions, Queue);
-            AdapterCaptureResultMethod.Register(Methods, sessions, Queue, Waiters);
-            AdapterFocusResultMethod.Register(Methods, sessions, Queue, Waiters);
+            Sessions.TryAdd("A", S(1));
+            Sessions.TryAdd("B", S(2));
+            AdapterTakeWorkMethod.Register(Methods, Sessions, Queue);
+            AdapterCaptureResultMethod.Register(Methods, Sessions, Queue, Waiters);
+            AdapterFocusResultMethod.Register(Methods, Sessions, Queue, Waiters);
         }
 
         public Guid Start(string conn)
@@ -251,7 +251,9 @@ public class AdapterFocusResultMethodTests
         var e = new Env();
         var id = e.Start("A");
         var task = e.Waiters.Await(id, TimeSpan.FromSeconds(5), CancellationToken.None);
-        e.Waiters.FailConnection("A");
+        AdapterDisconnect.Handle("A", e.Sessions, new AdapterNotifier(), e.Queue, e.Waiters);
         Assert.Equal(WorkOutcomeKind.AdapterLost, (await task).Kind);
+        Assert.False(e.Queue.IsBusy("A"));
+        Assert.Equal(WorkState.Expired, e.Waiters.StateOf(id));
     }
 }
