@@ -43,3 +43,28 @@ public sealed record CaptureWorkItem : WorkItem
     public IReadOnlyList<string>? ElementRefs { get; }
     public string OutputDirectory { get; }
 }
+
+/// <summary>A viewpoint.focus item (addin-channel-work.json). ElementUniqueIds may be empty (clear the selection).</summary>
+public sealed record FocusWorkItem : WorkItem
+{
+    public FocusWorkItem(
+        Guid workId,
+        string documentKey,
+        long epoch,
+        string viewUniqueId,
+        IReadOnlyList<string> elementUniqueIds,
+        bool hasCamera)
+        : base(workId, KindName, documentKey, epoch, new JsonObject(), Array.Empty<string>(), 0, 0)
+    {
+        ViewUniqueId = viewUniqueId;
+        ElementUniqueIds = elementUniqueIds;
+        HasCamera = hasCamera;
+    }
+
+    public const string KindName = "viewpoint.focus";
+    public const int LimitMaxElementIds = 1000;
+
+    public string ViewUniqueId { get; }
+    public IReadOnlyList<string> ElementUniqueIds { get; }
+    public bool HasCamera { get; }
+}

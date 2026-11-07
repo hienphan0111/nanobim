@@ -24,6 +24,10 @@ internal static class WorkItemParser
         {
             return TryParseCapture(cw, out work, isValidOutputDirectory ?? IsFullyQualifiedWindowsPath);
         }
+        if (node is JsonObject fw && fw["kind"] is JsonValue fk && fk.TryGetValue<string>(out var fks) && fks == FocusWorkItem.KindName)
+        {
+            return TryParseFocus(fw, out work);
+        }
         if (node is not JsonObject w || w.Count != 7)
         {
             return false;
@@ -82,6 +86,29 @@ internal static class WorkItemParser
             }
         }
         work = new CaptureWorkItem(workId, key, epoch, view, refs, dir);
+        return true;
+    }
+
+    private static bool TryParseFocus(JsonObject w, out WorkItem? work)
+    {
+        work = null;
+        if (w.Count != 7
+            || !Str(w, "workId", out var id) || id.Length != 36 || !Guid.TryParseExact(id, "D", out var workId)
+            || !Str(w, "documentKey", out var key) || key.Length == 0
+            || !Long(w, "epoch", out var epoch) || epoch < 0
+            || !Str(w, "viewUniqueId", out var view) || view.Length == 0
+            || w["hasCamera"] is not JsonValue hc || !hc.TryGetValue<bool>(out var hasCamera)
+            || w["elementUniqueIds"] is not JsonArray arr || arr.Count > FocusWorkItem.LimitMaxElementIds)
+        {
+            return false;
+        }
+        var ids = new List<string>(arr.Count);
+        foreach (var r in arr)
+        {
+            if (r is not JsonValue rv || !rv.TryGetValue<string>(out var rs) || string.IsNullOrEmpty(rs)) return false;
+            ids.Add(rs);
+        }
+        work = new FocusWorkItem(workId, key, epoch, view, ids, hasCamera);
         return true;
     }
 

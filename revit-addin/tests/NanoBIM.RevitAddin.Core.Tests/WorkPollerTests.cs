@@ -358,6 +358,78 @@ public sealed class WorkPollerTests
         Assert.Contains("work.malformed", _log.All);
     }
 
+    private static JsonObject FocusWork(Action<JsonObject>? tweak = null)
+    {
+        var w = new JsonObject
+        {
+            ["workId"] = "00000000-0000-4000-8000-0000000000f1",
+            ["kind"] = "viewpoint.focus",
+            ["documentKey"] = "K",
+            ["epoch"] = 3,
+            ["viewUniqueId"] = "V",
+            ["elementUniqueIds"] = new JsonArray("a", "b"),
+            ["hasCamera"] = true,
+        };
+        tweak?.Invoke(w);
+        return new JsonObject { ["work"] = w };
+    }
+
+    [Fact]
+    public async Task A_focus_item_is_parsed_into_a_FocusWorkItem()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, FocusWork());
+        await Until(() => _sink.Items.Count == 1);
+        var c = Assert.IsType<FocusWorkItem>(_sink.Items.Single());
+        Assert.Equal("K", c.DocumentKey);
+        Assert.Equal(3, c.Epoch);
+        Assert.Equal("V", c.ViewUniqueId);
+        Assert.Equal(new[] { "a", "b" }, c.ElementUniqueIds);
+        Assert.True(c.HasCamera);
+    }
+
+    [Fact]
+    public async Task A_focus_item_may_have_no_elements()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, FocusWork(w => w["elementUniqueIds"] = new JsonArray()));
+        await Until(() => _sink.Items.Count == 1);
+        Assert.Empty(Assert.IsType<FocusWorkItem>(_sink.Items.Single()).ElementUniqueIds);
+    }
+
+    [Theory]
+    [InlineData("toomany")]
+    [InlineData("emptyid")]
+    [InlineData("emptyview")]
+    [InlineData("camerastring")]
+    [InlineData("extra")]
+    [InlineData("noids")]
+    [InlineData("idtype")]
+    [InlineData("negepoch")]
+    public async Task A_malformed_focus_item_is_ignored_and_logged_without_values(string mode)
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        var reply = mode switch
+        {
+            "toomany" => FocusWork(w => w["elementUniqueIds"] = new JsonArray(Enumerable.Range(0, 1001).Select(i => (JsonNode?)JsonValue.Create("e" + i)).ToArray())),
+            "emptyid" => FocusWork(w => w["elementUniqueIds"] = new JsonArray("a", "")),
+            "emptyview" => FocusWork(w => w["viewUniqueId"] = ""),
+            "camerastring" => FocusWork(w => w["hasCamera"] = "LEAKY-VALUE"),
+            "extra" => FocusWork(w => w["LEAKY-VALUE"] = 1),
+            "noids" => FocusWork(w => w.Remove("elementUniqueIds")),
+            "idtype" => FocusWork(w => w["elementUniqueIds"] = new JsonArray(1)),
+            _ => FocusWork(w => w["epoch"] = -1),
+        };
+        _f.Reply(0, reply);
+        await Until(() => _log.Lines.Any());
+        Assert.Empty(_sink.Items);
+        Assert.DoesNotContain("LEAKY-VALUE", _log.All);
+        Assert.Contains("work.malformed", _log.All);
+    }
+
     [Fact]
     public async Task A_reply_that_outlives_its_session_is_dropped()
     {
