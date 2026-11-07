@@ -3,12 +3,14 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CaptureController, type CaptureApi } from "./capture-controller";
+import { FocusController, type FocusApi } from "./focus-controller";
 import { CaptureSection } from "./capture-section";
+import { focusErrorMessage } from "./focus-messages";
 import { captureErrorMessage } from "./capture-messages";
 import type { RevitContext } from "./revit-connection-controller";
 
 const P = "11111111-1111-4111-8111-111111111111";
-const ctx: RevitContext = { bindingId: "b1", sessionId: "s1", documentKey: "k1", epoch: 3, revitBuild: "25.0" };
+const ctx: RevitContext = { bindingId: "00000000-0000-4000-8000-000000000001", sessionId: "00000000-0000-4000-8000-000000000002", documentKey: "k1", epoch: 3, revitBuild: "25.0" };
 const VIEW = { uniqueId: "v1", name: "Level 1" };
 const frameBase = { bridgeVersion: 1, requestId: "r", rendererSessionId: "rs" } as const;
 const SHA = "0123456789abcdef0123456789abcdef";
@@ -16,6 +18,8 @@ const vp = {
   id: "vp1", imageRevisionId: "r1", imageSha256: SHA, capturedAt: "2026-11-06T00:00:00Z", sourceKind: "REVIT_CAPTURE",
   target: { context: ctx, viewUniqueId: "v1", elementUniqueIds: ["a", "b", "c"] },
 };
+const applied = (selected: string[], warnings: string[]) =>
+  ok("local.focusViewpoint", { operationId: "00000000-0000-4000-8000-000000000010", state: "APPLIED", actualContext: ctx, actualViewUniqueId: "v1", selectedUniqueIds: selected, warnings });
 const img = { viewpointId: "vp1", mediaType: "image/png", sha256: SHA, byteLength: 3, imageUrl: "app://mach-bim/__viewpoint-image/u1", expiresAt: "x" };
 const ok = (method: string, result: unknown) => ({ ...frameBase, method, ok: true, statusCode: 200, result }) as never;
 const fail = (statusCode: number, code: string) =>
@@ -44,11 +48,16 @@ function setup(activeView: typeof VIEW | undefined = VIEW, noView = false) {
     newIntentId: () => `i${++n}`,
     hashScope: () => "hash",
   });
+  const focusViewpoint = vi.fn<FocusApi["focusViewpoint"]>(async () =>
+    applied(["a", "b"], ["ELEMENTS_NOT_FOUND"]),
+  );
+  let f = 0;
+  const focusController = new FocusController({ api: { focusViewpoint }, newIntentId: () => `f${++f}` });
   const render = (view = noView ? undefined : activeView) =>
     act(async () =>
-      root.render(<CaptureSection controller={controller} projectId={P} timezone="Asia/Ho_Chi_Minh" context={ctx} activeView={view} />),
+      root.render(<CaptureSection controller={controller} focusController={focusController} projectId={P} timezone="Asia/Ho_Chi_Minh" context={ctx} activeView={view} />),
     );
-  return { controller, captureViewpoint, getViewpointImage, render };
+  return { controller, focusController, focusViewpoint, captureViewpoint, getViewpointImage, render };
 }
 const button = () => container.querySelector("button") as HTMLButtonElement;
 const live = () => container.querySelector("[aria-live=polite]") as HTMLElement;
@@ -171,5 +180,72 @@ describe("CaptureSection", () => {
     await act(async () => { container.querySelector("img")!.dispatchEvent(new Event("error")); });
     expect(container.querySelector("img")).toBeNull();
     expect(container.textContent).toContain("Ảnh chụp đã hết hạn. Chụp lại.");
+  });
+
+  describe("reopen in Revit", () => {
+    const reopen = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Mở lại trong Revit" || b.textContent === "Đang mở…") as HTMLButtonElement | undefined;
+
+    it("is hidden until a capture is shown", async () => {
+      const s = setup();
+      await s.render();
+      expect(reopen()).toBeUndefined();
+      await click(button());
+      expect(reopen()).toBeDefined();
+      await act(async () => s.controller.reset());
+      expect(reopen()).toBeUndefined();
+    });
+
+    it("sends one request with the current context and shows success then warnings once", async () => {
+      const s = setup();
+      let release: (v: never) => void = () => undefined;
+      s.focusViewpoint.mockImplementationOnce(() => new Promise((r) => { release = r; }));
+      await s.render();
+      await click(button());
+      const seen: string[] = [];
+      const obs = new MutationObserver(() => seen.push(live().textContent ?? ""));
+      obs.observe(live(), { childList: true, characterData: true, subtree: true });
+      await act(async () => { reopen()!.click(); reopen()!.click(); });
+      expect(reopen()!.textContent).toBe("Đang mở…");
+      expect(reopen()!.disabled).toBe(true);
+      expect(s.focusViewpoint).toHaveBeenCalledTimes(1);
+      expect(s.focusViewpoint.mock.calls[0]![0].body).toEqual({ viewpointId: "vp1", expectedContext: ctx });
+      await act(async () => release(applied(["a", "b"], ["ELEMENTS_NOT_FOUND"])));
+      await s.render();
+      await s.render({ ...VIEW });
+      obs.disconnect();
+      expect([...live().querySelectorAll("p")].map((p) => p.textContent)).toEqual([
+        "Đã mở view Level 1 trong Revit, chọn 2 phần tử.",
+        "Một số phần tử đã chụp không còn trong model.",
+      ]);
+      expect(seen).toHaveLength(1);
+      expect(container.querySelectorAll("[aria-live]").length).toBe(1);
+      expect(reopen()!.disabled).toBe(false);
+    });
+
+    it.each([["CONTEXT_MISMATCH", 409], ["FOCUS_FAILED", 422], ["NOT_FOUND", 404]] as const)("shows the message for %s", async (code, status) => {
+      const s = setup();
+      s.focusViewpoint.mockResolvedValueOnce(fail(status, code));
+      await s.render();
+      await click(button());
+      await click(reopen()!);
+      expect(live().textContent).toBe(focusErrorMessage(code));
+    });
+
+    it("drops a pending reply and clears the result on reset and on a new capture", async () => {
+      const s = setup();
+      let release: (v: never) => void = () => undefined;
+      s.focusViewpoint.mockImplementationOnce(() => new Promise((r) => { release = r; }));
+      await s.render();
+      await click(button());
+      await act(async () => { reopen()!.click(); });
+      await act(async () => s.focusController.reset());
+      await act(async () => release(applied([], [])));
+      expect(live().textContent).toBe("Đã chụp view Level 1.");
+      await click(reopen()!);
+      expect(live().textContent).toContain("Đã mở view");
+      await click(button());
+      expect(live().textContent).toBe("Đã chụp view Level 1.");
+      expect(s.focusController.getState().kind).toBe("idle");
+    });
   });
 });

@@ -20,6 +20,7 @@ import { snapshotErrorMessage, snapshotMessages as m } from "./snapshot-messages
 import { ModelRulesSection } from "./model-rules-section.js";
 import { CaptureSection } from "./capture-section.js";
 import { CaptureController } from "./capture-controller.js";
+import { FocusController } from "./focus-controller.js";
 import { SnapshotResultView } from "./snapshot-result.js";
 
 type OpenDocument = BridgeResult<"local.listOpenDocuments">["items"][number];
@@ -245,10 +246,15 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
         ...(depsRef.current?.hashScope === undefined ? {} : { hashScope: depsRef.current.hashScope }),
       }),
   );
+  const { focusViewpoint } = api.local;
+  const [focusController] = useState(
+    () => new FocusController({ api: { focusViewpoint }, newIntentId: () => crypto.randomUUID() }),
+  );
   const pickedKey = pickedContext === null ? null : identityKey(pickedContext);
   useEffect(() => {
     captureController.reset();
-  }, [captureController, projectId, pickedKey]);
+    focusController.reset();
+  }, [captureController, focusController, projectId, pickedKey]);
   const pickedDoc =
     pickedContext === null
       ? undefined
@@ -365,6 +371,7 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
         {pickedContext !== null && (
           <CaptureSection
             controller={captureController}
+            focusController={focusController}
             projectId={projectId}
             timezone={timezone}
             context={pickedContext}

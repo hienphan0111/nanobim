@@ -1,11 +1,14 @@
-import { useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { formatInZone } from "../format-time.js";
 import { captureErrorMessage, captureMessages as m } from "./capture-messages.js";
 import type { CaptureController, CaptureState } from "./capture-controller.js";
+import { focusMessages as fm } from "./focus-messages.js";
+import type { FocusController, FocusState } from "./focus-controller.js";
 import type { RevitContext } from "./revit-connection-controller.js";
 
 export interface CaptureSectionProps {
   controller: CaptureController;
+  focusController: FocusController;
   projectId: string;
   timezone: string;
   context: RevitContext;
@@ -18,7 +21,23 @@ function liveText(state: CaptureState): string {
   return "";
 }
 
-function CaptureImage({ state, timezone }: { state: Extract<CaptureState, { kind: "done" }>; timezone: string }) {
+function focusLines(focus: FocusState): string[] {
+  if (focus.kind === "success") return focus.lines;
+  if (focus.kind === "error") return [focus.message];
+  return [];
+}
+
+function CaptureImage({
+  state, timezone, focusController, projectId, context,
+}: {
+  state: Extract<CaptureState, { kind: "done" }>;
+  timezone: string;
+  focusController: FocusController;
+  projectId: string;
+  context: RevitContext;
+}) {
+  const focus = useSyncExternalStore(focusController.subscribe, focusController.getState, focusController.getState);
+  const focusBusy = focus.kind === "busy";
   const [expired, setExpired] = useState(false);
   const { viewpoint, image, viewName } = state;
   return (
@@ -44,13 +63,27 @@ function CaptureImage({ state, timezone }: { state: Extract<CaptureState, { kind
         <dd title={viewpoint.imageSha256}>{viewpoint.imageSha256.slice(0, 12)}</dd>
       </dl>
       <p>{m.notUploaded}</p>
+      <button
+        type="button"
+        disabled={focusBusy}
+        onClick={() => {
+          if (focusBusy) return;
+          void focusController.focus({ projectId, viewpointId: viewpoint.id, viewName, context });
+        }}
+      >
+        {focusBusy ? fm.busy : fm.button}
+      </button>
     </div>
   );
 }
 
-export function CaptureSection({ controller, projectId, timezone, context, activeView }: CaptureSectionProps) {
+export function CaptureSection({ controller, focusController, projectId, timezone, context, activeView }: CaptureSectionProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [includeSelection, setIncludeSelection] = useState(true);
+  const focus = useSyncExternalStore(focusController.subscribe, focusController.getState, focusController.getState);
+  useEffect(() => {
+    focusController.reset();
+  }, [focusController, state]);
   const titleId = useId();
   const busy = state.kind === "capturing";
   return (
@@ -75,8 +108,21 @@ export function CaptureSection({ controller, projectId, timezone, context, activ
       >
         {busy ? m.busy : m.button}
       </button>
-      <div role="status" aria-live="polite" aria-atomic="true">{liveText(state)}</div>
-      {state.kind === "done" && <CaptureImage key={state.image.imageUrl} state={state} timezone={timezone} />}
+      {state.kind === "done" && (
+        <CaptureImage
+          key={state.image.imageUrl}
+          state={state}
+          timezone={timezone}
+          focusController={focusController}
+          projectId={projectId}
+          context={context}
+        />
+      )}
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {state.kind === "done" && focusLines(focus).length > 0
+          ? focusLines(focus).map((line, i) => <p key={i}>{line}</p>)
+          : liveText(state)}
+      </div>
     </section>
   );
 }

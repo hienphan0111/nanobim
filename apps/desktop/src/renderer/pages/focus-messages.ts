@@ -3,7 +3,7 @@ import { snapshotErrorMessage, type SnapshotErrorKind } from "./snapshot-message
 
 export const focusMessages = {
   button: "Mở lại trong Revit",
-  busy: "Đang mở trong Revit…",
+  busy: "Đang mở…",
   success: (name: string, count: number) => `Đã mở view ${name} trong Revit, chọn ${count} phần tử.`,
 } as const;
 
