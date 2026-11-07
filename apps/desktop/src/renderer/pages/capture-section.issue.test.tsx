@@ -122,13 +122,16 @@ describe("CaptureSection issue from capture", () => {
     s.upload.mockImplementationOnce(() => new Promise((r) => resolvers.push(() => r(ok({ uploadId: "u1", sha256: "s", sizeBytes: 5 })))));
     s.finalize.mockImplementationOnce(() => new Promise((r) => resolvers.push(() => r(ok({ sourceRevisionId: "rev1" })))));
     s.createViewpoint.mockImplementationOnce(() => new Promise((r) => resolvers.push(() => r(ok({ id: "svp1" })))));
+    s.createIssue.mockImplementationOnce(() => new Promise((r) => resolvers.push(() => r(ok({ id: "iss1", title: "Tiêu đề" })))));
     await openForm(s);
     seen();
     await fillAndSubmit(); seen();
     expect((btn("Hủy") as HTMLButtonElement).disabled).toBe(true);
-    for (let i = 0; i < 3; i++) { await act(async () => resolvers[i]!()); seen(); }
+    const during: string[] = [];
+    for (let i = 0; i < 4; i++) { during.push(live().textContent ?? ""); await act(async () => resolvers[i]!()); seen(); }
+    // upload, finalize, createViewpoint, createIssue
+    expect(during).toEqual(["Đang tải ảnh lên…", "Đang tải ảnh lên…", "Đang lưu viewpoint…", "Đang tạo issue…"]);
     expect(texts.slice(-4)).toEqual(["Đang tải ảnh lên…", "Đang lưu viewpoint…", "Đang tạo issue…", "Đã tạo issue Tiêu đề."]);
-    await act(async () => root.render(<></>));
   });
 
   it("opens the created issue through #/issues", async () => {

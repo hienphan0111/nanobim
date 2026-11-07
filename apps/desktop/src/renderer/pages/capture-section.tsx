@@ -8,7 +8,11 @@ import type { RevitContext } from "./revit-connection-controller.js";
 import { IssueCreateForm } from "./issue-create.js";
 import type { IssueCreateApi, IssueCreateValues } from "./issue-create-controller.js";
 import type { IssueFromCaptureController, IssueFromCaptureState } from "./issue-from-capture-controller.js";
-import { issueFromCaptureErrorMessage, issueFromCaptureMessages as im } from "./issue-from-capture-messages.js";
+import {
+  issueFromCaptureErrorMessage,
+  issueFromCaptureMessages as im,
+  type IssueFromCaptureStep,
+} from "./issue-from-capture-messages.js";
 import { pendingIssueOpen } from "./pending-issue-open.js";
 
 export interface CaptureSectionProps {
@@ -28,8 +32,16 @@ export interface CaptureSectionProps {
 
 const FIXED_SOURCE = { kind: "MODEL" } as const;
 
+// Upload and finalize are both "uploading the image"; step 3 saves the viewpoint, step 4 creates the issue.
+const ISSUE_STEP_TEXT: Record<IssueFromCaptureStep, string> = {
+  1: im.uploading,
+  2: im.uploading,
+  3: im.savingViewpoint,
+  4: im.creatingIssue,
+};
+
 function issueLiveText(s: IssueFromCaptureState): string {
-  if (s.kind === "running") return [im.uploading, im.savingViewpoint, im.creatingIssue, im.creatingIssue][s.step - 1]!;
+  if (s.kind === "running") return ISSUE_STEP_TEXT[s.step];
   if (s.kind === "failed") return issueFromCaptureErrorMessage(s.step, s.errorKind);
   if (s.kind === "done") return im.created(s.issue.title);
   return "";
