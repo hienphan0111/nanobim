@@ -32,7 +32,7 @@ Contracts today:
 
 ## Facts the design relies on (verified in code)
 - **The capture path (f77) is the pattern to copy:**
-  - agent: `agent/src/NanoBIM.Agent/Methods/CaptureMethods.cs` (validation order, the 20 s wait, idempotency), `AdapterCaptureResultMethod.cs`, `Work/CaptureWaiters.cs` and `Work/AdapterWorkQueue.cs`;
+  - agent: `agent/src/NanoBIM.Agent/Methods/CaptureMethods.cs` (validation order, the 20 s wait, idempotency), `AdapterCaptureResultMethod.cs`, `Work/WorkWaiters.cs` and `Work/AdapterWorkQueue.cs`;
   - add-in Core: `revit-addin/src/NanoBIM.RevitAddin.Core/Work/{WorkItem.cs, WorkItemParser.cs, CaptureJob.cs, IViewCapturer.cs, WorkPoller.cs, RevitWorkQueue.cs}`;
   - add-in Shell: `revit-addin/src/NanoBIM.RevitAddin.Shared/RevitViewCapturer.cs`;
   - main: `apps/desktop/src/main/{agent-link.ts, local-forwarder.ts, dispatcher.ts}`;
@@ -121,7 +121,7 @@ Contracts today:
        - the add-in's `warnings`, plus `MODEL_CHANGED_SINCE_CAPTURE` from decision 2.
    - **On `FAILED`:** `STALE` maps to `SNAPSHOT_STALE`, `DOCUMENT_CLOSED`/`DOCUMENT_NOT_ACTIVE` map to `CONTEXT_MISMATCH`, and the others map to `FOCUS_FAILED`.
    - **Idempotency** works as for capture: a 64-key LRU per project. The same key with the same payload returns the same result **without focusing again**, and the same key with a different payload gives `IDEMPOTENCY_CONFLICT`.
-   - The `adapter.focusResult` method follows `AdapterCaptureResultMethod.cs`: validate against the schema, a work id that is unknown or for another kind is rejected, and late results are dropped. Reuse or generalise `CaptureWaiters` rather than copying it.
+   - The `adapter.focusResult` method follows `AdapterCaptureResultMethod.cs`: validate against the schema, a work id that is unknown or for another kind is rejected, and late results are dropped. Reuse or generalise `WorkWaiters` rather than copying it.
    - Add `local.focusViewpoint` to the hello capabilities.
 6. **Main:** forward `local.focusViewpoint` with a new `FOCUS_DEADLINE_MS = 25_000`, through the existing forwarder and dispatcher, with the bindings pushed first as for capture. The renderer never sets `Idempotency-Key` (API-8); main derives it from `intentId`.
 7. **Renderer: a "Mở lại trong Revit" button** in the existing "Chụp view" section, under a shown capture. Messages go in a new `focus-messages.ts`, Vietnamese, house tone. A new pure `focus-controller.ts` follows `capture-controller.ts`:

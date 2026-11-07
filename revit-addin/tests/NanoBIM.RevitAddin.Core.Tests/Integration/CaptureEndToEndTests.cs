@@ -162,7 +162,7 @@ public class CaptureEndToEndTests
         {
             var workQueue = new AdapterWorkQueue();
             var notifier = new AdapterNotifier();
-            var captureWaiters = new CaptureWaiters();
+            var captureWaiters = new WorkWaiters();
             Captures = new CaptureStore(Path.Combine(Root, "captures"), TimeProvider.System);
 
             var addin = new MethodRegistry();

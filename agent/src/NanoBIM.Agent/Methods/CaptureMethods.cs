@@ -36,7 +36,7 @@ public static class CaptureMethods
         AdapterWorkQueue queue,
         AdapterNotifier notifier,
         CaptureStore captures,
-        CaptureWaiters waiters,
+        WorkWaiters waiters,
         IdempotencyKeyStore keys,
         TimeProvider time,
         TimeSpan? deadline = null)
@@ -137,7 +137,7 @@ public static class CaptureMethods
     }
 
     private static async Task<JsonObject> RunAsync(
-        Request req, Guid workId, string workDir, CaptureWaiters waiters, AdapterWorkQueue queue, CaptureStore captures, TimeProvider time, TimeSpan wait, CancellationToken ct)
+        Request req, Guid workId, string workDir, WorkWaiters waiters, AdapterWorkQueue queue, CaptureStore captures, TimeProvider time, TimeSpan wait, CancellationToken ct)
     {
         var done = false;
         try
@@ -145,9 +145,9 @@ public static class CaptureMethods
             var outcome = await waiters.Await(workId, wait, ct).ConfigureAwait(false);
             switch (outcome.Kind)
             {
-                case CaptureOutcomeKind.TimedOut: throw new ChannelErrorException("DEADLINE_EXCEEDED");
-                case CaptureOutcomeKind.AdapterLost: throw new ChannelErrorException("CONTEXT_MISMATCH");
-                case CaptureOutcomeKind.Cancelled: ct.ThrowIfCancellationRequested(); throw new OperationCanceledException();
+                case WorkOutcomeKind.TimedOut: throw new ChannelErrorException("DEADLINE_EXCEEDED");
+                case WorkOutcomeKind.AdapterLost: throw new ChannelErrorException("CONTEXT_MISMATCH");
+                case WorkOutcomeKind.Cancelled: ct.ThrowIfCancellationRequested(); throw new OperationCanceledException();
             }
             var result = outcome.Result!;
             if (!result.Captured)
