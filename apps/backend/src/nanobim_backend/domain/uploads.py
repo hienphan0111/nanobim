@@ -9,6 +9,7 @@ from nanobim_backend.domain.sources import object_key_for
 __all__ = [
     "ALLOWED_TYPES",
     "DEFAULT_UPLOAD_MAX_BYTES",
+    "ISSUE_EVIDENCE_MAX_BYTES",
     "MAGIC_SIGNATURES",
     "PURPOSES",
     "UPLOAD_GRANT_TTL_SECONDS",
@@ -18,6 +19,7 @@ __all__ = [
 ]
 
 DEFAULT_UPLOAD_MAX_BYTES = 200 * 1024 * 1024
+ISSUE_EVIDENCE_MAX_BYTES = 20 * 1024 * 1024
 UPLOAD_GRANT_TTL_SECONDS = 15 * 60
 
 PURPOSES = (
@@ -36,6 +38,7 @@ _IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 # entry are unsupported until their intake defines an allowlist.
 ALLOWED_TYPES: Mapping[str, Mapping[str, str]] = {
     "DESIGN_DOCUMENT": _PDF,
+    "ISSUE_EVIDENCE": _IMAGES,
     "PROJECT_REFERENCE": {**_PDF, **_IMAGES},
 }
 

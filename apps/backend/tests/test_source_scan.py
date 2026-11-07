@@ -431,3 +431,33 @@ def test_unusable_pdf_ends_rejected_with_reason_and_object_deleted(
     assert run.run_once(registry)
     assert reject_reason(db_engine, rid) == ("REJECTED", reason, None)
     assert list(store.list(key)) == []
+
+
+@pytest.mark.parametrize(
+    ("data", "state", "reason"),
+    [
+        (b"\x89PNG\r\n\x1a\n" + bytes(32), "READY", None),
+        (b"%PDF-1.7 renamed", "REJECTED", "CONTENT_TYPE_MISMATCH"),
+    ],
+)
+def test_issue_evidence_png_scan_end_to_end(
+    client: TestClient,
+    db_engine: Engine,
+    settings: Settings,
+    store: SpyStore,
+    data: bytes,
+    state: str,
+    reason: str | None,
+) -> None:
+    _, rid = upload(
+        client,
+        db_engine,
+        data,
+        "viewpoint-x.png",
+        purpose="ISSUE_EVIDENCE",
+        mimeType="image/png",
+    )
+    run, registry = runner(db_engine, settings, store)
+    assert run.run_once(registry)
+    got_state, got_reason, _, _ = revision(db_engine, rid)
+    assert (got_state, got_reason) == (state, reason)
