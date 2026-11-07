@@ -263,6 +263,59 @@ public sealed class FocusJobTests : IDisposable
         Assert.Equal(missing, (int)r["missingElementCount"]!);
     }
 
+    [Theory]
+    [InlineData("DOCUMENT_CLOSED")]
+    [InlineData("DOCUMENT_NOT_ACTIVE")]
+    [InlineData("STALE")]
+    [InlineData("VIEW_NOT_ACTIVE")]
+    public async Task Post_focus_failure_preserves_known_warnings_and_missing_count(string code)
+    {
+        _focuser.Behavior = _ =>
+        {
+            if (code == "DOCUMENT_CLOSED") _docs.Status = null;
+            if (code == "DOCUMENT_NOT_ACTIVE") _docs.Status = new DocumentStatus(5, false);
+            if (code == "STALE") _docs.Status = new DocumentStatus(6, true);
+            if (code == "VIEW_NOT_ACTIVE") _docs.ActiveView = "OTHER";
+            return FocusOutcome.Success(View, new[] { "A" }, 2);
+        };
+        var r = await RunAsync(Item(hasCamera: true));
+        AssertFailed(r, code);
+        Assert.Equal(new[] { "CAMERA_NOT_RESTORED", "ELEMENTS_NOT_FOUND" }, Warnings(r));
+        Assert.Equal(2, (int)r["missingElementCount"]!);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Camera_warning_is_preserved_without_a_successful_focuser_outcome(bool preflightFailure)
+    {
+        if (preflightFailure) _docs.Status = null;
+        _focuser.Behavior = _ => FocusOutcome.Failure("TARGET_NOT_FOUND");
+        var r = await RunAsync(Item(hasCamera: true));
+        AssertFailed(r, preflightFailure ? "DOCUMENT_CLOSED" : "TARGET_NOT_FOUND");
+        Assert.Equal(new[] { "CAMERA_NOT_RESTORED" }, Warnings(r));
+        Assert.Equal(0, (int)r["missingElementCount"]!);
+    }
+
+    [Theory]
+    [InlineData("DOCUMENT_CLOSED", 5)]
+    [InlineData("DOCUMENT_NOT_ACTIVE", 5)]
+    [InlineData("STALE", 6)]
+    public async Task A_throwing_focuser_still_rechecks_document_and_epoch(string code, long epoch)
+    {
+        _focuser.Behavior = _ =>
+        {
+            _docs.Status = code == "DOCUMENT_CLOSED" ? null : new DocumentStatus(epoch, code != "DOCUMENT_NOT_ACTIVE");
+            throw new InvalidOperationException("LEAKY-VALUE");
+        };
+        var r = await RunAsync(Item(hasCamera: true));
+        AssertFailed(r, code);
+        Assert.Equal(epoch, (long)r["epoch"]!);
+        Assert.Equal(new[] { "CAMERA_NOT_RESTORED" }, Warnings(r));
+        Assert.Contains("focus.focuser_threw InvalidOperationException", _log.Lines);
+        Assert.DoesNotContain(_log.Lines, l => l.Contains("LEAKY-VALUE"));
+    }
+
     [Fact]
     public async Task Selection_is_deduped_in_order_and_capped()
     {

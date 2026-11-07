@@ -98,13 +98,13 @@ public sealed class FocusJob : IWorkJob
         catch (Exception ex)
         {
             SafeLog("focus.focuser_threw", ex.GetType().Name);
-            return Fail("VIEW_NOT_OPENABLE", status.Epoch, null);
+            outcome = FocusOutcome.Failure("VIEW_NOT_OPENABLE");
         }
 
         var after = _documents.GetStatus(_work.DocumentKey);
-        if (after is null) return Fail("DOCUMENT_CLOSED", status.Epoch, null);
-        if (!after.Active) return Fail("DOCUMENT_NOT_ACTIVE", after.Epoch, null);
-        if (after.Epoch != status.Epoch) return Fail("STALE", after.Epoch, null);
+        if (after is null) return Fail("DOCUMENT_CLOSED", status.Epoch, outcome);
+        if (!after.Active) return Fail("DOCUMENT_NOT_ACTIVE", after.Epoch, outcome);
+        if (after.Epoch != status.Epoch) return Fail("STALE", after.Epoch, outcome);
         if (outcome is null) return Fail("VIEW_NOT_OPENABLE", after.Epoch, null);
         if (outcome.IsFailure)
         {
@@ -140,11 +140,8 @@ public sealed class FocusJob : IWorkJob
         }
         var missing = o is { IsFailure: false } ? Math.Max(0, o.MissingElementCount) : 0;
         var warnings = new JsonArray();
-        if (o is { IsFailure: false })
-        {
-            if (_work.HasCamera) warnings.Add((JsonNode?)JsonValue.Create("CAMERA_NOT_RESTORED"));
-            if (missing > 0) warnings.Add((JsonNode?)JsonValue.Create("ELEMENTS_NOT_FOUND"));
-        }
+        if (_work.HasCamera) warnings.Add((JsonNode?)JsonValue.Create("CAMERA_NOT_RESTORED"));
+        if (missing > 0) warnings.Add((JsonNode?)JsonValue.Create("ELEMENTS_NOT_FOUND"));
         var p = new JsonObject
         {
             ["workId"] = _work.WorkId.ToString("D", CultureInfo.InvariantCulture),
