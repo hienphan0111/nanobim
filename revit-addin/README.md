@@ -175,6 +175,29 @@ trước giống phần "Kiểm tra snapshot trên Revit thật" (lane đã cài
 **File chụp:** nằm ở `<agent data dir>\captures\<workId>` (mặc định `%LOCALAPPDATA%\NanoBIM\Agent\captures`).
 Thư mục này được xóa sạch mỗi khi agent khởi động; ảnh chụp không tồn tại qua lần khởi động lại.
 
+## Mở lại view đã chụp trên Revit thật
+
+Quy trình để REV kiểm tra nút "Mở lại trong Revit" bằng giao diện desktop trên một model Revit thật. Giao diện gọi
+`focusViewpoint` với catalog `SCHEMA_BASELINE`; bạn không cần gửi request tay. Điều kiện trước giống phần
+"Chụp view trên Revit thật". Mỗi kịch bản dưới đây độc lập, có phần chuẩn bị riêng: bắt đầu từ một lần chụp mới.
+
+1. **Mở lại thành công:** mở một view 3D, chọn hai phần tử, trong **Model check** chọn model rồi bấm "Chụp view"
+   (tích "Kèm phần tử đang chọn"). Trong Revit đổi sang view khác và bỏ chọn phần tử, rồi bấm "Mở lại trong Revit".
+   Mong đợi: view 3D được mở lại, hai phần tử được chọn và phóng tới, và hiện dòng
+   "Chưa khôi phục được góc nhìn 3D; đã mở đúng view." (camera 3D chưa được khôi phục, nhưng đúng view đã được mở).
+2. **Một phần tử đã bị xóa:** chụp view với hai phần tử được chọn, xóa một trong hai phần tử trong Revit. Việc xóa
+   làm tăng epoch của model, nên chọn lại model trong trang để làm mới context, rồi bấm "Mở lại trong Revit".
+   Mong đợi: mở thành công kèm "Một số phần tử đã chụp không còn trong model." và
+   "Model đã thay đổi từ lúc chụp; kiểm tra lại vị trí.".
+3. **Model khác đang hoạt động:** chụp view, rồi trong Revit chuyển sang một model đang mở khác làm cửa sổ hoạt động,
+   rồi bấm "Mở lại trong Revit". Mong đợi "Chuyển sang model này trong Revit rồi thử lại." và Revit không tự
+   chuyển tài liệu.
+4. **View đã bị xóa:** chụp một view, xóa view đó trong Revit, rồi bấm "Mở lại trong Revit". Mong đợi
+   "View đã chụp không còn trong model hoặc không mở được.".
+
+**Không hỗ trợ:** khôi phục camera; sheet và viewport; model đã đóng hoặc model liên kết (link); bấm vào ảnh chụp
+(chỉ nút "Mở lại trong Revit" mới mở lại view).
+
 ## Out of scope
 
 Installer/MSI, signed manifest, updater, ribbon UI, binding an open document to a model, and ExternalEvent.

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { focusErrorMessage, focusSuccessLines } from "./focus-messages";
 import { captureErrorMessage } from "./capture-messages";
+import { readFileSync } from "node:fs";
+import { focusMessages } from "./focus-messages";
 import { snapshotErrorMessage } from "./snapshot-messages";
 
 describe("focus messages", () => {
@@ -27,5 +29,24 @@ describe("focus messages", () => {
     expect(focusErrorMessage("AGENT_UNAVAILABLE")).toBe(snapshotErrorMessage("AGENT_UNAVAILABLE"));
     expect(focusErrorMessage("CAPABILITY_NOT_ENABLED")).toBe(snapshotErrorMessage("SIGNED_OUT"));
     expect(focusErrorMessage("WHATEVER")).toBe(snapshotErrorMessage("UNKNOWN"));
+  });
+});
+
+describe("revit-addin/README.md focus section", () => {
+  const readme = readFileSync(new URL("../../../../../revit-addin/README.md", import.meta.url), "utf8");
+  const start = readme.indexOf("## Mở lại view đã chụp trên Revit thật");
+  const section = readme.slice(start, readme.indexOf("## Out of scope", start));
+
+  it("quotes the exact UI strings", () => {
+    expect(start).toBeGreaterThan(-1);
+    const strings = [
+      focusMessages.button,
+      focusSuccessLines("x", 0, ["CAMERA_NOT_RESTORED"])[1]!,
+      focusSuccessLines("x", 0, ["ELEMENTS_NOT_FOUND"])[1]!,
+      focusSuccessLines("x", 0, ["MODEL_CHANGED_SINCE_CAPTURE"])[1]!,
+      focusErrorMessage("CONTEXT_MISMATCH"),
+      focusErrorMessage("FOCUS_FAILED"),
+    ];
+    for (const s of strings) expect(section).toContain(s);
   });
 });
