@@ -53,9 +53,9 @@ function setup(activeView: typeof VIEW | undefined = VIEW, noView = false) {
   );
   let f = 0;
   const focusController = new FocusController({ api: { focusViewpoint }, newIntentId: () => `f${++f}` });
-  const render = (view = noView ? undefined : activeView) =>
+  const render = (view = noView ? undefined : activeView, context = ctx) =>
     act(async () =>
-      root.render(<CaptureSection controller={controller} focusController={focusController} projectId={P} timezone="Asia/Ho_Chi_Minh" context={ctx} activeView={view} />),
+      root.render(<CaptureSection controller={controller} focusController={focusController} projectId={P} timezone="Asia/Ho_Chi_Minh" context={context} activeView={view} />),
     );
   return { controller, focusController, focusViewpoint, captureViewpoint, getViewpointImage, render };
 }
@@ -201,6 +201,8 @@ describe("CaptureSection", () => {
       s.focusViewpoint.mockImplementationOnce(() => new Promise((r) => { release = r; }));
       await s.render();
       await click(button());
+      const currentContext = { ...ctx, epoch: ctx.epoch + 1 };
+      await s.render({ uniqueId: "v2", name: "Level 2" }, currentContext);
       const seen: string[] = [];
       const obs = new MutationObserver(() => seen.push(live().textContent ?? ""));
       obs.observe(live(), { childList: true, characterData: true, subtree: true });
@@ -208,21 +210,30 @@ describe("CaptureSection", () => {
       expect(reopen()!.textContent).toBe("Đang mở…");
       expect(reopen()!.disabled).toBe(true);
       expect(s.focusViewpoint).toHaveBeenCalledTimes(1);
-      expect(s.focusViewpoint.mock.calls[0]![0].body).toEqual({ viewpointId: "vp1", expectedContext: ctx });
-      await act(async () => release(applied(["a", "b"], ["ELEMENTS_NOT_FOUND"])));
+      expect(s.focusViewpoint.mock.calls[0]![0].path).toEqual({ projectId: P });
+      expect(s.focusViewpoint.mock.calls[0]![0].body).toEqual({ viewpointId: "vp1", expectedContext: currentContext });
+      expect(s.focusViewpoint.mock.calls[0]![0].body.expectedContext).toBe(currentContext);
+      await act(async () => release(applied(["a", "b"], ["MODEL_CHANGED_SINCE_CAPTURE", "ELEMENTS_NOT_FOUND", "CAMERA_NOT_RESTORED"])));
       await s.render();
       await s.render({ ...VIEW });
       obs.disconnect();
       expect([...live().querySelectorAll("p")].map((p) => p.textContent)).toEqual([
         "Đã mở view Level 1 trong Revit, chọn 2 phần tử.",
+        "Model đã thay đổi từ lúc chụp; kiểm tra lại vị trí.",
         "Một số phần tử đã chụp không còn trong model.",
+        "Chưa khôi phục được góc nhìn 3D; đã mở đúng view.",
       ]);
       expect(seen).toHaveLength(1);
       expect(container.querySelectorAll("[aria-live]").length).toBe(1);
       expect(reopen()!.disabled).toBe(false);
     });
 
-    it.each([["CONTEXT_MISMATCH", 409], ["FOCUS_FAILED", 422], ["NOT_FOUND", 404]] as const)("shows the message for %s", async (code, status) => {
+    it.each([
+      ["CONTEXT_MISMATCH", 409], ["SNAPSHOT_STALE", 409], ["FOCUS_FAILED", 422], ["NOT_FOUND", 404],
+      ["REVIT_BUSY", 409], ["DEADLINE_EXCEEDED", 504], ["CAPABILITY_NOT_ENABLED", 403],
+      ["SCOPE_UNSUPPORTED", 422], ["LOCAL_HANDSHAKE_REQUIRED", 409], ["DEVICE_NOT_ENROLLED", 403],
+      ["AGENT_UNAVAILABLE", 503], ["INVALID", 400], ["SIGNED_OUT", 401], ["UNKNOWN_CODE", 500],
+    ] as const)("shows the message for %s", async (code, status) => {
       const s = setup();
       s.focusViewpoint.mockResolvedValueOnce(fail(status, code));
       await s.render();
@@ -231,15 +242,22 @@ describe("CaptureSection", () => {
       expect(live().textContent).toBe(focusErrorMessage(code));
     });
 
-    it("drops a pending reply and clears the result on reset and on a new capture", async () => {
+    it("drops a pending focus reply when a new capture starts", async () => {
       const s = setup();
       let release: (v: never) => void = () => undefined;
       s.focusViewpoint.mockImplementationOnce(() => new Promise((r) => { release = r; }));
       await s.render();
       await click(button());
       await act(async () => { reopen()!.click(); });
-      await act(async () => s.focusController.reset());
+      let releaseCapture: (v: never) => void = () => undefined;
+      s.captureViewpoint.mockImplementationOnce(() => new Promise((r) => { releaseCapture = r; }));
+      await click(button());
+      expect(s.focusController.getState().kind).toBe("idle");
+      expect(live().textContent).toBe("");
       await act(async () => release(applied([], [])));
+      expect(s.focusController.getState().kind).toBe("idle");
+      expect(live().textContent).toBe("");
+      await act(async () => releaseCapture(ok("local.captureViewpoint", vp)));
       expect(live().textContent).toBe("Đã chụp view Level 1.");
       await click(reopen()!);
       expect(live().textContent).toContain("Đã mở view");
