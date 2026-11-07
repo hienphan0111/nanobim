@@ -45,7 +45,9 @@ describe("IssueFromCaptureController", () => {
       { intentId: "n4" },
     );
     expect(s.createViewpoint.mock.calls[0]![0].body.target).toEqual(target);
-    expect(JSON.stringify(s.createIssue.mock.calls)).not.toContain("Idempotency-Key");
+    for (const fn of [s.upload, s.finalize, s.createViewpoint, s.createIssue]) {
+      expect(JSON.stringify(fn.mock.calls)).not.toContain("Idempotency-Key");
+    }
     expect(s.c.getState()).toMatchObject({ kind: "done" });
   });
 
@@ -71,6 +73,29 @@ describe("IssueFromCaptureController", () => {
     expect(s.createIssue.mock.calls[1]![1]).toEqual({ intentId: "n5" });
     expect(s.createIssue.mock.calls[1]![0].body.title).toBe("T2");
     expect(s.createIssue.mock.calls[1]![0].body.viewpointId).toBe("svp1");
+  });
+
+  it("uses edited form values when resuming after a failure before step 4", async () => {
+    const s = setup();
+    s.finalize.mockResolvedValueOnce(fail(503, "UNAVAILABLE"));
+    await s.c.submit(INPUT);
+    await s.c.submit({ ...INPUT, values: { ...values, title: "T2" } });
+    expect(s.upload).toHaveBeenCalledTimes(1);
+    expect(s.finalize.mock.calls[1]).toEqual(s.finalize.mock.calls[0]);
+    expect(s.createIssue).toHaveBeenCalledTimes(1);
+    expect(s.createIssue.mock.calls[0]![0].body.title).toBe("T2");
+    expect(s.createIssue.mock.calls[0]![1]).toEqual({ intentId: "n4" });
+  });
+
+  it("sends nothing and notifies field errors for invalid form values", async () => {
+    const s = setup();
+    const listener = vi.fn();
+    s.c.subscribe(listener);
+    await s.c.submit({ ...INPUT, values: { ...values, title: "" } });
+    expect(s.upload).not.toHaveBeenCalled();
+    expect(s.c.getFieldErrors()).toHaveProperty("/title");
+    expect(listener).toHaveBeenCalled();
+    expect(s.c.getState()).toEqual({ kind: "idle" });
   });
 
   it("offers no retry after step-1 NOT_FOUND or step-3 VIEWPOINT_IMAGE_INVALID", async () => {

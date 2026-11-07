@@ -68,10 +68,12 @@ export class IssueFromCaptureController {
     const run = this.run;
     if (run !== null && this.state.kind === "failed") {
       if (!this.state.canRetry) return;
-      if (run.failedStep === 4 && JSON.stringify(run.input.values) !== JSON.stringify(input.values)) {
+      // Steps 1-3 do not depend on the form, so edited values only rebuild step 4; its intent is
+      // renewed only if step 4 was already sent with the old values.
+      if (JSON.stringify(run.input.values) !== JSON.stringify(input.values)) {
         if (!this.validate(input)) return;
-        run.input = input;
-        run.intents[4] = this.newIntentId();
+        run.input = { ...run.input, values: input.values };
+        if (run.intents[4] !== undefined) run.intents[4] = this.newIntentId();
       }
       await this.execute(run, run.failedStep);
       return;
@@ -93,6 +95,8 @@ export class IssueFromCaptureController {
     const errors: Record<string, string> = {};
     if (!checked.ok) for (const e of checked.errors) errors[e.path] ??= e.code;
     this.fieldErrors = errors;
+    // Notify so a form re-renders the field errors (or clears them); the run state is unchanged.
+    for (const l of this.listeners) l();
     return checked.ok;
   }
 
