@@ -126,19 +126,24 @@ describe("assets.uploadViewpointImage", () => {
     expect(out).toMatchObject({ ok: false, error: { code: "INVALID" } });
     expect(t.backendFetch).not.toHaveBeenCalled();
     expect(t.putFetch).not.toHaveBeenCalled();
+    noLeak(out, t.logs);
   });
 
   it("answers INVALID before any intent for a declared length above 8 MiB", async () => {
     const big = chunksOf(BYTES, 128, { byteLength: 8 * 1024 * 1024 + 1 });
     const t = setup({ agent: (o) => big[Math.floor(o / 128)]! });
-    expect(await t.handler(cmd())).toMatchObject({ ok: false, error: { code: "INVALID" } });
+    const out = await t.handler(cmd());
+    expect(out).toMatchObject({ ok: false, error: { code: "INVALID" } });
     expect(t.backendFetch).not.toHaveBeenCalled();
+    noLeak(out, t.logs);
   });
 
   it("maps an agent NOT_FOUND to NOT_FOUND", async () => {
     const t = setup({ agent: () => ({ kind: "AGENT_ERROR", code: "NOT_FOUND" }) });
-    expect(await t.handler(cmd())).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND" } });
+    const out = await t.handler(cmd());
+    expect(out).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND" } });
     expect(t.backendFetch).not.toHaveBeenCalled();
+    noLeak(out, t.logs);
   });
 
   it("answers AGENT_UNAVAILABLE when the agent is not ready", async () => {
