@@ -1,0 +1,15 @@
+{
+  "workId": "00000000-0000-4000-8000-0000000000f1",
+  "status": "APPLIED",
+  "documentKey": "PLACEHOLDER-DOCUMENT-KEY-1",
+  "epoch": 7,
+  "actualViewUniqueId": "PLACEHOLDER-VIEW-UNIQUE-ID",
+  "selectedUniqueIds": [
+    "PLACEHOLDER-ELEMENT-UNIQUE-ID-1"
+  ],
+  "warnings": [
+    "CAMERA_NOT_RESTORED",
+    "ELEMENTS_NOT_FOUND"
+  ],
+  "missingElementCount": 1
+}

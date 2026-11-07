@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "addin-channel-focus-result",
+  "description": "Payload of the add-in request adapter.focusResult (agent-channel-request.json), sent by the Revit add-in on the agent's add-in pipe exactly once per viewpoint.focus work item (addin-channel-work.json); the reply result is {} ($defs/reply). status APPLIED means the add-in activated the view, set the selection and re-read the actual view; actualViewUniqueId is then required and failureCode is forbidden. status FAILED requires failureCode and forbids actualViewUniqueId. epoch is the document epoch the add-in read after the focus. selectedUniqueIds is the selection read back (at most 1000). warnings: CAMERA_NOT_RESTORED (the work item had hasCamera: true) and ELEMENTS_NOT_FOUND (missingElementCount > 0). No live Revit objects cross the pipe.",
+  "type": "object",
+  "properties": {
+    "workId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "enum": [
+        "APPLIED",
+        "FAILED"
+      ]
+    },
+    "failureCode": {
+      "enum": [
+        "STALE",
+        "DOCUMENT_CLOSED",
+        "DOCUMENT_NOT_ACTIVE",
+        "TARGET_NOT_FOUND",
+        "VIEW_NOT_OPENABLE",
+        "VIEW_NOT_ACTIVE"
+      ]
+    },
+    "documentKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "actualViewUniqueId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "selectedUniqueIds": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 2,
+      "items": {
+        "enum": [
+          "CAMERA_NOT_RESTORED",
+          "ELEMENTS_NOT_FOUND"
+        ]
+      }
+    },
+    "missingElementCount": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "workId",
+    "status",
+    "documentKey",
+    "epoch",
+    "selectedUniqueIds",
+    "warnings",
+    "missingElementCount"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "status": {
+        "const": "FAILED"
+      }
+    },
+    "required": [
+      "status"
+    ]
+  },
+  "then": {
+    "required": [
+      "failureCode"
+    ],
+    "properties": {
+      "failureCode": true,
+      "actualViewUniqueId": false
+    }
+  },
+  "else": {
+    "required": [
+      "actualViewUniqueId"
+    ],
+    "properties": {
+      "failureCode": false,
+      "actualViewUniqueId": true
+    }
+  },
+  "$defs": {
+    "reply": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "description": "Reply result of adapter.focusResult: always {}."
+    }
+  }
+}

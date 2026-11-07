@@ -2480,6 +2480,9 @@ export interface Payload64 {
     reconciliationToken?: string;
   };
 }
+/**
+ * Applied ACK of local.focusViewpoint. In this feature the warnings strings are CAMERA_NOT_RESTORED, ELEMENTS_NOT_FOUND and MODEL_CHANGED_SINCE_CAPTURE.
+ */
 export interface Result64 {
   operationId: string;
   state: "APPLIED";
