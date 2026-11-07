@@ -5,6 +5,7 @@ import type { BridgeResponse } from "@mach-bim/desktop-preload";
 import { createMockBridge } from "./mock-bridge.js";
 import type { MockBridgeOptions } from "./mock-bridge.js";
 import { MOCK_USER_ID } from "./fixtures.js";
+import { CaptureController } from "../src/renderer/pages/capture-controller.js";
 import { ISSUE_SEVERITIES, ISSUE_STATUSES, createFixtures } from "./fixtures.js";
 
 const make = (options: MockBridgeOptions = {}) => createMockBridge({ latencyMs: 0, ...options });
@@ -1708,5 +1709,58 @@ describe("viewpoint upload, create and image", () => {
     expect(other).toMatchObject({ error: { code: "ISSUE_SOURCE_UNAVAILABLE" } });
     // A GENERAL issue may carry a checked viewpointId.
     expect(must(await bridge.shared.createIssue(issueBody({ source: { kind: "GENERAL" }, viewpointId: vp.id }))).result).toMatchObject({ viewpointId: vp.id });
+  });
+
+  it("serves local.getViewpointImage for a captured id and NOT_FOUND otherwise", async () => {
+    const bridge = make();
+    const local = await capture(bridge);
+    const image = must(await bridge.local.getViewpointImage({ path: { projectId, viewpointId: local.id } })).result;
+    expect(image).toMatchObject({ viewpointId: local.id, mediaType: "image/png", sha256: local.imageSha256 });
+    expect(image.imageUrl).toMatch(/^app:\/\/mach-bim\/__viewpoint-image\//);
+    expect(errorOf(await bridge.local.getViewpointImage({ path: { projectId, viewpointId: "00000000-0000-4000-8000-0000000000ee" } }))).toMatchObject({ statusCode: 404, error: { code: "NOT_FOUND" } });
+  });
+
+  it("reports a real SHA-256 and size of a PNG consistently across every method", async () => {
+    const bridge = make();
+    const { local, up, asset } = await evidence(bridge);
+    expect(local.imageSha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(up.sha256).toBe(local.imageSha256);
+    expect(asset.sha256).toBe(local.imageSha256);
+    const vp = must(await create(bridge, { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 })).result;
+    const loc = must(await bridge.local.getViewpointImage({ path: { projectId, viewpointId: local.id } })).result;
+    await bridge.assets.getViewpointImage({ projectId, viewpointId: vp.id });
+    const remote = must(await bridge.assets.getViewpointImage({ projectId, viewpointId: vp.id })).result;
+    expect(remote.sha256).toBe(up.sha256);
+    expect(remote.byteLength).toBe(up.sizeBytes);
+    expect(loc).toMatchObject({ sha256: up.sha256, byteLength: up.sizeBytes });
+    expect(up.sizeBytes).toBeGreaterThanOrEqual(8);
+  });
+
+  it("refuses a finalize under another project and a tampered hash or size", async () => {
+    const bridge = make();
+    const local = await capture(bridge);
+    const up = must(await bridge.assets.uploadViewpointImage({ projectId, viewpointId: local.id })).result;
+    expect(errorOf(await bridge.shared.finalizeUpload({ path: { projectId: otherProjectId, uploadId: up.uploadId }, body: { sha256: up.sha256, sizeBytes: up.sizeBytes } }, { intentId: "f1" })))
+      .toMatchObject({ statusCode: 404, error: { code: "NOT_FOUND" } });
+    expect(errorOf(await bridge.shared.finalizeUpload({ path: { projectId, uploadId: up.uploadId }, body: { sha256: "1".repeat(64), sizeBytes: up.sizeBytes } }, { intentId: "f2" })))
+      .toMatchObject({ statusCode: 409, error: { code: "UPLOAD_CHECKSUM_MISMATCH" } });
+    const local2 = await capture(bridge, "cap-2");
+    const up2 = must(await bridge.assets.uploadViewpointImage({ projectId, viewpointId: local2.id })).result;
+    expect(errorOf(await bridge.shared.finalizeUpload({ path: { projectId, uploadId: up2.uploadId }, body: { sha256: up2.sha256, sizeBytes: up2.sizeBytes + 1 } }, { intentId: "f3" })))
+      .toMatchObject({ statusCode: 409, error: { code: "UPLOAD_CHECKSUM_MISMATCH" } });
+  });
+
+  it("refuses a tampered sha256 at createViewpoint", async () => {
+    const bridge = make();
+    const { asset } = await evidence(bridge);
+    expect(errorOf(await create(bridge, { imageRevisionId: asset.sourceRevisionId, imageSha256: "2".repeat(64) }))).toMatchObject({ statusCode: 422, error: { code: "VIEWPOINT_IMAGE_INVALID" } });
+  });
+
+  it("drives a CaptureController to its done state", async () => {
+    const bridge = make();
+    let n = 0;
+    const controller = new CaptureController({ api: bridge.local, newIntentId: () => `ci-${++n}` });
+    await controller.capture({ projectId, context, activeView: { uniqueId: "view-1", name: "L1" }, includeSelection: false });
+    expect(controller.getState()).toMatchObject({ kind: "done" });
   });
 });

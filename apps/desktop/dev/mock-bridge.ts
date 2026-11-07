@@ -987,12 +987,21 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (denied) return denied;
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
       const evidence = evidenceUploads.get(payload.path.uploadId);
+      if (evidence !== undefined) {
+        // Mirrors backend finalize_upload: another project's upload is 404, a size or hash that differs from the recorded upload is a 409 and fails the upload.
+        if (evidence.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown upload (mock).");
+        const field = payload.body.sizeBytes !== evidence.sizeBytes ? "sizeBytes" : payload.body.sha256 !== evidence.sha256 ? "sha256" : undefined;
+        if (field !== undefined) {
+          evidenceUploads.delete(payload.path.uploadId);
+          return fail(method, 409, "UPLOAD_CHECKSUM_MISMATCH", "UPLOAD_CHECKSUM_MISMATCH", false, { field });
+        }
+      }
       const terminal = shouldReject() ? "REJECTED" : "READY";
       // An ISSUE_EVIDENCE upload is answered QUARANTINED until its scan job finishes (the job decides READY below).
       const state: BridgeResult<"shared.finalizeUpload">["state"] = evidence !== undefined && terminal === "READY" ? "QUARANTINED" : terminal;
       const sourceRevisionId = mockUuid(0xf2000000, sources.size + 1);
       sources.set(sourceRevisionId, terminal);
-      if (evidence !== undefined) evidenceRevisions.set(sourceRevisionId, { projectId: payload.path.projectId, sha256: payload.body.sha256 });
+      if (evidence !== undefined) evidenceRevisions.set(sourceRevisionId, { projectId: evidence.projectId, sha256: evidence.sha256, sizeBytes: evidence.sizeBytes });
       assetSources.set(mockUuid(0xf3000000, sources.size), { sourceRevisionId, state: terminal });
       const jobId = mockUuid(0xf4000000, sources.size);
       // A rejected upload keeps today's instant verdict: its job is already finished.
@@ -1002,7 +1011,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       return ok(method, {
         assetId: mockUuid(0xf3000000, sources.size),
         sourceRevisionId,
-        sha256: payload.body.sha256,
+        sha256: evidence?.sha256 ?? payload.body.sha256,
         state,
         jobId,
       }, { statusCode: 202 });
@@ -1011,16 +1020,26 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
 
   type MockViewpoint = BridgeResult<"shared.getViewpoint">;
   type ViewpointTarget = NonNullable<MockViewpoint["target"]>;
-  /** The one PNG every mock capture returns (the contract example image). */
-  const MOCK_CAPTURE_IMAGE = { sha256: "b26679c9006f519b516401e0a0d2351bac2d3377ca99d83ad56135e1c4f9970d", sizeBytes: 70 } as const;
-  /** localId -> capture made by local.captureViewpoint. */
-  const captures = new Map<string, { projectId: string; target: ViewpointTarget; capturedAt: string }>();
+  /** The one fixed in-memory PNG every mock capture returns: the PNG signature plus a few bytes, not a decodable picture. */
+  const MOCK_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+  type MockImage = { sha256: string; sizeBytes: number };
+  let mockImage: Promise<MockImage> | undefined;
+  /** The real SHA-256 and size of MOCK_PNG, computed once. Every mock method that reports image metadata uses the recorded values. */
+  const recordedImage = (): Promise<MockImage> => {
+    mockImage ??= globalThis.crypto.subtle.digest("SHA-256", MOCK_PNG).then((digest) => ({
+      sha256: [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+      sizeBytes: MOCK_PNG.byteLength,
+    }));
+    return mockImage;
+  };
+  /** localId -> capture made by local.captureViewpoint, with the image it recorded. */
+  const captures = new Map<string, { projectId: string; target: ViewpointTarget; capturedAt: string; image: MockImage }>();
   /** projectId -> bindings the mock has seen in a capture; only these bind a viewpoint or an issue. */
   const bindingsByProject = new Map<string, Set<string>>();
   /** uploadId -> upload begun by assets.uploadViewpointImage; finalize turns it into an ISSUE_EVIDENCE asset. */
-  const evidenceUploads = new Map<string, { projectId: string; sha256: string }>();
+  const evidenceUploads = new Map<string, { projectId: string; sha256: string; sizeBytes: number }>();
   /** sourceRevisionId -> sha256 of an ISSUE_EVIDENCE revision created by finalize. */
-  const evidenceRevisions = new Map<string, { projectId: string; sha256: string }>();
+  const evidenceRevisions = new Map<string, { projectId: string; sha256: string; sizeBytes: number }>();
   /** Server viewpoints by id; never updated or deleted. */
   const viewpoints = new Map<string, { projectId: string; viewpoint: MockViewpoint }>();
   /** Server viewpoint ids whose image the mock has already reported as not ready once. */
@@ -1034,6 +1053,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const denied = unauthenticated(method);
     if (denied) return denied;
     const { projectId } = payload.path;
+    const image = await recordedImage();
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
       if (!issuesByProject.has(projectId)) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
       captureCount += 1;
@@ -1044,14 +1064,14 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         elementUniqueIds: [...payload.body.scope.elementRefs],
       };
       const capturedAt = new Date().toISOString();
-      captures.set(id, { projectId, target, capturedAt });
+      captures.set(id, { projectId, target, capturedAt, image });
       const known = bindingsByProject.get(projectId) ?? new Set<string>();
       known.add(target.context.bindingId);
       bindingsByProject.set(projectId, known);
       return ok(method, {
         id,
         imageRevisionId: mockUuid(0xf7000000, captureCount),
-        imageSha256: MOCK_CAPTURE_IMAGE.sha256,
+        imageSha256: image.sha256,
         capturedAt,
         sourceKind: "REVIT_CAPTURE",
         target,
@@ -1068,8 +1088,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (capture?.projectId !== payload.projectId) return fail(method, 404, "NOT_FOUND", "Unknown capture (mock).");
     uploadSeq.n += 1;
     const uploadId = mockUuid(0xf1000000, uploadSeq.n);
-    evidenceUploads.set(uploadId, { projectId: payload.projectId, sha256: MOCK_CAPTURE_IMAGE.sha256 });
-    return ok(method, { uploadId, sha256: MOCK_CAPTURE_IMAGE.sha256, sizeBytes: MOCK_CAPTURE_IMAGE.sizeBytes });
+    const { image } = capture;
+    evidenceUploads.set(uploadId, { projectId: payload.projectId, sha256: image.sha256, sizeBytes: image.sizeBytes });
+    return ok(method, { uploadId, sha256: image.sha256, sizeBytes: image.sizeBytes });
   };
 
   const createViewpoint = async (payload: Payload<"createViewpoint">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.createViewpoint">> => {
@@ -1122,12 +1143,34 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       imageNotReadyServed.add(payload.viewpointId);
       return fail(method, 409, "SOURCE_NOT_READY", "The image is still being scanned (mock).", true);
     }
+    const recorded = evidenceRevisions.get(stored.viewpoint.imageRevisionId);
+    if (recorded === undefined) return fail(method, 404, "NOT_FOUND", "Unknown image (mock).");
     return ok(method, {
       viewpointId: payload.viewpointId,
       mediaType: "image/png",
-      sha256: MOCK_CAPTURE_IMAGE.sha256,
-      byteLength: MOCK_CAPTURE_IMAGE.sizeBytes,
+      sha256: recorded.sha256,
+      byteLength: recorded.sizeBytes,
+      // shortcut: the Vite mock cannot paint app:// images, verify image display in the packaged app
       imageUrl: `app://mach-bim/__viewpoint-image/${payload.viewpointId}`,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+  };
+
+  const localGetViewpointImage = async (payload: Parameters<BridgeApi["local"]["getViewpointImage"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"local.getViewpointImage">> => {
+    const method = "local.getViewpointImage";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { projectId, viewpointId } = payload.path;
+    const capture = captures.get(viewpointId);
+    if (capture?.projectId !== projectId) return fail(method, 404, "NOT_FOUND", "Unknown capture (mock).");
+    return ok(method, {
+      viewpointId,
+      mediaType: "image/png",
+      sha256: capture.image.sha256,
+      byteLength: capture.image.sizeBytes,
+      // shortcut: the Vite mock cannot paint app:// images, verify image display in the packaged app
+      imageUrl: `app://mach-bim/__viewpoint-image/${viewpointId}`,
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     });
   };
@@ -1728,7 +1771,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       createViewpoint,
       getViewpoint,
     },
-    local: { ...fallback.local, captureViewpoint },
+    local: { ...fallback.local, captureViewpoint, getViewpointImage: localGetViewpointImage },
     assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage },
     events,
   } satisfies Window["machBim"];
