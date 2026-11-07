@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { focusErrorMessage, focusSuccessLines } from "./focus-messages";
-import { captureErrorMessage } from "./capture-messages";
 import { readFileSync } from "node:fs";
-import { focusMessages } from "./focus-messages";
+import { focusErrorMessage, focusMessages, focusSuccessLines } from "./focus-messages";
+import { captureErrorMessage } from "./capture-messages";
+import { REVIT_POLL_INTERVAL_MS } from "./revit-connection-controller";
 import { snapshotErrorMessage } from "./snapshot-messages";
 
 describe("focus messages", () => {
@@ -45,8 +45,13 @@ describe("revit-addin/README.md focus section", () => {
       focusSuccessLines("x", 0, ["ELEMENTS_NOT_FOUND"])[1]!,
       focusSuccessLines("x", 0, ["MODEL_CHANGED_SINCE_CAPTURE"])[1]!,
       focusErrorMessage("CONTEXT_MISMATCH"),
+      focusErrorMessage("SNAPSHOT_STALE"),
       focusErrorMessage("FOCUS_FAILED"),
     ];
-    for (const s of strings) expect(section).toContain(s);
+    for (const s of strings) expect(section).toContain(`"${s}"`);
+  });
+
+  it("states the context poll interval the page really uses", () => {
+    expect(section).toContain(`mỗi ${REVIT_POLL_INTERVAL_MS / 1000} giây`);
   });
 });

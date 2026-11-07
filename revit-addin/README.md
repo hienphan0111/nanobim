@@ -186,14 +186,16 @@ Quy trình để REV kiểm tra nút "Mở lại trong Revit" bằng giao diện
    Mong đợi: view 3D được mở lại, hai phần tử được chọn và phóng tới, và hiện dòng
    "Chưa khôi phục được góc nhìn 3D; đã mở đúng view." (camera 3D chưa được khôi phục, nhưng đúng view đã được mở).
 2. **Một phần tử đã bị xóa:** chụp view với hai phần tử được chọn, xóa một trong hai phần tử trong Revit. Việc xóa
-   làm tăng epoch của model, nên chọn lại model trong trang để làm mới context, rồi bấm "Mở lại trong Revit".
-   Mong đợi: mở thành công kèm "Một số phần tử đã chụp không còn trong model." và
-   "Model đã thay đổi từ lúc chụp; kiểm tra lại vị trí.".
+   làm tăng epoch của model, nên chờ trang làm mới context của model (trang tự hỏi lại Revit mỗi 15 giây; chọn lại
+   cùng model trong danh sách không làm mới), rồi bấm "Mở lại trong Revit". Bấm sớm hơn sẽ nhận
+   "Model vừa thay đổi. Thử lại." (`SNAPSHOT_STALE`). Mong đợi: mở thành công kèm
+   "Một số phần tử đã chụp không còn trong model." và "Model đã thay đổi từ lúc chụp; kiểm tra lại vị trí.".
 3. **Model khác đang hoạt động:** chụp view, rồi trong Revit chuyển sang một model đang mở khác làm cửa sổ hoạt động,
    rồi bấm "Mở lại trong Revit". Mong đợi "Chuyển sang model này trong Revit rồi thử lại." và Revit không tự
    chuyển tài liệu.
-4. **View đã bị xóa:** chụp một view, xóa view đó trong Revit, rồi bấm "Mở lại trong Revit". Mong đợi
-   "View đã chụp không còn trong model hoặc không mở được.".
+4. **View đã bị xóa:** chụp một view, xóa view đó trong Revit. Việc xóa cũng làm tăng epoch, nên chờ trang làm mới
+   context như ở kịch bản 2, rồi bấm "Mở lại trong Revit". Mong đợi
+   "View đã chụp không còn trong model hoặc không mở được." (`FOCUS_FAILED`).
 
 **Không hỗ trợ:** khôi phục camera; sheet và viewport; model đã đóng hoặc model liên kết (link); bấm vào ảnh chụp
 (chỉ nút "Mở lại trong Revit" mới mở lại view).
