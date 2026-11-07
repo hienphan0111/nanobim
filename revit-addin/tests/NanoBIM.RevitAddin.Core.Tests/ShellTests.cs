@@ -122,8 +122,8 @@ public class ShellTests
         var project = LaneProject(year);
 
         var compiles = project.Descendants("Compile").ToList();
-        Assert.Equal(5, compiles.Count);
-        foreach (var file in new[] { "App.cs", "DocumentEvents.cs", "RevitSnapshotReader.cs", "RevitViewCapturer.cs", "SnapshotEventHandler.cs" })
+        Assert.Equal(6, compiles.Count);
+        foreach (var file in new[] { "App.cs", "DocumentEvents.cs", "RevitSnapshotReader.cs", "RevitViewCapturer.cs", "RevitViewFocuser.cs", "SnapshotEventHandler.cs" })
         {
             var compile = Assert.Single(compiles, c => (string?)c.Attribute("Link") == file);
             Assert.Equal(@"..\..\NanoBIM.RevitAddin.Shared\" + file, (string?)compile.Attribute("Include"));
@@ -291,5 +291,24 @@ public class ShellTests
     {
         var source = File.ReadAllText(Path.Combine(SharedDir(), "RevitViewCapturer.cs"));
         Assert.DoesNotContain("Transaction", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RevitViewFocuser_is_read_only_and_keeps_no_revit_object()
+    {
+        var source = File.ReadAllText(Path.Combine(SharedDir(), "RevitViewFocuser.cs"));
+        foreach (var banned in new[]
+                 { "Transaction", "SubTransaction", "TransactionGroup", "SetOrientation", "OpenAndActivateDocument", "OpenDocumentFile", "ShowElements" })
+        {
+            Assert.DoesNotContain(banned, source, StringComparison.Ordinal);
+        }
+
+        var fieldTypes = System.Text.RegularExpressions.Regex.Matches(source, @"^\s*(?:private|internal|public|protected)\s+(?:static\s+)?(?:readonly\s+)?([\w<>?,. ]+?)\s+_?\w+\s*(?:;|=)", System.Text.RegularExpressions.RegexOptions.Multiline);
+        Assert.NotEmpty(fieldTypes);
+        foreach (System.Text.RegularExpressions.Match m in fieldTypes)
+        {
+            var type = m.Groups[1].Value;
+            Assert.DoesNotMatch(@"\b(Document|UIDocument|View|UIView|Element|ElementId|Selection|XYZ|BoundingBoxXYZ|UIApplication)\b", type.StartsWith("Func<", StringComparison.Ordinal) ? "" : type);
+        }
     }
 }

@@ -83,6 +83,19 @@ internal sealed class DocumentEvents : IDisposable
         return null;
     }
 
+    /// <summary>The open document with this handle, or null. Call on Revit's thread.</summary>
+    public Document? FindDocumentByHandle(int handle)
+    {
+        lock (_gate)
+        {
+            foreach (var kv in _handles)
+            {
+                if (kv.Value == handle && kv.Key.IsValidObject) return kv.Key;
+            }
+        }
+        return null;
+    }
+
     private int HandleOf(Document doc)
     {
         lock (_gate)
@@ -193,5 +206,35 @@ internal sealed class DocumentEvents : IDisposable
                 // never throw into Revit
             }
         }
+    }
+}
+
+/// <summary>
+/// IFocusDocumentSource for FocusJob: status and handle come from the tracker; the active view is read live from
+/// Revit's UIDocument (only inside a slice, so the host's CurrentApp is set).
+/// </summary>
+internal sealed class RevitFocusDocuments : Core.Work.IFocusDocumentSource
+{
+    private readonly DocumentTracker _tracker;
+    private readonly RevitSnapshotReader _host;
+    private readonly Func<int, Document?> _findByHandle;
+
+    public RevitFocusDocuments(DocumentTracker tracker, RevitSnapshotReader host, Func<int, Document?> findByHandle)
+    {
+        _tracker = tracker;
+        _host = host;
+        _findByHandle = findByHandle;
+    }
+
+    public Core.Work.DocumentStatus? GetStatus(string documentKey) => _tracker.GetStatus(documentKey);
+
+    public int? GetHandle(string documentKey) => _tracker.GetHandle(documentKey);
+
+    public string? ActiveViewUniqueId(int handleId)
+    {
+        var uidoc = _host.CurrentApp?.ActiveUIDocument;
+        var doc = _findByHandle(handleId);
+        if (uidoc is null || doc is null || !uidoc.Document.Equals(doc)) return null;
+        return uidoc.ActiveView?.UniqueId;
     }
 }
