@@ -307,6 +307,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.createViewpoint",
             "shared.getViewpoint",
             "local.captureViewpoint",
+            "local.getViewpointImage",
           ] as const)
         : []),
     ],
@@ -990,9 +991,14 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       if (evidence !== undefined) {
         // Mirrors backend finalize_upload: another project's upload is 404, a size or hash that differs from the recorded upload is a 409 and fails the upload.
         if (evidence.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown upload (mock).");
-        const field = payload.body.sizeBytes !== evidence.sizeBytes ? "sizeBytes" : payload.body.sha256 !== evidence.sha256 ? "sha256" : undefined;
+        if (evidence.state === "FAILED") return fail(method, 409, "UPLOAD_FAILED", "Upload failed (mock).");
+        if (evidence.state === "FINALIZED") return fail(method, 409, "UPLOAD_ALREADY_FINALIZED", "Upload already finalized (mock).");
+        let field: "sizeBytes" | "sha256" | undefined;
+        if (payload.body.sizeBytes !== evidence.sizeBytes) field = "sizeBytes";
+        else if (payload.body.sha256 !== evidence.sha256) field = "sha256";
         if (field !== undefined) {
-          evidenceUploads.delete(payload.path.uploadId);
+          // Keep the owner and terminal state so retries cannot enter the legacy upload fallback.
+          evidence.state = "FAILED";
           return fail(method, 409, "UPLOAD_CHECKSUM_MISMATCH", "UPLOAD_CHECKSUM_MISMATCH", false, { field });
         }
       }
@@ -1001,7 +1007,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const state: BridgeResult<"shared.finalizeUpload">["state"] = evidence !== undefined && terminal === "READY" ? "QUARANTINED" : terminal;
       const sourceRevisionId = mockUuid(0xf2000000, sources.size + 1);
       sources.set(sourceRevisionId, terminal);
-      if (evidence !== undefined) evidenceRevisions.set(sourceRevisionId, { projectId: evidence.projectId, sha256: evidence.sha256, sizeBytes: evidence.sizeBytes });
+      if (evidence !== undefined) {
+        evidenceRevisions.set(sourceRevisionId, { projectId: evidence.projectId, sha256: evidence.sha256, sizeBytes: evidence.sizeBytes });
+        evidence.state = "FINALIZED";
+      }
       assetSources.set(mockUuid(0xf3000000, sources.size), { sourceRevisionId, state: terminal });
       const jobId = mockUuid(0xf4000000, sources.size);
       // A rejected upload keeps today's instant verdict: its job is already finished.
@@ -1037,7 +1046,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   /** projectId -> bindings the mock has seen in a capture; only these bind a viewpoint or an issue. */
   const bindingsByProject = new Map<string, Set<string>>();
   /** uploadId -> upload begun by assets.uploadViewpointImage; finalize turns it into an ISSUE_EVIDENCE asset. */
-  const evidenceUploads = new Map<string, { projectId: string; sha256: string; sizeBytes: number }>();
+  const evidenceUploads = new Map<string, { projectId: string; sha256: string; sizeBytes: number; state: "PENDING" | "FAILED" | "FINALIZED" }>();
   /** sourceRevisionId -> sha256 of an ISSUE_EVIDENCE revision created by finalize. */
   const evidenceRevisions = new Map<string, { projectId: string; sha256: string; sizeBytes: number }>();
   /** Server viewpoints by id; never updated or deleted. */
@@ -1089,7 +1098,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     uploadSeq.n += 1;
     const uploadId = mockUuid(0xf1000000, uploadSeq.n);
     const { image } = capture;
-    evidenceUploads.set(uploadId, { projectId: payload.projectId, sha256: image.sha256, sizeBytes: image.sizeBytes });
+    evidenceUploads.set(uploadId, { projectId: payload.projectId, sha256: image.sha256, sizeBytes: image.sizeBytes, state: "PENDING" });
     return ok(method, { uploadId, sha256: image.sha256, sizeBytes: image.sizeBytes });
   };
 
