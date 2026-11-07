@@ -2,6 +2,7 @@ import base64
 
 import pytest
 
+from nanobim_backend.domain.uploads import DEFAULT_UPLOAD_MAX_BYTES, PURPOSES
 from nanobim_backend.infra.config import ConfigError, Settings
 
 
@@ -184,3 +185,23 @@ def test_credential_kek_rejects_bad_values_without_echoing_them(
         Settings.from_env(env)
     assert "NANOBIM_CREDENTIAL_" + name in str(info.value)
     assert value not in str(info.value)
+
+
+@pytest.mark.parametrize(
+    ("override", "evidence_limit", "other_limit"),
+    [
+        ("", 20 * 1024 * 1024, DEFAULT_UPLOAD_MAX_BYTES),
+        ("ISSUE_EVIDENCE=500", 500, DEFAULT_UPLOAD_MAX_BYTES),
+        ("DEFAULT=100", 20 * 1024 * 1024, 100),
+        ("DEFAULT=100,ISSUE_EVIDENCE=500", 500, 100),
+    ],
+)
+def test_issue_evidence_limit_is_20_mib_unless_overridden(
+    env: dict[str, str], override: str, evidence_limit: int, other_limit: int
+) -> None:
+    env["NANOBIM_UPLOAD_MAX_BYTES"] = override
+    s = Settings.from_env(env)
+    assert s.max_bytes_for("ISSUE_EVIDENCE") == evidence_limit
+    for purpose in PURPOSES:
+        if purpose != "ISSUE_EVIDENCE":
+            assert s.max_bytes_for(purpose) == other_limit

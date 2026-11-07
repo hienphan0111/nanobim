@@ -28,6 +28,11 @@ from tests.test_uploads_finalize import BoundedUnitOfWork, finalize
 
 LIMIT = 1000
 PDF_ARGS = ("DESIGN_DOCUMENT", "a.pdf", "application/pdf")
+# A complete synthetic 1x1 grayscale PNG, including IHDR, IDAT and IEND chunks.
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b55"
+    "0000000a49444154789c636000000002000148afa4710000000049454e44ae426082"
+)
 
 
 @pytest.mark.parametrize(
@@ -431,3 +436,33 @@ def test_unusable_pdf_ends_rejected_with_reason_and_object_deleted(
     assert run.run_once(registry)
     assert reject_reason(db_engine, rid) == ("REJECTED", reason, None)
     assert list(store.list(key)) == []
+
+
+@pytest.mark.parametrize(
+    ("data", "state", "reason"),
+    [
+        (PNG, "READY", None),
+        (pdf_bytes(three_pages()), "REJECTED", "CONTENT_TYPE_MISMATCH"),
+    ],
+)
+def test_issue_evidence_png_scan_end_to_end(
+    client: TestClient,
+    db_engine: Engine,
+    settings: Settings,
+    store: SpyStore,
+    data: bytes,
+    state: str,
+    reason: str | None,
+) -> None:
+    _, rid = upload(
+        client,
+        db_engine,
+        data,
+        "viewpoint-x.png",
+        purpose="ISSUE_EVIDENCE",
+        mimeType="image/png",
+    )
+    run, registry = runner(db_engine, settings, store)
+    assert run.run_once(registry)
+    got_state, got_reason, _, _ = revision(db_engine, rid)
+    assert (got_state, got_reason) == (state, reason)
