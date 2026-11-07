@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
 import { desktopMessages } from "../messages.js";
 import { IssueListPage } from "./issue-list.js";
+import { pendingIssueOpen } from "./pending-issue-open.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
 import type { IssueItem } from "./issue-list-controller.js";
 
@@ -197,5 +198,22 @@ describe("issue list lifecycle", () => {
     expect(live).toHaveBeenCalledTimes(1);
     expect(events.subscribe.mock.calls.length).toBeGreaterThan(before);
     expect(events.subscribe.mock.lastCall?.[0]).toEqual({ path: { projectId: Q } });
+  });
+
+  it("opens the pending issue once on mount (even under Strict Mode) and not on a later visit", async () => {
+    const { listIssues, getIssue, project, mount } = setup();
+    select(project, P);
+    listIssues.mockResolvedValue(ok([]));
+    getIssue.mockResolvedValue({ error: { code: "NOT_FOUND" }, statusCode: 404 });
+    pendingIssueOpen.request("iss-9");
+    await mount();
+    expect(getIssue).toHaveBeenCalled();
+    expect(getIssue.mock.calls[0]![0]).toEqual({ path: { projectId: P, issueId: "iss-9" } });
+    expect(pendingIssueOpen.take()).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    getIssue.mockClear();
+    await mount();
+    expect(getIssue).not.toHaveBeenCalled();
   });
 });

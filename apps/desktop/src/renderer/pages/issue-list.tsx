@@ -7,6 +7,7 @@ import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
 import type { IssueImageApi } from "./issue-image-controller.js";
+import { pendingIssueOpen } from "./pending-issue-open.js";
 import { IssueCreateForm } from "./issue-create.js";
 import type { IssueCreateApi } from "./issue-create-controller.js";
 import { issueCreateMessages } from "./issue-create-messages.js";
@@ -167,6 +168,11 @@ function IssueListContent({
   }, [events, projectId]);
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(() => {
+    // One-shot hand-off from "create issue from capture"; a null take never overrides the user's choice.
+    const id = pendingIssueOpen.take();
+    if (id !== null) setOpenId(id);
+  }, []);
   const [creating, setCreating] = useState(false);
   const { list, filters, view, fieldError } = state;
 
