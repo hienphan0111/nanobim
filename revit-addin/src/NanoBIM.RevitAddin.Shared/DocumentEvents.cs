@@ -135,13 +135,20 @@ internal sealed class DocumentEvents : IDisposable
     // Fires for every transaction: only a counter is incremented here; the tracker debounces.
     private void OnChanged(object? sender, DocumentChangedEventArgs e) => Guarded(() => _tracker.MarkChanged(HandleOf(e.GetDocument())));
 
-    private void OnViewActivated(object? sender, ViewActivatedEventArgs e) => Guarded(() => _tracker.SetActive(HandleOf(e.Document)));
+    private void OnViewActivated(object? sender, ViewActivatedEventArgs e) => Guarded(() => _tracker.SetActiveView(HandleOf(e.Document), ReadView(e.CurrentActiveView)));
 
     private void UpsertIfSucceeded(RevitAPIEventStatus status, Document? doc)
     {
         if (status != RevitAPIEventStatus.Succeeded || doc is null) return;
-        _tracker.Upsert(HandleOf(doc), ReadFacts(doc));
+        var handle = HandleOf(doc);
+        _tracker.Upsert(handle, ReadFacts(doc));
+        // Only when this is the document the user is in; a background open has no active view.
+        var active = new UIApplication(doc.Application).ActiveUIDocument;
+        if (active is not null && active.Document.Equals(doc)) _tracker.SetActiveView(handle, ReadView(active.ActiveView));
     }
+
+    private static ActiveViewFacts? ReadView(View? view) =>
+        view is null ? null : new ActiveViewFacts(view.UniqueId, view.Name, view.ViewType.ToString(), view.IsTemplate);
 
     private static DocumentFacts ReadFacts(Document doc)
     {

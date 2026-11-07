@@ -10367,6 +10367,54 @@ components:
             type: string
             format: uuid
           method:
+            const: local.getViewpointImage
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                  viewpointId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                - viewpointId
+                additionalProperties: false
+            required:
+            - path
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
             const: local.focusViewpoint
           timeoutMs:
             type: integer
@@ -12603,6 +12651,33 @@ components:
             type: string
             format: uuid
           method:
+            const: local.getViewpointImage
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/viewpoint-image'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
             const: local.focusViewpoint
           ok:
             const: true
@@ -13096,6 +13171,7 @@ components:
             - local.startSnapshot
             - local.getSnapshotPage
             - local.captureViewpoint
+            - local.getViewpointImage
             - local.focusViewpoint
             - local.listModels
             - local.bindModel
@@ -15504,6 +15580,41 @@ components:
       - imageSha256
       - capturedAt
       - sourceKind
+      additionalProperties: false
+    viewpoint-image:
+      title: viewpoint-image
+      description: 'Result of local.getViewpointImage: a handle to the PNG of a local
+        viewpoint captured by local.captureViewpoint. It carries no image bytes (images
+        never cross IPC as base64; PRD 22): main serves the bytes at imageUrl, reading
+        them from the agent in chunks of at most 512 KiB through the pipe-only agent.readViewpointImage.
+        sha256 and byteLength describe the PNG. Local only; not uploaded.'
+      type: object
+      properties:
+        viewpointId:
+          type: string
+          format: uuid
+        mediaType:
+          const: image/png
+        sha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        byteLength:
+          type: integer
+          minimum: 1
+          maximum: 8388608
+        imageUrl:
+          type: string
+          pattern: ^app://mach-bim/__viewpoint-image/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - viewpointId
+      - mediaType
+      - sha256
+      - byteLength
+      - imageUrl
+      - expiresAt
       additionalProperties: false
     worker-lease:
       $schema: https://json-schema.org/draft/2020-12/schema

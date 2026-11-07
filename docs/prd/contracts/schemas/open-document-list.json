@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "description": "Result of the bridge-only local read local.listOpenDocuments: the documents open in Revit, served by the agent. deviceId is the enrolled device id (the same value model-bind.json#/properties/deviceSessionId expects). epoch is only comparable within one sessionId; never compare epochs across sessions. Not a catalog HTTP operation.",
+  "description": "Result of the bridge-only local read local.listOpenDocuments: the documents open in Revit, served by the agent. deviceId is the enrolled device id (the same value model-bind.json#/properties/deviceSessionId expects). epoch is only comparable within one sessionId; never compare epochs across sessions. Not a catalog HTTP operation. Each item may carry activeView, present only for the document that is active in its Revit window and only when that view can be captured.",
   "properties": {
     "deviceId": {
       "type": "string",
@@ -45,6 +45,28 @@
           },
           "active": {
             "type": "boolean"
+          },
+          "activeView": {
+            "type": "object",
+            "properties": {
+              "uniqueId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "viewType": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "uniqueId",
+              "name",
+              "viewType"
+            ],
+            "additionalProperties": false,
+            "description": "The active view of the Revit window. Present only for the document that is active in its Revit window, and only when that view can be captured; absent otherwise."
           }
         },
         "required": [

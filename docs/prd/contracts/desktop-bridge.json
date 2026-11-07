@@ -3275,6 +3275,45 @@
       "successStatus": 200
     },
     {
+      "method": "local.getViewpointImage",
+      "target": "local",
+      "operationId": "getViewpointImage",
+      "route": "GET /projects/{projectId}/viewpoints/{viewpointId}/image",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "viewpointId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "viewpointId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "viewpoint-image.json"
+      },
+      "successStatus": 200
+    },
+    {
       "method": "local.focusViewpoint",
       "target": "local",
       "operationId": "focusViewpoint",

@@ -241,6 +241,123 @@ public sealed class WorkPollerTests
         await Until(() => _f.Count == 2);
     }
 
+    private static JsonObject CaptureWork(Action<JsonObject>? tweak = null)
+    {
+        var w = new JsonObject
+        {
+            ["workId"] = "00000000-0000-4000-8000-0000000000c2",
+            ["kind"] = "viewpoint.capture",
+            ["documentKey"] = "K",
+            ["epoch"] = 3,
+            ["viewUniqueId"] = "V",
+            ["elementRefs"] = null,
+            ["outputDirectory"] = @"C:\x\out",
+            ["limits"] = new JsonObject { ["maxPixels"] = 2048, ["maxBytes"] = 8388608, ["maxElementRefs"] = 1000 },
+        };
+        tweak?.Invoke(w);
+        return new JsonObject { ["work"] = w };
+    }
+
+    [Fact]
+    public async Task A_capture_item_is_parsed_into_a_CaptureWorkItem()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, CaptureWork(w => w["elementRefs"] = new JsonArray("a", "b")));
+        await Until(() => _sink.Items.Count == 1);
+        var c = Assert.IsType<CaptureWorkItem>(_sink.Items.Single());
+        Assert.Equal("K", c.DocumentKey);
+        Assert.Equal(3, c.Epoch);
+        Assert.Equal("V", c.ViewUniqueId);
+        Assert.Equal(new[] { "a", "b" }, c.ElementRefs);
+        Assert.Equal(@"C:\x\out", c.OutputDirectory);
+    }
+
+    [Theory]
+    [InlineData(@"C:\x\captures", true)]
+    [InlineData(@"\\srv\share\c", true)]
+    [InlineData(@"\captures", false)]
+    [InlineData("C:captures", false)]
+    [InlineData(@"\\?\C:\x", false)]
+    [InlineData(@"\\.\C:\x", false)]
+    [InlineData(@"\\", false)]
+    [InlineData(@"\\srv", false)]
+    [InlineData(@"\\srv\", false)]
+    [InlineData(@"C:\x\..\y", false)]
+    [InlineData("captures", false)]
+    [InlineData("/tmp/out", false)]
+    [InlineData("C:\\x\\a|b", false)]
+    [InlineData(@"C:\x/../y", false)]
+    [InlineData(@"\\srv\share/../other", false)]
+    [InlineData(@"C:\x\.. \y", false)]
+    [InlineData(@"C:\x\..\", false)]
+    [InlineData(@"\\srv\..", false)]
+    [InlineData("C:\\x\\a\tb", false)]
+    [InlineData(@"C:\x\a:b", false)]
+    public async Task The_output_directory_must_be_fully_qualified(string dir, bool accepted)
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, CaptureWork(w => w["outputDirectory"] = dir));
+        if (accepted)
+        {
+            await Until(() => _sink.Items.Count == 1);
+            Assert.Equal(dir, ((CaptureWorkItem)_sink.Items.Single()).OutputDirectory);
+        }
+        else
+        {
+            await Until(() => _log.Lines.Any());
+            Assert.Empty(_sink.Items);
+        }
+    }
+
+    [Fact]
+    public async Task A_capture_item_with_null_refs_means_the_selection()
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        _f.Reply(0, CaptureWork());
+        await Until(() => _sink.Items.Count == 1);
+        Assert.Null(((CaptureWorkItem)_sink.Items.Single()).ElementRefs);
+    }
+
+    [Theory]
+    [InlineData("relative")]
+    [InlineData("norefs")]
+    [InlineData("refstype")]
+    [InlineData("refitem")]
+    [InlineData("toomany")]
+    [InlineData("badlimit")]
+    [InlineData("extralimit")]
+    [InlineData("noview")]
+    [InlineData("extra")]
+    [InlineData("negepoch")]
+    [InlineData("emptydir")]
+    public async Task A_malformed_capture_item_is_ignored_and_logged_without_values(string mode)
+    {
+        _f.Hello();
+        await Until(() => _f.Count == 1);
+        var reply = mode switch
+        {
+            "relative" => CaptureWork(w => w["outputDirectory"] = "LEAKY-VALUE/out"),
+            "norefs" => CaptureWork(w => w.Remove("elementRefs")),
+            "refstype" => CaptureWork(w => w["elementRefs"] = "LEAKY-VALUE"),
+            "refitem" => CaptureWork(w => w["elementRefs"] = new JsonArray(1)),
+            "toomany" => CaptureWork(w => w["elementRefs"] = new JsonArray(Enumerable.Range(0, 1001).Select(i => (JsonNode?)JsonValue.Create("e" + i)).ToArray())),
+            "badlimit" => CaptureWork(w => w["limits"]!["maxPixels"] = 4096),
+            "extralimit" => CaptureWork(w => w["limits"]!["LEAKY-VALUE"] = 1),
+            "noview" => CaptureWork(w => w.Remove("viewUniqueId")),
+            "extra" => CaptureWork(w => w["LEAKY-VALUE"] = 1),
+            "emptydir" => CaptureWork(w => w["outputDirectory"] = ""),
+            _ => CaptureWork(w => w["epoch"] = -1),
+        };
+        _f.Reply(0, reply);
+        await Until(() => _log.Lines.Any());
+        Assert.Empty(_sink.Items);
+        Assert.DoesNotContain("LEAKY-VALUE", _log.All);
+        Assert.Contains("work.malformed", _log.All);
+    }
+
     [Fact]
     public async Task A_reply_that_outlives_its_session_is_dropped()
     {

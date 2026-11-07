@@ -32,7 +32,7 @@ public static class AdapterDocumentsMethod
         var active = 0;
         foreach (var item in arr)
         {
-            if (item is not JsonObject o || o.Count != 5) throw new InvalidPayloadException();
+            if (item is not JsonObject o || o.Count != (o.ContainsKey("activeView") ? 6 : 5)) throw new InvalidPayloadException();
             var key = Str(o, "documentKey", MaxKey);
             var kind = Str(o, "identityKind", 16);
             var name = Str(o, "displayName", MaxName);
@@ -42,9 +42,24 @@ public static class AdapterDocumentsMethod
                 throw new InvalidPayloadException();
             if (isActive && ++active > 1) throw new InvalidPayloadException();
             if (!keys.Add(key)) throw new InvalidPayloadException();
-            list.Add(new OpenDocument(key, kind, name, epoch, isActive));
+            list.Add(new OpenDocument(key, kind, name, epoch, isActive, ParseView(o)));
         }
         return list;
+    }
+
+    private static ActiveView? ParseView(JsonObject o)
+    {
+        if (!o.TryGetPropertyValue("activeView", out var n)) return null;
+        if (n is not JsonObject v || v.Count != 3) throw new InvalidPayloadException();
+        var id = ViewStr(v, "uniqueId");
+        if (id.Length == 0) throw new InvalidPayloadException();
+        return new ActiveView(id, ViewStr(v, "name"), ViewStr(v, "viewType"));
+    }
+
+    private static string ViewStr(JsonObject o, string name)
+    {
+        if (!o.TryGetPropertyValue(name, out var n) || n is not JsonValue v || !v.TryGetValue<string>(out var s)) throw new InvalidPayloadException();
+        return s;
     }
 
     // Length limits count code points, as JSON Schema maxLength does.

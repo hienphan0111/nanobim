@@ -484,6 +484,95 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/capture-request.json
+  /projects/{projectId}/viewpoints/{viewpointId}/image:
+    get:
+      operationId: getViewpointImage
+      summary: getViewpointImage
+      x-phase: P3
+      description: Membership/capability checks at current resource boundary. Idempotency
+        payload conflicts409. ETag required on versioned mutation; schema-valid is
+        not authorization.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: viewpointId
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/viewpoint-image.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /projects/{projectId}/viewpoint-focus:
     post:
       operationId: focusViewpoint

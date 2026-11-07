@@ -1,3 +1,4 @@
+using NanoBIM.Agent.Captures;
 using NanoBIM.Agent.Snapshots;
 using NanoBIM.Agent.Hosting;
 using NanoBIM.Agent.Channel;
@@ -93,21 +94,25 @@ internal static class Program
         var workQueue = new AdapterWorkQueue();
         var notifier = new AdapterNotifier();
         var snapshots = new SnapshotStore(TimeProvider.System);
+        // Captures never survive an agent restart: drop leftovers from a previous run.
+        var captures = new CaptureStore(CaptureStore.DefaultRoot(), TimeProvider.System);
+        captures.PurgeAll();
+        var captureWaiters = new CaptureWaiters();
         var registry = BuildDesktopRegistry(buildHash, new DeviceCredentialStore(), new LocalHandshakeStore(), new ProjectBindingStore(), adapterSessions, TimeProvider.System,
-            workQueue, notifier, snapshots);
+            workQueue, notifier, snapshots, captures, captureWaiters, log);
         var connection = new ChannelConnection(new HelloHandler(buildHash, peerCheck), registry, log);
         var stdout = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { NewLine = "\n" };
         var ready = new ReadySignal(stdout, Console.Error, PipeNames.PipePath(identity.GetUserSid()));
         var server = new PipeServer(factory, peers, connection, log, onFirstInstance: ready.Signal);
 
         workQueue.OnWorkFailed += snapshots.OnWorkFailed;
-        var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue, snapshots);
+        var addinRegistry = BuildAddinRegistry(adapterSessions, workQueue, snapshots, captureWaiters);
         var addinConnection = new ChannelConnection(new AdapterHelloHandler(buildHash, peerCheck, adapterSessions, notifier: notifier), addinRegistry, log);
         var addinListening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var addinServer = new PipeServer(factory, peers, addinConnection, log,
             onFirstInstance: () => { addinListening.TrySetResult(); return true; },
             maxConnections: AdapterSessionRegistry.MaxSessions,
-            onConnectionClosed: ctx => AdapterDisconnect.Handle(ctx.ConnectionId, adapterSessions, notifier, workQueue));
+            onConnectionClosed: ctx => AdapterDisconnect.Handle(ctx.ConnectionId, adapterSessions, notifier, workQueue, captureWaiters));
         var addinName = PipeNames.AddinPipeShortName(identity.GetUserSid());
 
         return await AgentHost.RunAsync(
@@ -130,7 +135,10 @@ internal static class Program
         TimeProvider time,
         AdapterWorkQueue? workQueue = null,
         AdapterNotifier? notifier = null,
-        SnapshotStore? snapshots = null)
+        SnapshotStore? snapshots = null,
+        CaptureStore? captures = null,
+        CaptureWaiters? captureWaiters = null,
+        IChannelLog? log = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
@@ -139,13 +147,18 @@ internal static class Program
         LocalContextMethods.Register(registry, buildHash, credentials, handshakes, bindings, adapterSessions, time, workQueue ??= new AdapterWorkQueue());
         OpenDocumentsMethods.Register(registry, credentials, adapterSessions);
         SnapshotMethods.Register(registry, credentials, handshakes, bindings, adapterSessions,
-            workQueue ?? new AdapterWorkQueue(), notifier ?? new AdapterNotifier(), snapshots ?? new SnapshotStore(time),
+            workQueue, notifier ??= new AdapterNotifier(), snapshots ?? new SnapshotStore(time),
             new IdempotencyKeyStore(), new HmacSnapshotCursorCodec());
+        // Snapshot and capture share one queue and notifier: a session holds at most one item of either kind.
+        CaptureMethods.Register(registry, credentials, handshakes, bindings, adapterSessions, workQueue, notifier,
+            captures ??= new CaptureStore(CaptureStore.DefaultRoot(), time), captureWaiters ?? new CaptureWaiters(), new IdempotencyKeyStore(), time);
+        // agent.readViewpointImage is pipe-only: main forwards it, it is not a local.* operation.
+        ViewpointImageMethods.Register(registry, credentials, handshakes, captures, log);
         return registry;
     }
 
     /// <summary>Methods served on the add-in pipe.</summary>
-    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null, SnapshotStore? snapshots = null)
+    internal static MethodRegistry BuildAddinRegistry(AdapterSessionRegistry adapterSessions, AdapterWorkQueue? workQueue = null, SnapshotStore? snapshots = null, CaptureWaiters? captureWaiters = null)
     {
         var registry = new MethodRegistry();
         PingMethod.Register(registry);
@@ -153,6 +166,7 @@ internal static class Program
         var queue = workQueue ?? new AdapterWorkQueue();
         AdapterTakeWorkMethod.Register(registry, adapterSessions, queue);
         AdapterSnapshotChunkMethod.Register(registry, adapterSessions, queue, snapshots ?? new SnapshotStore(TimeProvider.System));
+        AdapterCaptureResultMethod.Register(registry, adapterSessions, queue, captureWaiters ?? new CaptureWaiters());
         return registry;
     }
 }

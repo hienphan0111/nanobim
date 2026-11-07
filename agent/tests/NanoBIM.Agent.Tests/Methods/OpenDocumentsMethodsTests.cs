@@ -80,6 +80,23 @@ public class OpenDocumentsMethodsTests
         Assert.Single(after);
     }
 
+    [Fact]
+    public async Task ActiveView_is_emitted_as_stored_and_omitted_when_absent()
+    {
+        var (m, s) = Setup();
+        s.TryAdd("a", S(1));
+        s.TryReplaceDocuments("a", new[]
+        {
+            new OpenDocument("k1", "STANDALONE", "A", 3, true, new ActiveView("u-1", "Level 1", "FloorPlan")),
+            new OpenDocument("k2", "STANDALONE", "B", 3, false),
+        });
+        var r = (await Call(m, new JsonObject()))!.AsObject();
+        var items = r["items"]!.AsArray();
+        Assert.Equal("""{"uniqueId":"u-1","name":"Level 1","viewType":"FloorPlan"}""", items[0]!["activeView"]!.ToJsonString());
+        Assert.False(items[1]!.AsObject().ContainsKey("activeView"));
+        Validate(r);
+    }
+
     private static void Validate(JsonNode result)
     {
         var path = Path.Combine(Handshake.Fixtures.ContractsDir, "schemas", "open-document-list.json");

@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "addin-channel-capture-result",
+  "description": "The payload of an agent-channel-request.json frame with method adapter.captureResult, sent by the Revit add-in on the agent's add-in pipe (not an HTTP operation) after it took a viewpoint.capture item (addin-channel-work.json). The reply result is {} ($defs.reply). status CAPTURED requires fileName (the single PNG written into the work item's outputDirectory), widthPx and heightPx and forbids failureCode; status FAILED requires failureCode and forbids fileName, widthPx and heightPx. camera is the same object as viewpoint.json target.camera (referenced, not copied) and is null for views that are not 3D. epochStart and epochEnd let the agent reject a capture whose epoch changed. No live Revit objects cross the pipe; only DTOs.",
+  "type": "object",
+  "properties": {
+    "workId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "CAPTURED",
+        "FAILED"
+      ]
+    },
+    "failureCode": {
+      "type": "string",
+      "enum": [
+        "STALE",
+        "DOCUMENT_CLOSED",
+        "DOCUMENT_NOT_ACTIVE",
+        "VIEW_NOT_ACTIVE",
+        "VIEW_NOT_CAPTURABLE",
+        "EXPORT_FAILED",
+        "TOO_LARGE"
+      ]
+    },
+    "documentKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "epochStart": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "epochEnd": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "viewUniqueId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fileName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "widthPx": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "heightPx": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "camera": {
+      "oneOf": [
+        {
+          "$ref": "viewpoint.json#/properties/target/properties/camera"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "elementUniqueIds": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "workId",
+    "status",
+    "documentKey",
+    "epochStart",
+    "epochEnd",
+    "viewUniqueId",
+    "elementUniqueIds"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "status": {
+        "const": "FAILED"
+      }
+    },
+    "required": [
+      "status"
+    ]
+  },
+  "then": {
+    "required": [
+      "failureCode"
+    ],
+    "properties": {
+      "failureCode": true,
+      "fileName": false,
+      "widthPx": false,
+      "heightPx": false
+    }
+  },
+  "else": {
+    "required": [
+      "fileName",
+      "widthPx",
+      "heightPx"
+    ],
+    "properties": {
+      "failureCode": false,
+      "fileName": true,
+      "widthPx": true,
+      "heightPx": true
+    }
+  },
+  "$defs": {
+    "reply": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "description": "Reply result of adapter.captureResult: always {}."
+    }
+  }
+}

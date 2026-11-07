@@ -8,7 +8,12 @@
       "identityKind": "CENTRAL",
       "displayName": "Tower-A-Structure",
       "epoch": 3,
-      "active": true
+      "active": true,
+      "activeView": {
+        "uniqueId": "PLACEHOLDER-VIEW-UNIQUE-ID",
+        "name": "Level 1",
+        "viewType": "FloorPlan"
+      }
     },
     {
       "sessionId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",

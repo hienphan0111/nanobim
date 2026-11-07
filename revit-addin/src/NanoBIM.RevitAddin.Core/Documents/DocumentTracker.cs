@@ -9,7 +9,7 @@ namespace NanoBIM.RevitAddin.Core.Documents;
 /// method only takes a short lock and never waits on the network, so it is safe to call from Revit's thread.
 /// Handles are opaque per-session ids supplied by the shell. Keys and titles are never logged.
 /// </summary>
-public sealed class DocumentTracker : IDocumentStatusSource, IDisposable
+public sealed class DocumentTracker : ICaptureDocumentSource, IDisposable
 {
     public const string Method = "adapter.documents";
     public const int MaxDocuments = 64;
@@ -34,6 +34,7 @@ public sealed class DocumentTracker : IDocumentStatusSource, IDisposable
     private readonly TimeSpan _debounce;
     private readonly object _gate = new();
     private readonly Dictionary<int, Entry> _entries = new();
+    private readonly Dictionary<int, ActiveViewFacts> _views = new();
     private readonly ITimer _timer;
 
     private int _sessionCounter;
@@ -119,9 +120,46 @@ public sealed class DocumentTracker : IDocumentStatusSource, IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            _activeHandle = handleId;
+            ActivateLocked(handleId);
             Changed();
         }
+    }
+
+    /// <summary>Marks the document active and records its active view (null clears it). Strings only; no Revit objects.</summary>
+    public void SetActiveView(int handleId, ActiveViewFacts? view)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            ActivateLocked(handleId);
+            if (view is null) _views.Remove(handleId);
+            else _views[handleId] = view;
+            Changed();
+        }
+    }
+
+    /// <summary>The recorded active view of the document with this key, or null. Takes only the short lock.</summary>
+    public ActiveViewFacts? GetActiveView(string documentKey)
+    {
+        lock (_gate)
+        {
+            var match = _entries
+                .Where(kv => string.Equals(kv.Value.Identity.DocumentKey, documentKey, StringComparison.Ordinal))
+                .OrderByDescending(kv => kv.Value.Seq).ThenBy(kv => kv.Key)
+                .Select(kv => (int?)kv.Key)
+                .FirstOrDefault();
+            return match is { } h && _views.TryGetValue(h, out var v) ? v : null;
+        }
+    }
+
+    private void ActivateLocked(int handleId)
+    {
+        if (_activeHandle != handleId)
+        {
+            // A view belongs to the active document: drop the stale ones of every other document.
+            foreach (var h in _views.Keys.Where(h => h != handleId).ToList()) _views.Remove(h);
+        }
+        _activeHandle = handleId;
     }
 
     /// <summary>Epoch and active flag for a document key, or null when it is not open. Takes only the short lock.</summary>
@@ -165,6 +203,7 @@ public sealed class DocumentTracker : IDocumentStatusSource, IDisposable
 
     private void ClearActiveIfRemoved(int handleId)
     {
+        _views.Remove(handleId);
         if (_activeHandle == handleId) _activeHandle = null;
     }
 
@@ -286,14 +325,24 @@ public sealed class DocumentTracker : IDocumentStatusSource, IDisposable
         var array = new JsonArray();
         foreach (var (handle, entry) in kept.OrderBy(i => i.Handle))
         {
-            array.Add(new JsonObject
+            var item = new JsonObject
             {
                 ["documentKey"] = entry.Identity.DocumentKey,
                 ["identityKind"] = entry.Identity.IdentityKind.ToWire(),
                 ["displayName"] = entry.Identity.DisplayName,
                 ["epoch"] = entry.Epoch,
                 ["active"] = handle == _activeHandle,
-            });
+            };
+            if (handle == _activeHandle && _views.TryGetValue(handle, out var view) && ViewCapturability.IsCapturable(view))
+            {
+                item["activeView"] = new JsonObject
+                {
+                    ["uniqueId"] = view.UniqueId,
+                    ["name"] = view.Name,
+                    ["viewType"] = view.ViewType,
+                };
+            }
+            array.Add(item);
         }
         return new JsonObject { ["documents"] = array };
     }

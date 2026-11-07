@@ -1,6 +1,6 @@
 namespace NanoBIM.Agent.Snapshots;
 
-public sealed record IdempotencyEntry(string PayloadHash, Guid SnapshotId);
+public sealed record IdempotencyEntry(string PayloadHash, Guid ResultId);
 
 /// <summary>At most <see cref="Capacity"/> idempotency keys, scoped per project, least recently used evicted. Reads refresh recency.</summary>
 public sealed class IdempotencyKeyStore

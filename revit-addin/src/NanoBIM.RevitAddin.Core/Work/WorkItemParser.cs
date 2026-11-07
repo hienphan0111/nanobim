@@ -8,7 +8,7 @@ internal static class WorkItemParser
     private const long MaxBytes = 33554432;
 
     /// <summary>Parses a full takeWork reply frame. Returns false when malformed; work is null for an empty queue.</summary>
-    public static bool TryParse(JsonObject reply, out WorkItem? work)
+    public static bool TryParse(JsonObject reply, out WorkItem? work, Func<string, bool>? isValidOutputDirectory = null)
     {
         work = null;
         if (reply["result"] is not JsonObject result || result.Count != 1 || !result.ContainsKey("work"))
@@ -19,6 +19,10 @@ internal static class WorkItemParser
         if (node is null)
         {
             return true;
+        }
+        if (node is JsonObject cw && cw["kind"] is JsonValue kv && kv.TryGetValue<string>(out var k) && k == CaptureWorkItem.KindName)
+        {
+            return TryParseCapture(cw, out work, isValidOutputDirectory ?? IsFullyQualifiedWindowsPath);
         }
         if (node is not JsonObject w || w.Count != 7)
         {
@@ -48,6 +52,68 @@ internal static class WorkItemParser
         work = new WorkItem(workId, kind, key, epoch, (JsonObject)scope.DeepClone(), fields, me, mb);
         return true;
     }
+
+    private static bool TryParseCapture(JsonObject w, out WorkItem? work, Func<string, bool> isValidOutputDirectory)
+    {
+        work = null;
+        if (w.Count != 8
+            || !Str(w, "workId", out var id) || id.Length != 36 || !Guid.TryParseExact(id, "D", out var workId)
+            || !Str(w, "documentKey", out var key) || key.Length == 0
+            || !Long(w, "epoch", out var epoch) || epoch < 0
+            || !Str(w, "viewUniqueId", out var view) || view.Length == 0
+            || !Str(w, "outputDirectory", out var dir) || !isValidOutputDirectory(dir)
+            || !w.ContainsKey("elementRefs")
+            || w["limits"] is not JsonObject limits || limits.Count != 3
+            || !Long(limits, "maxPixels", out var mp) || mp != CaptureWorkItem.LimitMaxPixels
+            || !Long(limits, "maxBytes", out var mb) || mb != CaptureWorkItem.LimitMaxBytes
+            || !Long(limits, "maxElementRefs", out var mr) || mr != CaptureWorkItem.LimitMaxElementRefs)
+        {
+            return false;
+        }
+        List<string>? refs = null;
+        if (w["elementRefs"] is not null)
+        {
+            if (w["elementRefs"] is not JsonArray arr || arr.Count > CaptureWorkItem.LimitMaxElementRefs) return false;
+            refs = new List<string>(arr.Count);
+            foreach (var r in arr)
+            {
+                if (r is not JsonValue rv || !rv.TryGetValue<string>(out var rs) || rs is null) return false;
+                refs.Add(rs);
+            }
+        }
+        work = new CaptureWorkItem(workId, key, epoch, view, refs, dir);
+        return true;
+    }
+
+    // Fully qualified Windows path only: X:\... or UNC \\server\share\... Not Path.IsPathRooted (accepts \x, C:x).
+    // '/' is rejected because Windows treats it as a separator (C:\x/../y would escape the '..' check), control
+    // characters because Path.GetInvalidPathChars is platform-dependent, and a segment ending in '.' or ' ' because
+    // Windows strips those (".. " normalizes to "..").
+    internal static bool IsFullyQualifiedWindowsPath(string p)
+    {
+        if (string.IsNullOrEmpty(p) || p.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return false;
+        if (p.IndexOfAny(new[] { '*', '?', '"', '<', '>', '|', '/' }) >= 0 || p.Any(c => c < ' ')) return false;
+        string[] segments;
+        if (p.Length >= 3 && IsAsciiLetter(p[0]) && p[1] == ':' && p[2] == '\\')
+        {
+            var rest = p.Substring(3);
+            if (rest.IndexOf(':') >= 0) return false;
+            segments = rest.Split('\\');
+        }
+        else if (p.StartsWith("\\\\", StringComparison.Ordinal))
+        {
+            segments = p.Substring(2).Split('\\');
+            if (segments.Length < 2 || segments[0].Length == 0 || segments[1].Length == 0) return false;
+            if (segments[0] == "?" || segments[0] == "." || p.IndexOf(':') >= 0) return false;
+        }
+        else
+        {
+            return false;
+        }
+        return !segments.Any(s => s.Length > 0 && (s[s.Length - 1] == '.' || s[s.Length - 1] == ' '));
+    }
+
+    private static bool IsAsciiLetter(char c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 
     private static readonly HashSet<string> ScopeKinds = new()
     {

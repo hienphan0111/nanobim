@@ -45,6 +45,67 @@ public class AdapterDocumentsMethodTests
 
     private static IReadOnlyList<OpenDocument> Stored(AdapterSessionRegistry s) => Assert.Single(s.Snapshot()).Documents;
 
+    private static JsonObject View(string id = "v1") => new() { ["uniqueId"] = id, ["name"] = "Level 1", ["viewType"] = "FloorPlan" };
+
+    [Fact]
+    public async Task ActiveView_is_stored_then_removed_by_a_later_payload_without_it()
+    {
+        var (m, s) = Setup();
+        var d = Doc("a", active: true);
+        d["activeView"] = View();
+        await Call(m, Payload(d, Doc("b")));
+        Assert.Equal(new ActiveView("v1", "Level 1", "FloorPlan"), Stored(s)[0].ActiveView);
+        Assert.Null(Stored(s)[1].ActiveView);
+        await Call(m, Payload(Doc("a", active: true)));
+        Assert.Null(Stored(s)[0].ActiveView);
+    }
+
+    [Fact]
+    public async Task Malformed_ActiveView_is_rejected_and_previous_store_stays()
+    {
+        var (m, s) = Setup();
+        await Call(m, Payload(Doc("keep")));
+        var bad = new Action<JsonObject>[]
+        {
+            v => v["uniqueId"] = "",
+            v => v["extra"] = 1,
+            v => v["name"] = 5,
+            v => v.Remove("viewType"),
+        };
+        foreach (var mutate in bad)
+        {
+            var v = View();
+            mutate(v);
+            var d = Doc("a", active: true);
+            d["activeView"] = v;
+            await Invalid(m, Payload(d));
+        }
+        var nonObj = Doc("a", active: true);
+        nonObj["activeView"] = "x";
+        await Invalid(m, Payload(nonObj));
+        Assert.Equal("keep", Assert.Single(Stored(s)).DocumentKey);
+    }
+
+    [Fact]
+    public void Lookup_returns_view_only_for_the_active_document()
+    {
+        var s = new AdapterSessionRegistry();
+        s.TryAdd(Conn, S(1));
+        var view = new ActiveView("v1", "n", "t");
+        s.TryReplaceDocuments(Conn, new[]
+        {
+            new OpenDocument("a", "STANDALONE", "A", 0, true, view),
+            new OpenDocument("b", "STANDALONE", "B", 0, false, view),
+            new OpenDocument("c", "STANDALONE", "C", 0, false),
+        });
+        Assert.Equal((true, "v1"), s.GetActiveView(Conn, "a"));
+        Assert.Equal((false, (string?)null), s.GetActiveView(Conn, "b"));
+        Assert.Equal((false, (string?)null), s.GetActiveView(Conn, "zz"));
+        Assert.Equal((false, (string?)null), s.GetActiveView("other", "a"));
+        s.TryReplaceDocuments(Conn, new[] { new OpenDocument("a", "STANDALONE", "A", 0, true) });
+        Assert.Equal((true, (string?)null), s.GetActiveView(Conn, "a"));
+    }
+
     [Fact]
     public async Task Valid_list_is_stored_and_second_list_replaces_wholesale()
     {

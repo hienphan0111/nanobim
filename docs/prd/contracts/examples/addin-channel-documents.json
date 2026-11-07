@@ -5,7 +5,12 @@
       "identityKind": "CENTRAL",
       "displayName": "Synthetic Tower A",
       "epoch": 3,
-      "active": true
+      "active": true,
+      "activeView": {
+        "uniqueId": "PLACEHOLDER-VIEW-UNIQUE-ID",
+        "name": "Level 1",
+        "viewType": "FloorPlan"
+      }
     },
     {
       "documentKey": "doc-key-0002",

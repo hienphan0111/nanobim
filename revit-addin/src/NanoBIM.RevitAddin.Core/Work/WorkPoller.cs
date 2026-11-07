@@ -21,9 +21,12 @@ public sealed class WorkPoller
     private bool _jobRunning;
     private Guid _currentWorkId;
     private long _generation;
+    private readonly Func<string, bool>? _isValidOutputDirectory;
 
-    public WorkPoller(IAdapterRequestChannel channel, IAdapterLinkSignals signals, IWorkSink sink, IAdapterLog log)
+    /// <param name="isValidOutputDirectory">Test seam: replaces the Windows-path check on a capture item's outputDirectory (tests run on a POSIX host). Production passes null.</param>
+    public WorkPoller(IAdapterRequestChannel channel, IAdapterLinkSignals signals, IWorkSink sink, IAdapterLog log, Func<string, bool>? isValidOutputDirectory = null)
     {
+        _isValidOutputDirectory = isValidOutputDirectory;
         _channel = channel ?? throw new ArgumentNullException(nameof(channel));
         _sink = sink ?? throw new ArgumentNullException(nameof(sink));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -111,7 +114,7 @@ public sealed class WorkPoller
             pendingReply = _channel.SendRequestAsync(TakeWorkMethod, new JsonObject());
         }
         var reply = await pendingReply.ConfigureAwait(false);
-        if (!WorkItemParser.TryParse(reply, out var parsed))
+        if (!WorkItemParser.TryParse(reply, out var parsed, _isValidOutputDirectory))
         {
             Log("warn", "work.malformed", "WORK_REPLY_INVALID");
             return;

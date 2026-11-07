@@ -9,7 +9,7 @@ namespace NanoBIM.RevitAddin.Core.Work;
 /// most 200 elements / 512 KiB and sent with adapter.snapshotChunk, one in flight at a time. RunSlice never throws.
 /// Logs carry counts and codes only: never UniqueIds, keys or values.
 /// </summary>
-public sealed class SnapshotJob
+public sealed class SnapshotJob : IWorkJob
 {
     public const string ChunkMethod = "adapter.snapshotChunk";
     public const int MaxChunkElements = 200;

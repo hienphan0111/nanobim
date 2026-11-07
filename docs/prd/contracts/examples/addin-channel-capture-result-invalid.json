@@ -1,0 +1,12 @@
+{
+  "workId": "00000000-0000-4000-8000-0000000000c2",
+  "documentKey": "PLACEHOLDER-DOCUMENT-KEY-1",
+  "epochStart": 7,
+  "epochEnd": 7,
+  "viewUniqueId": "PLACEHOLDER-VIEW-UNIQUE-ID",
+  "status": "CAPTURED",
+  "widthPx": 2048,
+  "heightPx": 1152,
+  "camera": null,
+  "elementUniqueIds": []
+}

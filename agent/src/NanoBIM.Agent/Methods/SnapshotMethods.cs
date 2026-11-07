@@ -66,7 +66,7 @@ public static partial class SnapshotMethods
             lock (gate)
             {
                 // A missing snapshot expires the key's meaning too: run normal checks and replace it on success.
-                if (keys.TryGet(req.ProjectId, req.Key, out var known) && snapshots.TryGet(known.SnapshotId, out var existing))
+                if (keys.TryGet(req.ProjectId, req.Key, out var known) && snapshots.TryGet(known.ResultId, out var existing))
                 {
                     if (!string.Equals(known.PayloadHash, req.PayloadHash, StringComparison.Ordinal)) throw new ChannelErrorException("IDEMPOTENCY_CONFLICT");
                     // A replay never re-queues or re-notifies.
@@ -212,15 +212,62 @@ public static partial class SnapshotMethods
         if (!Guid.TryParseExact(key, "D", out _)) throw new InvalidPayloadException();
 
         var body = Obj(root["body"], "expectedContext", "scope", "fields");
-        var ctx = Obj(body["expectedContext"], "bindingId", "sessionId", "documentKey", "epoch", "revitBuild");
+        var ctx = ParseContext(body["expectedContext"]);
+        var scope = ParseScope(body["scope"]);
+
+        if (body["fields"] is not JsonArray fieldsNode || fieldsNode.Count < 1 || fieldsNode.Count > 100) throw new InvalidPayloadException();
+        var fields = new List<string>(fieldsNode.Count);
+        foreach (var n in fieldsNode)
+        {
+            var s = Str(n);
+            if (!FieldIdentity().IsMatch(s)) throw new InvalidPayloadException();
+            fields.Add(s);
+        }
+
+        var dedupedFields = Snapshots.ScopeHash.DedupSort(fields);
+        var canonical = new JsonObject
+        {
+            ["projectId"] = projectId.ToString("D"),
+            ["expectedContext"] = ctx.ToJson(),
+            ["scope"] = scope.Canonical.DeepClone(),
+            ["fields"] = new JsonArray(dedupedFields.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray()),
+        };
+        var payloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToJsonString()))).ToLowerInvariant();
+        // The queued work carries the scope without duplicates; the hash member stays as common.json#/$defs/scope requires.
+        return new Request(projectId, key, ctx.BindingId, ctx.SessionId, ctx.DocumentKey, ctx.Epoch, ctx.RevitBuild, scope.Kind, scope.ElementRefs,
+            scope.ViewUniqueId, scope.IncludeLinks, scope.ScopeHash, dedupedFields, scope.HasLevelOrSystem, scope.Canonical, payloadHash);
+    }
+
+    /// <summary>A parsed common.json#/$defs/context.</summary>
+    internal sealed record ParsedContext(Guid BindingId, Guid SessionId, string DocumentKey, long Epoch, string RevitBuild)
+    {
+        /// <summary>The context in schema member order; part of the idempotency payload hash.</summary>
+        public JsonObject ToJson() => new()
+        {
+            ["bindingId"] = BindingId.ToString("D"), ["sessionId"] = SessionId.ToString("D"),
+            ["documentKey"] = DocumentKey, ["epoch"] = Epoch, ["revitBuild"] = RevitBuild,
+        };
+    }
+
+    /// <summary>A parsed common.json#/$defs/scope. ElementRefs are deduped and sorted; Canonical is the scope in that form, for hashing and queuing.</summary>
+    internal sealed record ParsedScope(
+        string Kind, string[] ElementRefs, string? ViewUniqueId, bool IncludeLinks, string ScopeHash, bool HasLevelOrSystem, JsonObject Canonical);
+
+    internal static ParsedContext ParseContext(JsonNode? node)
+    {
+        var ctx = Obj(node, "bindingId", "sessionId", "documentKey", "epoch", "revitBuild");
         var documentKey = Str(ctx["documentKey"]);
         var revitBuild = Str(ctx["revitBuild"]);
         if (documentKey.Length == 0 || revitBuild.Length == 0) throw new InvalidPayloadException();
         var bindingId = Id(Str(ctx["bindingId"]));
         var sessionId = Id(Str(ctx["sessionId"]));
         var epoch = NonNegativeInt(ctx["epoch"]);
+        return new ParsedContext(bindingId, sessionId, documentKey, epoch, revitBuild);
+    }
 
-        var scope = body["scope"] as JsonObject ?? throw new InvalidPayloadException();
+    internal static ParsedScope ParseScope(JsonNode? node)
+    {
+        var scope = node as JsonObject ?? throw new InvalidPayloadException();
         foreach (var (name, _) in scope) if (!ScopeKeys.Contains(name)) throw new InvalidPayloadException();
         foreach (var required in new[] { "kind", "elementRefs", "includeLinks", "scopeHash" }) if (!scope.ContainsKey(required)) throw new InvalidPayloadException();
         var kind = Str(scope["kind"]);
@@ -245,17 +292,7 @@ public static partial class SnapshotMethods
             hasLevelOrSystem = true;
         }
 
-        if (body["fields"] is not JsonArray fieldsNode || fieldsNode.Count < 1 || fieldsNode.Count > 100) throw new InvalidPayloadException();
-        var fields = new List<string>(fieldsNode.Count);
-        foreach (var n in fieldsNode)
-        {
-            var s = Str(n);
-            if (!FieldIdentity().IsMatch(s)) throw new InvalidPayloadException();
-            fields.Add(s);
-        }
-
         var dedupedRefs = Snapshots.ScopeHash.DedupSort(refs);
-        var dedupedFields = Snapshots.ScopeHash.DedupSort(fields);
         var canonicalScope = new JsonObject
         {
             ["kind"] = kind,
@@ -269,31 +306,17 @@ public static partial class SnapshotMethods
             if (scope.ContainsKey("levelUniqueId")) canonicalScope["levelUniqueId"] = Str(scope["levelUniqueId"]);
             if (scope.ContainsKey("systemUniqueId")) canonicalScope["systemUniqueId"] = Str(scope["systemUniqueId"]);
         }
-        var canonical = new JsonObject
-        {
-            ["projectId"] = projectId.ToString("D"),
-            ["expectedContext"] = new JsonObject
-            {
-                ["bindingId"] = bindingId.ToString("D"), ["sessionId"] = sessionId.ToString("D"),
-                ["documentKey"] = documentKey, ["epoch"] = epoch, ["revitBuild"] = revitBuild,
-            },
-            ["scope"] = canonicalScope,
-            ["fields"] = new JsonArray(dedupedFields.Select(f => (JsonNode?)JsonValue.Create(f)).ToArray()),
-        };
-        var payloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToJsonString()))).ToLowerInvariant();
-        // The queued work carries the scope without duplicates; the hash member stays as common.json#/$defs/scope requires.
-        return new Request(projectId, key, bindingId, sessionId, documentKey, epoch, revitBuild, kind, dedupedRefs, view, includeLinks,
-            scopeHash, dedupedFields, hasLevelOrSystem, canonicalScope, payloadHash);
+        return new ParsedScope(kind, dedupedRefs, view, includeLinks, scopeHash, hasLevelOrSystem, canonicalScope);
     }
 
-    private static JsonObject Obj(JsonNode? node, params string[] keys)
+    internal static JsonObject Obj(JsonNode? node, params string[] keys)
     {
         if (node is not JsonObject o || o.Count != keys.Length) throw new InvalidPayloadException();
         foreach (var k in keys) if (!o.ContainsKey(k)) throw new InvalidPayloadException();
         return o;
     }
 
-    private static string Str(JsonNode? n)
+    internal static string Str(JsonNode? n)
     {
         try
         {
@@ -306,12 +329,12 @@ public static partial class SnapshotMethods
         }
     }
 
-    private static bool Bool(JsonNode? n) =>
+    internal static bool Bool(JsonNode? n) =>
         n is JsonValue v && v.TryGetValue<bool>(out var b) ? b : throw new InvalidPayloadException();
 
-    private static long NonNegativeInt(JsonNode? n) =>
+    internal static long NonNegativeInt(JsonNode? n) =>
         n is JsonValue v && v.TryGetValue<long>(out var l) && l >= 0 ? l : throw new InvalidPayloadException();
 
-    private static Guid Id(string s) =>
+    internal static Guid Id(string s) =>
         Guid.TryParseExact(s, "D", out var g) && g.ToString("D") == s ? g : throw new InvalidPayloadException();
 }

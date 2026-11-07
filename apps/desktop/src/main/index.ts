@@ -17,7 +17,7 @@ import { createAgentLink } from "./agent-link.js";
 import type { LocalAgentChannel, ProjectBindingsChannel } from "./agent-link.js";
 import { createWillQuitHandler, memoizeSuccess } from "./agent-lifecycle.js";
 import { AgentSupervisor } from "./agent-supervisor.js";
-import { APP_SCHEME, resolveAppFile } from "./app-protocol.js";
+import { APP_SCHEME, routeAppRequest } from "./app-protocol.js";
 import { createDeviceBackend } from "./device-backend.js";
 import { createDeviceAgentSync } from "./device-agent-sync.js";
 import type { DeviceAgentSync } from "./device-agent-sync.js";
@@ -34,6 +34,7 @@ import { createEventCancelHandler, noopSubscriptionSource } from "./events.js";
 import type { ExportDrain } from "./export-handler.js";
 import { parseAllowedHosts } from "./links-handler.js";
 import { createQuitDrain } from "./quit-drain.js";
+import { ViewpointImageAssets } from "./viewpoint-image-assets.js";
 import { createSessionIssuer } from "./session.js";
 import { createUpdater } from "./updater.js";
 import { createMainWindow, defaultPreloadPath } from "./window.js";
@@ -60,6 +61,8 @@ protocol.registerSchemesAsPrivileged([
   { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
+const viewpointImages = new ViewpointImageAssets();
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -71,9 +74,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", () => closeLifecycle.markQuitting());
   void app.whenReady().then(async () => {
     protocol.handle(APP_SCHEME, (request) => {
-      const file = resolveAppFile(rendererRoot, request.url);
-      if (!file) return new Response("Not found", { status: 404 });
-      return net.fetch(pathToFileURL(file).toString());
+      const route = routeAppRequest(rendererRoot, request.url, viewpointImages);
+      if (route.kind === "not-found") return new Response("Not found", { status: 404 });
+      if (route.kind === "image") return new Response(new Uint8Array(route.bytes), { status: 200, headers: route.headers });
+      return net.fetch(pathToFileURL(route.file).toString());
     });
     session.defaultSession.webRequest.onHeadersReceived(cspHeadersListener(mode));
 
@@ -188,13 +192,18 @@ if (!app.requestSingleInstanceLock()) {
     const abortUploads = (rendererSessionId?: string): void => {
       for (const abort of [...uploadAborts]) abort(rendererSessionId);
     };
-    issuer.registry.onSessionClosed((sessionId) => abortUploads(sessionId));
+    issuer.registry.onSessionClosed((sessionId) => {
+      abortUploads(sessionId);
+      // Viewpoint image handles never outlive the renderer session that asked for them.
+      viewpointImages.clear();
+    });
     // The first before-quit with running exports is deferred until their temp files are cleaned up.
     let exportDrain: ExportDrain = { running: () => 0, abortAll: async () => undefined };
     const drainOnQuit = createQuitDrain({ drain: () => exportDrain, quit: () => app.quit(), clock: systemClock });
     app.on("before-quit", (event) => {
       abortExports();
       abortUploads();
+      viewpointImages.clear();
       drainOnQuit(event);
     });
     const controller = createAuthController({
@@ -230,7 +239,7 @@ if (!app.requestSingleInstanceLock()) {
         : {}),
       agentState: () => supervisor.state(),
       agentBuildHash: () => (supervisor.state() === "READY" && verifiedAgentBuildHash !== "" ? verifiedAgentBuildHash : null),
-      local: { agentState: () => supervisor.state(), channel: () => localChannel, bindings: () => bindingsChannel },
+      local: { agentState: () => supervisor.state(), channel: () => localChannel, bindings: () => bindingsChannel, images: viewpointImages },
       ...(eventSource ? { events: eventSource } : {}),
       ...(config
         ? {

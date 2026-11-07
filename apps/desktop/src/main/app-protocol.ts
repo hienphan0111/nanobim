@@ -24,3 +24,40 @@ export function resolveAppFile(root: string, rawUrl: string): string | null {
   const file = path.resolve(base, `.${pathname === "/" ? "/index.html" : pathname}`);
   return file.startsWith(base + path.sep) ? file : null;
 }
+
+const IMAGE_PATH = /^\/__viewpoint-image\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+export type AppRoute =
+  | { kind: "image"; bytes: Uint8Array; headers: Record<string, string> }
+  | { kind: "file"; file: string }
+  | { kind: "not-found" };
+
+export const VIEWPOINT_IMAGE_HEADERS: Record<string, string> = {
+  "Content-Type": "image/png",
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+};
+
+/** Routes an app:// request: viewpoint image handles are answered from memory, everything else from `root`. */
+export function routeAppRequest(
+  root: string,
+  rawUrl: string,
+  images: { get(id: string): Uint8Array | undefined },
+): AppRoute {
+  let url: URL | undefined;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    url = undefined;
+  }
+  if (url && url.protocol === `${APP_SCHEME}:` && url.hostname === APP_HOST) {
+    const match = IMAGE_PATH.exec(url.pathname);
+    if (match) {
+      const bytes = images.get(match[1]!.toLowerCase());
+      return bytes ? { kind: "image", bytes, headers: { ...VIEWPOINT_IMAGE_HEADERS } } : { kind: "not-found" };
+    }
+    if (url.pathname.startsWith("/__viewpoint-image")) return { kind: "not-found" };
+  }
+  const file = resolveAppFile(root, rawUrl);
+  return file ? { kind: "file", file } : { kind: "not-found" };
+}
