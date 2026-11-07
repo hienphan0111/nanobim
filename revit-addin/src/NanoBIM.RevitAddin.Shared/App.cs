@@ -73,7 +73,9 @@ public sealed class App : IExternalApplication
                 (workId, generation) => poller?.JobFinished(workId, generation),
                 link,
                 new RevitViewCapturer(reader, events.FindDocument),
-                tracker);
+                tracker,
+                new RevitViewFocuser(reader, events.FindDocument, log),
+                new RevitFocusDocuments(tracker, reader, events.FindDocumentByHandle));
             poller = new WorkPoller(link, link, queue, log);
             var handler = new SnapshotEventHandler(queue, reader);
             dispatcher.Attach(ExternalEvent.Create(handler));
