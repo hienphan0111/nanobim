@@ -68,7 +68,7 @@ const rejected = (status: number, backendCode: string) => fail(status, "UPLOAD_R
 
 class FileChangedError extends Error {}
 
-function isAllowedUploadUrl(raw: string): boolean {
+export function isAllowedUploadUrl(raw: string): boolean {
   let url: URL;
   try {
     url = new URL(raw);
@@ -80,7 +80,7 @@ function isAllowedUploadUrl(raw: string): boolean {
   return url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
 }
 
-async function readSmallJson(response: Response): Promise<unknown> {
+export async function readSmallJson(response: Response): Promise<unknown> {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_ERROR_BODY_BYTES) {
     await response.body?.cancel().catch(() => undefined);
@@ -94,7 +94,7 @@ async function readSmallJson(response: Response): Promise<unknown> {
   }
 }
 
-const backendErrorCode = (body: unknown): string => {
+export const backendErrorCode = (body: unknown): string => {
   if (typeof body === "object" && body !== null && "code" in body && typeof body.code === "string" && body.code !== "") {
     return body.code.slice(0, 100);
   }

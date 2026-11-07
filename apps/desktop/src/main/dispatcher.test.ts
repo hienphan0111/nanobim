@@ -224,6 +224,24 @@ describe("app dispatcher auth flow", () => {
     expect(exporter.fetch).not.toHaveBeenCalled();
   });
 
+  it("assets.uploadViewpointImage is enabled only when signed in and the agent link is present", async () => {
+    const local = { agentState: () => "READY" as const, channel: () => ({ request: async () => ({ kind: "UNAVAILABLE" as const }) }) };
+    const t = setup({ extra: { local, viewpointUploader: { fetch: vi.fn() } } });
+    const boot = await t.send("desktop.bootstrap", {}, 1);
+    expect((boot as { result: { enabledMethods: string[] } }).result.enabledMethods).not.toContain("assets.uploadViewpointImage");
+    await t.send("auth.signIn", {}, 3);
+    t.returnFromBrowser();
+    await tick();
+    const signedIn = await t.send("desktop.bootstrap", {}, 4);
+    expect((signedIn as { result: { enabledMethods: string[] } }).result.enabledMethods).toContain("assets.uploadViewpointImage");
+    const noLink = setup({ extra: { local: { agentState: () => "OFFLINE" as const, channel: () => undefined }, viewpointUploader: { fetch: vi.fn() } } });
+    await noLink.send("auth.signIn", {}, 3);
+    noLink.returnFromBrowser();
+    await tick();
+    const b = await noLink.send("desktop.bootstrap", {}, 4);
+    expect((b as { result: { enabledMethods: string[] } }).result.enabledMethods).not.toContain("assets.uploadViewpointImage");
+  });
+
   it("assets.upload is enabled only when signed in; shared.createUploadIntent is never renderer-callable", async () => {
     const uploader = { registry: new bridgeCore.FileHandleRegistry(), fs: { open: vi.fn() }, fetch: vi.fn() };
     const t = setup({ uploader });

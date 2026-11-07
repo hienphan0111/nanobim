@@ -309,6 +309,14 @@ if (!app.requestSingleInstanceLock()) {
           return () => uploadAborts.delete(abort);
         },
       },
+      viewpointUploader: {
+        fetch: (url, init) => net.fetch(url, init),
+        log: (line) => console.warn(line),
+        subscribeAbort: (abort) => {
+          uploadAborts.add(abort);
+          return () => uploadAborts.delete(abort);
+        },
+      },
       viewpointImager: {
         fetch: (url, init) => net.fetch(url, init),
         log: (line) => console.warn(line),
