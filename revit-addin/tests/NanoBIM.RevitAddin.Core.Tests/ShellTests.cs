@@ -294,6 +294,29 @@ public class ShellTests
     }
 
     [Fact]
+    public void Focus_geometry_reads_are_guarded_with_zoom_after_selection()
+    {
+        var source = File.ReadAllText(Path.Combine(SharedDir(), "RevitViewFocuser.cs"));
+        var helperStart = source.IndexOf("private void TryZoom", StringComparison.Ordinal);
+        Assert.True(helperStart > 0);
+        var focus = source[..helperStart];
+        Assert.DoesNotContain("get_BoundingBox", focus, StringComparison.Ordinal);
+        Assert.True(focus.IndexOf("Selection.SetElementIds", StringComparison.Ordinal) <
+                    focus.IndexOf("TryZoom(uidoc", StringComparison.Ordinal));
+
+        var helper = source[helperStart..];
+        var guardedStart = helper.IndexOf("try", StringComparison.Ordinal);
+        var catchStart = helper.IndexOf("catch (Exception ex)", StringComparison.Ordinal);
+        Assert.True(guardedStart > 0 && catchStart > guardedStart);
+        var guarded = helper[guardedStart..catchStart];
+        Assert.Contains("get_BoundingBox", guarded, StringComparison.Ordinal);
+        Assert.Contains("FocusZoom.ZoomTarget", guarded, StringComparison.Ordinal);
+        Assert.Contains("ZoomAndCenterRectangle", guarded, StringComparison.Ordinal);
+        Assert.Contains("focus.zoom_failed", helper[catchStart..], StringComparison.Ordinal);
+        Assert.DoesNotContain("throw", helper[catchStart..], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RevitViewFocuser_is_read_only_and_keeps_no_revit_object()
     {
         var source = File.ReadAllText(Path.Combine(SharedDir(), "RevitViewFocuser.cs"));

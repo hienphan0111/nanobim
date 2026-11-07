@@ -38,7 +38,6 @@ internal sealed class RevitViewFocuser : IViewFocuser
         if (uidoc.ActiveView is null || uidoc.ActiveView.UniqueId != view.UniqueId) uidoc.ActiveView = view;
 
         var ids = new List<ElementId>();
-        var boxes = new List<FocusBox?>();
         var missing = 0;
         foreach (var uniqueId in item.ElementUniqueIds)
         {
@@ -49,12 +48,10 @@ internal sealed class RevitViewFocuser : IViewFocuser
                 continue;
             }
             ids.Add(e.Id);
-            var b = e.get_BoundingBox(view);
-            if (b is not null) boxes.Add(new FocusBox(b.Min.X, b.Min.Y, b.Min.Z, b.Max.X, b.Max.Y, b.Max.Z));
         }
         uidoc.Selection.SetElementIds(ids);
 
-        TryZoom(uidoc, FocusZoom.ZoomTarget(boxes));
+        TryZoom(uidoc, view, ids);
 
         var actual = uidoc.ActiveView?.UniqueId ?? string.Empty;
         var selected = new List<string>();
@@ -66,11 +63,19 @@ internal sealed class RevitViewFocuser : IViewFocuser
         return FocusOutcome.Success(actual, selected, missing);
     }
 
-    private void TryZoom(Autodesk.Revit.UI.UIDocument uidoc, FocusBox? box)
+    private void TryZoom(Autodesk.Revit.UI.UIDocument uidoc, View view, IEnumerable<ElementId> ids)
     {
-        if (box is null) return;
         try
         {
+            // Reading geometry is part of best-effort zoom, so it must not prevent selection or its ACK.
+            var boxes = new List<FocusBox?>();
+            foreach (var id in ids)
+            {
+                var b = uidoc.Document.GetElement(id)?.get_BoundingBox(view);
+                if (b is not null) boxes.Add(new FocusBox(b.Min.X, b.Min.Y, b.Min.Z, b.Max.X, b.Max.Y, b.Max.Z));
+            }
+            var box = FocusZoom.ZoomTarget(boxes);
+            if (box is null) return;
             var activeId = uidoc.ActiveView.Id;
             foreach (var uiView in uidoc.GetOpenUIViews())
             {
