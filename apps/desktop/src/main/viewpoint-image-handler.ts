@@ -3,15 +3,17 @@ import { BackendRequestError, buildBackendRequest, effectiveDeadline } from "@ma
 import type { BridgeCommand, BridgeHandler, HandlerOutcome } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import type { BackendFetch } from "./backend-forwarder.js";
+import { isAllowedDownloadUrl, readSmallJson } from "./export-handler.js";
 import type { DownloadFetchInit } from "./export-handler.js";
 import type { ViewpointImageAssets } from "./viewpoint-image-assets.js";
 
 /** Answers this long before the bridge deadline so the renderer never sees a 504. */
 export const VIEWPOINT_IMAGE_DEADLINE_MARGIN_MS = 2000;
 export const MAX_VIEWPOINT_IMAGE_BYTES = 20 * 1024 * 1024;
+/** `viewpoint-image.json` caps `byteLength` at 8 MiB; a larger image cannot be returned as a valid result. */
+export const MAX_VIEWPOINT_IMAGE_RESULT_BYTES = 8 * 1024 * 1024;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const MAX_JSON_BYTES = 64 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
 
@@ -49,29 +51,6 @@ const deadline = () => fail(504, "DEADLINE_EXCEEDED", "Request deadline exceeded
 const cancelled = () => fail(499, "CANCELLED", "Request was cancelled");
 
 type BackendCall = { kind: "ok"; body: unknown } | { kind: "error"; outcome: HandlerOutcome };
-
-function isAllowedDownloadUrl(raw: string, allowLoopback: boolean): boolean {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return false;
-  }
-  if (url.username !== "" || url.password !== "") return false;
-  return url.protocol === "https:" || (allowLoopback && url.protocol === "http:" && url.hostname === "127.0.0.1");
-}
-
-async function readJson(response: Response): Promise<unknown> {
-  const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_JSON_BYTES) return undefined;
-  const text = await response.text();
-  if (text.length > MAX_JSON_BYTES) return undefined;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
 
 /** Reads the body, aborting at the first byte over `maxBytes`. */
 async function readCapped(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array | undefined> {
@@ -138,8 +117,8 @@ export function createViewpointImageHandler(options: ViewpointImageHandlerOption
       redirect: "error",
       signal,
     });
-    if (response.status === 200) return { kind: "ok", body: await readJson(response) };
-    const body = await readJson(response).catch(() => undefined);
+    if (response.status === 200) return { kind: "ok", body: await readSmallJson(response) };
+    const body = await readSmallJson(response).catch(() => undefined);
     const status = response.status;
     if (method === "shared.getViewpoint" && status === 404) {
       return { kind: "error", outcome: fail(404, "NOT_FOUND", "Viewpoint not found") };
@@ -157,7 +136,7 @@ export function createViewpointImageHandler(options: ViewpointImageHandlerOption
     return { kind: "error", outcome: fail(502, "INVALID_RESPONSE", "Backend request failed", status >= 500) };
   };
 
-  const run = async (command: BridgeCommand, signal: AbortSignal): Promise<HandlerOutcome> => {
+  const run = async (command: BridgeCommand, signal: AbortSignal, abortedOutcome: () => HandlerOutcome): Promise<HandlerOutcome> => {
     const token = options.backend.getAccessToken();
     if (token === undefined || token === "") return fail(403, "CAPABILITY_NOT_ENABLED", "Method is not enabled");
     const { projectId, viewpointId } = command.payload;
@@ -168,7 +147,7 @@ export function createViewpointImageHandler(options: ViewpointImageHandlerOption
     const viewpoint = await callBackend(command, "shared.getViewpoint", { projectId, viewpointId }, token, signal);
     if (viewpoint.kind === "error") return viewpoint.outcome;
     if (!validate("viewpoint", viewpoint.body).ok) return invalidResponse();
-    const record = viewpoint.body as { id: string; imageRevisionId: string; imageSha256: string; capturedAt: string };
+    const record = viewpoint.body as { id: string; imageRevisionId: string; imageSha256: string };
     if (record.id !== viewpointId || !SHA256.test(record.imageSha256)) return invalidResponse();
 
     const grantCall = await callBackend(command, "shared.getSourceDownload", { projectId, revisionId: record.imageRevisionId }, token, signal);
@@ -184,10 +163,10 @@ export function createViewpointImageHandler(options: ViewpointImageHandlerOption
       return fail(502, "DOWNLOAD_FAILED", "Download failed", true);
     }
     const bytes = await readCapped(response.body, maxBytes);
-    if (bytes === undefined || bytes.length === 0) return invalidImage();
+    if (bytes === undefined || bytes.length === 0 || bytes.length > MAX_VIEWPOINT_IMAGE_RESULT_BYTES) return invalidImage();
     if (!hasPngSignature(bytes)) return invalidImage();
     if (createHash("sha256").update(bytes).digest("hex") !== record.imageSha256) return invalidImage();
-    if (signal.aborted) return cancelled();
+    if (signal.aborted) return abortedOutcome();
 
     const { id, expiresAt } = options.images.register(bytes);
     return {
@@ -213,11 +192,11 @@ export function createViewpointImageHandler(options: ViewpointImageHandlerOption
       expired = true;
       controller.abort();
     }, waitMs);
+    const abortedOutcome = () => (expired ? deadline() : cancelled());
     try {
-      return await run(command, controller.signal);
+      return await run(command, controller.signal, abortedOutcome);
     } catch (error) {
-      if (expired) return deadline();
-      if (controller.signal.aborted) return cancelled();
+      if (controller.signal.aborted) return abortedOutcome();
       if (error instanceof BackendRequestError && error.code === "INVALID_PAYLOAD") {
         return fail(400, "VALIDATION_FAILED", "Command failed validation");
       }

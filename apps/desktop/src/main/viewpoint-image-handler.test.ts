@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
 import type { BridgeCommand, HandlerOutcome } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
-import { routeAppRequest } from "./app-protocol.js";
+import { VIEWPOINT_IMAGE_HEADERS, routeAppRequest } from "./app-protocol.js";
 import { ViewpointImageAssets } from "./viewpoint-image-assets.js";
 import { createViewpointImageHandler } from "./viewpoint-image-handler.js";
 
@@ -69,7 +69,7 @@ describe("assets.getViewpointImage handler", () => {
     expect(validate("viewpoint-image", result).ok).toBe(true);
     expect(result).toMatchObject({ viewpointId: VIEWPOINT, sha256: sha(PNG), byteLength: PNG.length });
     const route = routeAppRequest("/root", result.imageUrl, t.images);
-    expect(route).toMatchObject({ kind: "image" });
+    expect(route).toMatchObject({ kind: "image", headers: VIEWPOINT_IMAGE_HEADERS });
     if (route.kind !== "image") throw new Error("no image");
     expect(Buffer.from(route.bytes).equals(Buffer.from(PNG))).toBe(true);
   });
@@ -126,6 +126,21 @@ describe("assets.getViewpointImage handler", () => {
     const t2 = setup({ download: () => endless });
     expect(errorOf(await t2.handler(cmd())).error.code).toBe("INVALID");
     expect(cancel).toHaveBeenCalled();
+  });
+
+  it("returns an 8 MiB image but refuses a larger one the viewpoint-image.json byteLength cannot express", async () => {
+    const limit = 8 * 1024 * 1024;
+    const largest = new Uint8Array(limit);
+    largest.set(PNG_HEAD);
+    const ok = setup({ vp: () => json(viewpoint(largest)), download: () => new Response(largest) });
+    const out = await ok.handler(cmd());
+    if (!out.ok) throw new Error(JSON.stringify(out));
+    expect(validate("viewpoint-image", out.result).ok).toBe(true);
+    const over = new Uint8Array(limit + 1);
+    over.set(PNG_HEAD);
+    const t = setup({ vp: () => json(viewpoint(over)), download: () => new Response(over) });
+    expect(errorOf(await t.handler(cmd())).error.code).toBe("INVALID");
+    expect(t.register).not.toHaveBeenCalled();
   });
 
   it("passes SOURCE_NOT_READY through with its status", async () => {
