@@ -5706,6 +5706,265 @@
         "payload"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.createViewpoint"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "projectId"
+              ],
+              "additionalProperties": false
+            },
+            "header": {
+              "type": "object",
+              "properties": {
+                "Idempotency-Key": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "Idempotency-Key"
+              ],
+              "additionalProperties": false
+            },
+            "body": {
+              "$ref": "viewpoint-create.json"
+            }
+          },
+          "required": [
+            "path",
+            "header",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.getViewpoint"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "viewpointId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "projectId",
+                "viewpointId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "assets.uploadViewpointImage"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Uploads the PNG of a local capture held by the agent as an ISSUE_EVIDENCE asset without base64 over IPC; viewpointId is the LOCAL capture id (local.captureViewpoint), not a server id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "viewpointId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "LOCAL capture id returned by local.captureViewpoint."
+            }
+          },
+          "required": [
+            "projectId",
+            "viewpointId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "assets.getViewpointImage"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Fetches the PNG of a server viewpoint (getViewpoint, then getSourceDownload of its image revision) and returns an app:// handle; viewpointId is the SERVER id returned by createViewpoint, not a local capture id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "viewpointId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint)."
+            }
+          },
+          "required": [
+            "projectId",
+            "viewpointId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
     }
   ]
 }

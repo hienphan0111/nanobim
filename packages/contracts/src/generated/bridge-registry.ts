@@ -79,6 +79,10 @@ export type BridgeMethod =
   | "drafts.save"
   | "drafts.get"
   | "shared.getEntitlements"
+  | "shared.createViewpoint"
+  | "shared.getViewpoint"
+  | "assets.uploadViewpointImage"
+  | "assets.getViewpointImage"
 ;
 
 export interface BridgeRegistryEntry {
@@ -168,6 +172,10 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "drafts.save": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
   "drafts.get": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
   "shared.getEntitlements": { target: "shared", operationId: "getEntitlements", route: "GET /me/entitlements", phase: "P2", successStatus: 200, mutation: false },
+  "shared.createViewpoint": { target: "shared", operationId: "createViewpoint", route: "POST /projects/{projectId}/viewpoints", phase: "P3", successStatus: 201, mutation: true },
+  "shared.getViewpoint": { target: "shared", operationId: "getViewpoint", route: "GET /projects/{projectId}/viewpoints/{viewpointId}", phase: "P3", successStatus: 200, mutation: false },
+  "assets.uploadViewpointImage": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
+  "assets.getViewpointImage": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
 };
 
 const BRIDGE_METHODS: ReadonlySet<string> = new Set(Object.keys(BRIDGE_REGISTRY));
@@ -254,6 +262,10 @@ interface BridgePayloads {
   "drafts.save": Payload74;
   "drafts.get": Payload75;
   "shared.getEntitlements": Payload76;
+  "shared.createViewpoint": Payload77;
+  "shared.getViewpoint": Payload78;
+  "assets.uploadViewpointImage": Payload79;
+  "assets.getViewpointImage": Payload80;
 }
 
 interface BridgeResults {
@@ -334,6 +346,10 @@ interface BridgeResults {
   "drafts.save": Result74;
   "drafts.get": Result75;
   "shared.getEntitlements": Result76;
+  "shared.createViewpoint": Result77;
+  "shared.getViewpoint": Result78;
+  "assets.uploadViewpointImage": Result79;
+  "assets.getViewpointImage": Result80;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -377,6 +393,10 @@ export interface Result0 {
     documentRevisionId?: string;
     pageIndex?: number;
   };
+  /**
+   * Server viewpoint (createViewpoint) attached to the issue; returned whenever the issue has one.
+   */
+  viewpointId?: string;
   createdAt: string;
 }
 export interface Payload1 {
@@ -410,6 +430,10 @@ export interface Result1 {
       documentRevisionId?: string;
       pageIndex?: number;
     };
+    /**
+     * Server viewpoint (createViewpoint) attached to the issue; returned whenever the issue has one.
+     */
+    viewpointId?: string;
     createdAt: string;
   }[];
   nextCursor: string | null;
@@ -435,6 +459,10 @@ export interface Result2 {
     documentRevisionId?: string;
     pageIndex?: number;
   };
+  /**
+   * Server viewpoint (createViewpoint) attached to the issue; returned whenever the issue has one.
+   */
+  viewpointId?: string;
   createdAt: string;
 }
 export interface Payload3 {
@@ -468,6 +496,10 @@ export interface Result3 {
     documentRevisionId?: string;
     pageIndex?: number;
   };
+  /**
+   * Server viewpoint (createViewpoint) attached to the issue; returned whenever the issue has one.
+   */
+  viewpointId?: string;
   createdAt: string;
 }
 export interface Payload4 {
@@ -2720,4 +2752,191 @@ export interface Result76 {
    * Interim values pending DEC2-18.
    */
   interim: true;
+}
+export interface Payload77 {
+  path: {
+    projectId: string;
+  };
+  header: {
+    "Idempotency-Key": string;
+  };
+  /**
+   * Body of createViewpoint (POST /projects/{projectId}/viewpoints on the shared API). The server assigns id; target has the same shape as viewpoint.json target. Only REVIT_CAPTURE viewpoints can be created.
+   */
+  body: {
+    imageRevisionId: string;
+    imageSha256: string;
+    capturedAt: string;
+    sourceKind: "REVIT_CAPTURE";
+    target: {
+      context: {
+        bindingId: string;
+        sessionId: string;
+        documentKey: string;
+        epoch: number;
+        revitBuild: string;
+      };
+      viewUniqueId: string;
+      sheetUniqueId?: string;
+      viewportUniqueId?: string;
+      elementUniqueIds: string[];
+      camera?: {
+        eye: {
+          x: number;
+          y: number;
+          z: number;
+        };
+        forward: {
+          x: number;
+          y: number;
+          z: number;
+        };
+        up: {
+          x: number;
+          y: number;
+          z: number;
+        };
+        coordinateSystem: "REVIT_INTERNAL";
+        unit: "m";
+      };
+    };
+  };
+}
+export interface Result77 {
+  id: string;
+  imageRevisionId: string;
+  imageSha256: string;
+  capturedAt: string;
+  sourceKind: "REVIT_CAPTURE" | "DOCUMENT_CROP" | "MANUAL_UPLOAD";
+  target?: {
+    context: {
+      bindingId: string;
+      sessionId: string;
+      documentKey: string;
+      epoch: number;
+      revitBuild: string;
+    };
+    viewUniqueId: string;
+    sheetUniqueId?: string;
+    viewportUniqueId?: string;
+    elementUniqueIds: string[];
+    camera?: {
+      eye: {
+        x: number;
+        y: number;
+        z: number;
+      };
+      forward: {
+        x: number;
+        y: number;
+        z: number;
+      };
+      up: {
+        x: number;
+        y: number;
+        z: number;
+      };
+      coordinateSystem: "REVIT_INTERNAL";
+      unit: "m";
+    };
+  };
+  pageAnchor?: {
+    documentRevisionId: string;
+    pageIndex: number;
+    coordinateSpace: "UNROTATED_CROP_NORMALIZED_TOP_LEFT";
+    point: {
+      x: number;
+      y: number;
+    };
+  };
+}
+export interface Payload78 {
+  path: {
+    projectId: string;
+    viewpointId: string;
+  };
+}
+export interface Result78 {
+  id: string;
+  imageRevisionId: string;
+  imageSha256: string;
+  capturedAt: string;
+  sourceKind: "REVIT_CAPTURE" | "DOCUMENT_CROP" | "MANUAL_UPLOAD";
+  target?: {
+    context: {
+      bindingId: string;
+      sessionId: string;
+      documentKey: string;
+      epoch: number;
+      revitBuild: string;
+    };
+    viewUniqueId: string;
+    sheetUniqueId?: string;
+    viewportUniqueId?: string;
+    elementUniqueIds: string[];
+    camera?: {
+      eye: {
+        x: number;
+        y: number;
+        z: number;
+      };
+      forward: {
+        x: number;
+        y: number;
+        z: number;
+      };
+      up: {
+        x: number;
+        y: number;
+        z: number;
+      };
+      coordinateSystem: "REVIT_INTERNAL";
+      unit: "m";
+    };
+  };
+  pageAnchor?: {
+    documentRevisionId: string;
+    pageIndex: number;
+    coordinateSpace: "UNROTATED_CROP_NORMALIZED_TOP_LEFT";
+    point: {
+      x: number;
+      y: number;
+    };
+  };
+}
+/**
+ * Uploads the PNG of a local capture held by the agent as an ISSUE_EVIDENCE asset without base64 over IPC; viewpointId is the LOCAL capture id (local.captureViewpoint), not a server id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.
+ */
+export interface Payload79 {
+  projectId: string;
+  /**
+   * LOCAL capture id returned by local.captureViewpoint.
+   */
+  viewpointId: string;
+}
+export interface Result79 {
+  uploadId: string;
+  sha256: string;
+  sizeBytes: number;
+}
+/**
+ * Fetches the PNG of a server viewpoint (getViewpoint, then getSourceDownload of its image revision) and returns an app:// handle; viewpointId is the SERVER id returned by createViewpoint, not a local capture id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.
+ */
+export interface Payload80 {
+  projectId: string;
+  /**
+   * SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint).
+   */
+  viewpointId: string;
+}
+/**
+ * Result of local.getViewpointImage: a handle to the PNG of a local viewpoint captured by local.captureViewpoint. It carries no image bytes (images never cross IPC as base64; PRD 22): main serves the bytes at imageUrl, reading them from the agent in chunks of at most 512 KiB through the pipe-only agent.readViewpointImage. sha256 and byteLength describe the PNG. Local only; not uploaded.
+ */
+export interface Result80 {
+  viewpointId: string;
+  mediaType: "image/png";
+  sha256: string;
+  byteLength: number;
+  imageUrl: string;
+  expiresAt: string;
 }

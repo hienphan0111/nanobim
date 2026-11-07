@@ -9,12 +9,12 @@ import type { BridgeCommandPayload, BridgeResult } from "./generated/bridge-regi
 describe("bridge registry", () => {
   const entries = Object.values(BRIDGE_REGISTRY);
 
-  it("has 77 entries split shared=58, local=10, desktop=9", () => {
-    expect(entries).toHaveLength(77);
+  it("has 81 entries split shared=60, local=10, desktop=11", () => {
+    expect(entries).toHaveLength(81);
     const count = (t: string) => entries.filter((e) => e.target === t).length;
-    expect(count("shared")).toBe(58);
+    expect(count("shared")).toBe(60);
     expect(count("local")).toBe(10);
-    expect(count("desktop")).toBe(9);
+    expect(count("desktop")).toBe(11);
   });
 
   it("derives mutation from Idempotency-Key header or non-GET verb", () => {
@@ -51,11 +51,29 @@ describe("bridge registry", () => {
     expect(result.mediaType).toBe("image/png");
   });
 
+  it("exposes the viewpoint bridge entries", () => {
+    const create = BRIDGE_REGISTRY["shared.createViewpoint"];
+    expect(create.route).toBe("POST /projects/{projectId}/viewpoints");
+    expect(create.mutation).toBe(true);
+    expect(create.phase).toBe("P3");
+    expect(BRIDGE_REGISTRY["shared.getViewpoint"].route).toBe("GET /projects/{projectId}/viewpoints/{viewpointId}");
+    expect(BRIDGE_REGISTRY["shared.getViewpoint"].mutation).toBe(false);
+    for (const m of ["assets.uploadViewpointImage", "assets.getViewpointImage"] as const) {
+      expect(BRIDGE_REGISTRY[m].target).toBe("desktop");
+      expect(BRIDGE_REGISTRY[m].route).toBeNull();
+      expect(BRIDGE_REGISTRY[m].operationId).toBeNull();
+      expect(BRIDGE_REGISTRY[m].phase).toBe("P3");
+    }
+  });
+
   it("keeps every bridge entry at SCHEMA_BASELINE_NOT_IMPLEMENTED", () => {
     const bridge = JSON.parse(readFileSync(join(CONTRACTS_DIR, "desktop-bridge.json"), "utf8")) as {
       entries: { method: string; status: string }[];
     };
     expect(bridge.entries.some((e) => e.method === "local.getViewpointImage")).toBe(true);
+    for (const m of ["shared.createViewpoint", "shared.getViewpoint", "assets.uploadViewpointImage", "assets.getViewpointImage"]) {
+      expect(bridge.entries.some((e) => e.method === m)).toBe(true);
+    }
     expect(bridge.entries.filter((e) => e.status !== "SCHEMA_BASELINE_NOT_IMPLEMENTED")).toEqual([]);
   });
 

@@ -5936,6 +5936,207 @@ paths:
             application/json:
               schema:
                 $ref: ./schemas/error.json
+  /projects/{projectId}/viewpoints:
+    post:
+      operationId: createViewpoint
+      summary: createViewpoint
+      x-phase: P3
+      description: 'Creates an immutable viewpoint of a Revit capture whose PNG was
+        uploaded as ISSUE_EVIDENCE; the issue then names it through viewpointId. Idempotency-Key
+        is required: the same key and payload return the same viewpoint, a different
+        payload returns 409. Errors: 401/403 (membership or capability, checked at the
+        current resource boundary); 422 VIEWPOINT_IMAGE_INVALID (the image revision
+        is not in the project, not ISSUE_EVIDENCE, not image/png, REJECTED, or its SHA-256
+        differs from imageSha256); 422 VIEWPOINT_BINDING_INVALID (target.context.bindingId
+        is not a binding of the project); 409 on an idempotency conflict. A QUARANTINED
+        or PROCESSING revision is accepted; the image is readable only after READY.
+        Schema-valid is not authorization.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '201':
+          description: Viewpoint created.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/viewpoint.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Idempotency-Key reused with a different payload
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: VIEWPOINT_IMAGE_INVALID (image revision not in the project, not
+            ISSUE_EVIDENCE, not image/png, REJECTED or SHA-256 differs) or VIEWPOINT_BINDING_INVALID
+            (target.context.bindingId is not a binding of the project)
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/viewpoint-create.json
+  /projects/{projectId}/viewpoints/{viewpointId}:
+    get:
+      operationId: getViewpoint
+      summary: getViewpoint
+      x-phase: P3
+      description: Returns one viewpoint of the project. 404 for an unknown viewpoint
+        or a viewpoint of another project; 401/403 for membership or capability failures
+        at the current resource boundary.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: viewpointId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/viewpoint.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Unknown viewpoint, or a viewpoint of another project
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
 components:
   securitySchemes:
     bearerAuth:
@@ -6123,6 +6324,8 @@ components:
       $ref: ./schemas/uploaded-asset.json
     viewpoint:
       $ref: ./schemas/viewpoint.json
+    viewpoint-create:
+      $ref: ./schemas/viewpoint-create.json
     worker-lease:
       $ref: ./schemas/worker-lease.json
     entitlement-policy:

@@ -10810,6 +10810,839 @@
         "additionalProperties": false
       },
       "successStatus": 200
+    },
+    {
+      "method": "shared.createViewpoint",
+      "target": "shared",
+      "operationId": "createViewpoint",
+      "route": "POST /projects/{projectId}/viewpoints",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "type": "object",
+            "description": "Body of createViewpoint (POST /projects/{projectId}/viewpoints on the shared API). The server assigns id; target has the same shape as viewpoint.json target. Only REVIT_CAPTURE viewpoints can be created.",
+            "properties": {
+              "imageRevisionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "imageSha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "capturedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "sourceKind": {
+                "const": "REVIT_CAPTURE"
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "context": {
+                    "type": "object",
+                    "properties": {
+                      "bindingId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "sessionId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "documentKey": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "epoch": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "revitBuild": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "bindingId",
+                      "sessionId",
+                      "documentKey",
+                      "epoch",
+                      "revitBuild"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "viewUniqueId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sheetUniqueId": {
+                    "type": "string"
+                  },
+                  "viewportUniqueId": {
+                    "type": "string"
+                  },
+                  "elementUniqueIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "camera": {
+                    "type": "object",
+                    "properties": {
+                      "eye": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "z": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y",
+                          "z"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "forward": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "z": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y",
+                          "z"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "up": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "z": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y",
+                          "z"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "coordinateSystem": {
+                        "type": "string",
+                        "enum": [
+                          "REVIT_INTERNAL"
+                        ]
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "m"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "eye",
+                      "forward",
+                      "up",
+                      "coordinateSystem",
+                      "unit"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "context",
+                  "viewUniqueId",
+                  "elementUniqueIds"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "imageRevisionId",
+              "imageSha256",
+              "capturedAt",
+              "sourceKind",
+              "target"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imageRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imageSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "REVIT_CAPTURE",
+              "DOCUMENT_CROP",
+              "MANUAL_UPLOAD"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "context": {
+                "type": "object",
+                "properties": {
+                  "bindingId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "documentKey": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "epoch": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "revitBuild": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "bindingId",
+                  "sessionId",
+                  "documentKey",
+                  "epoch",
+                  "revitBuild"
+                ],
+                "additionalProperties": false
+              },
+              "viewUniqueId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sheetUniqueId": {
+                "type": "string"
+              },
+              "viewportUniqueId": {
+                "type": "string"
+              },
+              "elementUniqueIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "camera": {
+                "type": "object",
+                "properties": {
+                  "eye": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "forward": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "up": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "coordinateSystem": {
+                    "type": "string",
+                    "enum": [
+                      "REVIT_INTERNAL"
+                    ]
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "m"
+                    ]
+                  }
+                },
+                "required": [
+                  "eye",
+                  "forward",
+                  "up",
+                  "coordinateSystem",
+                  "unit"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "context",
+              "viewUniqueId",
+              "elementUniqueIds"
+            ],
+            "additionalProperties": false
+          },
+          "pageAnchor": {
+            "type": "object",
+            "properties": {
+              "documentRevisionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pageIndex": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "coordinateSpace": {
+                "type": "string",
+                "enum": [
+                  "UNROTATED_CROP_NORMALIZED_TOP_LEFT"
+                ]
+              },
+              "point": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "documentRevisionId",
+              "pageIndex",
+              "coordinateSpace",
+              "point"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "imageRevisionId",
+          "imageSha256",
+          "capturedAt",
+          "sourceKind"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.getViewpoint",
+      "target": "shared",
+      "operationId": "getViewpoint",
+      "route": "GET /projects/{projectId}/viewpoints/{viewpointId}",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "viewpointId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "viewpointId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imageRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imageSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "REVIT_CAPTURE",
+              "DOCUMENT_CROP",
+              "MANUAL_UPLOAD"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "context": {
+                "type": "object",
+                "properties": {
+                  "bindingId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "documentKey": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "epoch": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "revitBuild": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "bindingId",
+                  "sessionId",
+                  "documentKey",
+                  "epoch",
+                  "revitBuild"
+                ],
+                "additionalProperties": false
+              },
+              "viewUniqueId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sheetUniqueId": {
+                "type": "string"
+              },
+              "viewportUniqueId": {
+                "type": "string"
+              },
+              "elementUniqueIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "camera": {
+                "type": "object",
+                "properties": {
+                  "eye": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "forward": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "up": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "coordinateSystem": {
+                    "type": "string",
+                    "enum": [
+                      "REVIT_INTERNAL"
+                    ]
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "m"
+                    ]
+                  }
+                },
+                "required": [
+                  "eye",
+                  "forward",
+                  "up",
+                  "coordinateSystem",
+                  "unit"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "context",
+              "viewUniqueId",
+              "elementUniqueIds"
+            ],
+            "additionalProperties": false
+          },
+          "pageAnchor": {
+            "type": "object",
+            "properties": {
+              "documentRevisionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pageIndex": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "coordinateSpace": {
+                "type": "string",
+                "enum": [
+                  "UNROTATED_CROP_NORMALIZED_TOP_LEFT"
+                ]
+              },
+              "point": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "documentRevisionId",
+              "pageIndex",
+              "coordinateSpace",
+              "point"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "imageRevisionId",
+          "imageSha256",
+          "capturedAt",
+          "sourceKind"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "assets.uploadViewpointImage",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Uploads the PNG of a local capture held by the agent as an ISSUE_EVIDENCE asset without base64 over IPC; viewpointId is the LOCAL capture id (local.captureViewpoint), not a server id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "LOCAL capture id returned by local.captureViewpoint."
+          }
+        },
+        "required": [
+          "projectId",
+          "viewpointId"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "uploadId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "uploadId",
+          "sha256",
+          "sizeBytes"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "assets.getViewpointImage",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Fetches the PNG of a server viewpoint (getViewpoint, then getSourceDownload of its image revision) and returns an app:// handle; viewpointId is the SERVER id returned by createViewpoint, not a local capture id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint)."
+          }
+        },
+        "required": [
+          "projectId",
+          "viewpointId"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "title": "viewpoint-image",
+        "description": "Result of local.getViewpointImage: a handle to the PNG of a local viewpoint captured by local.captureViewpoint. It carries no image bytes (images never cross IPC as base64; PRD 22): main serves the bytes at imageUrl, reading them from the agent in chunks of at most 512 KiB through the pipe-only agent.readViewpointImage. sha256 and byteLength describe the PNG. Local only; not uploaded.",
+        "type": "object",
+        "properties": {
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mediaType": {
+            "const": "image/png"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8388608
+          },
+          "imageUrl": {
+            "type": "string",
+            "pattern": "^app://mach-bim/__viewpoint-image/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "viewpointId",
+          "mediaType",
+          "sha256",
+          "byteLength",
+          "imageUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
     }
   ],
   "domainRules": [
@@ -10822,6 +11655,7 @@
     "Idempotency intent bound to actor/method/payload and preserved across retry; UI requestId is not mutation identity.",
     "Main forwards only the `ETag` response header, as `etag` on shared success frames; every other response header is stripped.",
     "assets.upload typed errors (main, bridge error map): UPLOAD_HANDLE_INVALID 410 (handle unknown, expired or foreign); UPLOAD_FILE_CHANGED 409 (size or sha256 changed while reading); UPLOAD_REJECTED = backend 4xx status with backend code copied to details.backendCode; UPLOAD_TRANSPORT_FAILED 502 retryable:true (network or 5xx; a retry starts a new upload intent).",
-    "`assets.upload` result never contains a URL; the PUT target must be `https`, or `http` only on `localhost`/`127.0.0.1`."
+    "`assets.upload` result never contains a URL; the PUT target must be `https`, or `http` only on `localhost`/`127.0.0.1`.",
+    "assets.uploadViewpointImage takes the LOCAL capture id and assets.getViewpointImage takes the SERVER viewpoint id. Both may return NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED and the forwarded backend codes; results never contain a presigned URL."
   ]
 }
