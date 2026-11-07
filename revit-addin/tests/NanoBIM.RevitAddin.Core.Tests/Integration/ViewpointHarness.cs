@@ -237,7 +237,7 @@ internal static class ViewpointHarness
         private Task _linkRun = Task.CompletedTask;
         private long _id = 1;
 
-        public string Root { get; } = Directory.CreateTempSubdirectory("capture-e2e").FullName;
+        public string Root { get; } = Directory.CreateTempSubdirectory("viewpoint-e2e").FullName;
         public FakeCapturer Capturer { get; } = new();
         public FakeFocuser Focuser { get; } = new();
         public FakeFocusDocuments FocusDocuments { get; private set; } = null!;
@@ -273,15 +273,15 @@ internal static class ViewpointHarness
         {
             var workQueue = new AdapterWorkQueue();
             var notifier = new AdapterNotifier();
-            var captureWaiters = new WorkWaiters();
+            var waiters = new WorkWaiters();
             Captures = new CaptureStore(Path.Combine(Root, "captures"), TimeProvider.System);
 
             var addin = new MethodRegistry();
             PingMethod.Register(addin);
             AdapterDocumentsMethod.Register(addin, _sessions);
             AdapterTakeWorkMethod.Register(addin, _sessions, workQueue);
-            AdapterCaptureResultMethod.Register(addin, _sessions, workQueue, captureWaiters);
-            AdapterFocusResultMethod.Register(addin, _sessions, workQueue, captureWaiters);
+            AdapterCaptureResultMethod.Register(addin, _sessions, workQueue, waiters);
+            AdapterFocusResultMethod.Register(addin, _sessions, workQueue, waiters);
             var addinConnection = new ChannelConnection(new AdapterHelloHandler(new FixedHash(AgentHash), new SkippedPeerProcessCheck(), _sessions, notifier: notifier), addin, _log);
             var addinServer = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), addinConnection, _log,
                 maxConnections: AdapterSessionRegistry.MaxSessions,
@@ -296,9 +296,9 @@ internal static class ViewpointHarness
             LocalContextMethods.Register(desktop, new FixedHash(AgentHash), credentials, handshakes, bindings, _sessions, TimeProvider.System, workQueue);
             ProjectBindingsMethods.Register(desktop, bindings);
             OpenDocumentsMethods.Register(desktop, credentials, _sessions);
-            CaptureMethods.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, Captures, captureWaiters,
+            CaptureMethods.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, Captures, waiters,
                 new IdempotencyKeyStore(), TimeProvider.System);
-            FocusMethods.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, Captures, captureWaiters, new FocusResultCache());
+            FocusMethods.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, Captures, waiters, new FocusResultCache());
             ViewpointImageMethods.Register(desktop, credentials, handshakes, Captures);
             var desktopConnection = new ChannelConnection(new HelloHandler(new FixedHash(AgentHash), new SkippedPeerProcessCheck()), desktop, _log);
             _desktopRun = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), desktopConnection, _log)
@@ -456,13 +456,25 @@ internal static class ViewpointHarness
     internal static JsonObject HelloExample() =>
         JsonNode.Parse(File.ReadAllText(Path.Combine(ContractsDir(), "examples", "agent-channel-hello.json")))!.AsObject();
 
-    internal static void AssertSchema(string schemaFile, JsonNode instance)
+    private static readonly Uri SchemaBase = new("https://contracts.test/");
+    private static readonly object SchemaGate = new();
+
+    // Parsed once: rebuilding the registry for every frame made a focus scenario take about ten seconds.
+    private static readonly Lazy<EvaluationOptions> SchemaOptions = new(() =>
     {
         var options = new EvaluationOptions { RequireFormatValidation = true, OutputFormat = OutputFormat.List };
-        var baseUri = new Uri("https://contracts.test/");
         foreach (var file in Directory.GetFiles(Path.Combine(ContractsDir(), "schemas"), "*.json"))
-            options.SchemaRegistry.Register(new Uri(baseUri, Path.GetFileName(file)), JsonSchema.FromText(File.ReadAllText(file)));
-        var validation = ((JsonSchema)options.SchemaRegistry.Get(new Uri(baseUri, schemaFile))).Evaluate(instance, options);
+            options.SchemaRegistry.Register(new Uri(SchemaBase, Path.GetFileName(file)), JsonSchema.FromText(File.ReadAllText(file)));
+        return options;
+    });
+
+    /// <summary>Validates against a contract schema; schemaFile may point into its $defs ("file.json#/$defs/name").</summary>
+    internal static void AssertSchema(string schemaFile, JsonNode instance)
+    {
+        var schema = JsonSchema.FromText(new JsonObject { ["$ref"] = new Uri(SchemaBase, schemaFile).ToString() }.ToJsonString());
+        EvaluationResults validation;
+        // The test classes run in parallel and share the registry; evaluate one at a time.
+        lock (SchemaGate) validation = schema.Evaluate(instance, SchemaOptions.Value);
         Assert.True(validation.IsValid, System.Text.Json.JsonSerializer.Serialize(validation));
     }
 

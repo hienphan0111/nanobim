@@ -39,17 +39,21 @@ public class FocusEndToEndTests
 
     private static string ErrorCode(JsonObject reply)
     {
+        AssertSchema("agent-channel-reply.json", reply);
         Assert.False(reply["ok"]!.GetValue<bool>(), reply.ToJsonString());
         Assert.Null(reply["result"]);
         return reply["error"]!["code"]!.GetValue<string>();
     }
 
-    /// <summary>Every frame on the add-in channel validates, and exactly the expected number of focus results was sent.</summary>
-    private static void AssertChannel(Rig rig, int expectedFocusResults)
+    /// <summary>
+    /// Every frame on the add-in channel validates, and exactly the expected number of focus results was sent. Returns
+    /// the payloads of the focus results, in order.
+    /// </summary>
+    private static List<JsonObject> AssertChannel(Rig rig, int expectedFocusResults)
     {
         var (requests, received) = rig.Tap.Frames();
         var methods = new Dictionary<long, string>();
-        var focusResults = 0;
+        var focusResults = new List<JsonObject>();
         foreach (var request in requests)
         {
             AssertSchema("agent-channel-request.json", request);
@@ -57,26 +61,33 @@ public class FocusEndToEndTests
             methods[request["requestId"]!.GetValue<long>()] = method;
             switch (method)
             {
+                case "channel.hello": AssertSchema("addin-channel-hello.json", request["payload"]!); break;
                 case "adapter.documents": AssertSchema("addin-channel-documents.json", request["payload"]!); break;
                 case "adapter.captureResult": AssertSchema("addin-channel-capture-result.json", request["payload"]!); break;
                 case "adapter.focusResult":
                     AssertSchema("addin-channel-focus-result.json", request["payload"]!);
-                    focusResults++;
+                    focusResults.Add(request["payload"]!.AsObject());
                     break;
             }
         }
-        Assert.Equal(expectedFocusResults, focusResults);
+        Assert.Equal(expectedFocusResults, focusResults.Count);
         foreach (var frame in received)
         {
             if (frame["kind"]?.GetValue<string>() == "notification")
             {
+                AssertSchema("agent-channel-hello-ack.json#/$defs/notificationFrame", frame);
                 Assert.Equal("adapter.workAvailable", frame["type"]!.GetValue<string>());
                 continue;
             }
             AssertSchema("agent-channel-reply.json", frame);
-            if (frame["ok"]!.GetValue<bool>() && methods.TryGetValue(frame["requestId"]!.GetValue<long>(), out var method) && method == "adapter.takeWork")
-                AssertSchema("addin-channel-work.json", frame["result"]!);
+            if (!frame["ok"]!.GetValue<bool>() || !methods.TryGetValue(frame["requestId"]!.GetValue<long>(), out var method)) continue;
+            switch (method)
+            {
+                case "channel.hello": AssertSchema("agent-channel-hello-ack.json", frame["result"]!); break;
+                case "adapter.takeWork": AssertSchema("addin-channel-work.json", frame["result"]!); break;
+            }
         }
+        return focusResults;
     }
 
     [Fact]
@@ -134,7 +145,9 @@ public class FocusEndToEndTests
 
         Assert.Equal("FOCUS_FAILED", ErrorCode(reply));
         Assert.Equal(1, rig.Focuser.Calls);
-        AssertChannel(rig, 1);
+        var sent = Assert.Single(AssertChannel(rig, 1));
+        Assert.Equal("FAILED", sent["status"]!.GetValue<string>());
+        Assert.Equal("TARGET_NOT_FOUND", sent["failureCode"]!.GetValue<string>());
     }
 
     [Fact]
@@ -167,7 +180,9 @@ public class FocusEndToEndTests
 
         Assert.Equal("SNAPSHOT_STALE", ErrorCode(reply));
         Assert.Equal(1, rig.Focuser.Calls);
-        AssertChannel(rig, 1);
+        var sent = Assert.Single(AssertChannel(rig, 1));
+        Assert.Equal("FAILED", sent["status"]!.GetValue<string>());
+        Assert.Equal("STALE", sent["failureCode"]!.GetValue<string>());
     }
 
     [Fact]
