@@ -4,7 +4,7 @@ Requires jsonschema, PyYAML, openapi-spec-validator. Never executes product/Revi
 """
 from pathlib import Path
 import json,csv,re,hashlib,sys,warnings,zipfile
-import yaml
+from unique_yaml import load_contract_yaml
 warnings.filterwarnings('ignore',category=DeprecationWarning)
 from jsonschema import Draft202012Validator,FormatChecker,RefResolver  # shortcut: RefResolver deprecated, fine on jsonschema 4.x pin; switch to referencing.Registry at jsonschema 5
 import rfc3986_validator  # noqa: F401 -- makes FormatChecker enforce format: uri
@@ -55,7 +55,10 @@ ck('early/write tests have explicit inputs numbered steps',all(t['fixtureId'] an
 # JSON/CSV agreement, schema targets and generated chapter gates.
 for name in ['wbs','test-cases']:
  js=j(P/(name+'.json'));cs=csvread(P/(name+'.csv'));ck(name+' JSON CSV consistency',len(js)==len(cs) and all({k:str(v) for k,v in a.items()}==b for a,b in zip(js,cs)))
-api=yaml.safe_load((C/'openapi.bundled.yaml').read_text(encoding='utf-8'));loc=yaml.safe_load((C/'local-openapi.bundled.yaml').read_text(encoding='utf-8'));opmap={}
+# Check source YAML too: ordinary safe_load would erase duplicate path/method keys.
+for source in ['openapi.yaml','local-openapi.yaml']:
+ load_contract_yaml((C/source).read_text(encoding='utf-8'))
+api=load_contract_yaml((C/'openapi.bundled.yaml').read_text(encoding='utf-8'));loc=load_contract_yaml((C/'local-openapi.bundled.yaml').read_text(encoding='utf-8'));opmap={}
 apierr=[]
 for name,a in [('shared',api),('local',loc)]:
  try:validate_openapi(a)
@@ -76,7 +79,7 @@ def dupes(pairs):
   seen.add((b,m,pa))
  return d
 routes=[(name,method,path) for ops in opmap.values() for name,path,method,_ in ops]
-ck('method+path unique per boundary',not dupes(routes) and bool(dupes(routes+routes[:1])),str(dupes(routes)))
+ck('method+path unique per boundary',not dupes(routes),str(dupes(routes)))
 ck('bundled refs internal only',all(ref.startswith('#/') for x in [api,loc] for ref in refs(x)))
 errors=[];examples=j(C/'examples/index.json')
 for p in (C/'schemas').glob('*.json'):

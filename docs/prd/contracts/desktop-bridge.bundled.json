@@ -199,6 +199,11 @@
             ],
             "additionalProperties": false
           },
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Server viewpoint (createViewpoint) attached to the issue; returned whenever the issue has one."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -364,6 +369,11 @@
                   ],
                   "additionalProperties": false
                 },
+                "viewpointId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Server viewpoint (createViewpoint) attached to the issue; returned whenever the issue has one."
+                },
                 "createdAt": {
                   "type": "string",
                   "format": "date-time"
@@ -499,6 +509,11 @@
               "kind"
             ],
             "additionalProperties": false
+          },
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Server viewpoint (createViewpoint) attached to the issue; returned whenever the issue has one."
           },
           "createdAt": {
             "type": "string",
@@ -679,6 +694,11 @@
               "kind"
             ],
             "additionalProperties": false
+          },
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Server viewpoint (createViewpoint) attached to the issue; returned whenever the issue has one."
           },
           "createdAt": {
             "type": "string",
@@ -2250,8 +2270,8 @@
               }
             },
             "required": [],
-            "additionalProperties": false,
-            "minProperties": 1
+            "minProperties": 1,
+            "additionalProperties": false
           }
         },
         "required": [
@@ -6814,8 +6834,7 @@
               "correlationId",
               "retryable"
             ],
-            "additionalProperties": false,
-            "$schema": "https://json-schema.org/draft/2020-12/schema"
+            "additionalProperties": false
           }
         },
         "required": [

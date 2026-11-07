@@ -58,8 +58,8 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 219245,
-      "sha256": "d7b79299ae1f183ca6d516bc0f084f99826de3f883517ab5960952cd616084b1"
+      "bytes": 219284,
+      "sha256": "b4f5b689c3013de9cffb490fda05fdaf50ef4e5c610db2f5a732bc225351a5a3"
     },
     {
       "path": "contracts/counts.json",
@@ -68,8 +68,8 @@
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 311874,
-      "sha256": "ae61d7d4a016db39828b05c6453c715d03befe64a7687255b18278bdf46d1c75"
+      "bytes": 312729,
+      "sha256": "80f16af6e80ebfaebfa0cc42bbee394053a75c5fe9df6c6198dffd2ed72c266d"
     },
     {
       "path": "contracts/desktop-bridge.json",
@@ -1733,8 +1733,13 @@
     },
     {
       "path": "validation/README.md",
-      "bytes": 1405,
-      "sha256": "7cb1d36c582d944ceb65bb9620d9a2bf8e8305fbd59754ece569961513a7869e"
+      "bytes": 1507,
+      "sha256": "8a0dd78a98ebbfcf4a82aae65c60a604db191895ec4cff8ffe8d2d93325b4010"
+    },
+    {
+      "path": "validation/bundle_desktop_bridge.py",
+      "bytes": 1919,
+      "sha256": "458a6a4c7029f89f786b6566155a35ff21e00ad64ec77e816c677624a6649633"
     },
     {
       "path": "validation/check-reader.cjs",
@@ -1777,9 +1782,24 @@
       "sha256": "0c5573c9ad25047029c3698b20f4a520ef20e0405a4e876c229be3b6075025e9"
     },
     {
+      "path": "validation/test_bundle_desktop_bridge.py",
+      "bytes": 472,
+      "sha256": "2397a498b0bb8fe2a389b9a33ecc912ea99d23d0e2a5eba4528ac22487b84956"
+    },
+    {
+      "path": "validation/test_unique_yaml.py",
+      "bytes": 1465,
+      "sha256": "bb3816cb120d376159c9bb96abc89529a5ee1e83f77a0d1179c82bd0bd10a243"
+    },
+    {
+      "path": "validation/unique_yaml.py",
+      "bytes": 714,
+      "sha256": "8a644c4bfc666d162cb39888f82aa07951f642855afb74aa8111043337db23a9"
+    },
+    {
       "path": "validation/validate_package.py",
-      "bytes": 19215,
-      "sha256": "6126012458a973558fa6e9374fb8d16d26d6c6eb501f72fb92d7dece20260866"
+      "bytes": 19416,
+      "sha256": "971b93ef160d23745a125f3e6c6d0bd6c70e4595b1fbed687ee69408c54fe7ec"
     }
   ]
 }

@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 import { CONTRACTS_DIR, validate } from "./index.js";
 
@@ -82,4 +84,24 @@ describe("issue viewpointId", () => {
     expect(validate("issue-list", { ...list, items: [withVp] }).ok).toBe(true);
     expect(validate("issue-list", { ...list, items: [...items, { ...withVp, viewpointId: "nope" }] }).ok).toBe(false);
   });
+
+  it.each(["shared.createIssue", "shared.getIssue", "shared.transitionIssue", "shared.listIssues"])(
+    "%s accepts viewpointId in its standalone bundled response",
+    (method) => {
+      const bridge = JSON.parse(readFileSync(join(CONTRACTS_DIR, "desktop-bridge.bundled.json"), "utf8")) as {
+        entries: { method: string; resultSchema: object }[];
+      };
+      const entry = bridge.entries.find((entry) => entry.method === method);
+      if (!entry) throw new Error(`Missing bridge entry: ${method}`);
+      const ajv = new Ajv2020({ strict: true, allowUnionTypes: true });
+      addFormats(ajv);
+      const check = ajv.compile(entry.resultSchema);
+      const result = (item: unknown) => method === "shared.listIssues"
+        ? { ...read("issue-list.json"), items: [item] }
+        : item;
+      expect(check(result(withVp))).toBe(true);
+      expect(check(result(issue))).toBe(true);
+      expect(check(result({ ...withVp, viewpointId: "nope" }))).toBe(false);
+    },
+  );
 });

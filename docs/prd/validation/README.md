@@ -4,6 +4,8 @@ Run from the package root in a test environment (Python 3.11–3.13 recommended;
 
 ```sh
 python3 -m pip install -r validation/requirements.txt
+python3 validation/bundle_desktop_bridge.py
+python3 -m unittest discover -s validation -p 'test_*.py'
 python3 validation/validate_package.py
 npm install --no-save jsdom
 node validation/check-reader.cjs
