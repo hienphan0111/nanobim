@@ -56,6 +56,7 @@ _GET_INTENT_OF_REVISION = text(
     "WHERE r.tenant_id = :tenant AND r.project_id = :project AND r.id = :id"
 )
 _LOCK_REVISION = text(f"{_GET_REVISION.text} FOR UPDATE")
+_SHARE_REVISION = text(f"{_GET_REVISION.text} FOR SHARE")
 _SET_STATE = text(
     "UPDATE source_revisions SET state = :state, reject_reason = :reject_reason, "
     "detected_type = :detected_type, page_manifest = CAST(:page_manifest AS jsonb), "
@@ -145,6 +146,14 @@ class SqlSourcesRepository:
     ) -> SourceRevisionRow | None:
         r = self._session.execute(
             _LOCK_REVISION, {"tenant": tenant_id, "project": project_id, "id": revision_id}
+        ).one_or_none()
+        return None if r is None else _revision(r)
+
+    def lock_source_revision_for_share(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> SourceRevisionRow | None:
+        r = self._session.execute(
+            _SHARE_REVISION, {"tenant": tenant_id, "project": project_id, "id": revision_id}
         ).one_or_none()
         return None if r is None else _revision(r)
 

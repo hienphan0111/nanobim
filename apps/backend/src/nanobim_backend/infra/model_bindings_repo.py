@@ -28,6 +28,10 @@ _BY_IDENTITY = text(
     f"SELECT {_COLUMNS} FROM model_bindings WHERE tenant_id = :tenant "
     "AND identity_kind = :kind AND document_key = :key"
 )
+_BY_ID = text(
+    f"SELECT {_COLUMNS} FROM model_bindings "
+    "WHERE tenant_id = :tenant AND project_id = :project AND id = :id FOR SHARE"
+)
 
 
 def _row(r: Any) -> ModelBindingRow:
@@ -57,6 +61,14 @@ class SqlModelBindingRepository:
     ) -> ModelBindingRow | None:
         r = self._session.execute(
             _BY_IDENTITY, {"tenant": tenant_id, "kind": identity_kind, "key": document_key}
+        ).one_or_none()
+        return None if r is None else _row(r)
+
+    def get(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, binding_id: uuid.UUID
+    ) -> ModelBindingRow | None:
+        r = self._session.execute(
+            _BY_ID, {"tenant": tenant_id, "project": project_id, "id": binding_id}
         ).one_or_none()
         return None if r is None else _row(r)
 
