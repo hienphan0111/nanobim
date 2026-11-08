@@ -312,3 +312,31 @@ def test_migration_0013_roundtrip(pg_server: str) -> None:
             assert conn.execute(tables).scalar_one() == 2
     finally:
         engine.dispose()
+
+
+def test_get_and_list_return_viewpoint_only_when_set(client: TestClient, db_engine: Engine) -> None:
+    from tests.test_issues_create import Model
+
+    m = Model(db_engine)
+    vid = m.viewpoint()
+    with_vp = seed(
+        db_engine,
+        m.w.tenant,
+        m.pid,
+        m.assignee,
+        source_kind="MODEL",
+        source_binding_id=m.binding,
+        viewpoint_id=vid,
+    )
+    without = seed(db_engine, m.w.tenant, m.pid, m.assignee)
+    got = client.get(url(m.pid, with_vp), headers=token(m.sub))
+    conforms(client, "getIssue", got)
+    assert got.json()["viewpointId"] == str(vid)
+    assert got.json()["source"] == {"kind": "MODEL", "bindingId": str(m.binding)}
+    plain = client.get(url(m.pid, without), headers=token(m.sub))
+    assert "viewpointId" not in plain.json()
+    listed = client.get(url(m.pid), headers=token(m.sub))
+    conforms(client, "listIssues", listed)
+    by_id = {i["id"]: i for i in listed.json()["items"]}
+    assert by_id[str(with_vp)]["viewpointId"] == str(vid)
+    assert "viewpointId" not in by_id[str(without)]

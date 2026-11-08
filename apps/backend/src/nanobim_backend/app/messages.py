@@ -30,6 +30,8 @@ MEMBER_HAS_OPEN_WORK = "MEMBER_HAS_OPEN_WORK"
 LAST_PROJECT_MANAGER = "LAST_PROJECT_MANAGER"
 PROJECT_CODE_CONFLICT = "PROJECT_CODE_CONFLICT"
 ISSUE_SOURCE_UNAVAILABLE = "ISSUE_SOURCE_UNAVAILABLE"
+VIEWPOINT_IMAGE_INVALID = "VIEWPOINT_IMAGE_INVALID"
+VIEWPOINT_BINDING_INVALID = "VIEWPOINT_BINDING_INVALID"
 UPLOAD_PURPOSE_UNSUPPORTED = "UPLOAD_PURPOSE_UNSUPPORTED"
 UPLOAD_TOO_LARGE = "UPLOAD_TOO_LARGE"
 UPLOAD_TYPE_NOT_ALLOWED = "UPLOAD_TYPE_NOT_ALLOWED"
@@ -115,6 +117,8 @@ MESSAGES = MappingProxyType(
         LAST_PROJECT_MANAGER: "Dự án phải còn ít nhất một quản lý dự án đang hoạt động.",
         PROJECT_CODE_CONFLICT: "Mã dự án đã tồn tại trong tổ chức.",
         ISSUE_SOURCE_UNAVAILABLE: "Nguồn vấn đề này chưa được hỗ trợ. Hãy chọn nguồn chung.",
+        VIEWPOINT_IMAGE_INVALID: "Ảnh chụp không hợp lệ cho điểm nhìn này.",
+        VIEWPOINT_BINDING_INVALID: "Mô hình của điểm nhìn không thuộc dự án này.",
         UPLOAD_PURPOSE_UNSUPPORTED: "Mục đích tải lên này chưa được hỗ trợ.",
         UPLOAD_TOO_LARGE: "Tệp vượt quá dung lượng tối đa cho phép.",
         UPLOAD_TYPE_NOT_ALLOWED: "Loại tệp không được phép cho mục đích tải lên này.",

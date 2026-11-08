@@ -3,24 +3,33 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from nanobim_backend.api.main import create_app
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.issues import create_issue
+from nanobim_backend.app.ports import ViewpointRow
 from nanobim_backend.domain.capabilities import ISSUE_MANAGE
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.db import make_engine
+from nanobim_backend.infra.migrate import MIGRATIONS_DIR
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
+from tests.conftest import _execute_autocommit
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
+from tests.test_viewpoints_create import World
 
 
 @pytest.fixture
@@ -182,16 +191,190 @@ def test_ineligible_assignees_are_422(client: TestClient, db_engine: Engine) -> 
 
 def test_unverifiable_sources_are_422(client: TestClient, db_engine: Engine) -> None:
     _, pid, _, sub, assignee = setup(db_engine)
-    for kind in ("MODEL", "DOCUMENT"):
-        resp = post(client, pid, sub, body(assignee, source={"kind": kind}))
-        assert resp.status_code == 422
-        assert resp.json()["code"] == "ISSUE_SOURCE_UNAVAILABLE"
-        assert resp.json()["fieldErrors"][0]["path"] == "/body/source/kind"
-    for field in ("viewpointId", "findingId"):
-        resp = post(client, pid, sub, body(assignee, **{field: str(uuid.uuid4())}))
-        assert resp.status_code == 422
-        assert resp.json()["fieldErrors"][0]["path"] == f"/body/{field}"
+    resp = post(client, pid, sub, body(assignee, source={"kind": "DOCUMENT"}))
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "ISSUE_SOURCE_UNAVAILABLE"
+    assert resp.json()["fieldErrors"][0]["path"] == "/body/source/kind"
+    resp = post(client, pid, sub, body(assignee, findingId=str(uuid.uuid4())))
+    assert resp.status_code == 422
+    assert resp.json()["fieldErrors"][0]["path"] == "/body/findingId"
     assert totals(db_engine, pid) == (0, 0, 0, 0)
+
+
+class Model:
+    """A project with a reviewer, an engineer assignee, a binding and a viewpoint of it."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+        self.w = World(engine)
+        self.pid, self.sub = self.w.pid, self.w.sub
+        self.assignee, _ = user(engine, self.w.tenant)
+        member(engine, self.w.tenant, self.pid, self.assignee, "ENGINEER")
+        self.binding = self.w.binding()
+
+    def viewpoint(
+        self, binding: uuid.UUID | None = None, pid: uuid.UUID | None = None
+    ) -> uuid.UUID:
+        w = self.w
+        pid = pid or self.pid
+        binding = binding or (self.binding if pid == self.pid else w.binding(pid=pid))
+        payload = w.body(w.revision(pid=pid), binding)
+        vid = uuid.uuid4()
+        with SqlUnitOfWork(self.engine) as uow:
+            uow.viewpoints.insert(
+                ViewpointRow(
+                    id=vid,
+                    tenant_id=w.tenant,
+                    project_id=pid,
+                    image_revision_id=uuid.UUID(payload["imageRevisionId"]),
+                    image_sha256=payload["imageSha256"],
+                    captured_at=datetime(2026, 10, 14, 10, tzinfo=UTC),
+                    source_kind="REVIT_CAPTURE",
+                    target=payload["target"],
+                    binding_id=binding,
+                    created_by=w.uid,
+                    created_at=datetime(2026, 10, 14, 11, tzinfo=UTC),
+                )
+            )
+        return vid
+
+    def other_project(self) -> uuid.UUID:
+        pid = project(self.engine, self.w.tenant)
+        member(self.engine, self.w.tenant, pid, self.w.uid, "REVIEWER")
+        return pid
+
+    def body(self, viewpoint: uuid.UUID | None, **source: Any) -> dict[str, Any]:
+        src = {"kind": "MODEL", "bindingId": str(self.binding), **source}
+        extra = {} if viewpoint is None else {"viewpointId": str(viewpoint)}
+        return body(self.assignee, source=src, **extra)
+
+
+def test_model_issue_stores_and_returns_binding_and_viewpoint(
+    client: TestClient, db_engine: Engine
+) -> None:
+    m = Model(db_engine)
+    vid = m.viewpoint()
+    resp = post(client, m.pid, m.sub, m.body(vid))
+    assert resp.status_code == 201, resp.text
+    conforms(client, "createIssue", resp)
+    issue = resp.json()
+    assert issue["viewpointId"] == str(vid)
+    assert issue["source"] == {"kind": "MODEL", "bindingId": str(m.binding)}
+    with db_engine.begin() as conn:
+        row = conn.execute(
+            text("SELECT source_kind, source_binding_id, viewpoint_id FROM issues WHERE id = :i"),
+            {"i": issue["id"]},
+        ).one()
+        created: Any = conn.execute(
+            text("SELECT payload FROM events WHERE type = 'issue.created' AND project_id = :p"),
+            {"p": m.pid},
+        ).scalar_one()
+        reason: Any = conn.execute(
+            text(
+                "SELECT reason FROM audit_records WHERE action = 'createIssue' AND entity_id = :i"
+            ),
+            {"i": issue["id"]},
+        ).scalar_one()
+    assert (row.source_kind, row.source_binding_id, row.viewpoint_id) == ("MODEL", m.binding, vid)
+    assert created == {"issueId": issue["id"], "status": "OPEN"}
+    assert str(vid) in reason
+    got = client.get(f"/v2/projects/{m.pid}/issues/{issue['id']}", headers=token(m.sub))
+    assert got.json() == issue
+    conforms(client, "getIssue", got)
+    listed = client.get(f"/v2/projects/{m.pid}/issues", headers=token(m.sub))
+    conforms(client, "listIssues", listed)
+    assert listed.json()["items"] == [issue]
+
+
+@pytest.mark.parametrize(
+    ("case", "path", "code"),
+    [
+        ("no_viewpoint", "/body/viewpointId", "VALIDATION_FAILED"),
+        ("no_binding", "/body/source/bindingId", "VALIDATION_FAILED"),
+        ("unknown_binding", "/body/source/bindingId", "ISSUE_SOURCE_UNAVAILABLE"),
+        ("other_project_binding", "/body/source/bindingId", "ISSUE_SOURCE_UNAVAILABLE"),
+        ("other_project_viewpoint", "/body/viewpointId", "ISSUE_SOURCE_UNAVAILABLE"),
+        ("unknown_viewpoint", "/body/viewpointId", "ISSUE_SOURCE_UNAVAILABLE"),
+        ("other_binding_viewpoint", "/body/viewpointId", "ISSUE_SOURCE_UNAVAILABLE"),
+        ("snapshot", "/body/source/snapshotId", "ISSUE_SOURCE_UNAVAILABLE"),
+        ("document_revision", "/body/source/documentRevisionId", "ISSUE_SOURCE_UNAVAILABLE"),
+        ("page_index", "/body/source/pageIndex", "ISSUE_SOURCE_UNAVAILABLE"),
+        ("finding", "/body/findingId", "ISSUE_SOURCE_UNAVAILABLE"),
+    ],
+)
+def test_bad_model_sources_are_422_and_write_nothing(
+    client: TestClient, db_engine: Engine, case: str, path: str, code: str
+) -> None:
+    m = Model(db_engine)
+    other = m.other_project()
+    vid = m.viewpoint()
+    payload = m.body(vid)
+    if case == "no_viewpoint":
+        payload = m.body(None)
+    elif case == "no_binding":
+        del payload["source"]["bindingId"]
+    elif case == "unknown_binding":
+        payload["source"]["bindingId"] = str(uuid.uuid4())
+    elif case == "other_project_binding":
+        payload["source"]["bindingId"] = str(m.w.binding(pid=other))
+    elif case == "other_project_viewpoint":
+        payload["viewpointId"] = str(m.viewpoint(pid=other))
+    elif case == "unknown_viewpoint":
+        payload["viewpointId"] = str(uuid.uuid4())
+    elif case == "other_binding_viewpoint":
+        payload["viewpointId"] = str(m.viewpoint(binding=m.w.binding()))
+    elif case == "snapshot":
+        payload["source"]["snapshotId"] = str(uuid.uuid4())
+    elif case == "document_revision":
+        payload["source"]["documentRevisionId"] = str(uuid.uuid4())
+    elif case == "page_index":
+        payload["source"]["pageIndex"] = 1
+    else:
+        payload["findingId"] = str(uuid.uuid4())
+    resp = post(client, m.pid, m.sub, payload)
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["code"] == code
+    assert resp.json()["fieldErrors"][0]["path"] == path
+    assert totals(db_engine, m.pid) == (0, 0, 0, 0)
+
+
+def test_model_issue_still_checks_the_assignee(client: TestClient, db_engine: Engine) -> None:
+    m = Model(db_engine)
+    outsider, _ = user(db_engine, m.w.tenant)
+    payload = m.body(m.viewpoint())
+    payload["assigneeId"] = str(outsider)
+    resp = post(client, m.pid, m.sub, payload)
+    assert resp.status_code == 422
+    assert resp.json()["fieldErrors"][0]["path"] == "/body/assigneeId"
+    assert totals(db_engine, m.pid) == (0, 0, 0, 0)
+
+
+def test_general_issue_with_viewpoint(client: TestClient, db_engine: Engine) -> None:
+    m = Model(db_engine)
+    other = m.other_project()
+    vid = m.viewpoint()
+    resp = post(client, m.pid, m.sub, body(m.assignee, viewpointId=str(vid)))
+    assert resp.status_code == 201, resp.text
+    conforms(client, "createIssue", resp)
+    assert resp.json()["viewpointId"] == str(vid)
+    assert resp.json()["source"] == {"kind": "GENERAL"}
+    foreign = post(client, m.pid, m.sub, body(m.assignee, viewpointId=str(m.viewpoint(pid=other))))
+    assert foreign.status_code == 422
+    assert foreign.json()["code"] == "ISSUE_SOURCE_UNAVAILABLE"
+    assert foreign.json()["fieldErrors"][0]["path"] == "/body/viewpointId"
+    plain = post(client, m.pid, m.sub, body(m.assignee))
+    assert plain.status_code == 201 and "viewpointId" not in plain.json()
+
+
+def test_changed_viewpoint_under_same_key_conflicts(client: TestClient, db_engine: Engine) -> None:
+    m = Model(db_engine)
+    first_vp, second_vp = m.viewpoint(), m.viewpoint()
+    key = str(uuid.uuid4())
+    first = post(client, m.pid, m.sub, m.body(first_vp), key)
+    again = post(client, m.pid, m.sub, m.body(first_vp), key)
+    assert first.status_code == again.status_code == 201 and again.json() == first.json()
+    other = post(client, m.pid, m.sub, m.body(second_vp), key)
+    assert other.status_code == 409 and other.json()["code"] == "IDEMPOTENCY_CONFLICT"
 
 
 def test_invalid_body_is_400(client: TestClient, db_engine: Engine) -> None:
@@ -273,3 +456,83 @@ def test_create_blocks_a_concurrent_archive_until_it_commits(db_engine: Engine) 
                 text("UPDATE projects SET archived_at = now() WHERE id = :p"), {"p": pid}
             )
     assert totals(db_engine, pid) == (1, 2, 1, 1)
+
+
+def _insert_issue_with_viewpoint(
+    engine: Engine, tenant_id: uuid.UUID, pid: uuid.UUID, assignee: uuid.UUID, vid: uuid.UUID
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO issues (id, tenant_id, project_id, title, severity, assignee_id, "
+                "source_kind, viewpoint_id) VALUES (:i, :t, :p, 't', 'LOW', :a, 'GENERAL', :v)"
+            ),
+            {"i": uuid.uuid4(), "t": tenant_id, "p": pid, "a": assignee, "v": vid},
+        )
+
+
+def test_database_rejects_viewpoint_of_another_project_or_tenant(db_engine: Engine) -> None:
+    m = Model(db_engine)
+    _insert_issue_with_viewpoint(db_engine, m.w.tenant, m.pid, m.assignee, m.viewpoint())
+    other_project_vp = m.viewpoint(pid=m.other_project())
+    with pytest.raises(IntegrityError):
+        _insert_issue_with_viewpoint(db_engine, m.w.tenant, m.pid, m.assignee, other_project_vp)
+    foreign = Model(db_engine)  # another tenant, with its own project and viewpoint
+    with pytest.raises(IntegrityError):
+        _insert_issue_with_viewpoint(db_engine, m.w.tenant, m.pid, m.assignee, foreign.viewpoint())
+
+
+def _insert_issue_with_binding(
+    engine: Engine,
+    tenant_id: uuid.UUID,
+    pid: uuid.UUID,
+    assignee: uuid.UUID,
+    binding: uuid.UUID | None,
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO issues (id, tenant_id, project_id, title, severity, assignee_id, "
+                "source_kind, source_binding_id) VALUES (:i, :t, :p, 't', 'LOW', :a, 'GENERAL', :b)"
+            ),
+            {"i": uuid.uuid4(), "t": tenant_id, "p": pid, "a": assignee, "b": binding},
+        )
+
+
+def test_database_rejects_source_binding_of_another_project_tenant_or_nonexistent(
+    db_engine: Engine,
+) -> None:
+    m = Model(db_engine)
+    _insert_issue_with_binding(db_engine, m.w.tenant, m.pid, m.assignee, None)
+    _insert_issue_with_binding(db_engine, m.w.tenant, m.pid, m.assignee, m.binding)
+    other_pid = m.other_project()
+    foreign = Model(db_engine)
+    for bad in (m.w.binding(pid=other_pid), foreign.binding, uuid.uuid4()):
+        with pytest.raises(IntegrityError):
+            _insert_issue_with_binding(db_engine, m.w.tenant, m.pid, m.assignee, bad)
+
+
+def test_migration_0028_roundtrip(pg_server: str) -> None:
+    _execute_autocommit(pg_server, "CREATE DATABASE issues_0028_roundtrip")
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    engine = make_engine(f"{pg_server}/issues_0028_roundtrip")
+    probe = text(
+        "SELECT count(*) FROM pg_constraint WHERE conname IN "
+        "('fk_issues_viewpoint', 'fk_issues_source_binding')"
+    )
+    try:
+        with engine.connect() as conn:
+            config.attributes["connection"] = conn
+            command.upgrade(config, "head")
+            conn.commit()
+            assert conn.execute(probe).scalar_one() == 2
+            command.downgrade(config, "0027")
+            conn.commit()
+            assert conn.execute(probe).scalar_one() == 0
+            command.upgrade(config, "head")
+            conn.commit()
+            assert conn.execute(probe).scalar_one() == 2
+    finally:
+        engine.dispose()
+    assert ScriptDirectory.from_config(config).get_heads() == ["0028"]

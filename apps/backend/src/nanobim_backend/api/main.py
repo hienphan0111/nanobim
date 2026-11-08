@@ -25,6 +25,7 @@ from nanobim_backend.api.routes.references import router as references_router
 from nanobim_backend.api.routes.settings import router as settings_router
 from nanobim_backend.api.routes.sources import router as sources_router
 from nanobim_backend.api.routes.uploads import router as uploads_router
+from nanobim_backend.api.routes.viewpoints import router as viewpoints_router
 from nanobim_backend.app.contracts import get_registry
 from nanobim_backend.app.entitlements import LicenseSigner
 from nanobim_backend.app.ports import ObjectStore, ProviderProbe, SigningKeySource, UnitOfWork
@@ -75,6 +76,7 @@ def create_app(
     app.include_router(project_config_router)
     app.include_router(basis_router)
     app.include_router(issues_router)
+    app.include_router(viewpoints_router)
     app.include_router(settings_router)
     app.include_router(uploads_router)
     app.include_router(sources_router)

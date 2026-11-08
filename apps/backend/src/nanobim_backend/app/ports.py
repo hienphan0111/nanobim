@@ -947,6 +947,12 @@ class SourcesRepository(Protocol):
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
     ) -> SourceRevisionRow | None: ...
 
+    def lock_source_revision_for_share(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, revision_id: uuid.UUID
+    ) -> SourceRevisionRow | None:
+        """``SELECT … FOR SHARE``: a concurrent state change waits until this transaction ends."""
+        ...
+
     def set_source_state(
         self,
         revision_id: uuid.UUID,
@@ -1201,6 +1207,12 @@ class ModelBindingRepository(Protocol):
         self, tenant_id: uuid.UUID, identity_kind: str, document_key: str
     ) -> ModelBindingRow | None:
         """Exact byte-for-byte match; no normalisation or case folding."""
+        ...
+
+    def get(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, binding_id: uuid.UUID
+    ) -> ModelBindingRow | None:
+        """The binding of this project, locked ``FOR SHARE``; ``None`` otherwise."""
         ...
 
     def list_page(
@@ -1561,6 +1573,8 @@ class IssueRepository(Protocol):
         created_by: uuid.UUID,
         due_date: date | None,
         source_kind: str,
+        source_binding_id: uuid.UUID | None = None,
+        viewpoint_id: uuid.UUID | None = None,
     ) -> IssueRow:
         """Insert an ``OPEN`` revision-1 issue and return the stored row."""
         ...
