@@ -268,9 +268,6 @@ def create_issue(
         viewpoint_id=viewpoint_id,
     )
     payload: dict[str, Any] = {"issueId": str(row.id)}
-    created: dict[str, Any] = {**payload, "status": row.status}
-    if viewpoint_id is not None:
-        created["viewpointId"] = str(viewpoint_id)
     append_event(
         uow,
         tenant_id=scope.tenant_id,
@@ -280,7 +277,7 @@ def create_issue(
         aggregate_revision=row.revision,
         correlation_id=correlation_id,
         causation_id=None,
-        payload=created,
+        payload={**payload, "status": row.status},
     )
     assigned_id = append_event(
         uow,

@@ -8,10 +8,13 @@ from typing import Any
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from nanobim_backend.api.main import create_app
 from nanobim_backend.app.authorization import ProjectScope
@@ -20,7 +23,10 @@ from nanobim_backend.app.issues import create_issue
 from nanobim_backend.app.ports import ViewpointRow
 from nanobim_backend.domain.capabilities import ISSUE_MANAGE
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.db import make_engine
+from nanobim_backend.infra.migrate import MIGRATIONS_DIR
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
+from tests.conftest import _execute_autocommit
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
 from tests.test_viewpoints_create import World
@@ -270,7 +276,7 @@ def test_model_issue_stores_and_returns_binding_and_viewpoint(
             {"i": issue["id"]},
         ).scalar_one()
     assert (row.source_kind, row.source_binding_id, row.viewpoint_id) == ("MODEL", m.binding, vid)
-    assert created == {"issueId": issue["id"], "status": "OPEN", "viewpointId": str(vid)}
+    assert created == {"issueId": issue["id"], "status": "OPEN"}
     assert str(vid) in reason
     got = client.get(f"/v2/projects/{m.pid}/issues/{issue['id']}", headers=token(m.sub))
     assert got.json() == issue
@@ -450,3 +456,50 @@ def test_create_blocks_a_concurrent_archive_until_it_commits(db_engine: Engine) 
                 text("UPDATE projects SET archived_at = now() WHERE id = :p"), {"p": pid}
             )
     assert totals(db_engine, pid) == (1, 2, 1, 1)
+
+
+def _insert_issue_with_viewpoint(
+    engine: Engine, tenant_id: uuid.UUID, pid: uuid.UUID, assignee: uuid.UUID, vid: uuid.UUID
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO issues (id, tenant_id, project_id, title, severity, assignee_id, "
+                "source_kind, viewpoint_id) VALUES (:i, :t, :p, 't', 'LOW', :a, 'GENERAL', :v)"
+            ),
+            {"i": uuid.uuid4(), "t": tenant_id, "p": pid, "a": assignee, "v": vid},
+        )
+
+
+def test_database_rejects_viewpoint_of_another_project_or_tenant(db_engine: Engine) -> None:
+    m = Model(db_engine)
+    _insert_issue_with_viewpoint(db_engine, m.w.tenant, m.pid, m.assignee, m.viewpoint())
+    other_project_vp = m.viewpoint(pid=m.other_project())
+    with pytest.raises(IntegrityError):
+        _insert_issue_with_viewpoint(db_engine, m.w.tenant, m.pid, m.assignee, other_project_vp)
+    foreign = Model(db_engine)  # another tenant, with its own project and viewpoint
+    with pytest.raises(IntegrityError):
+        _insert_issue_with_viewpoint(db_engine, m.w.tenant, m.pid, m.assignee, foreign.viewpoint())
+
+
+def test_migration_0028_roundtrip(pg_server: str) -> None:
+    _execute_autocommit(pg_server, "CREATE DATABASE issues_0028_roundtrip")
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    engine = make_engine(f"{pg_server}/issues_0028_roundtrip")
+    probe = text("SELECT count(*) FROM pg_constraint WHERE conname = 'fk_issues_viewpoint'")
+    try:
+        with engine.connect() as conn:
+            config.attributes["connection"] = conn
+            command.upgrade(config, "head")
+            conn.commit()
+            assert conn.execute(probe).scalar_one() == 1
+            command.downgrade(config, "0027")
+            conn.commit()
+            assert conn.execute(probe).scalar_one() == 0
+            command.upgrade(config, "head")
+            conn.commit()
+            assert conn.execute(probe).scalar_one() == 1
+    finally:
+        engine.dispose()
+    assert ScriptDirectory.from_config(config).get_heads() == ["0028"]
