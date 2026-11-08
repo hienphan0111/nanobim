@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Body of createViewpoint (POST /projects/{projectId}/viewpoints on the shared API). The server assigns id; target has the same shape as viewpoint.json target. Only REVIT_CAPTURE viewpoints can be created.",
+  "properties": {
+    "imageRevisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "imageSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "capturedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sourceKind": {
+      "const": "REVIT_CAPTURE"
+    },
+    "target": {
+      "$ref": "viewpoint.json#/properties/target"
+    }
+  },
+  "required": [
+    "imageRevisionId",
+    "imageSha256",
+    "capturedAt",
+    "sourceKind",
+    "target"
+  ],
+  "additionalProperties": false
+}

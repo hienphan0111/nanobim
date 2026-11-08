@@ -1070,6 +1070,8 @@ components:
       $ref: ./schemas/uploaded-asset.json
     viewpoint:
       $ref: ./schemas/viewpoint.json
+    viewpoint-create:
+      $ref: ./schemas/viewpoint-create.json
     worker-lease:
       $ref: ./schemas/worker-lease.json
     entitlement-policy:

@@ -32,6 +32,7 @@ from nanobim_backend.app.ports import (
     SettingsScopeRepository,
     SourcesRepository,
     SweepRepository,
+    ViewpointRepository,
 )
 from nanobim_backend.domain.jobs import JobSpec, JobState, RetryClass
 
@@ -177,6 +178,10 @@ class FakeUnitOfWork:
 
     @property
     def model_bindings(self) -> ModelBindingRepository:
+        raise NotImplementedError
+
+    @property
+    def viewpoints(self) -> ViewpointRepository:
         raise NotImplementedError
 
     @property

@@ -224,6 +224,24 @@ describe("app dispatcher auth flow", () => {
     expect(exporter.fetch).not.toHaveBeenCalled();
   });
 
+  it("assets.uploadViewpointImage is enabled only when signed in and the agent link is present", async () => {
+    const local = { agentState: () => "READY" as const, channel: () => ({ request: async () => ({ kind: "UNAVAILABLE" as const }) }) };
+    const t = setup({ extra: { local, viewpointUploader: { fetch: vi.fn() } } });
+    const boot = await t.send("desktop.bootstrap", {}, 1);
+    expect((boot as { result: { enabledMethods: string[] } }).result.enabledMethods).not.toContain("assets.uploadViewpointImage");
+    await t.send("auth.signIn", {}, 3);
+    t.returnFromBrowser();
+    await tick();
+    const signedIn = await t.send("desktop.bootstrap", {}, 4);
+    expect((signedIn as { result: { enabledMethods: string[] } }).result.enabledMethods).toContain("assets.uploadViewpointImage");
+    const noLink = setup({ extra: { local: { agentState: () => "OFFLINE" as const, channel: () => undefined }, viewpointUploader: { fetch: vi.fn() } } });
+    await noLink.send("auth.signIn", {}, 3);
+    noLink.returnFromBrowser();
+    await tick();
+    const b = await noLink.send("desktop.bootstrap", {}, 4);
+    expect((b as { result: { enabledMethods: string[] } }).result.enabledMethods).not.toContain("assets.uploadViewpointImage");
+  });
+
   it("assets.upload is enabled only when signed in; shared.createUploadIntent is never renderer-callable", async () => {
     const uploader = { registry: new bridgeCore.FileHandleRegistry(), fs: { open: vi.fn() }, fetch: vi.fn() };
     const t = setup({ uploader });
@@ -244,6 +262,26 @@ describe("app dispatcher auth flow", () => {
       ok: false,
       error: { code: "CAPABILITY_NOT_ENABLED" },
     });
+  });
+
+  it("assets.getViewpointImage and shared.getViewpoint are advertised only when signed in; getViewpoint forwards as a read", async () => {
+    const images = new ViewpointImageAssets();
+    const t = setup({ extra: { local: { agentState: () => "OFFLINE", channel: () => undefined, images }, viewpointImager: { fetch: vi.fn() } } });
+    const methods = ["assets.getViewpointImage", "shared.getViewpoint"];
+    const boot = await t.send("desktop.bootstrap", {}, 1);
+    for (const m of methods) expect(boot).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining([m]) } });
+    expect(await t.send("assets.getViewpointImage", { projectId: ID, viewpointId: SUB }, 2)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    await t.send("auth.signIn", {}, 3);
+    t.returnFromBrowser();
+    await tick();
+    const signedIn = await t.send("desktop.bootstrap", {}, 4);
+    for (const m of methods) expect(signedIn).toMatchObject({ result: { enabledMethods: expect.arrayContaining([m]) } });
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ code: "NOT_FOUND", message: "m", correlationId: ID, retryable: false }), { status: 404 }));
+    await t.send("shared.getViewpoint", { path: { projectId: ID, viewpointId: SUB } }, 5);
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(url).toBe(`https://api.example/v2/projects/${ID}/viewpoints/${SUB}`);
+    expect(init.method).toBe("GET");
+    expect(init.headers["Idempotency-Key"]).toBeUndefined();
   });
 
   it("shared.createUploadIntent is not in any forwarded list", () => {
@@ -728,6 +766,14 @@ describe("forwarded mutations", () => {
     "shared.sendChatMessage": {
       httpMethod: "POST", route: `/projects/${P}/chat/messages`, status: 202, result: "job",
       payload: { path: { projectId: P }, body: example("chat-request") },
+    },
+    "shared.createViewpoint": {
+      httpMethod: "POST", route: `/projects/${P}/viewpoints`, status: 201, result: "viewpoint",
+      payload: { path: { projectId: P }, header: {}, body: example("viewpoint-create") },
+    },
+    "shared.finalizeUpload": {
+      httpMethod: "POST", route: `/projects/${P}/uploads/${J}/finalize`, status: 202, result: "uploaded-asset",
+      payload: { path: { projectId: P, uploadId: J }, header: {}, body: example("upload-finalize") },
     },
   };
   const withIntent = (method: string, payload: Record<string, unknown>, n: number, intentId: string | null = INTENT, timeoutMs = 1000) =>

@@ -3927,6 +3927,181 @@
         "$ref": "entitlement-summary.json"
       },
       "successStatus": 200
+    },
+    {
+      "method": "shared.createViewpoint",
+      "target": "shared",
+      "operationId": "createViewpoint",
+      "route": "POST /projects/{projectId}/viewpoints",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "viewpoint-create.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "viewpoint.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.getViewpoint",
+      "target": "shared",
+      "operationId": "getViewpoint",
+      "route": "GET /projects/{projectId}/viewpoints/{viewpointId}",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "viewpointId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "viewpointId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "viewpoint.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "assets.uploadViewpointImage",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Uploads the PNG of a local capture held by the agent as an ISSUE_EVIDENCE asset without base64 over IPC; viewpointId is the LOCAL capture id (local.captureViewpoint), not a server id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "LOCAL capture id returned by local.captureViewpoint."
+          }
+        },
+        "required": [
+          "projectId",
+          "viewpointId"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "uploadId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "uploadId",
+          "sha256",
+          "sizeBytes"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "assets.getViewpointImage",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Fetches the PNG of a server viewpoint (getViewpoint, then getSourceDownload of its image revision) and returns an app:// handle; viewpointId is the SERVER id returned by createViewpoint, not a local capture id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint)."
+          }
+        },
+        "required": [
+          "projectId",
+          "viewpointId"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "viewpoint-image.json"
+      },
+      "successStatus": 200
     }
   ],
   "domainRules": [
@@ -3939,6 +4114,7 @@
     "Idempotency intent bound to actor/method/payload and preserved across retry; UI requestId is not mutation identity.",
     "Main forwards only the `ETag` response header, as `etag` on shared success frames; every other response header is stripped.",
     "assets.upload typed errors (main, bridge error map): UPLOAD_HANDLE_INVALID 410 (handle unknown, expired or foreign); UPLOAD_FILE_CHANGED 409 (size or sha256 changed while reading); UPLOAD_REJECTED = backend 4xx status with backend code copied to details.backendCode; UPLOAD_TRANSPORT_FAILED 502 retryable:true (network or 5xx; a retry starts a new upload intent).",
-    "`assets.upload` result never contains a URL; the PUT target must be `https`, or `http` only on `localhost`/`127.0.0.1`."
+    "`assets.upload` result never contains a URL; the PUT target must be `https`, or `http` only on `localhost`/`127.0.0.1`.",
+    "assets.uploadViewpointImage takes the LOCAL capture id and assets.getViewpointImage takes the SERVER viewpoint id. Both may return NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED and the forwarded backend codes; results never contain a presigned URL."
   ]
 }

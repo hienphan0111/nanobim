@@ -137,7 +137,14 @@ def test_cursor_is_bound_to_filters_caller_and_project(
     other = project(db_engine, w.tenant)
     member(db_engine, w.tenant, other, w.user, "VIEWER")
     assert reuse(other, token(sub)).json()["code"] == "CURSOR_INVALID"
-    tampered = client.get(url(w.project), params={"cursor": cursor[:-2] + "AA"}, headers=token(sub))
+    # Flip a character in the middle of the signed body so the tamper is never a no-op.
+    mid = len(cursor) // 2
+    flipped = "B" if cursor[mid] == "A" else "A"
+    tampered = client.get(
+        url(w.project),
+        params={"cursor": cursor[:mid] + flipped + cursor[mid + 1 :]},
+        headers=token(sub),
+    )
     assert tampered.status_code == 422
     assert tampered.json()["code"] == "CURSOR_INVALID"
     assert reuse(w.project, token(sub)).status_code == 200

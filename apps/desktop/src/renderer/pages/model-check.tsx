@@ -19,6 +19,7 @@ import { load, save } from "./snapshot-last-used.js";
 import { snapshotErrorMessage, snapshotMessages as m } from "./snapshot-messages.js";
 import { ModelRulesSection } from "./model-rules-section.js";
 import { CaptureSection } from "./capture-section.js";
+import { IssueFromCaptureController, type IssueFromCaptureApi } from "./issue-from-capture-controller.js";
 import { CaptureController } from "./capture-controller.js";
 import { FocusController } from "./focus-controller.js";
 import { SnapshotResultView } from "./snapshot-result.js";
@@ -250,11 +251,22 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
   const [focusController] = useState(
     () => new FocusController({ api: { focusViewpoint }, newIntentId: () => crypto.randomUUID() }),
   );
+  // Resolved at call time through apiRef so a page without the issue bridge entries still mounts.
+  const [issueApi] = useState<IssueFromCaptureApi>(() => ({
+    assets: { uploadViewpointImage: (...a) => apiRef.current.assets.uploadViewpointImage(...a) },
+    shared: {
+      finalizeUpload: (...a) => apiRef.current.shared.finalizeUpload(...a),
+      createViewpoint: (...a) => apiRef.current.shared.createViewpoint(...a),
+      createIssue: (...a) => apiRef.current.shared.createIssue(...a),
+    },
+  }));
+  const [issueController] = useState(() => new IssueFromCaptureController(issueApi));
   const pickedKey = pickedContext === null ? null : identityKey(pickedContext);
   useEffect(() => {
     captureController.reset();
     focusController.reset();
-  }, [captureController, focusController, projectId, pickedKey]);
+    issueController.reset();
+  }, [captureController, focusController, issueController, projectId, pickedKey]);
   const pickedDoc =
     pickedContext === null
       ? undefined
@@ -376,6 +388,10 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             timezone={timezone}
             context={pickedContext}
             activeView={pickedDoc?.activeView}
+            issueController={issueController}
+            issueApi={issueApi}
+            userId={userId}
+            modelName={pickedDoc?.displayName}
           />
         )}
         <SnapshotResultView view={view} fields={ranFields} />

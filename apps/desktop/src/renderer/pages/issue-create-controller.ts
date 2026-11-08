@@ -23,6 +23,19 @@ export interface IssueCreateState {
   error: string | null;
 }
 
+/** Body of createIssue for a form; `source` and `viewpointId` come from the caller. */
+export function buildIssueCreateBody<S extends object>(values: IssueCreateValues, source: S, extra: { viewpointId?: string } = {}) {
+  return {
+    title: values.title,
+    description: values.description,
+    severity: values.severity,
+    assigneeId: values.assigneeId,
+    source,
+    ...(values.dueDate === "" ? {} : { dueDate: values.dueDate }),
+    ...extra,
+  };
+}
+
 /**
  * Create-issue form for one project (GENERAL source). Create a new controller when the
  * project changes; dispose() makes a late reply a no-op, so it never triggers `onCreated`.
@@ -41,6 +54,8 @@ export class IssueCreateController {
     private readonly newIntentId: () => string = () => globalThis.crypto.randomUUID(),
     /** Offline gate: false makes submit() a no-op that sends nothing. */
     private readonly canSubmit: () => boolean = () => true,
+    /** Fixed-source mode: receives the validated values instead of posting createIssue. */
+    private readonly onSubmit?: (values: IssueCreateValues) => void | Promise<void>,
   ) {
     this.state = {
       values: { title: "", description: "", severity: "MEDIUM", assigneeId: userId ?? "", dueDate: "" },
@@ -65,19 +80,18 @@ export class IssueCreateController {
   async submit(): Promise<void> {
     if (this.disposed || this.state.submitting || !this.canSubmit()) return;
     const { values } = this.state;
-    const body = {
-      title: values.title,
-      description: values.description,
-      severity: values.severity,
-      assigneeId: values.assigneeId,
-      source: { kind: "GENERAL" as const },
-      ...(values.dueDate === "" ? {} : { dueDate: values.dueDate }),
-    };
+    // With an injected onSubmit the real source comes from the caller; only the form fields are checked here.
+    const body = buildIssueCreateBody(values, { kind: "GENERAL" as const });
     const checked = validateIssueCreate(body);
     if (!checked.ok) {
       const fieldErrors: Record<string, string> = {};
       for (const e of checked.errors) fieldErrors[e.path] ??= e.code;
       this.set({ fieldErrors, error: null });
+      return;
+    }
+    if (this.onSubmit !== undefined) {
+      this.set({ fieldErrors: {}, error: null });
+      await this.onSubmit(values);
       return;
     }
     // Same body => same intentId, so a retry after a network/5xx error is deduped by the server.

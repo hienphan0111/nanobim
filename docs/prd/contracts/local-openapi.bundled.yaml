@@ -5745,6 +5745,207 @@ components:
         - timeoutMs
         - payload
         additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.createViewpoint
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                additionalProperties: false
+              header:
+                type: object
+                properties:
+                  Idempotency-Key:
+                    type: string
+                    format: uuid
+                required:
+                - Idempotency-Key
+                additionalProperties: false
+              body:
+                $ref: '#/components/schemas/viewpoint-create'
+            required:
+            - path
+            - header
+            - body
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getViewpoint
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                  viewpointId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                - viewpointId
+                additionalProperties: false
+            required:
+            - path
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.uploadViewpointImage
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            description: 'Uploads the PNG of a local capture held by the agent as an ISSUE_EVIDENCE
+              asset without base64 over IPC; viewpointId is the LOCAL capture id (local.captureViewpoint),
+              not a server id. Errors: NOT_FOUND (expired capture or unknown viewpoint),
+              SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED,
+              plus the forwarded backend codes.'
+            properties:
+              projectId:
+                type: string
+                format: uuid
+              viewpointId:
+                type: string
+                format: uuid
+                description: LOCAL capture id returned by local.captureViewpoint.
+            required:
+            - projectId
+            - viewpointId
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.getViewpointImage
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            description: 'Fetches the PNG of a server viewpoint (getViewpoint, then getSourceDownload
+              of its image revision) and returns an app:// handle; viewpointId is the SERVER
+              id returned by createViewpoint, not a local capture id. Errors: NOT_FOUND
+              (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or
+              signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.'
+            properties:
+              projectId:
+                type: string
+                format: uuid
+              viewpointId:
+                type: string
+                format: uuid
+                description: SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint).
+            required:
+            - projectId
+            - viewpointId
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
     desktop-event:
       $schema: https://json-schema.org/draft/2020-12/schema
       title: desktop-event
@@ -7954,6 +8155,10 @@ components:
             - local.getSnapshotPage
             - local.captureViewpoint
             - local.getViewpointImage
+            - shared.createViewpoint
+            - shared.getViewpoint
+            - assets.uploadViewpointImage
+            - assets.getViewpointImage
             - local.focusViewpoint
             - local.listModels
             - local.bindModel
@@ -7983,6 +8188,137 @@ components:
         - ok
         - statusCode
         - error
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.createViewpoint
+          ok:
+            const: true
+          statusCode:
+            const: 201
+          result:
+            $ref: '#/components/schemas/viewpoint'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getViewpoint
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/viewpoint'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.uploadViewpointImage
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            type: object
+            properties:
+              uploadId:
+                type: string
+                format: uuid
+              sha256:
+                type: string
+                pattern: ^[a-f0-9]{64}$
+              sizeBytes:
+                type: integer
+                minimum: 1
+            required:
+            - uploadId
+            - sha256
+            - sizeBytes
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.getViewpointImage
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/viewpoint-image'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
         additionalProperties: false
     document-create:
       $schema: https://json-schema.org/draft/2020-12/schema
@@ -8701,6 +9037,11 @@ components:
           required:
           - kind
           additionalProperties: false
+        viewpointId:
+          type: string
+          format: uuid
+          description: Server viewpoint (createViewpoint) attached to the issue; returned
+            whenever the issue has one.
         createdAt:
           type: string
           format: date-time
@@ -10234,6 +10575,33 @@ components:
       - imageSha256
       - capturedAt
       - sourceKind
+      additionalProperties: false
+    viewpoint-create:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: Body of createViewpoint (POST /projects/{projectId}/viewpoints on the
+        shared API). The server assigns id; target has the same shape as viewpoint.json
+        target. Only REVIT_CAPTURE viewpoints can be created.
+      properties:
+        imageRevisionId:
+          type: string
+          format: uuid
+        imageSha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        capturedAt:
+          type: string
+          format: date-time
+        sourceKind:
+          const: REVIT_CAPTURE
+        target:
+          $ref: '#/components/schemas/viewpoint/properties/target'
+      required:
+      - imageRevisionId
+      - imageSha256
+      - capturedAt
+      - sourceKind
+      - target
       additionalProperties: false
     worker-lease:
       $schema: https://json-schema.org/draft/2020-12/schema

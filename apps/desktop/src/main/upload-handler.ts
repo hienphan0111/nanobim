@@ -30,16 +30,18 @@ export interface UploadPutInit {
   signal: AbortSignal;
 }
 
+export interface UploadBackend {
+  baseUrl: string;
+  getAccessToken: () => string | undefined;
+  /** Call for `createUploadIntent`; carries the user bearer. */
+  fetch: BackendFetch;
+  allowInsecureLoopback?: boolean;
+}
+
 export interface AssetsUploadOptions {
   registry: Pick<FileHandleRegistry, "describe" | "revoke">;
   fs: UploadFs;
-  backend: {
-    baseUrl: string;
-    getAccessToken: () => string | undefined;
-    /** Call for `createUploadIntent`; carries the user bearer. */
-    fetch: BackendFetch;
-    allowInsecureLoopback?: boolean;
-  };
+  backend: UploadBackend;
   /** Fetch for the presigned URL (`net.fetch`). It never receives an Authorization header. */
   fetch: (url: string, init: UploadPutInit) => Promise<Response>;
   clock?: DeadlineClock;
@@ -49,7 +51,7 @@ export interface AssetsUploadOptions {
   log?: (line: string) => void;
 }
 
-const fail = (
+export const fail = (
   statusCode: number,
   code: string,
   message: string,
@@ -63,8 +65,8 @@ const fail = (
 
 const handleInvalid = () => fail(410, "UPLOAD_HANDLE_INVALID", "The selected file is no longer available");
 const fileChanged = () => fail(409, "UPLOAD_FILE_CHANGED", "The file changed while it was being read");
-const transport = () => fail(502, "UPLOAD_TRANSPORT_FAILED", "Upload failed", true);
-const rejected = (status: number, backendCode: string) => fail(status, "UPLOAD_REJECTED", "Upload was rejected", false, backendCode);
+export const transport = () => fail(502, "UPLOAD_TRANSPORT_FAILED", "Upload failed", true);
+export const rejected = (status: number, backendCode: string) => fail(status, "UPLOAD_REJECTED", "Upload was rejected", false, backendCode);
 
 class FileChangedError extends Error {}
 
@@ -122,11 +124,54 @@ async function hashStream(stream: AsyncIterable<Uint8Array> & { destroy(): void 
   return { sha256: hash.digest("hex"), bytes };
 }
 
-interface Grant {
+export interface UploadGrant {
   uploadId: string;
   uploadUrl: string;
   requiredHeaders: Record<string, string>;
   maxSizeBytes: number;
+}
+
+/** Calls `shared.createUploadIntent` with a fresh idempotency key; the body is read only when it can be JSON. */
+export async function requestUploadIntent(
+  backend: UploadBackend,
+  idempotencyKey: string,
+  command: BridgeCommand,
+  token: string,
+  projectId: string,
+  body: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<{ status: number; body?: unknown }> {
+  const request = buildBackendRequest(
+    { ...command, method: "shared.createUploadIntent", payload: { path: { projectId }, body } },
+    {
+      baseUrl: backend.baseUrl,
+      accessToken: token,
+      idempotencyKey,
+      ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+    },
+  );
+  const response = await backend.fetch(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: request.body,
+    redirect: "error",
+    signal,
+  });
+  if (response.status === 200 || response.status === 201 || response.status >= 400) {
+    return { status: response.status, body: await readSmallJson(response) };
+  }
+  await response.body?.cancel().catch(() => undefined);
+  return { status: response.status };
+}
+
+/** Maps the intent response to a usable grant or to the outcome `assets.upload` answers. */
+export function acceptGrant(created: { status: number; body?: unknown }, sizeBytes: number): { ok: true; grant: UploadGrant } | { ok: false; outcome: HandlerOutcome } {
+  if (created.status >= 400 && created.status < 500) return { ok: false, outcome: rejected(created.status, backendErrorCode(created.body)) };
+  if ((created.status !== 200 && created.status !== 201) || !validate("upload-grant", created.body).ok) return { ok: false, outcome: transport() };
+  const grant = created.body as UploadGrant;
+  if (!isAllowedUploadUrl(grant.uploadUrl)) return { ok: false, outcome: rejected(422, "UPLOAD_URL_REJECTED") };
+  if (sizeBytes > grant.maxSizeBytes) return { ok: false, outcome: rejected(422, "UPLOAD_TOO_LARGE") };
+  return { ok: true, grant };
 }
 
 /**
@@ -146,41 +191,9 @@ export function createAssetsUploadHandler(options: AssetsUploadOptions): BridgeH
     }
   });
 
-  const createIntent = async (
-    command: BridgeCommand,
-    token: string,
-    projectId: string,
-    body: Record<string, unknown>,
-    signal: AbortSignal,
-  ): Promise<{ status: number; body?: unknown }> => {
-    const request = buildBackendRequest(
-      { ...command, method: "shared.createUploadIntent", payload: { path: { projectId }, body } },
-      {
-        baseUrl: options.backend.baseUrl,
-        accessToken: token,
-        idempotencyKey: newKey(),
-        ...(options.backend.allowInsecureLoopback !== undefined
-          ? { allowInsecureLoopback: options.backend.allowInsecureLoopback }
-          : {}),
-      },
-    );
-    const response = await options.backend.fetch(request.url, {
-      method: request.method,
-      headers: request.headers,
-      body: request.body,
-      redirect: "error",
-      signal,
-    });
-    if (response.status === 200 || response.status === 201 || response.status >= 400) {
-      return { status: response.status, body: await readSmallJson(response) };
-    }
-    await response.body?.cancel().catch(() => undefined);
-    return { status: response.status };
-  };
-
   const put = async (
     source: UploadSource,
-    grant: Grant,
+    grant: UploadGrant,
     expected: Hashed,
     controller: AbortController,
   ): Promise<{ response: Response; changed: () => boolean; complete: () => boolean }> => {
@@ -277,15 +290,11 @@ export function createAssetsUploadHandler(options: AssetsUploadOptions): BridgeH
       };
       if (!validate("upload-intent", intent).ok) return rejected(422, "VALIDATION_FAILED");
 
-      const created = await createIntent(command, token, projectId, intent, signal);
+      const created = await requestUploadIntent(options.backend, newKey(), command, token, projectId, intent, signal);
       if (signal.aborted) return transport();
-      if (created.status >= 400 && created.status < 500) return rejected(created.status, backendErrorCode(created.body));
-      if ((created.status !== 200 && created.status !== 201) || !validate("upload-grant", created.body).ok) {
-        return transport();
-      }
-      const grant = created.body as Grant;
-      if (!isAllowedUploadUrl(grant.uploadUrl)) return rejected(422, "UPLOAD_URL_REJECTED");
-      if (first.bytes > grant.maxSizeBytes) return rejected(422, "UPLOAD_TOO_LARGE");
+      const accepted = acceptGrant(created, first.bytes);
+      if (!accepted.ok) return accepted.outcome;
+      const { grant } = accepted;
 
       const sent = await put(source, grant, first, controller);
       if (sent.changed()) {

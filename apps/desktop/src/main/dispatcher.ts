@@ -21,8 +21,12 @@ import { createAssetsPickHandler } from "./assets-handler.js";
 import type { AssetsPickOptions } from "./assets-handler.js";
 import { createGetEventsHandler } from "./event-stream.js";
 import type { EventStreamSource } from "./event-stream.js";
+import { createViewpointImageHandler } from "./viewpoint-image-handler.js";
+import type { ViewpointImageHandlerOptions } from "./viewpoint-image-handler.js";
 import { createAssetsExportHandler } from "./export-handler.js";
 import type { AssetsExportOptions } from "./export-handler.js";
+import { createViewpointUploadHandler } from "./viewpoint-upload-handler.js";
+import type { ViewpointUploadOptions } from "./viewpoint-upload-handler.js";
 import { createAssetsUploadHandler } from "./upload-handler.js";
 import type { AssetsUploadOptions } from "./upload-handler.js";
 import { createIntentHashInput } from "./intent-hash.js";
@@ -71,6 +75,7 @@ export const FORWARDED_METHODS = [
   "shared.listBasisVersions",
   "shared.getProject",
   "shared.listMembers",
+  "shared.getViewpoint",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
@@ -102,6 +107,8 @@ export const FORWARDED_MUTATIONS = [
   "shared.exportQto",
   "shared.calculate",
   "shared.sendChatMessage",
+  "shared.createViewpoint",
+  "shared.finalizeUpload",
 ] as const satisfies readonly BridgeMethod[];
 /** Read forwarded through a dedicated handler that strips the license token. */
 const ENTITLEMENTS_METHOD = "shared.getEntitlements" satisfies BridgeMethod;
@@ -153,6 +160,10 @@ export interface AppDispatcherDeps {
   exporter?: Pick<AssetsExportOptions<BrowserWindow>, "showSaveDialog" | "fetch" | "fs" | "getWindow" | "now" | "log" | "clock" | "notify" | "subscribeAbort" | "registerDrain">;
   /** With `auth` and `backend`, registers `assets.upload` (signed-in only). */
   uploader?: Pick<AssetsUploadOptions, "registry" | "fs" | "fetch" | "clock" | "newKey" | "subscribeAbort" | "log">;
+  /** With `auth`, `backend` and `local`, registers `assets.uploadViewpointImage` (signed-in only). */
+  viewpointUploader?: Pick<ViewpointUploadOptions, "fetch" | "clock" | "newKey" | "subscribeAbort" | "log">;
+  /** With `auth`, `backend` and `local.images`, registers `assets.getViewpointImage` (signed-in only). */
+  viewpointImager?: Pick<ViewpointImageHandlerOptions, "fetch" | "subscribeAbort" | "log">;
   /** With `auth` and `backend`, registers `shared.getEvents` (signed-in only). */
   events?: EventStreamSource;
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
@@ -220,6 +231,34 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           },
         })
       : undefined;
+  const viewpointUploadHandler =
+    forwarding && deps.viewpointUploader && deps.local
+      ? createViewpointUploadHandler({
+          ...deps.viewpointUploader,
+          agentState: deps.local.agentState,
+          channel: deps.local.channel,
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+        })
+      : undefined;
+  const viewpointImageHandler =
+    forwarding && deps.viewpointImager && deps.local?.images
+      ? createViewpointImageHandler({
+          ...deps.viewpointImager,
+          images: deps.local.images,
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+        })
+      : undefined;
   const policy = (): CapabilityPolicy => {
     const authState = auth?.controller.authState() ?? "SIGNED_OUT";
     const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
@@ -229,6 +268,8 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     if (deps.local && authState === "SIGNED_IN") methods.push(...LOCAL_METHODS);
     if (exportHandler && authState === "SIGNED_IN") methods.push("assets.export");
     if (uploadHandler && authState === "SIGNED_IN") methods.push("assets.upload");
+    if (viewpointUploadHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("assets.uploadViewpointImage");
+    if (viewpointImageHandler && authState === "SIGNED_IN") methods.push("assets.getViewpointImage");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
   };
   const scopes = new SettingsScopeHolder(() => {
@@ -378,6 +419,8 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       ...(forwarding && deps.events ? { "shared.getEvents": createGetEventsHandler(deps.events) } : {}),
       ...(exportHandler ? { "assets.export": exportHandler } : {}),
       ...(uploadHandler ? { "assets.upload": uploadHandler } : {}),
+      ...(viewpointUploadHandler ? { "assets.uploadViewpointImage": viewpointUploadHandler } : {}),
+      ...(viewpointImageHandler ? { "assets.getViewpointImage": viewpointImageHandler } : {}),
       ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),
     },
   });

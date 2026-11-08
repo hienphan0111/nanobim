@@ -32,6 +32,7 @@ from nanobim_backend.infra.scopes_repo import SqlScopeRepository
 from nanobim_backend.infra.settings_scopes_repo import SqlSettingsScopeRepository
 from nanobim_backend.infra.sources_repo import SqlSourcesRepository
 from nanobim_backend.infra.sweeps import SqlDiagnosticsRepository, SqlSweepRepository
+from nanobim_backend.infra.viewpoints_repo import SqlViewpointRepository
 
 
 class SqlUnitOfWork:
@@ -138,6 +139,10 @@ class SqlUnitOfWork:
     @property
     def model_bindings(self) -> SqlModelBindingRepository:
         return SqlModelBindingRepository(self.session)
+
+    @property
+    def viewpoints(self) -> SqlViewpointRepository:
+        return SqlViewpointRepository(self.session)
 
     @property
     def families(self) -> SqlFamilyRepository:

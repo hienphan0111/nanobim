@@ -10,4 +10,8 @@ export const issueDetailMessages = {
   colCreatedAt: "Ngày tạo",
   colRevision: "Phiên bản",
   editingUnavailable: "Chưa thể chỉnh sửa: máy chủ không trả về ETag.",
+  imageAlt: "Ảnh chụp đính kèm issue",
+  imageNotReady: "Ảnh đang được kiểm tra. Mở lại sau ít phút.",
+  imageError: "Không tải được ảnh.",
+  imageReload: "Tải lại ảnh",
 } as const;

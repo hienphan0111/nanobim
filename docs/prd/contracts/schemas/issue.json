@@ -65,6 +65,11 @@
       ],
       "additionalProperties": false
     },
+    "viewpointId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Server viewpoint (createViewpoint) attached to the issue; returned whenever the issue has one."
+    },
     "createdAt": {
       "type": "string",
       "format": "date-time"

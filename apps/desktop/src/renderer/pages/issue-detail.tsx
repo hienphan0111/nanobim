@@ -7,6 +7,7 @@ import { IssueTransitionController, type IssueTransitionApi } from "./issue-tran
 import { IssueTransitionForm } from "./issue-transition.js";
 import { IssueCommentController, type IssueCommentApi } from "./issue-comment-controller.js";
 import { IssueCommentForm } from "./issue-comment.js";
+import { IssueImageController, type IssueImageApi, type IssueImageState } from "./issue-image-controller.js";
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
 
 export function IssueDetailPanel({
@@ -17,7 +18,7 @@ export function IssueDetailPanel({
   onClose,
   offlineDecision,
 }: {
-  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi;
+  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi;
   projectId: string;
   issueId: string;
   timezone: string;
@@ -45,6 +46,7 @@ export function IssueDetailPanel({
   if (controllers === null) return <p>{desktopMessages.loading}</p>;
   return (
     <DetailContent
+      api={api}
       controller={controllers.detail}
       transition={controllers.transition}
       comment={controllers.comment}
@@ -56,6 +58,7 @@ export function IssueDetailPanel({
 }
 
 function DetailContent({
+  api,
   controller,
   transition,
   comment,
@@ -63,6 +66,7 @@ function DetailContent({
   blocked,
   onClose,
 }: {
+  api: IssueImageApi;
   controller: IssueDetailController;
   transition: IssueTransitionController;
   comment: IssueCommentController;
@@ -71,6 +75,7 @@ function DetailContent({
   onClose: () => void;
 }) {
   const { status, issue, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const viewpointId = status === "ready" ? issue?.viewpointId : undefined;
   return (
     <aside aria-label={m.title}>
       <h3>{m.title}</h3>
@@ -101,6 +106,9 @@ function DetailContent({
             <dt>{m.colRevision}</dt>
             <dd>{String(issue.revision)}</dd>
           </dl>
+          {viewpointId !== undefined && (
+            <IssueImage key={`${issue.projectId}/${viewpointId}`} api={api} projectId={issue.projectId} viewpointId={viewpointId} />
+          )}
           {controller.ifMatch() === undefined && <p>{m.editingUnavailable}</p>}
         </>
       )}
@@ -112,4 +120,28 @@ function DetailContent({
       )}
     </aside>
   );
+}
+
+function IssueImage({ api, projectId, viewpointId }: { api: IssueImageApi; projectId: string; viewpointId: string }) {
+  const [controller] = useState(() => new IssueImageController(api));
+  useEffect(() => {
+    void controller.load(projectId, viewpointId);
+    return () => controller.dispose();
+  }, [controller, projectId, viewpointId]);
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  return (
+    <section>
+      {state.kind === "ready" && <img src={state.url} alt={m.imageAlt} />}
+      {state.kind === "notReady" && (
+        <button type="button" onClick={() => void controller.reload()}>{m.imageReload}</button>
+      )}
+      <p role="status">{statusText(state)}</p>
+    </section>
+  );
+}
+
+function statusText(state: IssueImageState): string {
+  if (state.kind === "notReady") return m.imageNotReady;
+  if (state.kind === "error") return m.imageError;
+  return "";
 }

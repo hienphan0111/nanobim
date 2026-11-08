@@ -89,7 +89,8 @@ interface Grant {
   sha256: string;
 }
 
-function isAllowedDownloadUrl(raw: string, allowLoopback: boolean): boolean {
+/** True for an `https` URL without credentials, or `http://127.0.0.1` when loopback is allowed (dev only). */
+export function isAllowedDownloadUrl(raw: string, allowLoopback: boolean): boolean {
   let url: URL;
   try {
     url = new URL(raw);
@@ -100,7 +101,8 @@ function isAllowedDownloadUrl(raw: string, allowLoopback: boolean): boolean {
   return url.protocol === "https:" || (allowLoopback && url.protocol === "http:" && url.hostname === "127.0.0.1");
 }
 
-async function readSmallJson(response: Response): Promise<unknown> {
+/** Parses a JSON body of at most 64 KiB; undefined when larger or malformed. */
+export async function readSmallJson(response: Response): Promise<unknown> {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_GRANT_BYTES) return undefined;
   const text = await response.text();

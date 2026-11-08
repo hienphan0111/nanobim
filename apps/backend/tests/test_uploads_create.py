@@ -257,3 +257,31 @@ def test_upload_max_bytes_config(env: dict[str, str]) -> None:
         env["NANOBIM_UPLOAD_MAX_BYTES"] = bad
         with pytest.raises(ConfigError):
             Settings.from_env(env)
+
+
+@pytest.mark.parametrize(
+    ("file_name", "mime_type"),
+    [
+        ("viewpoint-x.png", "image/png"),
+        ("viewpoint-x.jpg", "image/jpeg"),
+        ("viewpoint-x.jpeg", "image/jpeg"),
+    ],
+)
+def test_issue_evidence_allows_images_and_enforces_20_mib(
+    client: TestClient, db_engine: Engine, file_name: str, mime_type: str
+) -> None:
+    _, pid, _, sub = setup(db_engine)
+    limit = 20 * 1024 * 1024
+
+    def evidence(**extra: Any) -> dict[str, Any]:
+        fields = {"fileName": file_name, "mimeType": mime_type, **extra}
+        return body(purpose="ISSUE_EVIDENCE", **fields)
+
+    grant = post(client, pid, sub, evidence())
+    assert grant.status_code == 201
+    assert grant.json()["maxSizeBytes"] == limit
+    assert post(client, pid, sub, evidence(sizeBytes=limit)).status_code == 201
+    over = post(client, pid, sub, evidence(sizeBytes=limit + 1))
+    assert (over.status_code, over.json()["code"]) == (422, "UPLOAD_TOO_LARGE")
+    pdf = post(client, pid, sub, evidence(fileName="a.pdf", mimeType="application/pdf"))
+    assert (pdf.status_code, pdf.json()["code"]) == (422, "UPLOAD_TYPE_NOT_ALLOWED")

@@ -11,7 +11,11 @@ from collections.abc import Mapping
 from dataclasses import MISSING, dataclass, field
 from urllib.parse import urlsplit
 
-from nanobim_backend.domain.uploads import DEFAULT_UPLOAD_MAX_BYTES, PURPOSES
+from nanobim_backend.domain.uploads import (
+    DEFAULT_UPLOAD_MAX_BYTES,
+    ISSUE_EVIDENCE_MAX_BYTES,
+    PURPOSES,
+)
 
 ENV_PREFIX = "NANOBIM_"
 MIN_CURSOR_SECRET_BYTES = 32
@@ -28,6 +32,9 @@ class ConfigError(Exception):
     def __init__(self, variables: tuple[str, ...]) -> None:
         self.variables = variables
         super().__init__("Missing or invalid environment variable(s): " + ", ".join(variables))
+
+
+_PURPOSE_DEFAULT_MAX_BYTES: Mapping[str, int] = {"ISSUE_EVIDENCE": ISSUE_EVIDENCE_MAX_BYTES}
 
 
 @dataclass(frozen=True)
@@ -76,8 +83,11 @@ class Settings:
     credential_kek_id: str = DEFAULT_CREDENTIAL_KEK_ID
 
     def max_bytes_for(self, purpose: str) -> int:
-        """The size limit for ``purpose``: its override, else the default."""
-        return dict(self.upload_max_bytes_by_purpose).get(purpose, self.upload_max_bytes)
+        """The limit for ``purpose``: env override, else built-in purpose default, else default."""
+        overrides = dict(self.upload_max_bytes_by_purpose)
+        if purpose in overrides:
+            return overrides[purpose]
+        return _PURPOSE_DEFAULT_MAX_BYTES.get(purpose, self.upload_max_bytes)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
