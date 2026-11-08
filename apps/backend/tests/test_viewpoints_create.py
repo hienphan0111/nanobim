@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
+from tests.test_connection_test import lock_timeout_engine, wait_blocked_by
 from tests.test_sources_repo import SHA, T0, _asset, _intent, _revision
 
 
@@ -274,3 +276,50 @@ def test_created_at_is_recent(client: TestClient, db_engine: Engine) -> None:
             text("SELECT created_at FROM viewpoints WHERE id = :i"), {"i": resp.json()["id"]}
         ).scalar_one()
     assert abs((datetime.now(UTC) - created).total_seconds()) < 60
+
+
+def test_lowercase_captured_at_is_accepted(client: TestClient, db_engine: Engine) -> None:
+    w = World(db_engine)
+    payload = w.body(w.revision(), w.binding())
+    payload["capturedAt"] = "2026-10-14t10:00:00z"
+    resp = post(client, w.pid, w.sub, payload)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["capturedAt"] == "2026-10-14T10:00:00.000000Z"
+    got = client.get(f"/v2/projects/{w.pid}/viewpoints/{resp.json()['id']}", headers=token(w.sub))
+    assert got.status_code == 200 and got.json() == resp.json()
+
+
+@pytest.mark.parametrize("final", ["REJECTED", "READY"])
+def test_scan_and_create_do_not_deadlock(
+    env: dict[str, str], db_engine: Engine, final: str
+) -> None:
+    w = World(db_engine)
+    rev, binding = w.revision(state="PROCESSING"), w.binding()
+    blocked = lock_timeout_engine(db_engine)
+    settings = Settings.from_env({**env, "NANOBIM_OIDC_ISSUER": ISSUER})
+    app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: SqlUnitOfWork(blocked))
+    app.state.clock = lambda: NOW
+    outcome: list[httpx.Response] = []
+
+    def run() -> None:
+        outcome.append(post(TestClient(app), w.pid, w.sub, w.body(rev, binding)))
+
+    with db_engine.connect() as scan:
+        scan_pid = int(scan.execute(text("SELECT pg_backend_pid()")).scalar_one())
+        scan.execute(text("SELECT 1 FROM source_revisions WHERE id = :r FOR UPDATE"), {"r": rev})
+        thread = threading.Thread(target=run)
+        thread.start()
+        wait_blocked_by(db_engine, scan_pid)
+        # The scan's audit insert needs KEY SHARE on the project while the create waits.
+        scan.execute(text("SELECT 1 FROM projects WHERE id = :p FOR KEY SHARE"), {"p": w.pid})
+        scan.execute(
+            text("UPDATE source_revisions SET state = :s WHERE id = :r"), {"s": final, "r": rev}
+        )
+        scan.commit()
+        thread.join(timeout=30)
+    assert not thread.is_alive() and len(outcome) == 1
+    resp = outcome[0]
+    if final == "REJECTED":
+        assert resp.status_code == 422 and resp.json()["code"] == "VIEWPOINT_IMAGE_INVALID"
+    else:
+        assert resp.status_code == 201, resp.text

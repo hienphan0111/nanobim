@@ -10,15 +10,15 @@ from typing import Any
 from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
-from nanobim_backend.app.issues import _lock_caller
 from nanobim_backend.app.messages import (
     FORBIDDEN,
     NOT_FOUND,
+    PROJECT_ARCHIVED,
     VIEWPOINT_BINDING_INVALID,
     VIEWPOINT_IMAGE_INVALID,
 )
 from nanobim_backend.app.ports import JsonObject, UnitOfWork, ViewpointRow
-from nanobim_backend.domain.capabilities import ISSUE_MANAGE
+from nanobim_backend.domain.capabilities import ISSUE_MANAGE, effective_capabilities
 
 ISSUE_EVIDENCE = "ISSUE_EVIDENCE"
 PNG = "image/png"
@@ -51,6 +51,26 @@ def get_viewpoint(
     return row
 
 
+def _parse_captured_at(value: str) -> datetime:
+    """Parse RFC 3339; lowercase ``t``/``z`` are legal but ``fromisoformat`` rejects them."""
+    parsed = datetime.fromisoformat(value.strip().upper())
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
+
+
+def _lock_caller_shared(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
+    """Project, membership and user rows are taken FOR SHARE only (compatible with KEY SHARE)."""
+    membership = uow.scopes.lock_project_membership(
+        scope.tenant_id, scope.project_id, scope.user_id
+    )
+    if membership is None or not membership.active:
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if not uow.scopes.lock_active_user(scope.tenant_id, scope.user_id):
+        raise AppError(404, NOT_FOUND, "project not found", False)
+    if membership.project_archived:
+        raise AppError(409, PROJECT_ARCHIVED, "project is archived", False)
+    return effective_capabilities(membership.roles, membership.granted)
+
+
 def _invalid(code: str, path: str, message: str) -> AppError:
     return AppError(422, code, message, False, (FieldError(path, "invalid", message),))
 
@@ -71,12 +91,14 @@ def create_viewpoint(
     capability, the image revision (held ``FOR SHARE`` so a scan cannot reject it before the
     insert), then the binding. The target JSON and any URL are never audited or logged.
     """
-    if ISSUE_MANAGE not in _lock_caller(uow, scope):
-        raise AppError(403, FORBIDDEN, "capability denied", False)
     revision_id = uuid.UUID(str(body["imageRevisionId"]))
+    # Lock order (no cycle with source.scan): revision FOR SHARE, then project, membership, user
+    # FOR SHARE; never FOR UPDATE on the project.
     revision = uow.sources.lock_source_revision_for_share(
         scope.tenant_id, scope.project_id, revision_id
     )
+    if ISSUE_MANAGE not in _lock_caller_shared(uow, scope):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
     intent = (
         None
         if revision is None
@@ -106,7 +128,7 @@ def create_viewpoint(
         project_id=scope.project_id,
         image_revision_id=revision_id,
         image_sha256=str(body["imageSha256"]),
-        captured_at=datetime.fromisoformat(str(body["capturedAt"])),
+        captured_at=_parse_captured_at(str(body["capturedAt"])),
         source_kind=str(body["sourceKind"]),
         target=target,
         binding_id=binding_id,
