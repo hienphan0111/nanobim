@@ -14,6 +14,7 @@ from nanobim_backend.app.messages import (
     FORBIDDEN,
     NOT_FOUND,
     PROJECT_ARCHIVED,
+    VALIDATION_FAILED,
     VIEWPOINT_BINDING_INVALID,
     VIEWPOINT_IMAGE_INVALID,
 )
@@ -52,9 +53,14 @@ def get_viewpoint(
 
 
 def _parse_captured_at(value: str) -> datetime:
-    """Parse RFC 3339; lowercase ``t``/``z`` are legal but ``fromisoformat`` rejects them."""
-    parsed = datetime.fromisoformat(value.strip().upper())
-    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
+    """Normalize RFC 3339 case and ensure the instant is representable in UTC."""
+    try:
+        return datetime.fromisoformat(value.strip().upper()).astimezone(UTC)
+    except (ValueError, OverflowError):
+        # A valid numeric offset can move year 0001/9999 outside datetime's UTC range.
+        raise _invalid(
+            VALIDATION_FAILED, "/body/capturedAt", "capturedAt is outside the supported UTC range"
+        ) from None
 
 
 def _lock_caller_shared(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
@@ -89,8 +95,8 @@ def create_viewpoint(
 
     ``body`` is already schema-valid. Checks run in order, the first failure wins: caller
     capability (project, membership FOR SHARE), the image revision (FOR SHARE, so a scan cannot
-    reject it before the
-    insert), then the binding. The target JSON and any URL are never audited or logged.
+    reject it before the insert), then the binding. The target JSON and any URL are never
+    audited or logged.
     """
     revision_id = uuid.UUID(str(body["imageRevisionId"]))
     # Lock order: project FOR SHARE -> membership -> user FOR SHARE, then revision FOR SHARE, then

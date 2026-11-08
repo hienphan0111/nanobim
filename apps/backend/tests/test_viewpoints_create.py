@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -18,8 +17,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from nanobim_backend.api.main import create_app
-from nanobim_backend.app.ports import ModelBindingRow
+from nanobim_backend.app.authorization import ProjectScope
+from nanobim_backend.app.documents import create_document
+from nanobim_backend.app.ports import ModelBindingRow, SourceRevisionRow
+from nanobim_backend.app.references import create_reference
+from nanobim_backend.app.viewpoints import create_viewpoint
 from nanobim_backend.infra.config import Settings
+from nanobim_backend.infra.sources_repo import SqlSourcesRepository
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
@@ -280,10 +284,16 @@ def test_created_at_is_recent(client: TestClient, db_engine: Engine) -> None:
     assert abs((datetime.now(UTC) - created).total_seconds()) < 60
 
 
-def test_lowercase_captured_at_is_accepted(client: TestClient, db_engine: Engine) -> None:
+@pytest.mark.parametrize(
+    "captured_at",
+    ["2026-10-14t10:00:00z", "2026-10-14T10:00:00+00:00", "2026-10-14T11:00:00+01:00"],
+)
+def test_captured_at_is_returned_in_utc(
+    client: TestClient, db_engine: Engine, captured_at: str
+) -> None:
     w = World(db_engine)
     payload = w.body(w.revision(), w.binding())
-    payload["capturedAt"] = "2026-10-14t10:00:00z"
+    payload["capturedAt"] = captured_at
     resp = post(client, w.pid, w.sub, payload)
     assert resp.status_code == 201, resp.text
     assert resp.json()["capturedAt"] == "2026-10-14T10:00:00.000000Z"
@@ -330,49 +340,103 @@ def test_scan_and_create_do_not_deadlock(
 @pytest.mark.parametrize("other", ["reference", "document"])
 @pytest.mark.parametrize("viewpoint_first", [True, False])
 def test_create_viewpoint_does_not_deadlock_with_reference_or_document(
-    env: dict[str, str], db_engine: Engine, other: str, viewpoint_first: bool
+    db_engine: Engine, monkeypatch: pytest.MonkeyPatch, other: str, viewpoint_first: bool
 ) -> None:
     w = World(db_engine)
-    binding = w.binding()
+    rev, binding = w.revision(state="READY"), w.binding()
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE source_revisions SET detected_type = 'application/pdf' WHERE id = :r"),
+            {"r": rev},
+        )
     blocked = lock_timeout_engine(db_engine)
-    settings = Settings.from_env({**env, "NANOBIM_OIDC_ISSUER": ISSUER})
-    app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: SqlUnitOfWork(blocked))
-    app.state.clock = lambda: NOW
+    scope = ProjectScope(w.tenant, w.pid, w.uid, frozenset())
+    reached_revision = threading.Event()
+    release = threading.Event()
+    first_pid: list[int] = []
+    second_pid: list[int] = []
+    original_share = SqlSourcesRepository.lock_source_revision_for_share
+    original_update = SqlSourcesRepository.lock_source_revision
 
-    def send(rev: uuid.UUID, kind: str, n: int) -> httpx.Response:
-        c = TestClient(app)
-        headers = {**token(w.sub), "Idempotency-Key": str(uuid.uuid4())}
-        if kind == "viewpoint":
-            return post(c, w.pid, w.sub, w.body(rev, binding))
-        common: dict[str, Any] = {
-            "sourceRevisionId": str(rev),
-            "code": f"C-{n}",
-            "ownerId": str(w.uid),
-        }
-        payload: dict[str, Any]
-        if kind == "reference":
-            payload = {**common, "title": "Standard", "category": "standard"}
-        else:
-            payload = {**common, "name": "Plan", "kind": "PDF", "calcRunId": None}
-        path = "references" if kind == "reference" else "documents"
-        resp: httpx.Response = c.post(f"/v2/projects/{w.pid}/{path}", json=payload, headers=headers)
-        return resp
+    def checkpoint(repo: SqlSourcesRepository) -> None:
+        pid = int(repo._session.execute(text("SELECT pg_backend_pid()")).scalar_one())
+        if pid == first_pid[0]:
+            # Pause the real use case after its project lock, before its revision lock.
+            reached_revision.set()
+            assert release.wait(10), "first transaction was not released"
 
-    for n in range(4):
-        rev = w.revision(state="READY")
-        with db_engine.begin() as conn:
-            conn.execute(
-                text(
-                    "UPDATE source_revisions SET detected_type = 'application/pdf', "
-                    "page_manifest = CAST(:m AS jsonb) WHERE id = :r"
-                ),
-                {"m": '{"pages": [{"index": 0}]}', "r": rev},
-            )
-        order = ("viewpoint", other) if viewpoint_first else (other, "viewpoint")
+    def share(
+        repo: SqlSourcesRepository, tenant: uuid.UUID, project: uuid.UUID, revision: uuid.UUID
+    ) -> SourceRevisionRow | None:
+        checkpoint(repo)
+        return original_share(repo, tenant, project, revision)
+
+    def update(
+        repo: SqlSourcesRepository, tenant: uuid.UUID, project: uuid.UUID, revision: uuid.UUID
+    ) -> SourceRevisionRow | None:
+        checkpoint(repo)
+        return original_update(repo, tenant, project, revision)
+
+    monkeypatch.setattr(SqlSourcesRepository, "lock_source_revision_for_share", share)
+    monkeypatch.setattr(SqlSourcesRepository, "lock_source_revision", update)
+
+    def run(kind: str, pids: list[int]) -> None:
+        with SqlUnitOfWork(blocked) as uow:
+            pids.append(int(uow.session.execute(text("SELECT pg_backend_pid()")).scalar_one()))
+            correlation = uuid.uuid4()
+            common = {"sourceRevisionId": str(rev), "code": "C-1", "ownerId": str(w.uid)}
+            if kind == "viewpoint":
+                create_viewpoint(uow, scope, w.body(rev, binding), correlation)
+            elif kind == "reference":
+                create_reference(
+                    uow, scope, {**common, "title": "Standard", "category": "standard"}, correlation
+                )
+            else:
+                create_document(
+                    uow,
+                    scope,
+                    {**common, "name": "Plan", "kind": "PDF", "calcRunId": None},
+                    correlation,
+                )
+
+    order = ("viewpoint", other) if viewpoint_first else (other, "viewpoint")
+    try:
         with ThreadPoolExecutor(2) as pool:
-            first = pool.submit(send, rev, order[0], n)
-            time.sleep(0.05 * (n % 3))
-            second = pool.submit(send, rev, order[1], n)
-            results = {order[0]: first.result(timeout=30), order[1]: second.result(timeout=30)}
-        assert results["viewpoint"].status_code == 201, results["viewpoint"].text
-        assert results[other].status_code in (201, 422), results[other].text
+            first = pool.submit(run, order[0], first_pid)
+            try:
+                assert reached_revision.wait(10), "first use case never reached its revision lock"
+                second = pool.submit(run, order[1], second_pid)
+                assert wait_blocked_by(db_engine, first_pid[0]) == second_pid
+            finally:
+                release.set()
+            first.result(timeout=15)
+            second.result(timeout=15)
+    finally:
+        blocked.dispose()
+    assert count(db_engine, "SELECT count(*) FROM viewpoints") == 1
+    assert (
+        count(
+            db_engine, "SELECT count(*) FROM audit_records WHERE action = :a", a=f"{other}.created"
+        )
+        == 1
+    )
+
+
+@pytest.mark.parametrize(
+    "captured_at",
+    [
+        "0001-01-01T00:00:00+01:00",
+        "9999-12-31T23:59:59-01:00",
+    ],
+)
+def test_captured_at_outside_utc_range_is_a_field_error(
+    client: TestClient, db_engine: Engine, captured_at: str
+) -> None:
+    w = World(db_engine)
+    payload = w.body(w.revision(), w.binding(), capturedAt=captured_at)
+    resp = post(client, w.pid, w.sub, payload)
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["code"] == "VALIDATION_FAILED"
+    assert resp.json()["fieldErrors"][0]["path"] == "/body/capturedAt"
+    assert count(db_engine, "SELECT count(*) FROM viewpoints") == 0
+    assert count(db_engine, "SELECT count(*) FROM audit_records") == 0
