@@ -1573,6 +1573,8 @@ class IssueRepository(Protocol):
         created_by: uuid.UUID,
         due_date: date | None,
         source_kind: str,
+        source_binding_id: uuid.UUID | None = None,
+        viewpoint_id: uuid.UUID | None = None,
     ) -> IssueRow:
         """Insert an ``OPEN`` revision-1 issue and return the stored row."""
         ...

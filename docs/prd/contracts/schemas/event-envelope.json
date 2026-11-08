@@ -71,6 +71,10 @@
         },
         "status": {
           "type": "string"
+        },
+        "viewpointId": {
+          "type": "string",
+          "format": "uuid"
         }
       },
       "required": [],

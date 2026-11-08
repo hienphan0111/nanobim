@@ -60,7 +60,7 @@ def to_public_issue(row: IssueRow) -> dict[str, object]:
         source["documentRevisionId"] = str(row.source_document_revision_id)
     if row.source_page_index is not None:
         source["pageIndex"] = row.source_page_index
-    return {
+    public: dict[str, object] = {
         "id": str(row.id),
         "projectId": str(row.project_id),
         "revision": row.revision,
@@ -70,6 +70,9 @@ def to_public_issue(row: IssueRow) -> dict[str, object]:
         "source": source,
         "createdAt": _iso(row.created_at),
     }
+    if row.viewpoint_id is not None:
+        public["viewpointId"] = str(row.viewpoint_id)
+    return public
 
 
 def to_public_comment(row: IssueCommentRow) -> dict[str, object]:
@@ -86,6 +89,16 @@ def to_public_comment(row: IssueCommentRow) -> dict[str, object]:
 
 def _invalid(path: str, code: str, message: str) -> AppError:
     return AppError(422, VALIDATION_FAILED, message, False, (FieldError(path, code, message),))
+
+
+def _unavailable(path: str, message: str) -> AppError:
+    return AppError(
+        422,
+        ISSUE_SOURCE_UNAVAILABLE,
+        "source is not available",
+        False,
+        (FieldError(path, "invalid", message),),
+    )
 
 
 def build_filters(
@@ -197,31 +210,43 @@ def create_issue(
     body: Mapping[str, Any],
     correlation_id: uuid.UUID | str,
 ) -> IssueRow:
-    """Create an ``OPEN`` GENERAL issue with its events, assignee notification and audit.
+    """Create an ``OPEN`` GENERAL or MODEL issue with its events, assignee notification and audit.
 
     Call inside the caller's ``with uow:``; any exception rolls everything back. ``body`` is
-    already schema-valid. MODEL/DOCUMENT sources and viewpoint/finding ids are 422 until the
-    resources they reference can be verified. Self-assignment appends ``issue.assigned`` but
-    creates no notification.
+    already schema-valid. DOCUMENT sources, finding ids and MODEL snapshot/document fields are
+    422 until they can be verified; a MODEL source needs a project binding and a viewpoint of
+    that binding. A GENERAL source's other source fields are ignored, as before.
+    Self-assignment appends ``issue.assigned`` but creates no notification.
     """
-    if body["source"]["kind"] != "GENERAL":
-        raise AppError(
-            422,
-            ISSUE_SOURCE_UNAVAILABLE,
-            "source is not available yet",
-            False,
-            (FieldError("/body/source/kind", "invalid", "only GENERAL sources are supported"),),
-        )
-    for field in ("viewpointId", "findingId"):
-        if body.get(field) is not None:
-            raise AppError(
-                422,
-                ISSUE_SOURCE_UNAVAILABLE,
-                "referenced resource cannot be verified yet",
-                False,
-                (FieldError(f"/body/{field}", "invalid", f"{field} cannot be verified yet"),),
-            )
+    source = body["source"]
+    kind = str(source["kind"])
+    if kind == "DOCUMENT":
+        raise _unavailable("/body/source/kind", "only GENERAL and MODEL sources are supported")
+    if body.get("findingId") is not None:
+        raise _unavailable("/body/findingId", "findingId cannot be verified yet")
+    raw_viewpoint = body.get("viewpointId")
+    viewpoint_id = None if raw_viewpoint is None else uuid.UUID(str(raw_viewpoint))
+    binding_id: uuid.UUID | None = None
+    if kind == "MODEL":
+        for field in ("snapshotId", "documentRevisionId", "pageIndex"):
+            if source.get(field) is not None:
+                raise _unavailable(f"/body/source/{field}", f"{field} cannot be verified yet")
+        if source.get("bindingId") is None:
+            raise _invalid("/body/source/bindingId", "required", "a MODEL source needs a binding")
+        binding_id = uuid.UUID(str(source["bindingId"]))
+        if viewpoint_id is None:
+            raise _invalid("/body/viewpointId", "required", "a review source needs a viewpoint")
     _lock_for_issue_manage(uow, scope)
+    if binding_id is not None and (
+        uow.model_bindings.get(scope.tenant_id, scope.project_id, binding_id) is None
+    ):
+        raise _unavailable("/body/source/bindingId", "binding is not a binding of this project")
+    if viewpoint_id is not None:
+        viewpoint = uow.viewpoints.get(scope.tenant_id, scope.project_id, viewpoint_id)
+        # shortcut: binding equality stands in for revision checks; compare snapshot/document
+        # version when server snapshots exist.
+        if viewpoint is None or (binding_id is not None and viewpoint.binding_id != binding_id):
+            raise _unavailable("/body/viewpointId", "viewpoint is not available for this source")
     assignee_id = uuid.UUID(str(body["assigneeId"]))
     if not _assignee_eligible(uow, scope, assignee_id):
         raise _invalid(
@@ -238,9 +263,14 @@ def create_issue(
         assignee_id=assignee_id,
         created_by=scope.user_id,
         due_date=None if due is None else date.fromisoformat(str(due)),
-        source_kind="GENERAL",
+        source_kind=kind,
+        source_binding_id=binding_id,
+        viewpoint_id=viewpoint_id,
     )
     payload: dict[str, Any] = {"issueId": str(row.id)}
+    created: dict[str, Any] = {**payload, "status": row.status}
+    if viewpoint_id is not None:
+        created["viewpointId"] = str(viewpoint_id)
     append_event(
         uow,
         tenant_id=scope.tenant_id,
@@ -250,7 +280,7 @@ def create_issue(
         aggregate_revision=row.revision,
         correlation_id=correlation_id,
         causation_id=None,
-        payload={**payload, "status": row.status},
+        payload=created,
     )
     assigned_id = append_event(
         uow,
@@ -280,6 +310,7 @@ def create_issue(
         entity_id=row.id,
         entity_revision=row.revision,
         correlation_id=correlation_id,
+        reason=None if viewpoint_id is None else f"viewpointId={viewpoint_id}",
     )
     return row
 

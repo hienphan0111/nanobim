@@ -22,8 +22,9 @@ _BY_ID = text(f"{_GET} AND i.id = :id")
 _LOCK = text(f"{_BY_ID.text} FOR UPDATE")
 _INSERT = text(
     "INSERT INTO issues (id, tenant_id, project_id, title, description, severity, assignee_id, "
-    "created_by, due_date, source_kind) VALUES (:id, :tenant, :project, :title, :description, "
-    ":severity, :assignee, :creator, :due, :kind) RETURNING " + _COLUMNS.replace("i.", "")
+    "created_by, due_date, source_kind, source_binding_id, viewpoint_id) VALUES (:id, :tenant, "
+    ":project, :title, :description, :severity, :assignee, :creator, :due, :kind, :binding, "
+    ":viewpoint) RETURNING " + _COLUMNS.replace("i.", "")
 )
 _TRANSITION = text(
     "UPDATE issues SET status = :status, assignee_id = coalesce(:assignee, assignee_id), "
@@ -145,6 +146,8 @@ class SqlIssueRepository:
         created_by: uuid.UUID,
         due_date: date | None,
         source_kind: str,
+        source_binding_id: uuid.UUID | None = None,
+        viewpoint_id: uuid.UUID | None = None,
     ) -> IssueRow:
         row = self._session.execute(
             _INSERT,
@@ -159,6 +162,8 @@ class SqlIssueRepository:
                 "creator": created_by,
                 "due": due_date,
                 "kind": source_kind,
+                "binding": source_binding_id,
+                "viewpoint": viewpoint_id,
             },
         ).mappings()
         return IssueRow(**row.one())
