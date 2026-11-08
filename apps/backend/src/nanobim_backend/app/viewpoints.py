@@ -88,17 +88,21 @@ def create_viewpoint(
     """Create an immutable ``REVIT_CAPTURE`` viewpoint; call inside the caller's ``with uow:``.
 
     ``body`` is already schema-valid. Checks run in order, the first failure wins: caller
-    capability, the image revision (held ``FOR SHARE`` so a scan cannot reject it before the
+    capability (project, membership FOR SHARE), the image revision (FOR SHARE, so a scan cannot
+    reject it before the
     insert), then the binding. The target JSON and any URL are never audited or logged.
     """
     revision_id = uuid.UUID(str(body["imageRevisionId"]))
-    # Lock order (no cycle with source.scan): revision FOR SHARE, then project, membership, user
-    # FOR SHARE; never FOR UPDATE on the project.
+    # Lock order: project FOR SHARE -> membership -> user FOR SHARE, then revision FOR SHARE, then
+    # the binding. Revision lockers: source.scan / scan-cancel (revision, then audit's project KEY
+    # SHARE: compatible with our FOR SHARE), createReference/createDocument (project FOR UPDATE,
+    # then revision: we wait on the project first), finalize/basis (no revision-then-project
+    # conflict). Never FOR UPDATE on the project.
+    if ISSUE_MANAGE not in _lock_caller_shared(uow, scope):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
     revision = uow.sources.lock_source_revision_for_share(
         scope.tenant_id, scope.project_id, revision_id
     )
-    if ISSUE_MANAGE not in _lock_caller_shared(uow, scope):
-        raise AppError(403, FORBIDDEN, "capability denied", False)
     intent = (
         None
         if revision is None

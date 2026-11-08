@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -323,3 +325,54 @@ def test_scan_and_create_do_not_deadlock(
         assert resp.status_code == 422 and resp.json()["code"] == "VIEWPOINT_IMAGE_INVALID"
     else:
         assert resp.status_code == 201, resp.text
+
+
+@pytest.mark.parametrize("other", ["reference", "document"])
+@pytest.mark.parametrize("viewpoint_first", [True, False])
+def test_create_viewpoint_does_not_deadlock_with_reference_or_document(
+    env: dict[str, str], db_engine: Engine, other: str, viewpoint_first: bool
+) -> None:
+    w = World(db_engine)
+    binding = w.binding()
+    blocked = lock_timeout_engine(db_engine)
+    settings = Settings.from_env({**env, "NANOBIM_OIDC_ISSUER": ISSUER})
+    app = create_app(settings, signing_keys=Keys(), uow_factory=lambda: SqlUnitOfWork(blocked))
+    app.state.clock = lambda: NOW
+
+    def send(rev: uuid.UUID, kind: str, n: int) -> httpx.Response:
+        c = TestClient(app)
+        headers = {**token(w.sub), "Idempotency-Key": str(uuid.uuid4())}
+        if kind == "viewpoint":
+            return post(c, w.pid, w.sub, w.body(rev, binding))
+        common: dict[str, Any] = {
+            "sourceRevisionId": str(rev),
+            "code": f"C-{n}",
+            "ownerId": str(w.uid),
+        }
+        payload: dict[str, Any]
+        if kind == "reference":
+            payload = {**common, "title": "Standard", "category": "standard"}
+        else:
+            payload = {**common, "name": "Plan", "kind": "PDF", "calcRunId": None}
+        path = "references" if kind == "reference" else "documents"
+        resp: httpx.Response = c.post(f"/v2/projects/{w.pid}/{path}", json=payload, headers=headers)
+        return resp
+
+    for n in range(4):
+        rev = w.revision(state="READY")
+        with db_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE source_revisions SET detected_type = 'application/pdf', "
+                    "page_manifest = CAST(:m AS jsonb) WHERE id = :r"
+                ),
+                {"m": '{"pages": [{"index": 0}]}', "r": rev},
+            )
+        order = ("viewpoint", other) if viewpoint_first else (other, "viewpoint")
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(send, rev, order[0], n)
+            time.sleep(0.05 * (n % 3))
+            second = pool.submit(send, rev, order[1], n)
+            results = {order[0]: first.result(timeout=30), order[1]: second.result(timeout=30)}
+        assert results["viewpoint"].status_code == 201, results["viewpoint"].text
+        assert results[other].status_code in (201, 422), results[other].text
