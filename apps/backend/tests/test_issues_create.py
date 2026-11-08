@@ -482,24 +482,57 @@ def test_database_rejects_viewpoint_of_another_project_or_tenant(db_engine: Engi
         _insert_issue_with_viewpoint(db_engine, m.w.tenant, m.pid, m.assignee, foreign.viewpoint())
 
 
+def _insert_issue_with_binding(
+    engine: Engine,
+    tenant_id: uuid.UUID,
+    pid: uuid.UUID,
+    assignee: uuid.UUID,
+    binding: uuid.UUID | None,
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO issues (id, tenant_id, project_id, title, severity, assignee_id, "
+                "source_kind, source_binding_id) VALUES (:i, :t, :p, 't', 'LOW', :a, 'GENERAL', :b)"
+            ),
+            {"i": uuid.uuid4(), "t": tenant_id, "p": pid, "a": assignee, "b": binding},
+        )
+
+
+def test_database_rejects_source_binding_of_another_project_tenant_or_nonexistent(
+    db_engine: Engine,
+) -> None:
+    m = Model(db_engine)
+    _insert_issue_with_binding(db_engine, m.w.tenant, m.pid, m.assignee, None)
+    _insert_issue_with_binding(db_engine, m.w.tenant, m.pid, m.assignee, m.binding)
+    other_pid = m.other_project()
+    foreign = Model(db_engine)
+    for bad in (m.w.binding(pid=other_pid), foreign.binding, uuid.uuid4()):
+        with pytest.raises(IntegrityError):
+            _insert_issue_with_binding(db_engine, m.w.tenant, m.pid, m.assignee, bad)
+
+
 def test_migration_0028_roundtrip(pg_server: str) -> None:
     _execute_autocommit(pg_server, "CREATE DATABASE issues_0028_roundtrip")
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS_DIR))
     engine = make_engine(f"{pg_server}/issues_0028_roundtrip")
-    probe = text("SELECT count(*) FROM pg_constraint WHERE conname = 'fk_issues_viewpoint'")
+    probe = text(
+        "SELECT count(*) FROM pg_constraint WHERE conname IN "
+        "('fk_issues_viewpoint', 'fk_issues_source_binding')"
+    )
     try:
         with engine.connect() as conn:
             config.attributes["connection"] = conn
             command.upgrade(config, "head")
             conn.commit()
-            assert conn.execute(probe).scalar_one() == 1
+            assert conn.execute(probe).scalar_one() == 2
             command.downgrade(config, "0027")
             conn.commit()
             assert conn.execute(probe).scalar_one() == 0
             command.upgrade(config, "head")
             conn.commit()
-            assert conn.execute(probe).scalar_one() == 1
+            assert conn.execute(probe).scalar_one() == 2
     finally:
         engine.dispose()
     assert ScriptDirectory.from_config(config).get_heads() == ["0028"]

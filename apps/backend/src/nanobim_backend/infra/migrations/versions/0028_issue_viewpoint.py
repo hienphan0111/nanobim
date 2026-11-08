@@ -28,8 +28,17 @@ def upgrade() -> None:
         ["tenant_id", "project_id", "viewpoint_id"],
         ["tenant_id", "project_id", "id"],
     )
+    # source_binding_id (0013) predates model_bindings and had no FK. NULL stays allowed.
+    op.create_foreign_key(
+        "fk_issues_source_binding",
+        "issues",
+        "model_bindings",
+        ["tenant_id", "project_id", "source_binding_id"],
+        ["tenant_id", "project_id", "id"],
+    )
 
 
 def downgrade() -> None:
+    op.drop_constraint("fk_issues_source_binding", "issues", type_="foreignkey")
     op.drop_constraint("fk_issues_viewpoint", "issues", type_="foreignkey")
     op.drop_constraint("uq_viewpoints_scope_id", "viewpoints", type_="unique")
