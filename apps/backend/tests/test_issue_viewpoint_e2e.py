@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
+from collections.abc import Iterator
 from urllib.parse import unquote, urlsplit
 
 import httpx
@@ -25,6 +26,14 @@ from tests.test_source_scan import PNG, SpyStore, runner
 from tests.test_uploads_create import body as intent_body
 from tests.test_uploads_finalize import BoundedUnitOfWork, finalize
 from tests.test_viewpoints_create import World, count
+
+
+@pytest.fixture(autouse=True)
+def _no_presigned_urls_in_logs(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
+    caplog.set_level(logging.DEBUG)
+    yield
+    for when in ("setup", "call", "teardown"):
+        assert "memory://" not in log_text(caplog.get_records(when))
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +109,8 @@ class Flow:
         )
         assert done.status_code == 202, done.text
         conforms(self.client, "finalizeUpload", done)
+        assert done.json()["state"] == "QUARANTINED"
+        assert done.json()["sha256"] == digest
         return uuid.UUID(done.json()["sourceRevisionId"]), digest
 
     def viewpoint(self, rid: uuid.UUID, sha: str) -> httpx.Response:
@@ -130,13 +141,16 @@ def test_upload_to_model_issue_to_download(
     db_engine: Engine,
     settings: Settings,
     store: SpyStore,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    caplog.set_level(logging.DEBUG)
     f = Flow(client, db_engine)
     rid, sha = f.upload(PNG)
     assert (
-        count(db_engine, "SELECT count(*) FROM source_revisions WHERE state = 'QUARANTINED'") >= 1
+        count(
+            db_engine,
+            "SELECT count(*) FROM source_revisions WHERE id = :i AND state = 'QUARANTINED'",
+            i=rid,
+        )
+        == 1
     )
 
     created = f.viewpoint(rid, sha)
@@ -185,10 +199,6 @@ def test_upload_to_model_issue_to_download(
     conforms(client, "getViewpoint", fetched)
     assert fetched.json()["target"] == posted_target
 
-    url = grant.json()["downloadUrl"]
-    assert url not in log_text(caplog.records)
-    assert "memory://" not in log_text(caplog.records)
-
 
 def test_tampered_bytes_never_reach_the_store(client: TestClient, db_engine: Engine) -> None:
     f = Flow(client, db_engine)
@@ -202,6 +212,7 @@ def test_tampered_bytes_never_reach_the_store(client: TestClient, db_engine: Eng
     )
     resp = client.post(f"/v2/projects/{f.pid}/uploads", json=payload, headers=f.headers())
     assert resp.status_code == 201, resp.text
+    conforms(client, "createUploadIntent", resp)
     grant = resp.json()
     assert isinstance(client.app, FastAPI)
     with pytest.raises(PresignedRequestRejected):
@@ -215,7 +226,9 @@ def test_tampered_bytes_never_reach_the_store(client: TestClient, db_engine: Eng
         uuid.UUID(grant["uploadId"]),
         {"sha256": hashlib.sha256(data).hexdigest(), "sizeBytes": len(data)},
     )
-    assert done.status_code != 202
+    assert done.status_code == 409, done.text
+    conforms(client, "finalizeUpload", done)
+    assert done.json()["code"] == "UPLOAD_OBJECT_MISSING"
     assert f.viewpoint_count() == 0 and f.issue_count() == 0
 
 
@@ -250,4 +263,7 @@ def test_pdf_renamed_png_is_rejected_then_refused(
     conforms(client, "createViewpoint", resp)
     assert resp.json()["code"] == "VIEWPOINT_IMAGE_INVALID"
     assert f.viewpoint_count() == 0 and f.issue_count() == 0
-    assert f.download(rid).status_code == 409
+    download = f.download(rid)
+    assert download.status_code == 409, download.text
+    conforms(client, "getSourceDownload", download)
+    assert download.json()["code"] == "SOURCE_NOT_READY"
