@@ -9,12 +9,12 @@ import type { BridgeCommandPayload, BridgeResult } from "./generated/bridge-regi
 describe("bridge registry", () => {
   const entries = Object.values(BRIDGE_REGISTRY);
 
-  it("has 81 entries split shared=60, local=10, desktop=11", () => {
-    expect(entries).toHaveLength(81);
+  it("has 82 entries split shared=60, local=10, desktop=12", () => {
+    expect(entries).toHaveLength(82);
     const count = (t: string) => entries.filter((e) => e.target === t).length;
     expect(count("shared")).toBe(60);
     expect(count("local")).toBe(10);
-    expect(count("desktop")).toBe(11);
+    expect(count("desktop")).toBe(12);
   });
 
   it("derives mutation from Idempotency-Key header or non-GET verb", () => {
@@ -66,12 +66,21 @@ describe("bridge registry", () => {
     }
   });
 
+  it("registers desktop.focusServerViewpoint as a desktop-composed P3 entry", () => {
+    const e = BRIDGE_REGISTRY["desktop.focusServerViewpoint"];
+    expect(e.target).toBe("desktop");
+    expect(e.route).toBeNull();
+    expect(e.operationId).toBeNull();
+    expect(e.phase).toBe("P3");
+    expect(e.successStatus).toBe(200);
+  });
+
   it("keeps every bridge entry at SCHEMA_BASELINE_NOT_IMPLEMENTED", () => {
     const bridge = JSON.parse(readFileSync(join(CONTRACTS_DIR, "desktop-bridge.json"), "utf8")) as {
       entries: { method: string; status: string }[];
     };
     expect(bridge.entries.some((e) => e.method === "local.getViewpointImage")).toBe(true);
-    for (const m of ["shared.createViewpoint", "shared.getViewpoint", "assets.uploadViewpointImage", "assets.getViewpointImage"]) {
+    for (const m of ["shared.createViewpoint", "shared.getViewpoint", "assets.uploadViewpointImage", "assets.getViewpointImage", "desktop.focusServerViewpoint"]) {
       expect(bridge.entries.some((e) => e.method === m)).toBe(true);
     }
     expect(bridge.entries.filter((e) => e.status !== "SCHEMA_BASELINE_NOT_IMPLEMENTED")).toEqual([]);

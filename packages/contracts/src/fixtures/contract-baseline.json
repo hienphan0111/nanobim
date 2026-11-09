@@ -8,6 +8,7 @@
     "auth.signIn": null,
     "auth.signOut": null,
     "desktop.bootstrap": null,
+    "desktop.focusServerViewpoint": null,
     "drafts.get": null,
     "drafts.save": null,
     "links.openExternal": null,

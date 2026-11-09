@@ -1,0 +1,11 @@
+{
+  "projectId": "00000000-0000-4000-8000-000000000002",
+  "viewpointId": "00000000-0000-4000-8000-000000000005",
+  "expectedContext": {
+    "bindingId": "00000000-0000-4000-8000-000000000001",
+    "sessionId": "00000000-0000-4000-8000-000000000022",
+    "documentKey": "synthetic:host-01",
+    "epoch": 40,
+    "revitBuild": "2025-reference-fixture"
+  }
+}

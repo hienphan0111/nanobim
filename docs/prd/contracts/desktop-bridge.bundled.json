@@ -11662,6 +11662,142 @@
         "additionalProperties": false
       },
       "successStatus": 200
+    },
+    {
+      "method": "desktop.focusServerViewpoint",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Focuses a SERVER viewpoint in Revit on this machine: main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target. viewpointId is the SERVER id (shared.createViewpoint / shared.getViewpoint), not a local capture id. Errors: NOT_FOUND (unknown viewpoint), SCOPE_UNSUPPORTED (no target, or a sheet/viewport target), CONTEXT_MISMATCH, SNAPSHOT_STALE, REVIT_BUSY, DEADLINE_EXCEEDED, FOCUS_FAILED, IDEMPOTENCY_CONFLICT, LOCAL_HANDSHAKE_REQUIRED, DEVICE_NOT_ENROLLED, plus the forwarded backend codes.",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "viewpointId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint), not a local capture id."
+          },
+          "expectedContext": {
+            "type": "object",
+            "properties": {
+              "bindingId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "sessionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "documentKey": {
+                "type": "string",
+                "minLength": 1
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "revitBuild": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "bindingId",
+              "sessionId",
+              "documentKey",
+              "epoch",
+              "revitBuild"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "projectId",
+          "viewpointId",
+          "expectedContext"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "description": "Applied ACK of local.focusViewpoint. In this feature the warnings strings are CAMERA_NOT_RESTORED, ELEMENTS_NOT_FOUND and MODEL_CHANGED_SINCE_CAPTURE.",
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "APPLIED"
+            ]
+          },
+          "actualContext": {
+            "type": "object",
+            "properties": {
+              "bindingId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "sessionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "documentKey": {
+                "type": "string",
+                "minLength": 1
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "revitBuild": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "bindingId",
+              "sessionId",
+              "documentKey",
+              "epoch",
+              "revitBuild"
+            ],
+            "additionalProperties": false
+          },
+          "actualViewUniqueId": {
+            "type": "string"
+          },
+          "selectedUniqueIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "operationId",
+          "state",
+          "actualContext",
+          "actualViewUniqueId",
+          "selectedUniqueIds",
+          "warnings"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
     }
   ],
   "domainRules": [
@@ -11675,6 +11811,7 @@
     "Main forwards only the `ETag` response header, as `etag` on shared success frames; every other response header is stripped.",
     "assets.upload typed errors (main, bridge error map): UPLOAD_HANDLE_INVALID 410 (handle unknown, expired or foreign); UPLOAD_FILE_CHANGED 409 (size or sha256 changed while reading); UPLOAD_REJECTED = backend 4xx status with backend code copied to details.backendCode; UPLOAD_TRANSPORT_FAILED 502 retryable:true (network or 5xx; a retry starts a new upload intent).",
     "`assets.upload` result never contains a URL; the PUT target must be `https`, or `http` only on `localhost`/`127.0.0.1`.",
-    "assets.uploadViewpointImage takes the LOCAL capture id and assets.getViewpointImage takes the SERVER viewpoint id. Both may return NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED and the forwarded backend codes; results never contain a presigned URL."
+    "assets.uploadViewpointImage takes the LOCAL capture id and assets.getViewpointImage takes the SERVER viewpoint id. Both may return NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED and the forwarded backend codes; results never contain a presigned URL.",
+    "desktop.focusServerViewpoint takes the SERVER viewpoint id; main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target."
   ]
 }
