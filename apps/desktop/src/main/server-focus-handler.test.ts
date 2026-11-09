@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
 import type { BridgeCommand, HandlerOutcome } from "@mach-bim/bridge-core";
-import { FOCUS_DEADLINE_MS } from "./agent-link.js";
 import type { LocalRequestOutcome } from "./agent-link.js";
 import { createServerFocusHandler } from "./server-focus-handler.js";
 
@@ -25,7 +24,7 @@ const errorOf = (o: HandlerOutcome) => {
 
 function setup(
   opts: {
-    vp?: () => Response;
+    vp?: () => Response | Promise<Response>;
     agent?: (payload: object) => Promise<LocalRequestOutcome>;
     token?: string | undefined;
     state?: "READY" | "OFFLINE";
@@ -160,18 +159,30 @@ describe("desktop.focusServerViewpoint handler", () => {
     expect(errorOf(await t.handler(cmd()))).toMatchObject({ statusCode: 504, error: { code: "DEADLINE_EXCEEDED" } });
   });
 
-  it("leaves the FOCUS_DEADLINE_MS deadline to the agent link and forwards its DEADLINE_EXCEEDED", async () => {
-    const delays: number[] = [];
-    const clock = {
-      setTimeout: (_fn: () => void, ms: number) => {
-        delays.push(ms);
-        return 0;
-      },
-      clearTimeout: () => undefined,
-    };
-    const t = setup({ clock, agent: async () => ({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" }) });
-    expect(errorOf(await t.handler({ ...cmd(), timeoutMs: 60_000 })).error.code).toBe("DEADLINE_EXCEEDED");
-    expect(delays).not.toContain(FOCUS_DEADLINE_MS);
+  it("waits for the channel after a slow backend read without a second focus deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      let read!: (response: Response) => void;
+      let release!: (outcome: LocalRequestOutcome) => void;
+      const t = setup({
+        vp: () => new Promise((resolve) => { read = resolve; }),
+        agent: () => new Promise((resolve) => { release = resolve; }),
+      });
+      let settled = false;
+      const pending = t.handler({ ...cmd(), timeoutMs: 30_000 });
+      void pending.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(5_000);
+      read(json(VIEWPOINT));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.request).toHaveBeenCalledTimes(1);
+      // Main's former 28-second timer must not cut short the channel's 25 seconds.
+      await vi.advanceTimersByTimeAsync(24_999);
+      expect(settled).toBe(false);
+      release({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" });
+      expect(errorOf(await pending).error.code).toBe("DEADLINE_EXCEEDED");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never reports success for an invalid agent reply", async () => {
@@ -181,14 +192,44 @@ describe("desktop.focusServerViewpoint handler", () => {
     expect(errorOf(await invalid.handler(cmd())).error.code).toBe("INTERNAL");
   });
 
-  it("cancels on abort and drops the late agent reply", async () => {
+  it.each(["renderer", "deadline"])("aborts the backend on %s cancellation before calling the agent", async (cause) => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      let signal!: AbortSignal;
+      t.backend.mockImplementation(async (_url, init) => {
+        signal = (init as { signal: AbortSignal }).signal;
+        return new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+      });
+      const pending = t.handler({ ...cmd(), timeoutMs: 30_000 });
+      expect(signal.aborted).toBe(false);
+      if (cause === "renderer") {
+        for (const abort of t.aborts) abort();
+      } else {
+        await vi.advanceTimersByTimeAsync(28_000);
+      }
+      expect(errorOf(await pending).error.code).toBe(cause === "renderer" ? "CANCELLED" : "DEADLINE_EXCEEDED");
+      expect(signal.aborted).toBe(true);
+      expect(t.request).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for an already sent agent focus on abort and discards its reply", async () => {
     let release: (o: LocalRequestOutcome) => void = () => undefined;
     const t = setup({ agent: () => new Promise((resolve) => (release = resolve)) });
     const pending = t.handler(cmd());
     await vi.waitFor(() => expect(t.request).toHaveBeenCalled());
+    let settled = false;
+    void pending.then(() => { settled = true; });
     for (const abort of t.aborts) abort();
-    expect(errorOf(await pending).error.code).toBe("CANCELLED");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
     release({ kind: "OK", result: RESULT });
+    expect(errorOf(await pending).error.code).toBe("CANCELLED");
   });
 
   it("never logs the target, element ids or presigned URLs", async () => {

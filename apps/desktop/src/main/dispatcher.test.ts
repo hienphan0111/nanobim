@@ -320,7 +320,10 @@ describe("app dispatcher auth flow", () => {
 
     // The renderer may not send a target or extra fields.
     request.mockClear();
+    t.backendFetch.mockClear();
     expect(await t.send(METHOD, { ...bridge.payload, target: viewpoint.target }, 6)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    expect(await t.send(METHOD, { ...bridge.payload, extra: 1 }, 7)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    expect(t.backendFetch).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });
 

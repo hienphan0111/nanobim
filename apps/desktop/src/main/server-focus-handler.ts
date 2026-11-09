@@ -6,7 +6,7 @@ import type { LocalAgentChannel } from "./agent-link.js";
 import type { BackendFetch } from "./backend-forwarder.js";
 import { readSmallJson } from "./export-handler.js";
 
-/** Answers this long before the bridge deadline so the renderer never sees a 504. */
+/** Stops the backend read before the bridge deadline; the agent owns its focus deadline. */
 export const SERVER_FOCUS_DEADLINE_MARGIN_MS = 2000;
 
 export interface ServerFocusHandlerOptions {
@@ -91,7 +91,12 @@ export function createServerFocusHandler(options: ServerFocusHandlerOptions): Br
     return { ok: false, outcome: fail(502, "INVALID_RESPONSE", "Backend request failed", status >= 500) };
   };
 
-  const run = async (command: BridgeCommand, signal: AbortSignal, abortedOutcome: () => HandlerOutcome): Promise<HandlerOutcome> => {
+  const run = async (
+    command: BridgeCommand,
+    signal: AbortSignal,
+    abortedOutcome: () => HandlerOutcome,
+    clearBackendDeadline: () => void,
+  ): Promise<HandlerOutcome> => {
     if (!validateCommandPayload(command).ok) return fail(400, "VALIDATION_FAILED", "Command failed validation");
     const token = options.backend.getAccessToken();
     if (token === undefined || token === "") return fail(403, "CAPABILITY_NOT_ENABLED", "Method is not enabled");
@@ -102,6 +107,8 @@ export function createServerFocusHandler(options: ServerFocusHandlerOptions): Br
     };
 
     const read = await getViewpoint(command, projectId, viewpointId, token, signal);
+    clearBackendDeadline();
+    if (signal.aborted) return abortedOutcome();
     if (!read.ok) return read.outcome;
     if (!validate("viewpoint", read.body).ok) return fail(502, "INVALID_RESPONSE", "Backend response is invalid");
     const target = (read.body as { target?: ViewpointTarget }).target;
@@ -118,10 +125,8 @@ export function createServerFocusHandler(options: ServerFocusHandlerOptions): Br
 
     // shortcut: the agent focus is not cancelled on renderer abort, it runs to the channel deadline; add channel cancellation when the agent protocol has one
     // The FOCUS_DEADLINE_MS deadline is enforced by the agent link's per-method deadline map, not here.
-    const aborted = new Promise<"ABORTED">((resolve) => signal.addEventListener("abort", () => resolve("ABORTED"), { once: true }));
-    const request = channel.request("agent.focusTarget", { projectId, idempotencyKey: newKey(), expectedContext, target });
-    const outcome = await Promise.race([request, aborted]);
-    if (outcome === "ABORTED" || signal.aborted) return abortedOutcome();
+    const outcome = await channel.request("agent.focusTarget", { projectId, idempotencyKey: newKey(), expectedContext, target });
+    if (signal.aborted) return abortedOutcome();
     switch (outcome.kind) {
       case "OK":
         // The link validated the reply against focus-result; re-check so an invalid reply is never a success.
@@ -152,7 +157,7 @@ export function createServerFocusHandler(options: ServerFocusHandlerOptions): Br
     }, Math.max(0, effectiveDeadline(command.timeoutMs, false) - SERVER_FOCUS_DEADLINE_MARGIN_MS));
     const abortedOutcome = () => (expired ? deadline() : cancelled());
     try {
-      return await run(command, controller.signal, abortedOutcome);
+      return await run(command, controller.signal, abortedOutcome, () => clock.clearTimeout(timer));
     } catch (error) {
       if (controller.signal.aborted) return abortedOutcome();
       if (error instanceof BackendRequestError && error.code === "INVALID_PAYLOAD") {
