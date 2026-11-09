@@ -23,6 +23,8 @@ import { createGetEventsHandler } from "./event-stream.js";
 import type { EventStreamSource } from "./event-stream.js";
 import { createViewpointImageHandler } from "./viewpoint-image-handler.js";
 import type { ViewpointImageHandlerOptions } from "./viewpoint-image-handler.js";
+import { createServerFocusHandler } from "./server-focus-handler.js";
+import type { ServerFocusHandlerOptions } from "./server-focus-handler.js";
 import { createAssetsExportHandler } from "./export-handler.js";
 import type { AssetsExportOptions } from "./export-handler.js";
 import { createViewpointUploadHandler } from "./viewpoint-upload-handler.js";
@@ -164,6 +166,8 @@ export interface AppDispatcherDeps {
   viewpointUploader?: Pick<ViewpointUploadOptions, "fetch" | "clock" | "newKey" | "subscribeAbort" | "log">;
   /** With `auth`, `backend` and `local.images`, registers `assets.getViewpointImage` (signed-in only). */
   viewpointImager?: Pick<ViewpointImageHandlerOptions, "fetch" | "subscribeAbort" | "log">;
+  /** With `auth`, `backend` and `local`, registers `desktop.focusServerViewpoint` (signed in and agent link present). */
+  serverFocuser?: Pick<ServerFocusHandlerOptions, "clock" | "newKey" | "subscribeAbort" | "log">;
   /** With `auth` and `backend`, registers `shared.getEvents` (signed-in only). */
   events?: EventStreamSource;
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
@@ -259,6 +263,20 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
         })
       : undefined;
+  const serverFocusHandler =
+    forwarding && deps.local
+      ? createServerFocusHandler({
+          ...deps.serverFocuser,
+          agentState: deps.local.agentState,
+          channel: deps.local.channel,
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+        })
+      : undefined;
   const policy = (): CapabilityPolicy => {
     const authState = auth?.controller.authState() ?? "SIGNED_OUT";
     const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
@@ -270,6 +288,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     if (uploadHandler && authState === "SIGNED_IN") methods.push("assets.upload");
     if (viewpointUploadHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("assets.uploadViewpointImage");
     if (viewpointImageHandler && authState === "SIGNED_IN") methods.push("assets.getViewpointImage");
+    if (serverFocusHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("desktop.focusServerViewpoint");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
   };
   const scopes = new SettingsScopeHolder(() => {
@@ -421,6 +440,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       ...(uploadHandler ? { "assets.upload": uploadHandler } : {}),
       ...(viewpointUploadHandler ? { "assets.uploadViewpointImage": viewpointUploadHandler } : {}),
       ...(viewpointImageHandler ? { "assets.getViewpointImage": viewpointImageHandler } : {}),
+      ...(serverFocusHandler ? { "desktop.focusServerViewpoint": serverFocusHandler } : {}),
       ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),
     },
   });

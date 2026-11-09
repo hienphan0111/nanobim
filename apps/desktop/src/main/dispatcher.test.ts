@@ -284,6 +284,46 @@ describe("app dispatcher auth flow", () => {
     expect(init.headers["Idempotency-Key"]).toBeUndefined();
   });
 
+  it("desktop.focusServerViewpoint is advertised only when signed in with an agent link, and needs no intentId", async () => {
+    const example = (name: string) => JSON.parse(readFileSync(new URL(`../../../../docs/prd/contracts/examples/${name}.json`, import.meta.url), "utf8"));
+    const bridge = example("desktop-focus-server-viewpoint");
+    const viewpoint = example("viewpoint");
+    const result = example("focus-result");
+    const METHOD = "desktop.focusServerViewpoint";
+    const advertised = (boot: unknown) => (boot as { result: { enabledMethods: string[] } }).result.enabledMethods.includes(METHOD);
+    const request = vi.fn(async (_m: string, _p: object): Promise<LocalRequestOutcome> => ({ kind: "OK", result }));
+
+    const noAgent = setup({ extra: { local: { agentState: () => "OFFLINE", channel: () => undefined } } });
+    await noAgent.send("auth.signIn", {}, 1);
+    noAgent.returnFromBrowser();
+    await tick();
+    expect(advertised(await noAgent.send("desktop.bootstrap", {}, 2))).toBe(false);
+
+    const t = setup({ extra: { local: { agentState: () => "READY", channel: () => ({ request }) } } });
+    expect(advertised(await t.send("desktop.bootstrap", {}, 1))).toBe(false);
+    expect(await t.send(METHOD, bridge.payload, 2)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    await t.send("auth.signIn", {}, 3);
+    t.returnFromBrowser();
+    await tick();
+    expect(advertised(await t.send("desktop.bootstrap", {}, 4))).toBe(true);
+
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(viewpoint), { status: 200 }));
+    const ok = await t.send(METHOD, bridge.payload, 5);
+    expect(ok).toMatchObject({ ok: true, statusCode: 200, result });
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(url).toBe(`https://api.example/v2/projects/${bridge.payload.projectId}/viewpoints/${bridge.payload.viewpointId}`);
+    expect(init.headers["Idempotency-Key"]).toBeUndefined();
+    const [method, sent] = request.mock.calls[0]!;
+    expect(method).toBe("agent.focusTarget");
+    expect(sent).toMatchObject({ projectId: bridge.payload.projectId, target: viewpoint.target });
+    expect((sent as { idempotencyKey: string }).idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+
+    // The renderer may not send a target or extra fields.
+    request.mockClear();
+    expect(await t.send(METHOD, { ...bridge.payload, target: viewpoint.target }, 6)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("shared.createUploadIntent is not in any forwarded list", () => {
     expect(FORWARDED_METHODS).not.toContain("shared.createUploadIntent");
     expect(FORWARDED_MUTATIONS).not.toContain("shared.createUploadIntent");

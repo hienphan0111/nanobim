@@ -325,6 +325,13 @@ if (!app.requestSingleInstanceLock()) {
           return () => uploadAborts.delete(abort);
         },
       },
+      serverFocuser: {
+        log: (line) => console.warn(line),
+        subscribeAbort: (abort) => {
+          uploadAborts.add(abort);
+          return () => uploadAborts.delete(abort);
+        },
+      },
       assets: {
         showOpenDialog: (win, opts) => (win ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts)),
         lstat,
