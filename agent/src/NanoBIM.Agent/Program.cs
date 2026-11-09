@@ -152,7 +152,9 @@ internal static class Program
         // Snapshot, capture and focus share one queue and notifier: a session holds at most one item of any kind.
         CaptureMethods.Register(registry, credentials, handshakes, bindings, adapterSessions, workQueue, notifier,
             captures ??= new CaptureStore(CaptureStore.DefaultRoot(), time), workWaiters ??= new WorkWaiters(), new IdempotencyKeyStore(), time);
-        FocusMethods.Register(registry, credentials, handshakes, bindings, adapterSessions, workQueue, notifier, captures, workWaiters, new FocusResultCache());
+        var focusResults = new FocusResultCache();
+        FocusMethods.Register(registry, credentials, handshakes, bindings, adapterSessions, workQueue, notifier, captures, workWaiters, focusResults);
+        FocusTargetMethod.Register(registry, credentials, handshakes, bindings, adapterSessions, workQueue, notifier, workWaiters, focusResults);
         // agent.readViewpointImage is pipe-only: main forwards it, it is not a local.* operation.
         ViewpointImageMethods.Register(registry, credentials, handshakes, captures, log);
         return registry;
