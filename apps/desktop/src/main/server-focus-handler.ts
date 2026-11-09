@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { BackendRequestError, buildBackendRequest, effectiveDeadline, systemClock, validateCommandPayload } from "@mach-bim/bridge-core";
 import type { AgentState, BridgeCommand, BridgeHandler, DeadlineClock, HandlerOutcome } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
-import { FOCUS_DEADLINE_MS } from "./agent-link.js";
 import type { LocalAgentChannel } from "./agent-link.js";
 import type { BackendFetch } from "./backend-forwarder.js";
 import { readSmallJson } from "./export-handler.js";
@@ -93,7 +92,7 @@ export function createServerFocusHandler(options: ServerFocusHandlerOptions): Br
   };
 
   const run = async (command: BridgeCommand, signal: AbortSignal, abortedOutcome: () => HandlerOutcome): Promise<HandlerOutcome> => {
-    if (!validateCommandPayload(command).ok) return fail(400, "INVALID_REQUEST", "Request failed validation");
+    if (!validateCommandPayload(command).ok) return fail(400, "VALIDATION_FAILED", "Command failed validation");
     const token = options.backend.getAccessToken();
     if (token === undefined || token === "") return fail(403, "CAPABILITY_NOT_ENABLED", "Method is not enabled");
     const { projectId, viewpointId, expectedContext } = command.payload as {
@@ -117,20 +116,12 @@ export function createServerFocusHandler(options: ServerFocusHandlerOptions): Br
     if (options.agentState() !== "READY" || !channel) return unavailable(true);
     if (signal.aborted) return abortedOutcome();
 
+    // shortcut: the agent focus is not cancelled on renderer abort, it runs to the channel deadline; add channel cancellation when the agent protocol has one
+    // The FOCUS_DEADLINE_MS deadline is enforced by the agent link's per-method deadline map, not here.
     const aborted = new Promise<"ABORTED">((resolve) => signal.addEventListener("abort", () => resolve("ABORTED"), { once: true }));
-    const agentDeadline = new Promise<"DEADLINE">((resolve) => {
-      const handle = clock.setTimeout(() => {
-        resolve("DEADLINE");
-      }, FOCUS_DEADLINE_MS);
-      void aborted.then(() => clock.clearTimeout(handle));
-    });
     const request = channel.request("agent.focusTarget", { projectId, idempotencyKey: newKey(), expectedContext, target });
-    const outcome = await Promise.race([request, aborted, agentDeadline]);
+    const outcome = await Promise.race([request, aborted]);
     if (outcome === "ABORTED" || signal.aborted) return abortedOutcome();
-    if (outcome === "DEADLINE") {
-      log("desktop.focusServerViewpoint DEADLINE_EXCEEDED");
-      return deadline();
-    }
     switch (outcome.kind) {
       case "OK":
         // The link validated the reply against focus-result; re-check so an invalid reply is never a success.
@@ -165,7 +156,7 @@ export function createServerFocusHandler(options: ServerFocusHandlerOptions): Br
     } catch (error) {
       if (controller.signal.aborted) return abortedOutcome();
       if (error instanceof BackendRequestError && error.code === "INVALID_PAYLOAD") {
-        return fail(400, "INVALID_REQUEST", "Request failed validation");
+        return fail(400, "VALIDATION_FAILED", "Command failed validation");
       }
       // Error text can embed headers or the target; never forward or log it.
       log("desktop.focusServerViewpoint failed");

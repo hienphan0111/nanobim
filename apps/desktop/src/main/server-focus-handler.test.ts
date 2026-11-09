@@ -101,9 +101,9 @@ describe("desktop.focusServerViewpoint handler", () => {
     ["an extra field", { ...BRIDGE.payload, extra: 1 }],
     ["an intentId-like field", { ...BRIDGE.payload, intentId: "x" }],
     ["a missing expectedContext", { projectId: PROJECT, viewpointId: VIEWPOINT_ID }],
-  ])("rejects %s with INVALID_REQUEST before any call", async (_n, payload) => {
+  ])("rejects %s with VALIDATION_FAILED before any call", async (_n, payload) => {
     const t = setup();
-    expect(errorOf(await t.handler(cmd(payload))).error.code).toBe("INVALID_REQUEST");
+    expect(errorOf(await t.handler(cmd(payload))).error.code).toBe("VALIDATION_FAILED");
     expect(t.backend).not.toHaveBeenCalled();
     expect(t.request).not.toHaveBeenCalled();
   });
@@ -160,22 +160,18 @@ describe("desktop.focusServerViewpoint handler", () => {
     expect(errorOf(await t.handler(cmd()))).toMatchObject({ statusCode: 504, error: { code: "DEADLINE_EXCEEDED" } });
   });
 
-  it("times out the agent call at FOCUS_DEADLINE_MS with DEADLINE_EXCEEDED", async () => {
-    const timers: { fn: () => void; ms: number }[] = [];
+  it("leaves the FOCUS_DEADLINE_MS deadline to the agent link and forwards its DEADLINE_EXCEEDED", async () => {
+    const delays: number[] = [];
     const clock = {
-      setTimeout: (fn: () => void, ms: number) => {
-        timers.push({ fn, ms });
-        return timers.length - 1;
+      setTimeout: (_fn: () => void, ms: number) => {
+        delays.push(ms);
+        return 0;
       },
       clearTimeout: () => undefined,
     };
-    const t = setup({ clock, agent: () => new Promise(() => undefined) });
-    const pending = t.handler({ ...cmd(), timeoutMs: 60_000 });
-    await vi.waitFor(() => expect(t.request).toHaveBeenCalled());
-    const agentTimer = timers.find((x) => x.ms === FOCUS_DEADLINE_MS);
-    expect(agentTimer).toBeDefined();
-    agentTimer!.fn();
-    expect(errorOf(await pending).error.code).toBe("DEADLINE_EXCEEDED");
+    const t = setup({ clock, agent: async () => ({ kind: "AGENT_ERROR", code: "DEADLINE_EXCEEDED" }) });
+    expect(errorOf(await t.handler({ ...cmd(), timeoutMs: 60_000 })).error.code).toBe("DEADLINE_EXCEEDED");
+    expect(delays).not.toContain(FOCUS_DEADLINE_MS);
   });
 
   it("never reports success for an invalid agent reply", async () => {
