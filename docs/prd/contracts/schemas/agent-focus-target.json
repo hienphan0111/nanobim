@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "description": "Payload of agent.focusTarget, a pipe-only method from main to the local agent (result focus-result.json). Main reads the target from the server viewpoint (shared.getViewpoint) and passes it through unchanged; idempotencyKey is derived by main from the renderer's intentId.",
+  "description": "Payload of agent.focusTarget, a pipe-only method from main to the local agent (result focus-result.json). Main reads the target from the server viewpoint (shared.getViewpoint) and passes it through unchanged; main generates a fresh idempotencyKey for each desktop.focusServerViewpoint call, which takes no renderer intentId or header.",
   "properties": {
     "projectId": {
       "type": "string",

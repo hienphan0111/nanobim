@@ -58,8 +58,8 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 222788,
-      "sha256": "4a78b9ec3c7f39425da6104d7018d35fa370d5368ce30de49c001b220d41af33"
+      "bytes": 222822,
+      "sha256": "ea8f7076c4e8044f713f8beecd1cb9b88c1997a1cce53f0d6891d6774f9b656d"
     },
     {
       "path": "contracts/counts.json",
@@ -487,6 +487,11 @@
       "sha256": "c13a0cf2c738ac3037dd81265df7acd08deaf863843bd82d8b4095606cd3860d"
     },
     {
+      "path": "contracts/examples/desktop-result-focus-server-viewpoint.json",
+      "bytes": 703,
+      "sha256": "50403a2223b8c1464a736fa6146de938e6962795fbfe05c2fb85a2fa75cf2ebe"
+    },
+    {
       "path": "contracts/examples/desktop-result.json",
       "bytes": 530,
       "sha256": "efb6365e7dfd434ebce2690a561e2edc6108eb8d59c444f266bad6fac28469df"
@@ -908,8 +913,8 @@
     },
     {
       "path": "contracts/schemas/agent-focus-target.json",
-      "bytes": 827,
-      "sha256": "5becbf01ca7fb35071c84995ac03dbc5e1ae848404591dd4cf005a4abea4ac66"
+      "bytes": 889,
+      "sha256": "130aac42e26a290b5002fb2e7d3aab302e8b4f1bbadabcc1bc5f7f489359780a"
     },
     {
       "path": "contracts/schemas/agent-project-bindings.json",

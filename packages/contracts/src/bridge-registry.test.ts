@@ -69,6 +69,7 @@ describe("bridge registry", () => {
   it("registers desktop.focusServerViewpoint as a desktop-composed P3 entry", () => {
     const e = BRIDGE_REGISTRY["desktop.focusServerViewpoint"];
     expect(e.target).toBe("desktop");
+    expect(e.mutation).toBe(false);
     expect(e.route).toBeNull();
     expect(e.operationId).toBeNull();
     expect(e.phase).toBe("P3");

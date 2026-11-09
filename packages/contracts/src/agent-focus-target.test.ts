@@ -4,6 +4,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
 import { CONTRACTS_DIR, validate } from "./index.js";
+import { validate as validateBrowser } from "./browser.js";
 
 const read = (name: string): Record<string, unknown> =>
   JSON.parse(readFileSync(join(CONTRACTS_DIR, "examples", name), "utf8")) as Record<string, unknown>;
@@ -66,9 +67,21 @@ describe("desktop.focusServerViewpoint frames", () => {
   };
 
   it("validates the command, success and error frames", () => {
-    expect(validate("desktop-command", command)).toEqual({ ok: true });
-    expect(validate("desktop-result", success)).toEqual({ ok: true });
-    expect(validate("desktop-result", errorFrame)).toEqual({ ok: true });
+    for (const validateFrame of [validate, validateBrowser]) {
+      expect(validateFrame("desktop-command", command)).toEqual({ ok: true });
+      expect(validateFrame("desktop-result", success)).toEqual({ ok: true });
+      expect(validateFrame("desktop-result", errorFrame)).toEqual({ ok: true });
+    }
+  });
+
+  it("rejects renderer intentId and idempotency headers on the composed command", () => {
+    for (const validateFrame of [validate, validateBrowser]) {
+      expect(validateFrame("desktop-command", { ...command, intentId: good["idempotencyKey"] }).ok).toBe(false);
+      expect(validateFrame("desktop-command", {
+        ...command,
+        payload: { ...payload, header: { "Idempotency-Key": good["idempotencyKey"] } },
+      }).ok).toBe(false);
+    }
   });
 
   it("rejects a command with a target or a malformed success result", () => {
