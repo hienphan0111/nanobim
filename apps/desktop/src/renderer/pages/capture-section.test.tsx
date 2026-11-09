@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CaptureController, type CaptureApi } from "./capture-controller";
-import { FocusController, type FocusApi } from "./focus-controller";
+import { FocusController, localFocusSend, type FocusApi } from "./focus-controller";
 import { IssueFromCaptureController } from "./issue-from-capture-controller";
 import { CaptureSection } from "./capture-section";
 import { focusErrorMessage } from "./focus-messages";
@@ -53,7 +53,7 @@ function setup(activeView: typeof VIEW | undefined = VIEW, noView = false) {
     applied(["a", "b"], ["ELEMENTS_NOT_FOUND"]),
   );
   let f = 0;
-  const focusController = new FocusController({ api: { focusViewpoint }, newIntentId: () => `f${++f}` });
+  const focusController = new FocusController({ send: localFocusSend({ focusViewpoint }), newIntentId: () => `f${++f}` });
   const issueController = new IssueFromCaptureController({ assets: { uploadViewpointImage: vi.fn() }, shared: { finalizeUpload: vi.fn(), createViewpoint: vi.fn(), createIssue: vi.fn() } });
   const render = (view = noView ? undefined : activeView, context = ctx) =>
     act(async () =>

@@ -32,6 +32,25 @@ describe("focus messages", () => {
   });
 });
 
+describe("issue variant", () => {
+  it("uses the issue wording", () => {
+    expect(focusSuccessLines(undefined, 3, ["MODEL_CHANGED_SINCE_CAPTURE"], "issue")).toEqual([
+      "Đã mở view trong Revit, chọn 3 phần tử.",
+      "Model có thể đã thay đổi từ lúc chụp; kiểm tra lại vị trí.",
+    ]);
+    expect(focusErrorMessage("CONTEXT_MISMATCH", "issue")).toBe("Mở model của issue này trong Revit rồi thử lại.");
+    expect(focusErrorMessage("SCOPE_UNSUPPORTED", "issue")).toBe("Chưa mở được loại vị trí này trong Revit.");
+    expect(focusErrorMessage("NOT_FOUND", "issue")).toBe("Không tìm thấy vị trí đã lưu của issue này.");
+  });
+
+  it("reuses f78 texts for other codes and keeps capture texts", () => {
+    expect(focusErrorMessage("SNAPSHOT_STALE", "issue")).toBe("Model vừa thay đổi. Thử lại.");
+    expect(focusErrorMessage("FOCUS_FAILED", "issue")).toBe("View đã chụp không còn trong model hoặc không mở được.");
+    expect(focusErrorMessage("NOT_FOUND")).toBe("Ảnh chụp đã hết hạn. Chụp lại.");
+    expect(focusSuccessLines("L1", 1, ["MODEL_CHANGED_SINCE_CAPTURE"])[1]).toBe("Model đã thay đổi từ lúc chụp; kiểm tra lại vị trí.");
+  });
+});
+
 describe("revit-addin/README.md focus section", () => {
   const readme = readFileSync(new URL("../../../../../revit-addin/README.md", import.meta.url), "utf8");
   const start = readme.indexOf("## Mở lại view đã chụp trên Revit thật");

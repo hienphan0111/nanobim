@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CaptureController, type CaptureApi } from "./capture-controller";
-import { FocusController } from "./focus-controller";
+import { FocusController, localFocusSend } from "./focus-controller";
 import { CaptureSection } from "./capture-section";
 import { IssueFromCaptureController, type IssueFromCaptureApi } from "./issue-from-capture-controller";
 import { pendingIssueOpen } from "./pending-issue-open";
@@ -43,7 +43,7 @@ function setup() {
   const getViewpointImage = vi.fn<CaptureApi["getViewpointImage"]>(async () => ok(img));
   let n = 0;
   const controller = new CaptureController({ api: { captureViewpoint, getViewpointImage }, newIntentId: () => `i${++n}`, hashScope: () => "hash" });
-  const focusController = new FocusController({ api: { focusViewpoint: vi.fn() }, newIntentId: () => "f" });
+  const focusController = new FocusController({ send: localFocusSend({ focusViewpoint: vi.fn() }), newIntentId: () => "f" });
   const upload = vi.fn<IssueFromCaptureApi["assets"]["uploadViewpointImage"]>(async () => ok({ uploadId: "u1", sha256: "s", sizeBytes: 5 }));
   const finalize = vi.fn<IssueFromCaptureApi["shared"]["finalizeUpload"]>(async () => ok({ sourceRevisionId: "rev1" }));
   const createViewpoint = vi.fn<IssueFromCaptureApi["shared"]["createViewpoint"]>(async () => ok({ id: "svp1" }));
