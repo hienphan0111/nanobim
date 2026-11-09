@@ -298,7 +298,9 @@ internal static class ViewpointHarness
             OpenDocumentsMethods.Register(desktop, credentials, _sessions);
             CaptureMethods.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, Captures, waiters,
                 new IdempotencyKeyStore(), TimeProvider.System);
-            FocusMethods.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, Captures, waiters, new FocusResultCache());
+            var focusResults = new FocusResultCache();
+            FocusMethods.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, Captures, waiters, focusResults);
+            FocusTargetMethod.Register(desktop, credentials, handshakes, bindings, _sessions, workQueue, notifier, waiters, focusResults);
             ViewpointImageMethods.Register(desktop, credentials, handshakes, Captures);
             var desktopConnection = new ChannelConnection(new HelloHandler(new FixedHash(AgentHash), new SkippedPeerProcessCheck()), desktop, _log);
             _desktopRun = new PipeServer(new DefaultPipeFactory(), new NullPeerProcessIdProvider(), desktopConnection, _log)
@@ -307,7 +309,7 @@ internal static class ViewpointHarness
             await _desktop.ConnectAsync(ct);
             var hello = HelloExample();
             hello["requestedCapabilities"] = new JsonArray(LocalContextMethods.HandshakeName, LocalContextMethods.ContextName,
-                OpenDocumentsMethods.Name, ProjectBindingsMethods.Name, CaptureMethods.Name, ViewpointImageMethods.Name, FocusMethods.Name);
+                OpenDocumentsMethods.Name, ProjectBindingsMethods.Name, CaptureMethods.Name, ViewpointImageMethods.Name, FocusMethods.Name, FocusTargetMethod.Name);
             Ok(await CallAsync("channel.hello", hello, ct));
             Ok(await CallAsync(LocalContextMethods.HandshakeName, new JsonObject
             {
@@ -394,6 +396,16 @@ internal static class ViewpointHarness
                 ["path"] = new JsonObject { ["projectId"] = Project },
                 ["header"] = new JsonObject { ["Idempotency-Key"] = idempotencyKey ?? Guid.NewGuid().ToString("D") },
                 ["body"] = new JsonObject { ["viewpointId"] = viewpointId, ["expectedContext"] = context.DeepClone() },
+            }, ct);
+
+        /// <summary>Sends agent.focusTarget: a server viewpoint target (its own context) focused under the current expected context.</summary>
+        public Task<JsonObject> FocusTargetAsync(JsonObject target, JsonObject expectedContext, string idempotencyKey, CancellationToken ct) =>
+            CallAsync(FocusTargetMethod.Name, new JsonObject
+            {
+                ["projectId"] = Project,
+                ["idempotencyKey"] = idempotencyKey,
+                ["expectedContext"] = expectedContext.DeepClone(),
+                ["target"] = target.DeepClone(),
             }, ct);
 
         public Task<JsonObject> ReadImageAsync(string viewpointId, long offset, CancellationToken ct) =>
