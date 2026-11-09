@@ -308,6 +308,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.getViewpoint",
             "local.captureViewpoint",
             "local.getViewpointImage",
+            "desktop.focusServerViewpoint",
           ] as const)
         : []),
     ],
@@ -1055,6 +1056,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const imageNotReadyServed = new Set<string>();
   let captureCount = 0;
   let viewpointCount = 0;
+  let focusCount = 0;
 
   const captureViewpoint = async (payload: Parameters<BridgeApi["local"]["captureViewpoint"]>[0], options?: BridgeCallOptions): Promise<BridgeResponse<"local.captureViewpoint">> => {
     const method = "local.captureViewpoint";
@@ -1138,6 +1140,40 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const stored = viewpoints.get(payload.path.viewpointId);
     if (stored?.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown viewpoint (mock).");
     return ok(method, { ...stored.viewpoint });
+  };
+
+  const focusServerViewpoint = async (payload: Parameters<BridgeApi["desktop"]["focusServerViewpoint"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"desktop.focusServerViewpoint">> => {
+    const method = "desktop.focusServerViewpoint";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    // The payload schema lives inside the command envelope, so wrap it with placeholder ids to validate it.
+    const checked = validate("desktop-command", {
+      bridgeVersion: 1,
+      requestId: mockUuid(0xf9000000, 1),
+      rendererSessionId: mockUuid(0xf9000000, 2),
+      method,
+      timeoutMs: 60000,
+      payload,
+    });
+    if (!checked.ok) return fail(method, 400, "INVALID_REQUEST", "The focus payload is invalid (mock).", false, undefined, checked.errors);
+    const stored = viewpoints.get(payload.viewpointId);
+    if (stored?.projectId !== payload.projectId) return fail(method, 404, "NOT_FOUND", "Unknown viewpoint (mock).");
+    const { target } = stored.viewpoint;
+    if (!target) return fail(method, 400, "SCOPE_UNSUPPORTED", "The viewpoint has no target (mock).");
+    if (target.context.bindingId !== payload.expectedContext.bindingId) {
+      return fail(method, 409, "CONTEXT_MISMATCH", "Revit context does not match (mock).");
+    }
+    focusCount += 1;
+    return ok(method, {
+      operationId: mockUuid(0xf8000000, focusCount),
+      state: "APPLIED",
+      actualContext: { ...payload.expectedContext },
+      actualViewUniqueId: target.viewUniqueId,
+      selectedUniqueIds: [...target.elementUniqueIds],
+      // A real cross-machine focus always differs in sessionId.
+      warnings: ["MODEL_CHANGED_SINCE_CAPTURE"],
+    });
   };
 
   const getViewpointImage = async (payload: Parameters<BridgeApi["assets"]["getViewpointImage"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.getViewpointImage">> => {
@@ -1736,7 +1772,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const fallback = createFallbackApi(sessionId, randomUUID);
   return {
     ...fallback,
-    desktop: { ...fallback.desktop, bootstrap },
+    desktop: { ...fallback.desktop, bootstrap, focusServerViewpoint },
     auth: { ...fallback.auth, signIn, signOut },
     shared: {
       ...fallback.shared,

@@ -1696,6 +1696,57 @@ describe("viewpoint upload, create and image", () => {
     expect(errorOf(await create(bridge, { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 }))).toMatchObject({ error: { code: "VIEWPOINT_IMAGE_INVALID" } });
   });
 
+  describe("desktop.focusServerViewpoint", () => {
+    const focus = (bridge: ReturnType<typeof make>, viewpointId: string, expectedContext = context, pid = projectId) =>
+      bridge.desktop.focusServerViewpoint({ projectId: pid, viewpointId, expectedContext });
+    const stored = async (bridge: ReturnType<typeof make>) => {
+      const { up, asset } = await evidence(bridge);
+      return must(await create(bridge, { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 })).result;
+    };
+
+    it("applies a stored viewpoint with the stored view, elements and the model-changed warning", async () => {
+      const bridge = make();
+      const vp = await stored(bridge);
+      const frame = must(await focus(bridge, vp.id));
+      expect(frame.result).toMatchObject({
+        state: "APPLIED",
+        actualViewUniqueId: "view-1",
+        selectedUniqueIds: ["e-1"],
+        warnings: ["MODEL_CHANGED_SINCE_CAPTURE"],
+      });
+      expect(validate("focus-result", frame.result)).toEqual({ ok: true });
+    });
+
+    it("answers an unknown or foreign-project viewpoint with NOT_FOUND", async () => {
+      const bridge = make();
+      const vp = await stored(bridge);
+      expect(errorOf(await focus(bridge, "00000000-0000-4000-8000-0000000000ee"))).toMatchObject({ statusCode: 404, error: { code: "NOT_FOUND" } });
+      expect(errorOf(await focus(bridge, vp.id, context, otherProjectId))).toMatchObject({ statusCode: 404, error: { code: "NOT_FOUND" } });
+    });
+
+    it("answers another binding with CONTEXT_MISMATCH", async () => {
+      const bridge = make();
+      const vp = await stored(bridge);
+      const other = { ...context, bindingId: "00000000-0000-4000-8000-0000000000ee" };
+      expect(errorOf(await focus(bridge, vp.id, other))).toMatchObject({ statusCode: 409, error: { code: "CONTEXT_MISMATCH" } });
+    });
+
+    it("rejects an invalid payload with INVALID_REQUEST", async () => {
+      const bridge = make();
+      const bad = await bridge.desktop.focusServerViewpoint({ projectId: "nope", viewpointId: "x" } as never);
+      expect(errorOf(bad)).toMatchObject({ statusCode: 400, error: { code: "INVALID_REQUEST" } });
+    });
+
+    it("is advertised only when signed in", async () => {
+      const methods = async (signedOut: boolean) => {
+        const boot = must(await make({ signedOut }).desktop.bootstrap({}));
+        return boot.result.enabledMethods.includes("desktop.focusServerViewpoint");
+      };
+      expect(await methods(false)).toBe(true);
+      expect(await methods(true)).toBe(false);
+    });
+  });
+
   it("mirrors the backend 422s for createIssue sources", async () => {
     const bridge = make();
     const { up, asset } = await evidence(bridge);
