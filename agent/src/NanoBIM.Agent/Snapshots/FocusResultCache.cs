@@ -4,12 +4,19 @@ namespace NanoBIM.Agent.Snapshots;
 
 public sealed record FocusResultEntry(string PayloadHash, JsonObject Result);
 
+/// <summary>A focus request that has been enqueued and not yet finished; same-key followers wait on <see cref="Result"/>.</summary>
+internal sealed record FocusInFlight(string PayloadHash, TaskCompletionSource<JsonNode?> Result);
+
 /// <summary>At most <see cref="Capacity"/> stored focus results, scoped per project, least recently used evicted. Returns copies.</summary>
 public sealed class FocusResultCache
 {
     public const int Capacity = 64;
 
     private readonly object _gate = new();
+
+    /// <summary>Gate and in-flight registry shared by every focus method using this cache, so one (projectId, key) is one request across methods.</summary>
+    internal object FlightGate { get; } = new();
+    internal Dictionary<(Guid, string), FocusInFlight> InFlight { get; } = new();
     private readonly Dictionary<(Guid, string), LinkedListNode<((Guid, string) Key, FocusResultEntry Entry)>> _nodes = new();
     private readonly LinkedList<((Guid, string) Key, FocusResultEntry Entry)> _order = new();
 

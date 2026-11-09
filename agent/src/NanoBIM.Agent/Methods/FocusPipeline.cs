@@ -13,8 +13,6 @@ internal sealed record FocusTarget(Guid BindingId, string DocumentKey, long Epoc
 /// <summary>The focus pipeline shared by local.focusViewpoint and agent.focusTarget: idempotency, context checks, enqueue, wait, ACK check, warnings. Never logs payload values.</summary>
 internal sealed class FocusPipeline
 {
-    private sealed record InFlight(string PayloadHash, TaskCompletionSource<JsonNode?> Result);
-
     private readonly DeviceCredentialStore _credentials;
     private readonly LocalHandshakeStore _handshakes;
     private readonly ProjectBindingStore _bindings;
@@ -24,9 +22,9 @@ internal sealed class FocusPipeline
     private readonly WorkWaiters _waiters;
     private readonly FocusResultCache _results;
     private readonly TimeSpan _wait;
-    // One gate makes "idempotency lookup, validation, enqueue" atomic; the wait itself runs outside it.
-    private readonly object _gate = new();
-    private readonly Dictionary<(Guid, string), InFlight> _inFlight = new();
+    // One gate (shared through the cache) makes "idempotency lookup, validation, enqueue" atomic across both methods; the wait runs outside it.
+    private object _gate => _results.FlightGate;
+    private Dictionary<(Guid, string), FocusInFlight> _inFlight => _results.InFlight;
 
     public FocusPipeline(DeviceCredentialStore credentials, LocalHandshakeStore handshakes, ProjectBindingStore bindings, AdapterSessionRegistry sessions,
         AdapterWorkQueue queue, AdapterNotifier notifier, WorkWaiters waiters, FocusResultCache results, TimeSpan wait)
@@ -80,7 +78,7 @@ internal sealed class FocusPipeline
                 if (!_queue.TryEnqueue(connectionId, item)) throw new ChannelErrorException("REVIT_BUSY");
                 _waiters.Register(workId, connectionId, WorkKind.Focus);
                 mine = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
-                _inFlight[(projectId, key)] = new InFlight(payloadHash, mine);
+                _inFlight[(projectId, key)] = new FocusInFlight(payloadHash, mine);
                 _notifier.TryNotify(ctx.SessionId);
             }
         }

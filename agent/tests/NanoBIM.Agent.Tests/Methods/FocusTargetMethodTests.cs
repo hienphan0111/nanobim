@@ -1,9 +1,11 @@
 using System.Text.Json.Nodes;
+using NanoBIM.Agent.Captures;
 using NanoBIM.Agent.Channel;
 using NanoBIM.Agent.Credentials;
 using NanoBIM.Agent.Handshake;
 using NanoBIM.Agent.Methods;
 using NanoBIM.Agent.Snapshots;
+using NanoBIM.Agent.Tests.Captures;
 using NanoBIM.Agent.Work;
 using Xunit;
 
@@ -30,6 +32,7 @@ public sealed class FocusTargetMethodTests
         public readonly AdapterNotifier Notifier = new();
         public readonly WorkWaiters Waiters = new();
         public readonly MethodRegistry Registry = new();
+        public readonly FocusResultCache Cache = new();
 
         public Env(bool handshake, bool enroll, bool activeDoc, TimeSpan? deadline)
         {
@@ -43,7 +46,7 @@ public sealed class FocusTargetMethodTests
                 new OpenDocument(OtherKey, "CLOUD", "B", 2, !activeDoc),
             });
             Notifier.Register(new ConnectionContext(Conn) { TryPushFrame = _ => true }, SessionId);
-            FocusTargetMethod.Register(Registry, Credentials, Handshakes, Bindings, Sessions, Queue, Notifier, Waiters, new FocusResultCache(), deadline);
+            FocusTargetMethod.Register(Registry, Credentials, Handshakes, Bindings, Sessions, Queue, Notifier, Waiters, Cache, deadline);
         }
 
         public Task<JsonNode?> Call(JsonNode payload, CancellationToken ct = default)
@@ -326,5 +329,78 @@ public sealed class FocusTargetMethodTests
         finally { Console.SetOut(oldOut); Console.SetError(oldErr); }
         Assert.DoesNotContain("SENTINEL-VIEW", outWriter.ToString() + errWriter.ToString());
         Assert.DoesNotContain("\"e1\"", outWriter.ToString() + errWriter.ToString());
+    }
+
+    // ---- strict parse, canonical hash, shared state ----
+
+    private static JsonObject Cam(JsonObject request) => request["target"]!["camera"]!.AsObject();
+
+    [Fact]
+    public async Task Malformed_camera_is_invalid_request_even_without_handshake()
+    {
+        var e = NewEnv(handshake: false, enroll: false);
+        var empty = Request(camera: true); empty["target"]!["camera"] = new JsonObject();
+        Assert.Equal("INVALID_REQUEST", await e.Code(empty));
+        var missing = Request(camera: true); Cam(missing)["eye"]!.AsObject().Remove("z");
+        Assert.Equal("INVALID_REQUEST", await e.Code(missing));
+        var extra = Request(camera: true); Cam(extra)["up"]!.AsObject()["w"] = 1;
+        Assert.Equal("INVALID_REQUEST", await e.Code(extra));
+        var badEnum = Request(camera: true); Cam(badEnum)["unit"] = "ft";
+        Assert.Equal("INVALID_REQUEST", await e.Code(badEnum));
+        var badNum = Request(camera: true); Cam(badNum)["eye"]!.AsObject()["x"] = "1";
+        Assert.Equal("INVALID_REQUEST", await e.Code(badNum));
+        var unknown = Request(); unknown["target"]!.AsObject()["bogus"] = 1;
+        Assert.Equal("INVALID_REQUEST", await e.Code(unknown));
+    }
+
+    private static JsonObject Reorder(JsonObject o)
+    {
+        var copy = new JsonObject();
+        foreach (var (name, value) in o.Reverse())
+            copy[name] = value is JsonObject child ? Reorder(child) : value?.DeepClone();
+        return copy;
+    }
+
+    [Fact]
+    public async Task Replay_with_reordered_properties_is_the_same_payload()
+    {
+        var e = NewEnv();
+        var (first, _, _) = await e.Run(Request(camera: true), w => Applied(w));
+        var second = await e.Call(Reorder(Request(camera: true)));
+        Assert.Equal(first!.ToJsonString(), second!.ToJsonString());
+        Assert.False(e.Queue.HasWork(Conn));
+    }
+
+    [Fact]
+    public async Task Concurrent_local_focus_and_focus_target_share_one_registry()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "nb-focus-t-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var e = NewEnv();
+            var captures = new CaptureStore(root, new FakeTimeProvider(DateTimeOffset.UnixEpoch));
+            var vid = Guid.Parse("55555555-5555-4555-8555-555555555555");
+            var wid = Guid.NewGuid();
+            var file = Path.Combine(captures.CreateWorkDirectory(wid), "capture.png");
+            File.WriteAllBytes(file, new byte[] { 1 });
+            var target = Request()["target"]!.DeepClone();
+            captures.Add(new StoredViewpoint(vid, Project, wid, new JsonObject { ["id"] = vid.ToString("D"), ["target"] = target }, file, "s", 1));
+            FocusMethods.Register(e.Registry, e.Credentials, e.Handshakes, e.Bindings, e.Sessions, e.Queue, e.Notifier, captures, e.Waiters, e.Cache);
+
+            var local = new JsonObject
+            {
+                ["path"] = new JsonObject { ["projectId"] = Project.ToString("D") },
+                ["header"] = new JsonObject { ["Idempotency-Key"] = Key },
+                ["body"] = new JsonObject { ["viewpointId"] = vid.ToString("D"), ["expectedContext"] = Ctx(BindingActive, SessionId, ActiveKey, ActiveEpoch) },
+            };
+            Assert.True(e.Registry.TryGet(FocusMethods.Name, out var localMethod));
+            var a = localMethod.Handler(local, new ConnectionContext("desktop"), default).AsTask();
+            var work = await e.WaitForWork();
+            Assert.Equal("IDEMPOTENCY_CONFLICT", await e.Code(Request()));
+            Assert.False(e.Queue.HasWork(Conn));
+            e.Reply(Applied(work));
+            await a;
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
     }
 }
