@@ -37,7 +37,7 @@ const RESULT = {
   processId: null,
 };
 
-const command = (method: Exclude<LocalMethod, "agent.readViewpointImage"> | "local.getViewpointImage", payload: Record<string, unknown>): BridgeCommand => ({
+const command = (method: Exclude<LocalMethod, "agent.readViewpointImage" | "agent.focusTarget"> | "local.getViewpointImage", payload: Record<string, unknown>): BridgeCommand => ({
   bridgeVersion: BRIDGE_VERSION,
   requestId: "00000000-0000-4000-8000-000000000001",
   rendererSessionId: "00000000-0000-4000-8000-000000000002",

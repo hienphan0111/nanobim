@@ -51,7 +51,8 @@ export type LocalMethod =
   | "local.getSnapshotPage"
   | "local.captureViewpoint"
   | "local.focusViewpoint"
-  | "agent.readViewpointImage";
+  | "agent.readViewpointImage"
+  | "agent.focusTarget";
 
 export type LocalRequestOutcome =
   | { kind: "OK"; result: unknown } // already validated against the method's result schema
@@ -73,10 +74,12 @@ const LOCAL_METHODS: readonly LocalMethod[] = [
   "local.captureViewpoint",
   "local.focusViewpoint",
   "agent.readViewpointImage",
+  "agent.focusTarget",
 ];
 const LOCAL_DEADLINE: Partial<Record<LocalMethod, number>> = {
   "local.captureViewpoint": CAPTURE_DEADLINE_MS,
   "local.focusViewpoint": FOCUS_DEADLINE_MS,
+  "agent.focusTarget": FOCUS_DEADLINE_MS,
 };
 /** Snapshot/capture methods carry a {path, header?, body? | query?} envelope that validLocalRequest checks itself. */
 type EnvelopeLocalMethod = "local.startSnapshot" | "local.getSnapshotPage" | "local.captureViewpoint" | "local.focusViewpoint";
@@ -86,6 +89,7 @@ const LOCAL_REQUEST_SCHEMA: Record<Exclude<LocalMethod, EnvelopeLocalMethod>, st
   // Strict empty object (the same schema as the pipe-only empty payloads).
   "local.listOpenDocuments": "agent-device-credential-clear",
   "agent.readViewpointImage": "agent-viewpoint-image-read",
+  "agent.focusTarget": "agent-focus-target",
 };
 const LOCAL_RESULT_SCHEMA: Record<LocalMethod, string> = {
   "local.localHandshake": "context-result",
@@ -96,6 +100,7 @@ const LOCAL_RESULT_SCHEMA: Record<LocalMethod, string> = {
   "local.captureViewpoint": "viewpoint",
   "local.focusViewpoint": "focus-result",
   "agent.readViewpointImage": "agent-viewpoint-image-chunk",
+  "agent.focusTarget": "focus-result",
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
