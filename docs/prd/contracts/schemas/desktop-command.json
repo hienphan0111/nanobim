@@ -5965,6 +5965,63 @@
         "payload"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "desktop.focusServerViewpoint"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Focuses a SERVER viewpoint in Revit on this machine: main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target. viewpointId is the SERVER id (shared.createViewpoint / shared.getViewpoint), not a local capture id. Errors: NOT_FOUND (unknown viewpoint), SCOPE_UNSUPPORTED (no target, or a sheet/viewport target), CONTEXT_MISMATCH, SNAPSHOT_STALE, REVIT_BUSY, DEADLINE_EXCEEDED, FOCUS_FAILED, IDEMPOTENCY_CONFLICT, LOCAL_HANDSHAKE_REQUIRED, DEVICE_NOT_ENROLLED, plus the forwarded backend codes.",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "viewpointId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint), not a local capture id."
+            },
+            "expectedContext": {
+              "$ref": "common.json#/$defs/context"
+            }
+          },
+          "required": [
+            "projectId",
+            "viewpointId",
+            "expectedContext"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
     }
   ]
 }

@@ -6,7 +6,7 @@
   "sharedOperations": 60,
   "localOperations": 9,
   "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs84, definitions69 across two profiles",
-  "examples": 142,
+  "examples": 144,
   "desktopBridgeMethods": 82,
   "desktopNativeMethods": 12,
   "desktopApiBindings": 69

@@ -94,7 +94,7 @@ for ex in examples:
   if ex.get('expect')!='invalid':errors.append(ex['example']+': '+str(e)[:500])
  else:
   if ex.get('expect')=='invalid':errors.append(ex['example']+': expected-invalid example was accepted')
-ck('119 Draft2020-12 schemas and142 examples (4 expected-invalid rejected)',len(list((C/'schemas').glob('*.json')))==119 and len(examples)==142 and sum(x.get('expect')=='invalid' for x in examples)==4 and not errors,str(errors))
+ck('119 Draft2020-12 schemas and144 examples (4 expected-invalid rejected)',len(list((C/'schemas').glob('*.json')))==119 and len(examples)==144 and sum(x.get('expect')=='invalid' for x in examples)==4 and not errors,str(errors))
 ck('raw MCP refs resolve after unzip',all((C/ref.split('#')[0]).resolve().exists() for ref in refs(j(C/'mcp-tools.json'))))
 mcp=j(C/'mcp-tools.bundled.json');merrs=[]
 for t in mcp['tools']:
@@ -146,6 +146,6 @@ ck('110 requirements each positive and negative test',all({'TC2-'+r['id'][3:]+'-
 ck('Revit wire2.1 preserved',j(C/'examples/context-result.json')['contractVersion']=='2.1' and j(C/'examples/desktop-release-manifest.json')['revitWireVersion']=='2.1')
 ck('10 Mermaid sources and10 SVG renderings',len(list((R/'diagrams').glob('*.mmd')))==10 and len(list((R/'diagrams').glob('*.svg')))==10)
 ck('accepted stack across key chapters',all(term in next((R/'docs').glob('03_*')).read_text(encoding='utf-8') for term in ['Electron','FastAPI','C#','W1']) and all(term in next((R/'docs').glob('22_*')).read_text(encoding='utf-8') for term in ['contextIsolation','nodeIntegration','sandbox','rendererSessionId']) and all(term in next((R/'docs').glob('23_*')).read_text(encoding='utf-8') for term in ['fencing','outbox','Python']))
-res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':62,'schemas':len(list((C/'schemas').glob('*.json'))),'desktopMethods':81},'checks':checks}
+res={'version':'2.2','passed':all(x['passed'] for x in checks),'scope':'Document consistency + schema validation; product/Revit/AI tests remain NOT_RUN','counts':{'requirements':110,'tasks':404,'testDesigns':247,'priorityApis':62,'schemas':len(list((C/'schemas').glob('*.json'))),'desktopMethods':82},'checks':checks}
 (R/'validation/report.json').write_text(json.dumps(res,ensure_ascii=False,indent=2),encoding='utf-8',newline='\n');(R/'validation/report.md').write_text('# Kiểm tra v2.2\n\n'+('PASS' if res['passed'] else 'FAIL')+' — consistency/schema only; không nghiệm thu phần mềm.\n\n| Check | Result | Details |\n|---|---|---|\n'+'\n'.join('| '+x['name']+' | '+('PASS' if x['passed'] else 'FAIL')+' | '+x['detail'].replace('|','/').replace('\n',' ')+' |' for x in checks),encoding='utf-8',newline='\n')
 print(json.dumps(res,ensure_ascii=False,indent=2));sys.exit(0 if res['passed'] else 1)

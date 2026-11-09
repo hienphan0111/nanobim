@@ -39,7 +39,10 @@ describe("agent-focus-target", () => {
   });
 });
 
-describe("desktop.focusServerViewpoint payload", () => {
+describe("desktop.focusServerViewpoint frames", () => {
+  const command = read("desktop-focus-server-viewpoint.json");
+  const success = read("desktop-result-focus-server-viewpoint.json");
+  const payload = command["payload"] as Record<string, unknown>;
   const bundle = JSON.parse(readFileSync(join(CONTRACTS_DIR, "desktop-bridge.bundled.json"), "utf8")) as {
     entries: { method: string; payloadSchema: object }[];
   };
@@ -47,14 +50,35 @@ describe("desktop.focusServerViewpoint payload", () => {
   const ajv = new Ajv2020({ strict: false });
   addFormats.default(ajv);
   const check = (v: unknown) => ajv.compile(entry?.payloadSchema ?? {})(v);
-  const payload = read("desktop-focus-server-viewpoint.json");
+  const errorFrame = {
+    bridgeVersion: 1,
+    requestId: command["requestId"],
+    rendererSessionId: command["rendererSessionId"],
+    method: "desktop.focusServerViewpoint",
+    ok: false,
+    statusCode: 404,
+    error: {
+      code: "NOT_FOUND",
+      message: "viewpoint not found",
+      correlationId: "00000000-0000-4000-8000-0000000000f1",
+      retryable: false,
+    },
+  };
 
-  it("accepts the example", () => {
-    expect(entry).toBeDefined();
-    expect(check(payload)).toBe(true);
+  it("validates the command, success and error frames", () => {
+    expect(validate("desktop-command", command)).toEqual({ ok: true });
+    expect(validate("desktop-result", success)).toEqual({ ok: true });
+    expect(validate("desktop-result", errorFrame)).toEqual({ ok: true });
   });
 
-  it("rejects a renderer-supplied target, an extra field and a missing field", () => {
+  it("rejects a command with a target or a malformed success result", () => {
+    expect(validate("desktop-command", { ...command, payload: { ...payload, target: good["target"] } }).ok).toBe(false);
+    expect(validate("desktop-result", { ...success, result: { state: "APPLIED" } }).ok).toBe(false);
+  });
+
+  it("payload rejects a renderer-supplied target, an extra field and a missing field", () => {
+    expect(entry).toBeDefined();
+    expect(check(payload)).toBe(true);
     expect(check({ ...payload, target: good["target"] })).toBe(false);
     expect(check({ ...payload, idempotencyKey: good["idempotencyKey"] })).toBe(false);
     expect(check(without(payload, "expectedContext"))).toBe(false);

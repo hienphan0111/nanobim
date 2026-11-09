@@ -703,6 +703,16 @@
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
   },
   {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-focus-server-viewpoint.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-focus-server-viewpoint.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
     "schema": "../schemas/agent-focus-target.json",
     "example": "agent-focus-target.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"

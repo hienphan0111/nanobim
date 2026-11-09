@@ -1,0 +1,24 @@
+{
+  "bridgeVersion": 1,
+  "requestId": "00000000-0000-4000-8000-000000000112",
+  "rendererSessionId": "00000000-0000-4000-8000-000000000101",
+  "method": "desktop.focusServerViewpoint",
+  "ok": true,
+  "statusCode": 200,
+  "result": {
+    "operationId": "00000000-0000-4000-8000-000000000010",
+    "state": "APPLIED",
+    "actualContext": {
+      "bindingId": "00000000-0000-4000-8000-000000000001",
+      "sessionId": "00000000-0000-4000-8000-000000000002",
+      "documentKey": "synthetic:host-01",
+      "epoch": 12,
+      "revitBuild": "2025-reference-fixture"
+    },
+    "actualViewUniqueId": "view-fixture-01",
+    "selectedUniqueIds": [
+      "element-fixture-01"
+    ],
+    "warnings": []
+  }
+}
