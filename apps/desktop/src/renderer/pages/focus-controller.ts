@@ -1,7 +1,7 @@
 import type { BridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import { validate } from "@mach-bim/contracts/browser";
-import { focusErrorMessage, focusSuccessLines } from "./focus-messages";
+import { focusErrorMessage, focusSuccessLines, type FocusMessageVariant } from "./focus-messages";
 import type { RevitContext } from "./revit-connection-controller";
 
 export type FocusApi = Pick<BridgeApi["local"], "focusViewpoint">;
@@ -10,7 +10,7 @@ export type FocusResult = BridgeResult<"local.focusViewpoint">;
 export type FocusFrame =
   | Awaited<ReturnType<FocusApi["focusViewpoint"]>>
   | Awaited<ReturnType<ServerFocusApi["focusServerViewpoint"]>>;
-export type FocusVariant = "capture" | "issue";
+export type FocusVariant = FocusMessageVariant;
 
 /** Sends one focus request. May reject on a transport failure; the controller retries once. */
 export type FocusSend = (input: FocusInput, intentId: string) => Promise<FocusFrame>;

@@ -103,7 +103,7 @@ describe("FocusController injected send", () => {
     const c = new FocusController({ send: serverFocusSend({ focusServerViewpoint }), newIntentId: () => "i1", variant: "issue" });
     const { viewName: _v, ...noName } = INPUT;
     await c.focus(noName);
-    expect(focusServerViewpoint.mock.calls).toEqual([[{ projectId: P, viewpointId: "vp1", expectedContext: ctx }]]);
+    expect(focusServerViewpoint.mock.calls).toStrictEqual([[{ projectId: P, viewpointId: "vp1", expectedContext: ctx }]]);
     expect(c.getState()).toEqual({ kind: "success", lines: ["Đã mở view trong Revit, chọn 2 phần tử."] });
   });
 
