@@ -252,11 +252,13 @@ describe("issue list Revit mount", () => {
     };
     const project = new CurrentProjectStore();
     select(project, P);
-    await act(async () => {
-      root.render(<IssueListPage api={api as never} events={fakeEvents()} bootstrap={{ userId: U, enabledMethods: methods as never, agentState: "READY", agentBuildHash: "b".repeat(64) }} project={project} />);
+    const events = fakeEvents();
+    const render = (enabledMethods: string[]) => act(async () => {
+      root.render(<IssueListPage api={api as never} events={events} bootstrap={{ userId: U, enabledMethods: enabledMethods as never, agentState: "READY", agentBuildHash: "b".repeat(64) }} project={project} />);
     });
+    await render(methods);
     await act(async () => button("Nứt tường").click());
-    return { localHandshake, focusServerViewpoint };
+    return { localHandshake, focusServerViewpoint, render, project };
   }
   const focusButton = () => container.querySelector<HTMLButtonElement>('button[aria-label="Mở vị trí issue trong Revit"]');
   const ALL = ["local.localHandshake", "local.localContext", "desktop.focusServerViewpoint"];
@@ -281,6 +283,27 @@ describe("issue list Revit mount", () => {
   it("hides the button when focusServerViewpoint is not advertised", async () => {
     await open(["local.localHandshake", "local.localContext"]);
     expect(focusButton()).toBeNull();
+  });
+
+  it("discards old contexts while a re-enabled connection is still checking", async () => {
+    const s = await open(ALL);
+    await s.render(["desktop.focusServerViewpoint"]);
+    s.localHandshake.mockReturnValueOnce(new Promise(() => {}));
+    await s.render(ALL);
+    await act(async () => focusButton()!.click());
+    expect(s.focusServerViewpoint).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Mở model của issue này trong Revit rồi thử lại.");
+  });
+
+  it("discards old contexts after clearing and reselecting the project", async () => {
+    const s = await open(ALL);
+    await act(async () => s.project.clear());
+    s.localHandshake.mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => select(s.project, P));
+    await act(async () => button("Nứt tường").click());
+    await act(async () => focusButton()!.click());
+    expect(s.focusServerViewpoint).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Mở model của issue này trong Revit rồi thử lại.");
   });
 });
 

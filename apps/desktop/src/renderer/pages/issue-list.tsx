@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { IssueView } from "@mach-bim/issue-core";
 import { ProjectEventsController } from "../project-events.js";
 import { isInvalidCursorError } from "../keyset-list.js";
@@ -85,6 +85,19 @@ export function IssueListPage({ api, events, bootstrap, project, offlineDecision
 }) {
   const [contexts, setContexts] = useState<RevitContext[]>([]);
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
+  const enabled = bootstrap.enabledMethods ?? [];
+  const localHandshake = api.local?.localHandshake;
+  const localContext = api.local?.localContext;
+  const localEnabled =
+    enabled.includes("local.localHandshake") &&
+    enabled.includes("local.localContext") &&
+    localHandshake !== undefined &&
+    localContext !== undefined;
+  const projectId = current?.projectId;
+  // Disposing the connection does not emit []; discard its contexts before a replacement can be used.
+  useLayoutEffect(() => {
+    setContexts([]);
+  }, [projectId, localEnabled, localHandshake, localContext]);
   if (current === null) {
     return (
       <section>
@@ -94,14 +107,6 @@ export function IssueListPage({ api, events, bootstrap, project, offlineDecision
       </section>
     );
   }
-  const enabled = bootstrap.enabledMethods ?? [];
-  const localHandshake = api.local?.localHandshake;
-  const localContext = api.local?.localContext;
-  const localEnabled =
-    enabled.includes("local.localHandshake") &&
-    enabled.includes("local.localContext") &&
-    localHandshake !== undefined &&
-    localContext !== undefined;
   const focusServerViewpoint = api.desktop?.focusServerViewpoint;
   const focusApi: ServerFocusApi | undefined =
     localEnabled && enabled.includes("desktop.focusServerViewpoint") && focusServerViewpoint !== undefined
