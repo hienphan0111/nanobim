@@ -6,6 +6,9 @@ import type { OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
+import { RevitConnectionSection } from "./revit-connection.js";
+import type { RevitConnectionApi, RevitContext } from "./revit-connection-controller.js";
+import type { ServerFocusApi } from "./focus-controller.js";
 import type { IssueImageApi } from "./issue-image-controller.js";
 import { pendingIssueOpen } from "./pending-issue-open.js";
 import { IssueCreateForm } from "./issue-create.js";
@@ -26,7 +29,10 @@ const m = desktopMessages.issueList;
 const LIVE_EVENT_TYPES = ["issue.created", "issue.assigned", "issue.transitioned"] as const;
 
 /** The list page also opens the detail panel, so it needs both reads. */
-export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueImageApi;
+export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & {
+  local?: Partial<RevitConnectionApi>;
+  desktop?: Partial<ServerFocusApi>;
+};
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
 export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
@@ -68,13 +74,16 @@ export function formatCreatedAt(iso: string, timeZone: string): string {
   }
 }
 
-export function IssueListPage({ api, events, bootstrap, project, offlineDecision }: {
+export function IssueListPage({ api, events, bootstrap, project, offlineDecision, refreshBootstrap }: {
   api: IssueListPageApi;
   events: PageProps["events"];
-  bootstrap: Pick<PageProps["bootstrap"], "userId">;
+  bootstrap: Pick<PageProps["bootstrap"], "userId"> &
+    Partial<Pick<PageProps["bootstrap"], "enabledMethods" | "agentState" | "agentBuildHash">>;
   project: PageProps["project"];
   offlineDecision?: OfflineDecision;
+  refreshBootstrap?: PageProps["refreshBootstrap"];
 }) {
+  const [contexts, setContexts] = useState<RevitContext[]>([]);
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
     return (
@@ -85,16 +94,43 @@ export function IssueListPage({ api, events, bootstrap, project, offlineDecision
       </section>
     );
   }
+  const enabled = bootstrap.enabledMethods ?? [];
+  const localHandshake = api.local?.localHandshake;
+  const localContext = api.local?.localContext;
+  const localEnabled =
+    enabled.includes("local.localHandshake") &&
+    enabled.includes("local.localContext") &&
+    localHandshake !== undefined &&
+    localContext !== undefined;
+  const focusServerViewpoint = api.desktop?.focusServerViewpoint;
+  const focusApi: ServerFocusApi | undefined =
+    localEnabled && enabled.includes("desktop.focusServerViewpoint") && focusServerViewpoint !== undefined
+      ? { focusServerViewpoint }
+      : undefined;
   return (
-    <IssueListView
-      key={current.projectId}
-      api={api}
-      events={events}
-      userId={bootstrap.userId}
-      projectId={current.projectId}
-      timezone={current.timezone}
-      offlineDecision={offlineDecision}
-    />
+    <>
+      {localEnabled && (
+        <RevitConnectionSection
+          api={{ localHandshake, localContext }}
+          bootstrap={{ agentState: bootstrap.agentState ?? "OFFLINE", agentBuildHash: bootstrap.agentBuildHash ?? null }}
+          projectId={current.projectId}
+          timezone={current.timezone}
+          refreshBootstrap={refreshBootstrap}
+          onContexts={setContexts}
+        />
+      )}
+      <IssueListView
+        key={current.projectId}
+        api={api}
+        events={events}
+        userId={bootstrap.userId}
+        projectId={current.projectId}
+        timezone={current.timezone}
+        offlineDecision={offlineDecision}
+        focusApi={focusApi}
+        contexts={localEnabled ? contexts : []}
+      />
+    </>
   );
 }
 
@@ -105,6 +141,8 @@ export function IssueListView({
   projectId,
   timezone,
   offlineDecision,
+  focusApi,
+  contexts,
 }: {
   api: IssueListPageApi;
   events: PageProps["events"];
@@ -112,6 +150,8 @@ export function IssueListView({
   projectId: string;
   timezone: string;
   offlineDecision?: OfflineDecision;
+  focusApi?: ServerFocusApi;
+  contexts?: readonly RevitContext[];
 }) {
   const [session, setSession] = useState<{
     api: IssueListPageApi;
@@ -138,6 +178,8 @@ export function IssueListView({
       projectId={projectId}
       userId={userId}
       offlineDecision={offlineDecision}
+      focusApi={focusApi}
+      contexts={contexts}
     />
   );
 }
@@ -150,6 +192,8 @@ function IssueListContent({
   projectId,
   userId,
   offlineDecision,
+  focusApi,
+  contexts,
 }: {
   api: IssueListPageApi;
   controller: IssueListController;
@@ -158,6 +202,8 @@ function IssueListContent({
   projectId: string;
   userId: string | null;
   offlineDecision?: OfflineDecision;
+  focusApi?: ServerFocusApi;
+  contexts?: readonly RevitContext[];
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [live, setLive] = useState<ProjectEventsController | null>(null);
@@ -297,6 +343,8 @@ function IssueListContent({
           issueId={openId}
           timezone={timezone}
           offlineDecision={offlineDecision}
+          focusApi={focusApi}
+          contexts={contexts}
           onClose={() => setOpenId(null)}
         />
       )}
