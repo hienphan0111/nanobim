@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { FocusController, localFocusSend, serverFocusSend, type FocusApi, type FocusInput, type ServerFocusApi } from "./focus-controller";
+import { FocusController, localFocusSend, serverFocusSend, type FocusApi, type FocusFrame, type FocusInput, type ServerFocusApi } from "./focus-controller";
 import type { RevitContext } from "./revit-connection-controller";
 
 const P = "11111111-1111-4111-8111-111111111111";
 const ctx: RevitContext = { bindingId: "00000000-0000-4000-8000-000000000001", sessionId: "00000000-0000-4000-8000-000000000002", documentKey: "k1", epoch: 3, revitBuild: "25.0" };
 const INPUT: FocusInput = { projectId: P, viewpointId: "vp1", viewName: "Level 1", context: ctx };
 const base = { bridgeVersion: 1, requestId: "r", rendererSessionId: "rs", method: "local.focusViewpoint" } as const;
-const applied = (over: Record<string, unknown> = {}) =>
+// Unknown overrides deliberately exercise malformed replies in the validation tests.
+const applied = (over: Record<string, unknown> = {}): Extract<Awaited<ReturnType<FocusApi["focusViewpoint"]>>, { ok: true }> =>
   ({
     ...base, ok: true, statusCode: 200,
     result: { operationId: "00000000-0000-4000-8000-000000000010", state: "APPLIED", actualContext: ctx, actualViewUniqueId: "v1", selectedUniqueIds: ["a", "b"], warnings: [], ...over },
-  }) as never;
-const fail = (code: string) =>
-  ({ ...base, ok: false, statusCode: 409, error: { code, message: "x", correlationId: "c", retryable: false } }) as never;
+  });
+const fail = (code: string): Extract<FocusFrame, { ok: false }> =>
+  ({ ...base, ok: false, statusCode: 409, error: { code, message: "x", correlationId: "c", retryable: false } });
 
 function setup() {
   const focusViewpoint = vi.fn<FocusApi["focusViewpoint"]>(async () => applied());
@@ -99,7 +100,7 @@ describe("FocusController injected send", () => {
 
   it("issue variant sends exactly {projectId, viewpointId, expectedContext} and shows issue wording", async () => {
     const focusServerViewpoint = vi.fn<ServerFocusApi["focusServerViewpoint"]>(async () =>
-      ({ ...(applied() as object), method: "desktop.focusServerViewpoint" }) as never);
+      ({ ...applied(), method: "desktop.focusServerViewpoint" }));
     const c = new FocusController({ send: serverFocusSend({ focusServerViewpoint }), newIntentId: () => "i1", variant: "issue" });
     const { viewName: _v, ...noName } = INPUT;
     await c.focus(noName);
@@ -118,8 +119,8 @@ describe("FocusController injected send", () => {
   });
 
   it("failWithoutSend shows the issue text with zero sends and invalidates a pending reply", async () => {
-    let release: (v: never) => void = () => {};
-    const send = vi.fn(() => new Promise<never>((r) => { release = r; }));
+    let release: (v: FocusFrame) => void = () => {};
+    const send = vi.fn(() => new Promise<FocusFrame>((r) => { release = r; }));
     const c = new FocusController({ send, newIntentId: () => "i1", variant: "issue" });
     const p = c.focus(INPUT);
     c.failWithoutSend("CONTEXT_MISMATCH");
@@ -133,4 +134,3 @@ describe("FocusController injected send", () => {
     expect(idle).not.toHaveBeenCalled();
   });
 });
-
