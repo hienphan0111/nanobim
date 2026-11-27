@@ -56,6 +56,10 @@ def test_sweep_failure_logs_no_private_content_and_retries_next_interval(
             side_effect=[RuntimeError("PRIVATE-SENTINEL"), SweepResult()],
         ) as sweep,
         patch("nanobim_backend.worker.runner.idempotency.purge_expired", return_value=0),
+        patch(
+            "nanobim_backend.worker.runner.model_snapshot_sweeper.sweep_stale_model_snapshots",
+            return_value=0,
+        ),
         patch("nanobim_backend.worker.runner.leases.claim_next", return_value=None) as claim,
         caplog.at_level(logging.ERROR),
     ):
@@ -104,6 +108,10 @@ def test_purge_failure_is_logged_and_claiming_continues(
     uow = Mock(spec=UnitOfWork)
     runner = JobRunner(lambda: uow, settings, Mock(spec=AuthorizationCheck))
     with (
+        patch(
+            "nanobim_backend.worker.runner.model_snapshot_sweeper.sweep_stale_model_snapshots",
+            return_value=0,
+        ),
         patch("nanobim_backend.worker.runner.lease_sweeper.sweep_expired"),
         patch(
             "nanobim_backend.worker.runner.idempotency.purge_expired",
