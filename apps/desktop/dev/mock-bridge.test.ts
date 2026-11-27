@@ -1860,6 +1860,7 @@ describe("mock bridge snapshot publish", () => {
     if (!projectId.ok) throw new Error("no projects");
     const pid = projectId.result.items[0]!.id;
     const frame = await bridge.local.startSnapshot({ path: { projectId: pid }, body: { expectedContext: context, scope, fields } });
+    expectValid(frame);
     if (!frame.ok) throw new Error("start failed");
     return { projectId: pid, snapshotId: frame.result.snapshotId };
   }
@@ -1876,6 +1877,7 @@ describe("mock bridge snapshot publish", () => {
     const bridge = make();
     const { projectId, snapshotId } = await started(bridge);
     const page = await bridge.local.getSnapshotPage({ path: { projectId, snapshotId } });
+    expectValid(page);
     if (!page.ok) throw new Error("page");
     const frame = await publish(bridge, projectId, snapshotId);
     expectValid(frame);
@@ -1884,6 +1886,18 @@ describe("mock bridge snapshot publish", () => {
     expect(frame.result).toMatchObject({ state: "COMPLETE", elementCount: page.result.elements.length, pageCount: 1, receivedPages: 1 });
     expect(frame.result.contentSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(frame.result.completedAt).toBeTruthy();
+  });
+
+  it("derives the same contentSha256 from the same elements in another mock", async () => {
+    const hashes = await Promise.all(
+      [make(), make()].map(async (bridge) => {
+        const { projectId, snapshotId } = await started(bridge);
+        const frame = await publish(bridge, projectId, snapshotId);
+        if (!frame.ok) throw new Error("publish failed");
+        return frame.result.contentSha256;
+      }),
+    );
+    expect(hashes[0]).toBe(hashes[1]);
   });
 
   it("returns the same id for a second publish and serves it by getModelSnapshot", async () => {
@@ -1898,12 +1912,15 @@ describe("mock bridge snapshot publish", () => {
     expect(got).toMatchObject({ ok: true, result: first.result });
     const unknown = await bridge.shared.getModelSnapshot({ path: { projectId, snapshotId: "00000000-0000-4000-8000-0000000000ff" } });
     expect(unknown).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND" } });
+    const foreign = await bridge.shared.getModelSnapshot({ path: { projectId: "00000000-0000-4000-8000-0000000000aa", snapshotId: first.result.id } });
+    expect(foreign).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND" } });
   });
 
   it("rejects unknown snapshots and a wrong scope hash", async () => {
     const bridge = make();
     const { projectId, snapshotId } = await started(bridge);
     expect(await publish(bridge, projectId, "00000000-0000-4000-8000-0000000000ff")).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    expect(await publish(bridge, "00000000-0000-4000-8000-0000000000aa", snapshotId)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
     const wrong = await publish(bridge, projectId, snapshotId, { ...scope, scopeHash: "1".repeat(64) });
     expectValid(wrong);
     expect(wrong).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
