@@ -14,7 +14,13 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
-from nanobim_backend.app import idempotency, lease_sweeper, leases, upload_sweeper
+from nanobim_backend.app import (
+    idempotency,
+    lease_sweeper,
+    leases,
+    model_snapshot_sweeper,
+    upload_sweeper,
+)
 from nanobim_backend.app.job_cancel_hooks import run_post_commit
 from nanobim_backend.app.job_cancel_types import CancelSettlement
 from nanobim_backend.app.messages import INTERNAL_ERROR, message_for
@@ -116,6 +122,7 @@ class JobRunner:
         self._last_sweep: float | None = None
         self._last_purge: float | None = None
         self._last_upload_sweep: float | None = None
+        self._last_snapshot_sweep: float | None = None
         self._object_store = object_store
 
     def sweep_if_due(self) -> lease_sweeper.SweepResult | None:
@@ -194,6 +201,30 @@ class JobRunner:
             log.info("swept expired upload intents: %d", swept)
         return swept
 
+    def sweep_model_snapshots_if_due(self) -> int | None:
+        """Delete abandoned ``RECEIVING`` model snapshots when the interval has elapsed."""
+        now = time.monotonic()
+        if (
+            self._last_snapshot_sweep is not None
+            and now - self._last_snapshot_sweep
+            < self._settings.model_snapshot_sweep_interval_seconds
+        ):
+            return None
+        self._last_snapshot_sweep = now
+        try:
+            swept = model_snapshot_sweeper.sweep_stale_model_snapshots(
+                self._uow_factory(),
+                datetime.now(UTC),
+                timedelta(seconds=self._settings.model_snapshot_max_age_seconds),
+                self._settings.model_snapshot_sweep_limit,
+            )
+        except Exception as exc:
+            log.error("model snapshot sweep failed: %s (%s)", type(exc).__name__, INTERNAL_ERROR)
+            return None
+        if swept:
+            log.info("swept stale model snapshots: %d", swept)
+        return swept
+
     def run_once(self, handler_registry: Mapping[str, Handler]) -> bool:
         """Claim and process at most one job; ``True`` when a job was claimed.
 
@@ -203,6 +234,7 @@ class JobRunner:
         self.sweep_if_due()
         self.purge_idempotency_if_due()
         self.sweep_uploads_if_due()
+        self.sweep_model_snapshots_if_due()
         revoked: list[CancelSettlement] = []
         lease = leases.claim_next(
             self._uow_factory(),
