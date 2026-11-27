@@ -25,6 +25,8 @@ import { createViewpointImageHandler } from "./viewpoint-image-handler.js";
 import type { ViewpointImageHandlerOptions } from "./viewpoint-image-handler.js";
 import { createServerFocusHandler } from "./server-focus-handler.js";
 import type { ServerFocusHandlerOptions } from "./server-focus-handler.js";
+import { createSnapshotPublishHandler } from "./snapshot-publish-handler.js";
+import type { SnapshotPublishHandlerOptions } from "./snapshot-publish-handler.js";
 import { createAssetsExportHandler } from "./export-handler.js";
 import type { AssetsExportOptions } from "./export-handler.js";
 import { createViewpointUploadHandler } from "./viewpoint-upload-handler.js";
@@ -78,6 +80,8 @@ export const FORWARDED_METHODS = [
   "shared.getProject",
   "shared.listMembers",
   "shared.getViewpoint",
+  "shared.getModelSnapshot",
+  "shared.listRulesetVersions",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
@@ -168,6 +172,8 @@ export interface AppDispatcherDeps {
   viewpointImager?: Pick<ViewpointImageHandlerOptions, "fetch" | "subscribeAbort" | "log">;
   /** With `auth`, `backend` and `local`, registers `desktop.focusServerViewpoint` (signed in and agent link present). */
   serverFocuser?: Pick<ServerFocusHandlerOptions, "clock" | "newKey" | "subscribeAbort" | "log">;
+  /** With `auth`, `backend` and `local`, registers `desktop.publishSnapshot` (signed in and agent link present). */
+  snapshotPublisher?: Pick<SnapshotPublishHandlerOptions, "clock" | "subscribeAbort" | "log">;
   /** With `auth` and `backend`, registers `shared.getEvents` (signed-in only). */
   events?: EventStreamSource;
   /** Registers `auth.signIn`/`auth.signOut` and derives the policy from the session. */
@@ -277,6 +283,24 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           },
         })
       : undefined;
+  const snapshotPublishHandler =
+    forwarding && deps.local
+      ? createSnapshotPublishHandler({
+          ...deps.snapshotPublisher,
+          agentState: deps.local.agentState,
+          channel: deps.local.channel,
+          actorId: () => {
+            const principal = auth.session.principalSummary();
+            return principal.authState === "SIGNED_IN" ? principal.userId : undefined;
+          },
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+        })
+      : undefined;
   const policy = (): CapabilityPolicy => {
     const authState = auth?.controller.authState() ?? "SIGNED_OUT";
     const methods: BridgeMethod[] = [...IMPLEMENTED_METHODS, ...(auth ? AUTH_METHODS : [])];
@@ -289,6 +313,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     if (viewpointUploadHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("assets.uploadViewpointImage");
     if (viewpointImageHandler && authState === "SIGNED_IN") methods.push("assets.getViewpointImage");
     if (serverFocusHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("desktop.focusServerViewpoint");
+    if (snapshotPublishHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("desktop.publishSnapshot");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
   };
   const scopes = new SettingsScopeHolder(() => {
@@ -441,6 +466,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       ...(viewpointUploadHandler ? { "assets.uploadViewpointImage": viewpointUploadHandler } : {}),
       ...(viewpointImageHandler ? { "assets.getViewpointImage": viewpointImageHandler } : {}),
       ...(serverFocusHandler ? { "desktop.focusServerViewpoint": serverFocusHandler } : {}),
+      ...(snapshotPublishHandler ? { "desktop.publishSnapshot": snapshotPublishHandler } : {}),
       ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),
     },
   });

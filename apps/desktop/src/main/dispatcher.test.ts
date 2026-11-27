@@ -327,6 +327,41 @@ describe("app dispatcher auth flow", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("desktop.publishSnapshot needs sign-in and an agent link; the snapshot writes are main-only, reads are forwarded", async () => {
+    const example = (name: string) => JSON.parse(readFileSync(new URL(`../../../../docs/prd/contracts/examples/${name}.json`, import.meta.url), "utf8"));
+    const METHOD = "desktop.publishSnapshot";
+    const advertised = (boot: unknown) => (boot as { result: { enabledMethods: string[] } }).result.enabledMethods.includes(METHOD);
+    const request = vi.fn(async (_m: string, _p: object): Promise<LocalRequestOutcome> => ({ kind: "AGENT_ERROR", code: "NOT_FOUND" }));
+    const writes = ["shared.createModelSnapshot", "shared.putModelSnapshotPage", "shared.completeModelSnapshot"];
+    for (const m of writes) {
+      expect(FORWARDED_METHODS).not.toContain(m);
+      expect(FORWARDED_MUTATIONS).not.toContain(m);
+    }
+    expect(FORWARDED_METHODS).toContain("shared.getModelSnapshot");
+    expect(FORWARDED_METHODS).toContain("shared.listRulesetVersions");
+
+    const noAgent = setup({ extra: { local: { agentState: () => "OFFLINE", channel: () => undefined } } });
+    await noAgent.send("auth.signIn", {}, 1);
+    noAgent.returnFromBrowser();
+    await tick();
+    expect(advertised(await noAgent.send("desktop.bootstrap", {}, 2))).toBe(false);
+
+    const t = setup({ extra: { local: { agentState: () => "READY", channel: () => ({ request }) } } });
+    expect(advertised(await t.send("desktop.bootstrap", {}, 1))).toBe(false);
+    await t.send("auth.signIn", {}, 3);
+    t.returnFromBrowser();
+    await tick();
+    expect(advertised(await t.send("desktop.bootstrap", {}, 4))).toBe(true);
+    expect(await t.send(METHOD, example("desktop-publish-snapshot").payload, 5)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    for (const [i, m] of writes.entries()) {
+      expect(await t.send(m, { path: { projectId: ID }, body: {} }, 6 + i)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    }
+    expect(t.backendFetch).not.toHaveBeenCalled();
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(example("model-snapshot")), { status: 200 }));
+    expect(await t.send("shared.getModelSnapshot", { path: { projectId: ID, snapshotId: SUB } }, 10)).toMatchObject({ ok: true });
+    expect(t.backendFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("shared.createUploadIntent is not in any forwarded list", () => {
     expect(FORWARDED_METHODS).not.toContain("shared.createUploadIntent");
     expect(FORWARDED_MUTATIONS).not.toContain("shared.createUploadIntent");
