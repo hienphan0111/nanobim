@@ -43,8 +43,8 @@ const timeout = () =>
 describe("F-RVT-RULES golden fixture", () => {
   it("uses contract-shaped snapshot elements and coverage", () => {
     const ajv = new Ajv2020({ strict: false });
-    const validateElements = ajv.compile(snapshotPage.properties.elements);
-    const validateCoverage = ajv.compile(snapshotPage.properties.coverage);
+    const validateElements = ajv.compile({ ...snapshotPage.properties.elements, $defs: snapshotPage.$defs });
+    const validateCoverage = ajv.compile({ ...snapshotPage.properties.coverage, $defs: snapshotPage.$defs });
     for (const input of [fx.input, fx.partial.input]) {
       expect(validateElements(input.elements), JSON.stringify(validateElements.errors)).toBe(true);
       expect(validateCoverage(input.coverage), JSON.stringify(validateCoverage.errors)).toBe(true);
