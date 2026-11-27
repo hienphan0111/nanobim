@@ -234,7 +234,7 @@ def test_missing_idempotency_key(client: TestClient, db_engine: Engine) -> None:
         json=w.snap_body(w.binding_with_key()),
         headers=token(w.sub),
     )
-    assert resp.status_code in (400, 422)
+    assert resp.status_code == 400 and resp.json()["code"] == "VALIDATION_FAILED"
     assert rows(db_engine) == 0
 
 
@@ -250,6 +250,18 @@ def test_get_own_and_foreign_snapshot(client: TestClient, db_engine: Engine) -> 
     assert get(client, other, w.sub, created["id"]).status_code == 404
     assert get(client, w.pid, w.sub, str(uuid.uuid4())).status_code == 404
     assert get(client, w.pid, w.sub, "not-a-uuid").status_code == 404
+
+
+def test_get_is_allowed_on_archived_project(client: TestClient, db_engine: Engine) -> None:
+    w = World(db_engine)
+    created = post(client, w.pid, w.sub, w.snap_body(w.binding_with_key())).json()
+    with db_engine.begin() as conn:
+        conn.execute(text("UPDATE projects SET archived_at = now() WHERE id = :p"), {"p": w.pid})
+    resp = get(client, w.pid, w.sub, created["id"])
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == created
+    archived = post(client, w.pid, w.sub, w.snap_body(w.binding_with_key()))
+    assert archived.status_code == 409 and archived.json()["code"] == "PROJECT_ARCHIVED"
 
 
 def test_received_pages_counts_stored_pages(client: TestClient, db_engine: Engine) -> None:
