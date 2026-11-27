@@ -35,6 +35,7 @@ _PAGE_WHERE = (
     "AND snapshot_id = :id"
 )
 _GET_PAGE = text(f"SELECT {_PAGE_COLUMNS} {_PAGE_WHERE} AND page_index = :idx")
+_ITER_PAGES = text(f"SELECT {_PAGE_COLUMNS} {_PAGE_WHERE} ORDER BY page_index")
 _SUMMARY = text(f"SELECT count(*), COALESCE(sum(element_count), 0) {_PAGE_WHERE}")
 _COMPLETE = text(
     "UPDATE model_snapshots SET state = :state, content_sha256 = :sha, completed_at = :at "
@@ -111,10 +112,13 @@ class SqlModelSnapshotRepository:
     def iter_pages(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, snapshot_id: uuid.UUID
     ) -> Iterator[ModelSnapshotPageRow]:
-        stmt = text(f"SELECT {_PAGE_COLUMNS} {_PAGE_WHERE} ORDER BY page_index")
+        # The ``yield_per`` execution option opens a server-side cursor; ``Result.yield_per``
+        # alone would still buffer every page client-side.
         result = self._session.execute(
-            stmt, {"tenant": tenant_id, "project": project_id, "id": snapshot_id}
-        ).yield_per(1)
+            _ITER_PAGES,
+            {"tenant": tenant_id, "project": project_id, "id": snapshot_id},
+            execution_options={"yield_per": 1},
+        )
         for r in result:
             yield _page(r)
 

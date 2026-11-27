@@ -176,6 +176,32 @@ def test_pages_summary_and_order(db_engine: Engine) -> None:
         assert repo.page_summary(w.tenant, w.project, uuid.uuid4()) == (0, 0)
 
 
+def test_iter_pages_streams_through_server_side_cursor(db_engine: Engine) -> None:
+    w = Ctx(db_engine)
+    snap = w.snap()
+    w.put(snap)
+    for i in range(3):
+        w.put_page(w.page(snap, i))
+    open_cursors = text("SELECT count(*) FROM pg_cursors")
+    with SqlUnitOfWork(db_engine) as uow:
+        pages = uow.model_snapshots.iter_pages(w.tenant, w.project, snap.id)
+        assert next(pages).page_index == 0
+        assert uow.session.execute(open_cursors).scalar_one() == 1
+        assert [p.page_index for p in pages] == [1, 2]
+
+
+def test_page_of_snapshot_in_another_project_rejected(db_engine: Engine) -> None:
+    w = Ctx(db_engine)
+    snap = w.snap()
+    w.put(snap)
+    other_project = _project(db_engine, w.tenant, code="P-2")
+    with pytest.raises(IntegrityError, match="fk_model_snapshot_pages_snapshot"):
+        w.put_page(w.page(snap, 0, project_id=other_project))
+    with SqlUnitOfWork(db_engine) as uow:
+        assert uow.model_snapshots.get(uuid.uuid4(), w.project, snap.id) is None
+        assert uow.model_snapshots.get(w.tenant, other_project, snap.id) is None
+
+
 def test_complete_and_cascade(db_engine: Engine) -> None:
     w = Ctx(db_engine)
     snap = w.snap()
