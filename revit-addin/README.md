@@ -200,6 +200,29 @@ Quy trình để REV kiểm tra nút "Mở lại trong Revit" bằng giao diện
 **Không hỗ trợ:** khôi phục camera; sheet và viewport; model đã đóng hoặc model liên kết (link); bấm vào ảnh chụp
 (chỉ nút "Mở lại trong Revit" mới mở lại view).
 
+## Mở vị trí issue trên máy khác
+
+Quy trình để REV kiểm tra đường đi giữa hai máy: người dùng A chụp view và tạo issue, người dùng B mở vị trí đó từ
+chi tiết issue bằng nút "Mở trong Revit". Giao diện gọi `desktop.focusServerViewpoint`; bạn không cần gửi request
+tay. Đường mở lại ảnh chụp cục bộ nằm ở phần "[Mở lại view đã chụp trên Revit thật](#mở-lại-view-đã-chụp-trên-revit-thật)".
+
+1. **Chuẩn bị:** hai máy Windows, người dùng A và B cùng đăng nhập vào cùng một dự án. Cùng một model được gắn
+   với dự án và đang mở trong Revit trên cả hai máy, add-in READY.
+2. **Trên máy A:** trong phần "Chụp view", chụp một view với hai phần tử được chọn, rồi bấm "Tạo issue từ ảnh này"
+   và giao issue cho B.
+3. **Trên máy B:** mở issue và bấm "Mở trong Revit". Mong đợi:
+   - view đã chụp trở thành view đang hoạt động;
+   - hai phần tử được chọn và phóng tới;
+   - giao diện chỉ báo thành công sau khi nhận applied ACK, và hiện
+     "Model có thể đã thay đổi từ lúc chụp; kiểm tra lại vị trí.".
+4. **Trên máy B, model đã đóng:** đóng model rồi bấm nút. Mong đợi "Mở model của issue này trong Revit rồi thử lại.".
+   Revit không bao giờ tự mở file (không mở đường dẫn do issue cung cấp).
+5. **View đã bị xóa:** xóa view trên máy B rồi thử lại. Mong đợi một lỗi, không bao giờ báo thành công.
+
+**Không hỗ trợ:** sheet/viewport và khôi phục camera chưa được hỗ trợ.
+
+Bằng chứng trên máy thật do REV ghi lại.
+
 ## Out of scope
 
 Installer/MSI, signed manifest, updater, ribbon UI, binding an open document to a model, and ExternalEvent.
