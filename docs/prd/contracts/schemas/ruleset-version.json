@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "An immutable ruleset version (resource of listRulesetVersions). Each rule mirrors packages/check-core/src/rules/types.ts RuleVersion plus the server-assigned ruleVersionId; when and check are strict unions with the same discriminants, enums and bounds as check-core rules/validate.ts (at most 5 predicates, 1..200 values, 1..100 rules, pattern at most 200 characters). ruleId values are unique within a version (not expressible in JSON Schema; enforced by the server and by check-core validateRuleset). source SYSTEM_BASELINE is the only source today.",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "rulesetId": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "source": {
+      "const": "SYSTEM_BASELINE"
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/rule"
+      },
+      "minItems": 1,
+      "maxItems": 100
+    }
+  },
+  "required": [
+    "id",
+    "rulesetId",
+    "version",
+    "title",
+    "source",
+    "rules"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "field": {
+      "type": "string",
+      "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+      "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+    },
+    "predicate": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/field"
+            },
+            "op": {
+              "const": "EQUALS"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "op",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/field"
+            },
+            "op": {
+              "const": "IN"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "field",
+            "op",
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/field"
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "NOT_EMPTY",
+                "EMPTY"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "check": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "REQUIRED"
+            },
+            "field": {
+              "$ref": "#/$defs/field"
+            }
+          },
+          "required": [
+            "kind",
+            "field"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "UNIQUE"
+            },
+            "field": {
+              "$ref": "#/$defs/field"
+            }
+          },
+          "required": [
+            "kind",
+            "field"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "ENUM"
+            },
+            "field": {
+              "$ref": "#/$defs/field"
+            },
+            "allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 200
+            }
+          },
+          "required": [
+            "kind",
+            "field",
+            "allowed"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "PATTERN"
+            },
+            "field": {
+              "$ref": "#/$defs/field"
+            },
+            "pattern": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "kind",
+            "field",
+            "pattern"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "rule": {
+      "type": "object",
+      "properties": {
+        "ruleVersionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "ruleId": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "CRITICAL"
+          ]
+        },
+        "when": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/predicate"
+          },
+          "maxItems": 5
+        },
+        "check": {
+          "$ref": "#/$defs/check"
+        }
+      },
+      "required": [
+        "ruleVersionId",
+        "ruleId",
+        "version",
+        "title",
+        "message",
+        "severity",
+        "check"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

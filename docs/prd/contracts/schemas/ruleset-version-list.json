@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Page of listRulesetVersions: newest first, keyset cursor (opaque), nextCursor null on the last page.",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "ruleset-version.json"
+      }
+    },
+    "nextCursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "items",
+    "nextCursor"
+  ],
+  "additionalProperties": false
+}

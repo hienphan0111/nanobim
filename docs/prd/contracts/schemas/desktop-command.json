@@ -6022,6 +6022,453 @@
         "payload"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.createModelSnapshot"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Creates a RECEIVING model snapshot. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.",
+          "properties": {
+            "path": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "projectId"
+              ],
+              "additionalProperties": false
+            },
+            "header": {
+              "type": "object",
+              "properties": {
+                "Idempotency-Key": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "Idempotency-Key"
+              ],
+              "additionalProperties": false
+            },
+            "body": {
+              "$ref": "model-snapshot-create.json"
+            }
+          },
+          "required": [
+            "path",
+            "header",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.putModelSnapshotPage"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Stores one snapshot page; idempotent by content, so it carries no Idempotency-Key. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent,.",
+          "properties": {
+            "path": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "snapshotId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "pageIndex": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 999
+                }
+              },
+              "required": [
+                "projectId",
+                "snapshotId",
+                "pageIndex"
+              ],
+              "additionalProperties": false
+            },
+            "body": {
+              "$ref": "model-snapshot-page-put.json"
+            }
+          },
+          "required": [
+            "path",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.completeModelSnapshot"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Seals a RECEIVING snapshot; empty body. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.",
+          "properties": {
+            "path": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "snapshotId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "projectId",
+                "snapshotId"
+              ],
+              "additionalProperties": false
+            },
+            "header": {
+              "type": "object",
+              "properties": {
+                "Idempotency-Key": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "Idempotency-Key"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "path",
+            "header"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.getModelSnapshot"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "snapshotId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "projectId",
+                "snapshotId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.listRulesetVersions"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "projectId"
+              ],
+              "additionalProperties": false
+            },
+            "query": {
+              "type": "object",
+              "properties": {
+                "cursor": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "default": 50
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "desktop.publishSnapshot"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Publishes an AGENT snapshot to the server: desktop main reads the agent snapshot pages (local.getSnapshotPage) and sends them with shared.createModelSnapshot, shared.putModelSnapshotPage and shared.completeModelSnapshot, then returns the sealed model snapshot; the renderer never supplies elements, and the shared writes are not renderer-callable. snapshotId is the AGENT snapshot id (local.startSnapshot), not the server id; expectedContext, scope and fields are those the snapshot was started with. Errors: NOT_FOUND (agent snapshot unknown or expired), SNAPSHOT_STALE (agent snapshot stale, or the server snapshot is no longer RECEIVING), VALIDATION_FAILED, LOCAL_HANDSHAKE_REQUIRED, DEVICE_NOT_ENROLLED, DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "snapshotId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "AGENT snapshot id (local.startSnapshot), not the server model snapshot id."
+            },
+            "expectedContext": {
+              "$ref": "common.json#/$defs/context"
+            },
+            "scope": {
+              "$ref": "common.json#/$defs/scope"
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1,
+              "maxItems": 100
+            }
+          },
+          "required": [
+            "projectId",
+            "snapshotId",
+            "expectedContext",
+            "scope",
+            "fields"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
     }
   ]
 }

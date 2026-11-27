@@ -4138,6 +4138,302 @@
         "$ref": "focus-result.json"
       },
       "successStatus": 200
+    },
+    {
+      "method": "shared.createModelSnapshot",
+      "target": "shared",
+      "operationId": "createModelSnapshot",
+      "route": "POST /projects/{projectId}/model-snapshots",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Creates a RECEIVING model snapshot. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "model-snapshot-create.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "model-snapshot.json"
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.putModelSnapshotPage",
+      "target": "shared",
+      "operationId": "putModelSnapshotPage",
+      "route": "PUT /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Stores one snapshot page; idempotent by content, so it carries no Idempotency-Key. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent,.",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pageIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999
+              }
+            },
+            "required": [
+              "projectId",
+              "snapshotId",
+              "pageIndex"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "model-snapshot-page-put.json"
+          }
+        },
+        "required": [
+          "path",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "model-snapshot.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.completeModelSnapshot",
+      "target": "shared",
+      "operationId": "completeModelSnapshot",
+      "route": "POST /projects/{projectId}/model-snapshots/{snapshotId}/complete",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Seals a RECEIVING snapshot; empty body. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "snapshotId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path",
+          "header"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "model-snapshot.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getModelSnapshot",
+      "target": "shared",
+      "operationId": "getModelSnapshot",
+      "route": "GET /projects/{projectId}/model-snapshots/{snapshotId}",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "snapshotId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "model-snapshot.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listRulesetVersions",
+      "target": "shared",
+      "operationId": "listRulesetVersions",
+      "route": "GET /projects/{projectId}/ruleset-versions",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "ruleset-version-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "desktop.publishSnapshot",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Publishes an AGENT snapshot to the server: desktop main reads the agent snapshot pages (local.getSnapshotPage) and sends them with shared.createModelSnapshot, shared.putModelSnapshotPage and shared.completeModelSnapshot, then returns the sealed model snapshot; the renderer never supplies elements, and the shared writes are not renderer-callable. snapshotId is the AGENT snapshot id (local.startSnapshot), not the server id; expectedContext, scope and fields are those the snapshot was started with. Errors: NOT_FOUND (agent snapshot unknown or expired), SNAPSHOT_STALE (agent snapshot stale, or the server snapshot is no longer RECEIVING), VALIDATION_FAILED, LOCAL_HANDSHAKE_REQUIRED, DEVICE_NOT_ENROLLED, DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "snapshotId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "AGENT snapshot id (local.startSnapshot), not the server model snapshot id."
+          },
+          "expectedContext": {
+            "$ref": "common.json#/$defs/context"
+          },
+          "scope": {
+            "$ref": "common.json#/$defs/scope"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "projectId",
+          "snapshotId",
+          "expectedContext",
+          "scope",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "model-snapshot.json"
+      },
+      "successStatus": 200
     }
   ],
   "domainRules": [
@@ -4152,6 +4448,7 @@
     "assets.upload typed errors (main, bridge error map): UPLOAD_HANDLE_INVALID 410 (handle unknown, expired or foreign); UPLOAD_FILE_CHANGED 409 (size or sha256 changed while reading); UPLOAD_REJECTED = backend 4xx status with backend code copied to details.backendCode; UPLOAD_TRANSPORT_FAILED 502 retryable:true (network or 5xx; a retry starts a new upload intent).",
     "`assets.upload` result never contains a URL; the PUT target must be `https`, or `http` only on `localhost`/`127.0.0.1`.",
     "assets.uploadViewpointImage takes the LOCAL capture id and assets.getViewpointImage takes the SERVER viewpoint id. Both may return NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED and the forwarded backend codes; results never contain a presigned URL.",
-    "desktop.focusServerViewpoint takes the SERVER viewpoint id; main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target."
+    "desktop.focusServerViewpoint takes the SERVER viewpoint id; main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target.",
+    "desktop.publishSnapshot takes the AGENT snapshot id; main reads the pages from the agent and writes them with shared.createModelSnapshot, shared.putModelSnapshotPage and shared.completeModelSnapshot, which are main-only (not forwarded from the renderer). contentSha256 is computed by the server, never by the client."
   ]
 }

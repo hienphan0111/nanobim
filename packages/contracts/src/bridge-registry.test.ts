@@ -9,12 +9,12 @@ import type { BridgeCommandPayload, BridgeResult } from "./generated/bridge-regi
 describe("bridge registry", () => {
   const entries = Object.values(BRIDGE_REGISTRY);
 
-  it("has 82 entries split shared=60, local=10, desktop=12", () => {
-    expect(entries).toHaveLength(82);
+  it("has 88 entries split shared=65, local=10, desktop=13", () => {
+    expect(entries).toHaveLength(88);
     const count = (t: string) => entries.filter((e) => e.target === t).length;
-    expect(count("shared")).toBe(60);
+    expect(count("shared")).toBe(65);
     expect(count("local")).toBe(10);
-    expect(count("desktop")).toBe(12);
+    expect(count("desktop")).toBe(13);
   });
 
   it("derives mutation from Idempotency-Key header or non-GET verb", () => {
@@ -76,12 +76,46 @@ describe("bridge registry", () => {
     expect(e.successStatus).toBe(200);
   });
 
+  it("registers the snapshot publish entries; only the three writes are mutations", () => {
+    const shared = {
+      "shared.createModelSnapshot": ["POST /projects/{projectId}/model-snapshots", 201, true],
+      "shared.putModelSnapshotPage": ["PUT /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}", 200, true],
+      "shared.completeModelSnapshot": ["POST /projects/{projectId}/model-snapshots/{snapshotId}/complete", 200, true],
+      "shared.getModelSnapshot": ["GET /projects/{projectId}/model-snapshots/{snapshotId}", 200, false],
+      "shared.listRulesetVersions": ["GET /projects/{projectId}/ruleset-versions", 200, false],
+    } as const;
+    for (const [m, [route, status, mutation]] of Object.entries(shared)) {
+      const e = BRIDGE_REGISTRY[m as keyof typeof shared];
+      expect([e.target, e.route, e.phase, e.successStatus, e.mutation]).toEqual(["shared", route, "P3", status, mutation]);
+    }
+    const p = BRIDGE_REGISTRY["desktop.publishSnapshot"];
+    expect([p.target, p.route, p.operationId, p.phase, p.successStatus, p.mutation]).toEqual(["desktop", null, null, "P3", 200, false]);
+  });
+
+  it("describes the three snapshot writes as main-only and gives putModelSnapshotPage no Idempotency-Key", () => {
+    const bridge = JSON.parse(readFileSync(join(CONTRACTS_DIR, "desktop-bridge.json"), "utf8")) as {
+      entries: { method: string; payloadSchema: { description?: string; properties: Record<string, unknown> } }[];
+    };
+    const get = (m: string) => bridge.entries.find((e) => e.method === m)!.payloadSchema;
+    for (const m of ["shared.createModelSnapshot", "shared.putModelSnapshotPage", "shared.completeModelSnapshot"]) {
+      expect(get(m).description).toContain("Main-only");
+    }
+    expect(get("shared.putModelSnapshotPage").properties).not.toHaveProperty("header");
+    expect(get("shared.createModelSnapshot").properties).toHaveProperty("header");
+    expect(get("shared.completeModelSnapshot").properties).toHaveProperty("header");
+    expect(get("shared.completeModelSnapshot").properties).not.toHaveProperty("body");
+    const publish = get("desktop.publishSnapshot");
+    for (const code of ["NOT_FOUND", "SNAPSHOT_STALE", "VALIDATION_FAILED", "LOCAL_HANDSHAKE_REQUIRED", "DEVICE_NOT_ENROLLED", "DEADLINE_EXCEEDED"]) {
+      expect(publish.description).toContain(code);
+    }
+  });
+
   it("keeps every bridge entry at SCHEMA_BASELINE_NOT_IMPLEMENTED", () => {
     const bridge = JSON.parse(readFileSync(join(CONTRACTS_DIR, "desktop-bridge.json"), "utf8")) as {
       entries: { method: string; status: string }[];
     };
     expect(bridge.entries.some((e) => e.method === "local.getViewpointImage")).toBe(true);
-    for (const m of ["shared.createViewpoint", "shared.getViewpoint", "assets.uploadViewpointImage", "assets.getViewpointImage", "desktop.focusServerViewpoint"]) {
+    for (const m of ["shared.createViewpoint", "shared.getViewpoint", "assets.uploadViewpointImage", "assets.getViewpointImage", "desktop.focusServerViewpoint", "desktop.publishSnapshot"]) {
       expect(bridge.entries.some((e) => e.method === m)).toBe(true);
     }
     expect(bridge.entries.filter((e) => e.status !== "SCHEMA_BASELINE_NOT_IMPLEMENTED")).toEqual([]);

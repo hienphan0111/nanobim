@@ -8947,7 +8947,89 @@
           "elements",
           "coverage"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "element": {
+            "type": "object",
+            "properties": {
+              "uniqueId": {
+                "type": "string"
+              },
+              "documentKey": {
+                "type": "string"
+              },
+              "linkInstancePath": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "parameterIdentity": {
+                      "type": "string",
+                      "description": "Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST)."
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "parameterIdentity",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "uniqueId",
+              "documentKey",
+              "linkInstancePath",
+              "parameters"
+            ],
+            "additionalProperties": false
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "read": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unsupported": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "expected",
+              "read",
+              "unsupported",
+              "failed"
+            ],
+            "additionalProperties": false
+          }
+        }
       },
       "successStatus": 200
     },
@@ -9124,7 +9206,89 @@
           "elements",
           "coverage"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "$defs": {
+          "element": {
+            "type": "object",
+            "properties": {
+              "uniqueId": {
+                "type": "string"
+              },
+              "documentKey": {
+                "type": "string"
+              },
+              "linkInstancePath": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "parameterIdentity": {
+                      "type": "string",
+                      "description": "Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST)."
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "parameterIdentity",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "uniqueId",
+              "documentKey",
+              "linkInstancePath",
+              "parameters"
+            ],
+            "additionalProperties": false
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "read": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unsupported": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "expected",
+              "read",
+              "unsupported",
+              "failed"
+            ],
+            "additionalProperties": false
+          }
+        }
       },
       "successStatus": 200
     },
@@ -11798,6 +11962,2230 @@
         "additionalProperties": false
       },
       "successStatus": 200
+    },
+    {
+      "method": "shared.createModelSnapshot",
+      "target": "shared",
+      "operationId": "createModelSnapshot",
+      "route": "POST /projects/{projectId}/model-snapshots",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Creates a RECEIVING model snapshot. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "type": "object",
+            "description": "Body of createModelSnapshot (POST /projects/{projectId}/model-snapshots on the shared API): the metadata of a model snapshot that desktop main then fills page by page (putModelSnapshotPage) and seals (completeModelSnapshot). The server assigns id, bindingId, sessionId, documentKey, revitBuild and scopeHash from context and scope. state is the final state the snapshot takes on completion (COMPLETE or PARTIAL), not the upload state.",
+            "properties": {
+              "context": {
+                "type": "object",
+                "properties": {
+                  "bindingId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "documentKey": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "epoch": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "revitBuild": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "bindingId",
+                  "sessionId",
+                  "documentKey",
+                  "epoch",
+                  "revitBuild"
+                ],
+                "additionalProperties": false
+              },
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "SELECTED_ELEMENTS",
+                      "ACTIVE_VIEW",
+                      "EXPLICIT_IDS",
+                      "ALL_MODEL",
+                      "LEVEL",
+                      "SYSTEM"
+                    ]
+                  },
+                  "elementRefs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "maxItems": 10000
+                  },
+                  "viewUniqueId": {
+                    "type": "string"
+                  },
+                  "includeLinks": {
+                    "type": "boolean"
+                  },
+                  "scopeHash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "levelUniqueId": {
+                    "type": "string"
+                  },
+                  "systemUniqueId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "elementRefs",
+                  "includeLinks",
+                  "scopeHash"
+                ],
+                "additionalProperties": false
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "maxItems": 100
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "COMPLETE",
+                  "PARTIAL"
+                ]
+              },
+              "epochStart": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "epochEnd": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coverage": {
+                "type": "object",
+                "properties": {
+                  "expected": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "read": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "unsupported": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "failed": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "expected",
+                  "read",
+                  "unsupported",
+                  "failed"
+                ],
+                "additionalProperties": false
+              },
+              "elementCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "pageCount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              }
+            },
+            "required": [
+              "context",
+              "scope",
+              "fields",
+              "state",
+              "epochStart",
+              "epochEnd",
+              "coverage",
+              "elementCount",
+              "pageCount"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "description": "A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \\uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bindingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revitBuild": {
+            "type": "string",
+            "minLength": 1
+          },
+          "epochStart": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epochEnd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scopeHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "SELECTED_ELEMENTS",
+                  "ACTIVE_VIEW",
+                  "EXPLICIT_IDS",
+                  "ALL_MODEL",
+                  "LEVEL",
+                  "SYSTEM"
+                ]
+              },
+              "elementRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 10000
+              },
+              "viewUniqueId": {
+                "type": "string"
+              },
+              "includeLinks": {
+                "type": "boolean"
+              },
+              "scopeHash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "levelUniqueId": {
+                "type": "string"
+              },
+              "systemUniqueId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "elementRefs",
+              "includeLinks",
+              "scopeHash"
+            ],
+            "additionalProperties": false
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "RECEIVING",
+              "COMPLETE",
+              "PARTIAL"
+            ]
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "read": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unsupported": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "expected",
+              "read",
+              "unsupported",
+              "failed"
+            ],
+            "additionalProperties": false
+          },
+          "elementCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "receivedPages": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "contentSha256": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "bindingId",
+          "sessionId",
+          "documentKey",
+          "revitBuild",
+          "epochStart",
+          "epochEnd",
+          "scopeHash",
+          "scope",
+          "fields",
+          "state",
+          "coverage",
+          "elementCount",
+          "pageCount",
+          "receivedPages",
+          "contentSha256",
+          "createdAt",
+          "completedAt",
+          "createdBy"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 201
+    },
+    {
+      "method": "shared.putModelSnapshotPage",
+      "target": "shared",
+      "operationId": "putModelSnapshotPage",
+      "route": "PUT /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Stores one snapshot page; idempotent by content, so it carries no Idempotency-Key. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent,.",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pageIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999
+              }
+            },
+            "required": [
+              "projectId",
+              "snapshotId",
+              "pageIndex"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "type": "object",
+            "description": "Body of putModelSnapshotPage (PUT /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}). Element shape is the snapshot-page.json element.",
+            "properties": {
+              "elements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "uniqueId": {
+                      "type": "string"
+                    },
+                    "documentKey": {
+                      "type": "string"
+                    },
+                    "linkInstancePath": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "parameters": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "parameterIdentity": {
+                            "type": "string",
+                            "description": "Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST)."
+                          },
+                          "value": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "unit": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "parameterIdentity",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "uniqueId",
+                    "documentKey",
+                    "linkInstancePath",
+                    "parameters"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 0,
+                "maxItems": 200
+              }
+            },
+            "required": [
+              "elements"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "description": "A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \\uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bindingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revitBuild": {
+            "type": "string",
+            "minLength": 1
+          },
+          "epochStart": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epochEnd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scopeHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "SELECTED_ELEMENTS",
+                  "ACTIVE_VIEW",
+                  "EXPLICIT_IDS",
+                  "ALL_MODEL",
+                  "LEVEL",
+                  "SYSTEM"
+                ]
+              },
+              "elementRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 10000
+              },
+              "viewUniqueId": {
+                "type": "string"
+              },
+              "includeLinks": {
+                "type": "boolean"
+              },
+              "scopeHash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "levelUniqueId": {
+                "type": "string"
+              },
+              "systemUniqueId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "elementRefs",
+              "includeLinks",
+              "scopeHash"
+            ],
+            "additionalProperties": false
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "RECEIVING",
+              "COMPLETE",
+              "PARTIAL"
+            ]
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "read": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unsupported": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "expected",
+              "read",
+              "unsupported",
+              "failed"
+            ],
+            "additionalProperties": false
+          },
+          "elementCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "receivedPages": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "contentSha256": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "bindingId",
+          "sessionId",
+          "documentKey",
+          "revitBuild",
+          "epochStart",
+          "epochEnd",
+          "scopeHash",
+          "scope",
+          "fields",
+          "state",
+          "coverage",
+          "elementCount",
+          "pageCount",
+          "receivedPages",
+          "contentSha256",
+          "createdAt",
+          "completedAt",
+          "createdBy"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.completeModelSnapshot",
+      "target": "shared",
+      "operationId": "completeModelSnapshot",
+      "route": "POST /projects/{projectId}/model-snapshots/{snapshotId}/complete",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Seals a RECEIVING snapshot; empty body. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "snapshotId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "Idempotency-Key"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path",
+          "header"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "description": "A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \\uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bindingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revitBuild": {
+            "type": "string",
+            "minLength": 1
+          },
+          "epochStart": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epochEnd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scopeHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "SELECTED_ELEMENTS",
+                  "ACTIVE_VIEW",
+                  "EXPLICIT_IDS",
+                  "ALL_MODEL",
+                  "LEVEL",
+                  "SYSTEM"
+                ]
+              },
+              "elementRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 10000
+              },
+              "viewUniqueId": {
+                "type": "string"
+              },
+              "includeLinks": {
+                "type": "boolean"
+              },
+              "scopeHash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "levelUniqueId": {
+                "type": "string"
+              },
+              "systemUniqueId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "elementRefs",
+              "includeLinks",
+              "scopeHash"
+            ],
+            "additionalProperties": false
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "RECEIVING",
+              "COMPLETE",
+              "PARTIAL"
+            ]
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "read": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unsupported": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "expected",
+              "read",
+              "unsupported",
+              "failed"
+            ],
+            "additionalProperties": false
+          },
+          "elementCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "receivedPages": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "contentSha256": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "bindingId",
+          "sessionId",
+          "documentKey",
+          "revitBuild",
+          "epochStart",
+          "epochEnd",
+          "scopeHash",
+          "scope",
+          "fields",
+          "state",
+          "coverage",
+          "elementCount",
+          "pageCount",
+          "receivedPages",
+          "contentSha256",
+          "createdAt",
+          "completedAt",
+          "createdBy"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getModelSnapshot",
+      "target": "shared",
+      "operationId": "getModelSnapshot",
+      "route": "GET /projects/{projectId}/model-snapshots/{snapshotId}",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "snapshotId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "description": "A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \\uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bindingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revitBuild": {
+            "type": "string",
+            "minLength": 1
+          },
+          "epochStart": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epochEnd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scopeHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "SELECTED_ELEMENTS",
+                  "ACTIVE_VIEW",
+                  "EXPLICIT_IDS",
+                  "ALL_MODEL",
+                  "LEVEL",
+                  "SYSTEM"
+                ]
+              },
+              "elementRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 10000
+              },
+              "viewUniqueId": {
+                "type": "string"
+              },
+              "includeLinks": {
+                "type": "boolean"
+              },
+              "scopeHash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "levelUniqueId": {
+                "type": "string"
+              },
+              "systemUniqueId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "elementRefs",
+              "includeLinks",
+              "scopeHash"
+            ],
+            "additionalProperties": false
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "RECEIVING",
+              "COMPLETE",
+              "PARTIAL"
+            ]
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "read": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unsupported": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "expected",
+              "read",
+              "unsupported",
+              "failed"
+            ],
+            "additionalProperties": false
+          },
+          "elementCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "receivedPages": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "contentSha256": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "bindingId",
+          "sessionId",
+          "documentKey",
+          "revitBuild",
+          "epochStart",
+          "epochEnd",
+          "scopeHash",
+          "scope",
+          "fields",
+          "state",
+          "coverage",
+          "elementCount",
+          "pageCount",
+          "receivedPages",
+          "contentSha256",
+          "createdAt",
+          "completedAt",
+          "createdBy"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listRulesetVersions",
+      "target": "shared",
+      "operationId": "listRulesetVersions",
+      "route": "GET /projects/{projectId}/ruleset-versions",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "description": "Page of listRulesetVersions: newest first, keyset cursor (opaque), nextCursor null on the last page.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An immutable ruleset version (resource of listRulesetVersions). Each rule mirrors packages/check-core/src/rules/types.ts RuleVersion plus the server-assigned ruleVersionId; when and check are strict unions with the same discriminants, enums and bounds as check-core rules/validate.ts (at most 5 predicates, 1..200 values, 1..100 rules, pattern at most 200 characters). ruleId values are unique within a version (not expressible in JSON Schema; enforced by the server and by check-core validateRuleset). source SYSTEM_BASELINE is the only source today.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "rulesetId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                },
+                "source": {
+                  "const": "SYSTEM_BASELINE"
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ruleVersionId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "ruleId": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                      },
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "\\S"
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "\\S"
+                      },
+                      "severity": {
+                        "type": "string",
+                        "enum": [
+                          "LOW",
+                          "MEDIUM",
+                          "HIGH",
+                          "CRITICAL"
+                        ]
+                      },
+                      "when": {
+                        "type": "array",
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "field": {
+                                  "type": "string",
+                                  "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                  "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                                },
+                                "op": {
+                                  "const": "EQUALS"
+                                },
+                                "value": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "field",
+                                "op",
+                                "value"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "field": {
+                                  "type": "string",
+                                  "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                  "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                                },
+                                "op": {
+                                  "const": "IN"
+                                },
+                                "values": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "minItems": 1,
+                                  "maxItems": 200
+                                }
+                              },
+                              "required": [
+                                "field",
+                                "op",
+                                "values"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "field": {
+                                  "type": "string",
+                                  "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                  "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                                },
+                                "op": {
+                                  "type": "string",
+                                  "enum": [
+                                    "NOT_EMPTY",
+                                    "EMPTY"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "field",
+                                "op"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "maxItems": 5
+                      },
+                      "check": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "REQUIRED"
+                              },
+                              "field": {
+                                "type": "string",
+                                "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "field"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "UNIQUE"
+                              },
+                              "field": {
+                                "type": "string",
+                                "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "field"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "ENUM"
+                              },
+                              "field": {
+                                "type": "string",
+                                "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                              },
+                              "allowed": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "maxItems": 200
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "field",
+                              "allowed"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "PATTERN"
+                              },
+                              "field": {
+                                "type": "string",
+                                "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                              },
+                              "pattern": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "field",
+                              "pattern"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "ruleVersionId",
+                      "ruleId",
+                      "version",
+                      "title",
+                      "message",
+                      "severity",
+                      "check"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 100
+                }
+              },
+              "required": [
+                "id",
+                "rulesetId",
+                "version",
+                "title",
+                "source",
+                "rules"
+              ],
+              "additionalProperties": false,
+              "$defs": {
+                "field": {
+                  "type": "string",
+                  "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                  "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                },
+                "predicate": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                          "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                        },
+                        "op": {
+                          "const": "EQUALS"
+                        },
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "op",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                          "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                        },
+                        "op": {
+                          "const": "IN"
+                        },
+                        "values": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "maxItems": 200
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "op",
+                        "values"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "type": "string",
+                          "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                          "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                        },
+                        "op": {
+                          "type": "string",
+                          "enum": [
+                            "NOT_EMPTY",
+                            "EMPTY"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "op"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "check": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "REQUIRED"
+                        },
+                        "field": {
+                          "type": "string",
+                          "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                          "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "field"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "UNIQUE"
+                        },
+                        "field": {
+                          "type": "string",
+                          "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                          "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "field"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "ENUM"
+                        },
+                        "field": {
+                          "type": "string",
+                          "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                          "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                        },
+                        "allowed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "maxItems": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "field",
+                        "allowed"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "PATTERN"
+                        },
+                        "field": {
+                          "type": "string",
+                          "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                          "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                        },
+                        "pattern": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "field",
+                        "pattern"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "rule": {
+                  "type": "object",
+                  "properties": {
+                    "ruleVersionId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "ruleId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "message": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": [
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                      ]
+                    },
+                    "when": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "type": "string",
+                                "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                              },
+                              "op": {
+                                "const": "EQUALS"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "field",
+                              "op",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "type": "string",
+                                "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                              },
+                              "op": {
+                                "const": "IN"
+                              },
+                              "values": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "maxItems": 200
+                              }
+                            },
+                            "required": [
+                              "field",
+                              "op",
+                              "values"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "field": {
+                                "type": "string",
+                                "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                                "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                              },
+                              "op": {
+                                "type": "string",
+                                "enum": [
+                                  "NOT_EMPTY",
+                                  "EMPTY"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "field",
+                              "op"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "maxItems": 5
+                    },
+                    "check": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "REQUIRED"
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                              "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "UNIQUE"
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                              "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "field"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "ENUM"
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                              "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                            },
+                            "allowed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "maxItems": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "field",
+                            "allowed"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "PATTERN"
+                            },
+                            "field": {
+                              "type": "string",
+                              "pattern": "^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+                              "description": "`builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId)."
+                            },
+                            "pattern": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "field",
+                            "pattern"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ruleVersionId",
+                    "ruleId",
+                    "version",
+                    "title",
+                    "message",
+                    "severity",
+                    "check"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "desktop.publishSnapshot",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Publishes an AGENT snapshot to the server: desktop main reads the agent snapshot pages (local.getSnapshotPage) and sends them with shared.createModelSnapshot, shared.putModelSnapshotPage and shared.completeModelSnapshot, then returns the sealed model snapshot; the renderer never supplies elements, and the shared writes are not renderer-callable. snapshotId is the AGENT snapshot id (local.startSnapshot), not the server id; expectedContext, scope and fields are those the snapshot was started with. Errors: NOT_FOUND (agent snapshot unknown or expired), SNAPSHOT_STALE (agent snapshot stale, or the server snapshot is no longer RECEIVING), VALIDATION_FAILED, LOCAL_HANDSHAKE_REQUIRED, DEVICE_NOT_ENROLLED, DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "snapshotId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "AGENT snapshot id (local.startSnapshot), not the server model snapshot id."
+          },
+          "expectedContext": {
+            "type": "object",
+            "properties": {
+              "bindingId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "sessionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "documentKey": {
+                "type": "string",
+                "minLength": 1
+              },
+              "epoch": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "revitBuild": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "bindingId",
+              "sessionId",
+              "documentKey",
+              "epoch",
+              "revitBuild"
+            ],
+            "additionalProperties": false
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "SELECTED_ELEMENTS",
+                  "ACTIVE_VIEW",
+                  "EXPLICIT_IDS",
+                  "ALL_MODEL",
+                  "LEVEL",
+                  "SYSTEM"
+                ]
+              },
+              "elementRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 10000
+              },
+              "viewUniqueId": {
+                "type": "string"
+              },
+              "includeLinks": {
+                "type": "boolean"
+              },
+              "scopeHash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "levelUniqueId": {
+                "type": "string"
+              },
+              "systemUniqueId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "elementRefs",
+              "includeLinks",
+              "scopeHash"
+            ],
+            "additionalProperties": false
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "projectId",
+          "snapshotId",
+          "expectedContext",
+          "scope",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "description": "A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \\uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bindingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revitBuild": {
+            "type": "string",
+            "minLength": 1
+          },
+          "epochStart": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "epochEnd": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "scopeHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "SELECTED_ELEMENTS",
+                  "ACTIVE_VIEW",
+                  "EXPLICIT_IDS",
+                  "ALL_MODEL",
+                  "LEVEL",
+                  "SYSTEM"
+                ]
+              },
+              "elementRefs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 10000
+              },
+              "viewUniqueId": {
+                "type": "string"
+              },
+              "includeLinks": {
+                "type": "boolean"
+              },
+              "scopeHash": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "levelUniqueId": {
+                "type": "string"
+              },
+              "systemUniqueId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "elementRefs",
+              "includeLinks",
+              "scopeHash"
+            ],
+            "additionalProperties": false
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "RECEIVING",
+              "COMPLETE",
+              "PARTIAL"
+            ]
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "read": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unsupported": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "expected",
+              "read",
+              "unsupported",
+              "failed"
+            ],
+            "additionalProperties": false
+          },
+          "elementCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "receivedPages": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "contentSha256": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "bindingId",
+          "sessionId",
+          "documentKey",
+          "revitBuild",
+          "epochStart",
+          "epochEnd",
+          "scopeHash",
+          "scope",
+          "fields",
+          "state",
+          "coverage",
+          "elementCount",
+          "pageCount",
+          "receivedPages",
+          "contentSha256",
+          "createdAt",
+          "completedAt",
+          "createdBy"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
     }
   ],
   "domainRules": [
@@ -11812,6 +14200,7 @@
     "assets.upload typed errors (main, bridge error map): UPLOAD_HANDLE_INVALID 410 (handle unknown, expired or foreign); UPLOAD_FILE_CHANGED 409 (size or sha256 changed while reading); UPLOAD_REJECTED = backend 4xx status with backend code copied to details.backendCode; UPLOAD_TRANSPORT_FAILED 502 retryable:true (network or 5xx; a retry starts a new upload intent).",
     "`assets.upload` result never contains a URL; the PUT target must be `https`, or `http` only on `localhost`/`127.0.0.1`.",
     "assets.uploadViewpointImage takes the LOCAL capture id and assets.getViewpointImage takes the SERVER viewpoint id. Both may return NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED and the forwarded backend codes; results never contain a presigned URL.",
-    "desktop.focusServerViewpoint takes the SERVER viewpoint id; main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target."
+    "desktop.focusServerViewpoint takes the SERVER viewpoint id; main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target.",
+    "desktop.publishSnapshot takes the AGENT snapshot id; main reads the pages from the agent and writes them with shared.createModelSnapshot, shared.putModelSnapshotPage and shared.completeModelSnapshot, which are main-only (not forwarded from the renderer). contentSha256 is computed by the server, never by the client."
   ]
 }

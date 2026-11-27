@@ -84,6 +84,12 @@ export type BridgeMethod =
   | "assets.uploadViewpointImage"
   | "assets.getViewpointImage"
   | "desktop.focusServerViewpoint"
+  | "shared.createModelSnapshot"
+  | "shared.putModelSnapshotPage"
+  | "shared.completeModelSnapshot"
+  | "shared.getModelSnapshot"
+  | "shared.listRulesetVersions"
+  | "desktop.publishSnapshot"
 ;
 
 export interface BridgeRegistryEntry {
@@ -178,6 +184,12 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "assets.uploadViewpointImage": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
   "assets.getViewpointImage": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
   "desktop.focusServerViewpoint": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
+  "shared.createModelSnapshot": { target: "shared", operationId: "createModelSnapshot", route: "POST /projects/{projectId}/model-snapshots", phase: "P3", successStatus: 201, mutation: true },
+  "shared.putModelSnapshotPage": { target: "shared", operationId: "putModelSnapshotPage", route: "PUT /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}", phase: "P3", successStatus: 200, mutation: true },
+  "shared.completeModelSnapshot": { target: "shared", operationId: "completeModelSnapshot", route: "POST /projects/{projectId}/model-snapshots/{snapshotId}/complete", phase: "P3", successStatus: 200, mutation: true },
+  "shared.getModelSnapshot": { target: "shared", operationId: "getModelSnapshot", route: "GET /projects/{projectId}/model-snapshots/{snapshotId}", phase: "P3", successStatus: 200, mutation: false },
+  "shared.listRulesetVersions": { target: "shared", operationId: "listRulesetVersions", route: "GET /projects/{projectId}/ruleset-versions", phase: "P3", successStatus: 200, mutation: false },
+  "desktop.publishSnapshot": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
 };
 
 const BRIDGE_METHODS: ReadonlySet<string> = new Set(Object.keys(BRIDGE_REGISTRY));
@@ -269,6 +281,12 @@ interface BridgePayloads {
   "assets.uploadViewpointImage": Payload79;
   "assets.getViewpointImage": Payload80;
   "desktop.focusServerViewpoint": Payload81;
+  "shared.createModelSnapshot": Payload82;
+  "shared.putModelSnapshotPage": Payload83;
+  "shared.completeModelSnapshot": Payload84;
+  "shared.getModelSnapshot": Payload85;
+  "shared.listRulesetVersions": Payload86;
+  "desktop.publishSnapshot": Payload87;
 }
 
 interface BridgeResults {
@@ -354,6 +372,12 @@ interface BridgeResults {
   "assets.uploadViewpointImage": Result79;
   "assets.getViewpointImage": Result80;
   "desktop.focusServerViewpoint": Result81;
+  "shared.createModelSnapshot": Result82;
+  "shared.putModelSnapshotPage": Result83;
+  "shared.completeModelSnapshot": Result84;
+  "shared.getModelSnapshot": Result85;
+  "shared.listRulesetVersions": Result86;
+  "desktop.publishSnapshot": Result87;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -2977,4 +3001,1372 @@ export interface Result81 {
   actualViewUniqueId: string;
   selectedUniqueIds: string[];
   warnings: string[];
+}
+/**
+ * Creates a RECEIVING model snapshot. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.
+ */
+export interface Payload82 {
+  path: {
+    projectId: string;
+  };
+  header: {
+    "Idempotency-Key": string;
+  };
+  /**
+   * Body of createModelSnapshot (POST /projects/{projectId}/model-snapshots on the shared API): the metadata of a model snapshot that desktop main then fills page by page (putModelSnapshotPage) and seals (completeModelSnapshot). The server assigns id, bindingId, sessionId, documentKey, revitBuild and scopeHash from context and scope. state is the final state the snapshot takes on completion (COMPLETE or PARTIAL), not the upload state.
+   */
+  body: {
+    context: {
+      bindingId: string;
+      sessionId: string;
+      documentKey: string;
+      epoch: number;
+      revitBuild: string;
+    };
+    scope: {
+      kind: "SELECTED_ELEMENTS" | "ACTIVE_VIEW" | "EXPLICIT_IDS" | "ALL_MODEL" | "LEVEL" | "SYSTEM";
+      /**
+       * @maxItems 10000
+       */
+      elementRefs: string[];
+      viewUniqueId?: string;
+      includeLinks: boolean;
+      scopeHash: string;
+      levelUniqueId?: string;
+      systemUniqueId?: string;
+    };
+    /**
+     * @minItems 1
+     * @maxItems 100
+     */
+    fields: [string, ...string[]];
+    state: "COMPLETE" | "PARTIAL";
+    epochStart: number;
+    epochEnd: number;
+    coverage: {
+      expected: number;
+      read: number;
+      unsupported: number;
+      failed: number;
+    };
+    elementCount: number;
+    pageCount: number;
+  };
+}
+/**
+ * A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.
+ */
+export interface Result82 {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  documentKey: string;
+  revitBuild: string;
+  epochStart: number;
+  epochEnd: number;
+  scopeHash: string;
+  scope: {
+    kind: "SELECTED_ELEMENTS" | "ACTIVE_VIEW" | "EXPLICIT_IDS" | "ALL_MODEL" | "LEVEL" | "SYSTEM";
+    /**
+     * @maxItems 10000
+     */
+    elementRefs: string[];
+    viewUniqueId?: string;
+    includeLinks: boolean;
+    scopeHash: string;
+    levelUniqueId?: string;
+    systemUniqueId?: string;
+  };
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  fields: [string, ...string[]];
+  state: "RECEIVING" | "COMPLETE" | "PARTIAL";
+  coverage: {
+    expected: number;
+    read: number;
+    unsupported: number;
+    failed: number;
+  };
+  elementCount: number;
+  pageCount: number;
+  receivedPages: number;
+  contentSha256: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  createdBy: string;
+}
+/**
+ * Stores one snapshot page; idempotent by content, so it carries no Idempotency-Key. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent,.
+ */
+export interface Payload83 {
+  path: {
+    projectId: string;
+    snapshotId: string;
+    pageIndex: number;
+  };
+  /**
+   * Body of putModelSnapshotPage (PUT /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}). Element shape is the snapshot-page.json element.
+   */
+  body: {
+    /**
+     * @minItems 0
+     * @maxItems 200
+     */
+    elements: {
+      uniqueId: string;
+      documentKey: string;
+      linkInstancePath: string[];
+      parameters: {
+        /**
+         * Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$) or `shared:<lowercase guid>`; documented only, not enforced by a schema pattern (the agent rejects other values with INVALID_REQUEST).
+         */
+        parameterIdentity: string;
+        value: string | number | boolean | null;
+        unit?: string;
+      }[];
+    }[];
+  };
+}
+/**
+ * A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.
+ */
+export interface Result83 {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  documentKey: string;
+  revitBuild: string;
+  epochStart: number;
+  epochEnd: number;
+  scopeHash: string;
+  scope: {
+    kind: "SELECTED_ELEMENTS" | "ACTIVE_VIEW" | "EXPLICIT_IDS" | "ALL_MODEL" | "LEVEL" | "SYSTEM";
+    /**
+     * @maxItems 10000
+     */
+    elementRefs: string[];
+    viewUniqueId?: string;
+    includeLinks: boolean;
+    scopeHash: string;
+    levelUniqueId?: string;
+    systemUniqueId?: string;
+  };
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  fields: [string, ...string[]];
+  state: "RECEIVING" | "COMPLETE" | "PARTIAL";
+  coverage: {
+    expected: number;
+    read: number;
+    unsupported: number;
+    failed: number;
+  };
+  elementCount: number;
+  pageCount: number;
+  receivedPages: number;
+  contentSha256: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  createdBy: string;
+}
+/**
+ * Seals a RECEIVING snapshot; empty body. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.
+ */
+export interface Payload84 {
+  path: {
+    projectId: string;
+    snapshotId: string;
+  };
+  header: {
+    "Idempotency-Key": string;
+  };
+}
+/**
+ * A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.
+ */
+export interface Result84 {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  documentKey: string;
+  revitBuild: string;
+  epochStart: number;
+  epochEnd: number;
+  scopeHash: string;
+  scope: {
+    kind: "SELECTED_ELEMENTS" | "ACTIVE_VIEW" | "EXPLICIT_IDS" | "ALL_MODEL" | "LEVEL" | "SYSTEM";
+    /**
+     * @maxItems 10000
+     */
+    elementRefs: string[];
+    viewUniqueId?: string;
+    includeLinks: boolean;
+    scopeHash: string;
+    levelUniqueId?: string;
+    systemUniqueId?: string;
+  };
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  fields: [string, ...string[]];
+  state: "RECEIVING" | "COMPLETE" | "PARTIAL";
+  coverage: {
+    expected: number;
+    read: number;
+    unsupported: number;
+    failed: number;
+  };
+  elementCount: number;
+  pageCount: number;
+  receivedPages: number;
+  contentSha256: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  createdBy: string;
+}
+export interface Payload85 {
+  path: {
+    projectId: string;
+    snapshotId: string;
+  };
+}
+/**
+ * A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.
+ */
+export interface Result85 {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  documentKey: string;
+  revitBuild: string;
+  epochStart: number;
+  epochEnd: number;
+  scopeHash: string;
+  scope: {
+    kind: "SELECTED_ELEMENTS" | "ACTIVE_VIEW" | "EXPLICIT_IDS" | "ALL_MODEL" | "LEVEL" | "SYSTEM";
+    /**
+     * @maxItems 10000
+     */
+    elementRefs: string[];
+    viewUniqueId?: string;
+    includeLinks: boolean;
+    scopeHash: string;
+    levelUniqueId?: string;
+    systemUniqueId?: string;
+  };
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  fields: [string, ...string[]];
+  state: "RECEIVING" | "COMPLETE" | "PARTIAL";
+  coverage: {
+    expected: number;
+    read: number;
+    unsupported: number;
+    failed: number;
+  };
+  elementCount: number;
+  pageCount: number;
+  receivedPages: number;
+  contentSha256: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  createdBy: string;
+}
+export interface Payload86 {
+  path: {
+    projectId: string;
+  };
+  query?: {
+    cursor?: string;
+    limit?: number;
+  };
+}
+/**
+ * Page of listRulesetVersions: newest first, keyset cursor (opaque), nextCursor null on the last page.
+ */
+export interface Result86 {
+  /**
+   * Items: An immutable ruleset version (resource of listRulesetVersions). Each rule mirrors packages/check-core/src/rules/types.ts RuleVersion plus the server-assigned ruleVersionId; when and check are strict unions with the same discriminants, enums and bounds as check-core rules/validate.ts (at most 5 predicates, 1..200 values, 1..100 rules, pattern at most 200 characters). ruleId values are unique within a version (not expressible in JSON Schema; enforced by the server and by check-core validateRuleset). source SYSTEM_BASELINE is the only source today.
+   */
+  items: {
+    id: string;
+    rulesetId: string;
+    version: number;
+    title: string;
+    source: "SYSTEM_BASELINE";
+    /**
+     * @minItems 1
+     * @maxItems 100
+     */
+    rules: [
+      {
+        ruleVersionId: string;
+        ruleId: string;
+        version: number;
+        title: string;
+        message: string;
+        severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+        /**
+         * @maxItems 5
+         */
+        when?:
+          | []
+          | [
+              | {
+                  /**
+                   * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                   */
+                  field: string;
+                  op: "EQUALS";
+                  value: string;
+                }
+              | {
+                  /**
+                   * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                   */
+                  field: string;
+                  op: "IN";
+                  /**
+                   * @minItems 1
+                   * @maxItems 200
+                   */
+                  values: [string, ...string[]];
+                }
+              | {
+                  /**
+                   * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                   */
+                  field: string;
+                  op: "NOT_EMPTY" | "EMPTY";
+                }
+            ]
+          | [
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              )
+            ]
+          | [
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              )
+            ]
+          | [
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              )
+            ]
+          | [
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              )
+            ];
+        check:
+          | {
+              kind: "REQUIRED";
+              /**
+               * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+               */
+              field: string;
+            }
+          | {
+              kind: "UNIQUE";
+              /**
+               * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+               */
+              field: string;
+            }
+          | {
+              kind: "ENUM";
+              /**
+               * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+               */
+              field: string;
+              /**
+               * @minItems 1
+               * @maxItems 200
+               */
+              allowed: [string, ...string[]];
+            }
+          | {
+              kind: "PATTERN";
+              /**
+               * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+               */
+              field: string;
+              pattern: string;
+            };
+      },
+      ...{
+        ruleVersionId: string;
+        ruleId: string;
+        version: number;
+        title: string;
+        message: string;
+        severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+        /**
+         * @maxItems 5
+         */
+        when?:
+          | []
+          | [
+              | {
+                  /**
+                   * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                   */
+                  field: string;
+                  op: "EQUALS";
+                  value: string;
+                }
+              | {
+                  /**
+                   * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                   */
+                  field: string;
+                  op: "IN";
+                  /**
+                   * @minItems 1
+                   * @maxItems 200
+                   */
+                  values: [string, ...string[]];
+                }
+              | {
+                  /**
+                   * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                   */
+                  field: string;
+                  op: "NOT_EMPTY" | "EMPTY";
+                }
+            ]
+          | [
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              )
+            ]
+          | [
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              )
+            ]
+          | [
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              )
+            ]
+          | [
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              ),
+              (
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "EQUALS";
+                    value: string;
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "IN";
+                    /**
+                     * @minItems 1
+                     * @maxItems 200
+                     */
+                    values: [string, ...string[]];
+                  }
+                | {
+                    /**
+                     * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+                     */
+                    field: string;
+                    op: "NOT_EMPTY" | "EMPTY";
+                  }
+              )
+            ];
+        check:
+          | {
+              kind: "REQUIRED";
+              /**
+               * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+               */
+              field: string;
+            }
+          | {
+              kind: "UNIQUE";
+              /**
+               * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+               */
+              field: string;
+            }
+          | {
+              kind: "ENUM";
+              /**
+               * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+               */
+              field: string;
+              /**
+               * @minItems 1
+               * @maxItems 200
+               */
+              allowed: [string, ...string[]];
+            }
+          | {
+              kind: "PATTERN";
+              /**
+               * `builtin:<NAME>` or `shared:<lowercase guid>`; same format as the snapshot request fields (check-core FieldId).
+               */
+              field: string;
+              pattern: string;
+            };
+      }[]
+    ];
+  }[];
+  nextCursor: string | null;
+}
+/**
+ * Publishes an AGENT snapshot to the server: desktop main reads the agent snapshot pages (local.getSnapshotPage) and sends them with shared.createModelSnapshot, shared.putModelSnapshotPage and shared.completeModelSnapshot, then returns the sealed model snapshot; the renderer never supplies elements, and the shared writes are not renderer-callable. snapshotId is the AGENT snapshot id (local.startSnapshot), not the server id; expectedContext, scope and fields are those the snapshot was started with. Errors: NOT_FOUND (agent snapshot unknown or expired), SNAPSHOT_STALE (agent snapshot stale, or the server snapshot is no longer RECEIVING), VALIDATION_FAILED, LOCAL_HANDSHAKE_REQUIRED, DEVICE_NOT_ENROLLED, DEADLINE_EXCEEDED, plus the forwarded backend codes.
+ */
+export interface Payload87 {
+  projectId: string;
+  /**
+   * AGENT snapshot id (local.startSnapshot), not the server model snapshot id.
+   */
+  snapshotId: string;
+  expectedContext: {
+    bindingId: string;
+    sessionId: string;
+    documentKey: string;
+    epoch: number;
+    revitBuild: string;
+  };
+  scope: {
+    kind: "SELECTED_ELEMENTS" | "ACTIVE_VIEW" | "EXPLICIT_IDS" | "ALL_MODEL" | "LEVEL" | "SYSTEM";
+    /**
+     * @maxItems 10000
+     */
+    elementRefs: string[];
+    viewUniqueId?: string;
+    includeLinks: boolean;
+    scopeHash: string;
+    levelUniqueId?: string;
+    systemUniqueId?: string;
+  };
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  fields: [string, ...string[]];
+}
+/**
+ * A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.
+ */
+export interface Result87 {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  documentKey: string;
+  revitBuild: string;
+  epochStart: number;
+  epochEnd: number;
+  scopeHash: string;
+  scope: {
+    kind: "SELECTED_ELEMENTS" | "ACTIVE_VIEW" | "EXPLICIT_IDS" | "ALL_MODEL" | "LEVEL" | "SYSTEM";
+    /**
+     * @maxItems 10000
+     */
+    elementRefs: string[];
+    viewUniqueId?: string;
+    includeLinks: boolean;
+    scopeHash: string;
+    levelUniqueId?: string;
+    systemUniqueId?: string;
+  };
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  fields: [string, ...string[]];
+  state: "RECEIVING" | "COMPLETE" | "PARTIAL";
+  coverage: {
+    expected: number;
+    read: number;
+    unsupported: number;
+    failed: number;
+  };
+  elementCount: number;
+  pageCount: number;
+  receivedPages: number;
+  contentSha256: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  createdBy: string;
 }
