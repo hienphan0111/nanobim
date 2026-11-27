@@ -27,7 +27,7 @@ export class SnapshotPublishController {
     return () => this.listeners.delete(listener);
   };
 
-  /** New agent snapshot or project change: drops the state and any in-flight reply. No-op for the same key. */
+  /** New agent snapshot or project change: drops the state and any in-flight reply. No-op only for the same key while IDLE. */
   reset(generationKey?: string): void {
     if (generationKey !== undefined && generationKey === this.key && this.state.kind === "IDLE") return;
     this.key = generationKey;

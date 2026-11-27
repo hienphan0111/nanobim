@@ -47,6 +47,18 @@ describe("SnapshotPublishController", () => {
     expect(c.getState()).toEqual({ kind: "IDLE" });
   });
 
+  it("skips a same-key reset while IDLE but still resets a same-key PUBLISHED state", async () => {
+    const c = new SnapshotPublishController({ publishSnapshot: async () => ok });
+    c.reset("k");
+    const l = vi.fn();
+    c.subscribe(l);
+    c.reset("k");
+    expect(l).not.toHaveBeenCalled();
+    await c.publish(INPUT);
+    c.reset("k");
+    expect(c.getState()).toEqual({ kind: "IDLE" });
+  });
+
   it("reports error codes and transport failures", async () => {
     const publishSnapshot = vi.fn<SnapshotPublishApi["publishSnapshot"]>();
     const c = new SnapshotPublishController({ publishSnapshot });
