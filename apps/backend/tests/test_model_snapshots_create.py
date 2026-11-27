@@ -300,3 +300,47 @@ def test_element_refs_stay_out_of_audit_and_logs(
         ("idempotency_records", "response_body"),
     }
     assert sentinel in response_text(resp)
+
+
+@pytest.mark.parametrize("field", ["epochStart", "epochEnd"])
+def test_epoch_bigint_boundary(client: TestClient, db_engine: Engine, field: str) -> None:
+    w = World(db_engine)
+    top = 2**63 - 1
+    ok = w.snap_body(w.binding_with_key(), epochStart=top, epochEnd=top)
+    assert post(client, w.pid, w.sub, ok).status_code == 201
+    before = rows(db_engine)
+    over = w.snap_body(w.binding_with_key(), epochStart=2**63, epochEnd=2**63)
+    if field == "epochEnd":
+        over["epochStart"] = top
+    assert_422(post(client, w.pid, w.sub, over), f"/body/{field}")
+    assert rows(db_engine) == before
+
+
+def test_lock_order_is_project_binding_membership_user(
+    client: TestClient, db_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def spy(cls: type, name: str, label: str) -> None:
+        orig = getattr(cls, name)
+
+        def wrapper(*a: Any, **k: Any) -> Any:
+            calls.append(label)
+            return orig(*a, **k)
+
+        monkeypatch.setattr(cls, name, wrapper)
+
+    uow = SqlUnitOfWork(db_engine)
+    with uow:
+        repos = [
+            (type(uow.projects), "lock_shared", "project"),
+            (type(uow.model_bindings), "get", "binding"),
+            (type(uow.scopes), "lock_membership", "membership"),
+            (type(uow.scopes), "lock_active_user", "user"),
+            (type(uow.scopes), "lock_project_membership", "WRONG"),
+        ]
+    for cls, name, label in repos:
+        spy(cls, name, label)
+    w = World(db_engine)
+    assert post(client, w.pid, w.sub, w.snap_body(w.binding_with_key())).status_code == 201
+    assert calls == ["project", "binding", "membership", "user"]

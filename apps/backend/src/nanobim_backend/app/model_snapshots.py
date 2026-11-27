@@ -1,7 +1,10 @@
 """Model snapshot use cases (``createModelSnapshot``, ``getModelSnapshot``) and public projection.
 
-Lock order, kept everywhere a snapshot is written: **project FOR SHARE -> binding FOR SHARE ->
-snapshot FOR UPDATE**. Never take FOR UPDATE on the project.
+Lock order PY-9, kept everywhere a snapshot is written: **project FOR SHARE
+(``projects.lock_shared``) -> binding FOR SHARE (``model_bindings.get``) -> caller membership
+(``scopes.lock_membership``, which does not relock the project) -> caller user
+(``scopes.lock_active_user``) -> snapshot FOR UPDATE**. Never take FOR UPDATE on the project and
+never use ``lock_project_membership`` here (it locks membership before the binding).
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from nanobim_backend.domain.capabilities import MODEL_READ, effective_capabiliti
 from nanobim_backend.domain.model_snapshots import compute_scope_hash
 
 RECEIVING = "RECEIVING"
+BIGINT_MAX = 2**63 - 1
 
 
 def _iso(value: datetime) -> str:
@@ -70,11 +74,9 @@ def _invalid(path: str, message: str) -> AppError:
     return AppError(422, VALIDATION_FAILED, message, False, (FieldError(path, "invalid", message),))
 
 
-def _lock_caller_shared(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
-    """Project, membership and user rows FOR SHARE (first step of the lock order)."""
-    membership = uow.scopes.lock_project_membership(
-        scope.tenant_id, scope.project_id, scope.user_id
-    )
+def _check_caller(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
+    """Caller membership then user FOR SHARE; ``lock_membership`` does not relock the project."""
+    membership = uow.scopes.lock_membership(scope.tenant_id, scope.project_id, scope.user_id)
     if membership is None or not membership.active:
         raise AppError(404, NOT_FOUND, "project not found", False)
     if not uow.scopes.lock_active_user(scope.tenant_id, scope.user_id):
@@ -96,14 +98,16 @@ def create_model_snapshot(
     (maintainer decision); only ownership and ``documentKey`` are checked. ``scopeHash`` is
     recomputed here and never trusted. Element and parameter values never reach audit or logs.
     """
-    if MODEL_READ not in _lock_caller_shared(uow, scope):
-        raise AppError(403, FORBIDDEN, "capability denied", False)
     context: Mapping[str, Any] = body["context"]
     snap_scope: Mapping[str, Any] = body["scope"]
     binding_id = uuid.UUID(str(context["bindingId"]))
+    if uow.projects.lock_shared(scope.tenant_id, scope.project_id) is None:
+        raise AppError(404, NOT_FOUND, "project not found", False)
     binding = uow.model_bindings.get(scope.tenant_id, scope.project_id, binding_id)
     if binding is None or binding.document_key != context["documentKey"]:
         raise _invalid("/body/context", "context does not match a model binding of this project")
+    if MODEL_READ not in _check_caller(uow, scope):
+        raise AppError(403, FORBIDDEN, "capability denied", False)
     expected = compute_scope_hash(
         snap_scope["kind"],
         snap_scope.get("elementRefs", []),
@@ -113,6 +117,9 @@ def create_model_snapshot(
     )
     if expected != snap_scope["scopeHash"]:
         raise _invalid("/body/scope/scopeHash", "scopeHash does not match the scope")
+    for name in ("epochStart", "epochEnd"):
+        if not 0 <= body[name] <= BIGINT_MAX:
+            raise _invalid(f"/body/{name}", f"{name} must be within 0..{BIGINT_MAX}")
     if body["epochEnd"] < body["epochStart"]:
         raise _invalid("/body/epochEnd", "epochEnd must not be less than epochStart")
     row = ModelSnapshotRow(
