@@ -22,20 +22,20 @@
     "activeTasks": 384,
     "deferredWebTasks": 7,
     "optionalExtensionTasks": 13,
-    "schemas": 118,
-    "examples": 140
+    "schemas": 119,
+    "examples": 144
   },
   "contractCounts": {
     "total": 84,
     "priority": 62,
     "schemaBaseline": 67,
-    "schemas": 118,
+    "schemas": 119,
     "sharedOperations": 60,
     "localOperations": 9,
     "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs84, definitions69 across two profiles",
-    "examples": 140,
-    "desktopBridgeMethods": 81,
-    "desktopNativeMethods": 11,
+    "examples": 144,
+    "desktopBridgeMethods": 82,
+    "desktopNativeMethods": 12,
     "desktopApiBindings": 69
   },
   "validation": {
@@ -58,23 +58,23 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 219284,
-      "sha256": "b4f5b689c3013de9cffb490fda05fdaf50ef4e5c610db2f5a732bc225351a5a3"
+      "bytes": 222822,
+      "sha256": "ea8f7076c4e8044f713f8beecd1cb9b88c1997a1cce53f0d6891d6774f9b656d"
     },
     {
       "path": "contracts/counts.json",
       "bytes": 350,
-      "sha256": "e0bc8a7d0a1eaf63be730657323cf0df8ce888ebf491497a1deedee9139ad7f3"
+      "sha256": "ecdb4b3629c1aba8da435d81d6ecf0aa7dfa5799588ee721f96cc0174a385623"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 312729,
-      "sha256": "80f16af6e80ebfaebfa0cc42bbee394053a75c5fe9df6c6198dffd2ed72c266d"
+      "bytes": 317168,
+      "sha256": "5bdcad6ee8593b165ab8796deec25a9f170facf971a3cd59997a6162e465fe72"
     },
     {
       "path": "contracts/desktop-bridge.json",
-      "bytes": 105948,
-      "sha256": "f6c76ce7b4a23da19d3b51d27d284915a1a178730b960a35f6cf5bcfb1eee2dd"
+      "bytes": 107701,
+      "sha256": "9129865f218ac2cf51a0efb0f8ded0e4345d9f711fe7a5d7e860526613fadc22"
     },
     {
       "path": "contracts/examples/addin-channel-capture-result-failed.json",
@@ -272,6 +272,16 @@
       "sha256": "8d00412eb3b4be0b0200d59e9f265efa67c880911d16c81027b2c971b3386e3c"
     },
     {
+      "path": "contracts/examples/agent-focus-target-invalid.json",
+      "bytes": 664,
+      "sha256": "fc37ebe4f660917e0cdcd3008da1fa44dbca886eb2c982459ef702012e71701c"
+    },
+    {
+      "path": "contracts/examples/agent-focus-target.json",
+      "bytes": 724,
+      "sha256": "5150a6239d1a44d2ef23f2828dfc433c47eac8d639868636cfb982ffa7075fe8"
+    },
+    {
       "path": "contracts/examples/agent-project-bindings.json",
       "bytes": 391,
       "sha256": "f66468445e428416ad5d30fc89b7898c981dc5aaa511d17aaff902bd44f18984"
@@ -452,6 +462,11 @@
       "sha256": "fe86eab0616ff03b37a51f67b512f22e0d413e7518c2f38a20f85e4c3ee2e61b"
     },
     {
+      "path": "contracts/examples/desktop-focus-server-viewpoint.json",
+      "bytes": 600,
+      "sha256": "fc1d4b2c98c40ff4443f017ede30a44b3db7a46ede1c87953fca0cf6dc0374d9"
+    },
+    {
       "path": "contracts/examples/desktop-release-manifest.json",
       "bytes": 1681,
       "sha256": "52535d6ff8e2389b38eceaeecd339f3513410e796d73208adb79f7bff4ecb8f5"
@@ -470,6 +485,11 @@
       "path": "contracts/examples/desktop-result-assets-upload.json",
       "bytes": 389,
       "sha256": "c13a0cf2c738ac3037dd81265df7acd08deaf863843bd82d8b4095606cd3860d"
+    },
+    {
+      "path": "contracts/examples/desktop-result-focus-server-viewpoint.json",
+      "bytes": 703,
+      "sha256": "50403a2223b8c1464a736fa6146de938e6962795fbfe05c2fb85a2fa75cf2ebe"
     },
     {
       "path": "contracts/examples/desktop-result.json",
@@ -568,8 +588,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 23015,
-      "sha256": "94d37e620b64ff9d58199ab8081ac55f6c4fff9b6bb33971147a5fc86ab527c4"
+      "bytes": 23731,
+      "sha256": "0e4542ba36923e233f27d7f7080b1c5a6a3bbeeb661225da57f0916b2d9c9dff"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -873,13 +893,13 @@
     },
     {
       "path": "contracts/schemas/agent-channel-reply.json",
-      "bytes": 3693,
-      "sha256": "f18b2ec11fbc9c259a78899be4014c48763d3731307741917a373aefa490f14c"
+      "bytes": 3909,
+      "sha256": "c8d25eea2f41bd3feb65f0c4fa9c5af3b001a5c043043dd255d7040210ce693d"
     },
     {
       "path": "contracts/schemas/agent-channel-request.json",
-      "bytes": 1953,
-      "sha256": "c38debe3bd1ce967b283cf751ae435476c1bf7c92602185cb127ce1daa5beffd"
+      "bytes": 2063,
+      "sha256": "0cc455de6197f649971142588930be9037ac037c3ac4181b92d6eea732296d06"
     },
     {
       "path": "contracts/schemas/agent-device-credential-clear.json",
@@ -890,6 +910,11 @@
       "path": "contracts/schemas/agent-device-credential-set.json",
       "bytes": 1091,
       "sha256": "c9320edbdad3ec15114c670628360913be7cd83a49397e8db52fbcde819c8bb1"
+    },
+    {
+      "path": "contracts/schemas/agent-focus-target.json",
+      "bytes": 889,
+      "sha256": "130aac42e26a290b5002fb2e7d3aab302e8b4f1bbadabcc1bc5f7f489359780a"
     },
     {
       "path": "contracts/schemas/agent-project-bindings.json",
@@ -1043,8 +1068,8 @@
     },
     {
       "path": "contracts/schemas/desktop-command.json",
-      "bytes": 151761,
-      "sha256": "f43d8b6b1cd1ff82030a0ad172162528e4d72f33a95a01e2b349c20f47ad170a"
+      "bytes": 153756,
+      "sha256": "b7224564719e336bfbdb3787f7c701e279efbfa13d6df3c4b67b7596599e19e4"
     },
     {
       "path": "contracts/schemas/desktop-event.json",
@@ -1058,8 +1083,8 @@
     },
     {
       "path": "contracts/schemas/desktop-result.json",
-      "bytes": 77205,
-      "sha256": "fe9185cc43fe030965eae3823079f9d89d09fac1ed86469253567eac1fbcc7ca"
+      "bytes": 78031,
+      "sha256": "8d205c731b774203802a392c50cecc82723ec8d67ee9fdc00a6cca84ab7e20d7"
     },
     {
       "path": "contracts/schemas/document-create.json",
@@ -1759,12 +1784,12 @@
     {
       "path": "validation/report.json",
       "bytes": 4930,
-      "sha256": "c85b0d5df8f945eb1daba22f8eeaa09e0d229e442910b393d4f6a77cc161b4b1"
+      "sha256": "2c5166c2b5da99c57a9b89e75a5084249bcd1a60ee2884bda0bffcb326858f29"
     },
     {
       "path": "validation/report.md",
       "bytes": 2245,
-      "sha256": "59d2767c0f69587f3e1fe5cf780a2653d3eb99efb40ed66133ab024977176371"
+      "sha256": "1010129bbf6fd94510a13f44cd6301c0e903e1da1d0f2522848dedf60b5d5698"
     },
     {
       "path": "validation/requirements.txt",
@@ -1798,8 +1823,8 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 19416,
-      "sha256": "971b93ef160d23745a125f3e6c6d0bd6c70e4595b1fbed687ee69408c54fe7ec"
+      "bytes": 19595,
+      "sha256": "e400b752203ca8a30cd03e53d498559d52b79eb7bab44c8d1f3b25091d1092d0"
     }
   ]
 }

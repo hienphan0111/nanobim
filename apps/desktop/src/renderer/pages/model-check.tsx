@@ -21,7 +21,7 @@ import { ModelRulesSection } from "./model-rules-section.js";
 import { CaptureSection } from "./capture-section.js";
 import { IssueFromCaptureController, type IssueFromCaptureApi } from "./issue-from-capture-controller.js";
 import { CaptureController } from "./capture-controller.js";
-import { FocusController } from "./focus-controller.js";
+import { FocusController, localFocusSend } from "./focus-controller.js";
 import { SnapshotResultView } from "./snapshot-result.js";
 
 type OpenDocument = BridgeResult<"local.listOpenDocuments">["items"][number];
@@ -249,7 +249,7 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
   );
   const { focusViewpoint } = api.local;
   const [focusController] = useState(
-    () => new FocusController({ api: { focusViewpoint }, newIntentId: () => crypto.randomUUID() }),
+    () => new FocusController({ send: localFocusSend({ focusViewpoint }), newIntentId: () => crypto.randomUUID() }),
   );
   // Resolved at call time through apiRef so a page without the issue bridge entries still mounts.
   const [issueApi] = useState<IssueFromCaptureApi>(() => ({

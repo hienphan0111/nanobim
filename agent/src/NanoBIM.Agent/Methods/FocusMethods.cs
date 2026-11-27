@@ -18,8 +18,6 @@ public static class FocusMethods
 
     private sealed record Request(Guid ProjectId, string Key, Guid ViewpointId, SnapshotMethods.ParsedContext Context, JsonObject ExpectedContext, bool HasToken, string PayloadHash);
 
-    private sealed record InFlight(string PayloadHash, TaskCompletionSource<JsonNode?> Result);
-
     public static void Register(
         MethodRegistry registry,
         DeviceCredentialStore credentials,
@@ -33,149 +31,28 @@ public static class FocusMethods
         FocusResultCache results,
         TimeSpan? deadline = null)
     {
-        var wait = deadline ?? DefaultDeadline;
-        // One gate makes "idempotency lookup, validation, enqueue" atomic; the wait itself runs outside it.
-        var gate = new object();
-        var inFlight = new Dictionary<(Guid, string), InFlight>();
+        var pipeline = new FocusPipeline(credentials, handshakes, bindings, sessions, queue, notifier, waiters, results, deadline ?? DefaultDeadline);
 
         registry.Register(Name, async (payload, ct) =>
         {
             var req = Parse(payload);
-            if (!handshakes.TryGet(req.ProjectId, out var stored)) throw new ChannelErrorException("LOCAL_HANDSHAKE_REQUIRED");
-            if (!credentials.TryGet(out _)) throw new ChannelErrorException("DEVICE_NOT_ENROLLED");
-
-            Guid workId = default;
-            Task<JsonNode?>? follow = null;
-            JsonNode? replay = null;
-            TaskCompletionSource<JsonNode?> mine = null!;
-            StoredViewpoint viewpoint = null!;
-            JsonObject target = null!;
-            lock (gate)
+            return await pipeline.ExecuteAsync(req.ProjectId, req.Key, req.PayloadHash, req.Context, req.ExpectedContext, () =>
             {
-                if (inFlight.TryGetValue((req.ProjectId, req.Key), out var running))
-                {
-                    if (!string.Equals(running.PayloadHash, req.PayloadHash, StringComparison.Ordinal)) throw new ChannelErrorException("IDEMPOTENCY_CONFLICT");
-                    follow = running.Result.Task;
-                }
-                else if (results.TryGet(req.ProjectId, req.Key, out var knownHash, out var known))
-                {
-                    if (!string.Equals(knownHash, req.PayloadHash, StringComparison.Ordinal)) throw new ChannelErrorException("IDEMPOTENCY_CONFLICT");
-                    replay = known;
-                }
-                else
-                {
-                    if (req.HasToken) throw new ChannelErrorException("SCOPE_UNSUPPORTED");
+                if (req.HasToken) throw new ChannelErrorException("SCOPE_UNSUPPORTED");
 
-                    var found = captures.TryGet(req.ViewpointId);
-                    if (found is null || found.ProjectId != req.ProjectId) throw new ChannelErrorException("NOT_FOUND");
-                    viewpoint = found;
-                    target = viewpoint.Viewpoint["target"] as JsonObject ?? throw new ChannelErrorException("NOT_FOUND");
-                    var storedCtx = target["context"] as JsonObject;
-
-                    var ctx = req.Context;
-                    var contexts = ContextJoin.Current(sessions, bindings, req.ProjectId, stored.ExpectedAdapterBuildHash);
-                    var same = contexts.Where(c =>
-                        c.Binding.BindingId == ctx.BindingId && c.Session.SessionId == ctx.SessionId &&
-                        string.Equals(c.Document.DocumentKey, ctx.DocumentKey, StringComparison.Ordinal) &&
-                        string.Equals(c.Session.RevitBuild, ctx.RevitBuild, StringComparison.Ordinal)).ToArray();
-                    if (same.Length == 0 || !SameBindingAndDocument(storedCtx, ctx)) throw new ChannelErrorException("CONTEXT_MISMATCH");
-                    if (!same.Any(c => c.Document.Epoch == ctx.Epoch)) throw new ChannelErrorException("SNAPSHOT_STALE");
-
-                    if (!sessions.TryGetConnectionId(ctx.SessionId, out var connectionId)) throw new ChannelErrorException("CONTEXT_MISMATCH");
-                    var (isActive, _) = sessions.GetActiveView(connectionId, ctx.DocumentKey);
-                    if (!isActive) throw new ChannelErrorException("CONTEXT_MISMATCH");
-                    if (queue.IsBusy(connectionId)) throw new ChannelErrorException("REVIT_BUSY");
-
-                    var viewUniqueId = target["viewUniqueId"]?.GetValue<string>() ?? "";
-                    var elementIds = (target["elementUniqueIds"] as JsonArray)?.Select(n => n!.GetValue<string>()).ToArray() ?? Array.Empty<string>();
-                    workId = Guid.NewGuid();
-                    var item = new AdapterFocusWorkItem(workId, ctx.DocumentKey, ctx.Epoch, viewUniqueId, elementIds, target["camera"] is not null);
-                    if (!queue.TryEnqueue(connectionId, item)) throw new ChannelErrorException("REVIT_BUSY");
-                    waiters.Register(workId, connectionId, WorkKind.Focus);
-                    mine = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    inFlight[(req.ProjectId, req.Key)] = new InFlight(req.PayloadHash, mine);
-                    notifier.TryNotify(ctx.SessionId);
-                }
-            }
-            if (replay is not null) return replay;
-            if (follow is not null) return (await follow.WaitAsync(ct).ConfigureAwait(false))?.DeepClone();
-
-            try
-            {
-                var result = await RunAsync(req, workId, target, waiters, queue, wait, ct).ConfigureAwait(false);
-                // Only a success is stored; every failure leaves no entry so a retry runs a new focus.
-                results.Put(req.ProjectId, req.Key, req.PayloadHash, result);
-                mine.TrySetResult(result.DeepClone());
-                return result;
-            }
-            catch (Exception e)
-            {
-                mine.TrySetException(e);
-                _ = mine.Task.Exception; // observed: followers may never exist
-                throw;
-            }
-            finally
-            {
-                lock (gate) inFlight.Remove((req.ProjectId, req.Key));
-            }
+                var found = captures.TryGet(req.ViewpointId);
+                if (found is null || found.ProjectId != req.ProjectId) throw new ChannelErrorException("NOT_FOUND");
+                var target = found.Viewpoint["target"] as JsonObject ?? throw new ChannelErrorException("NOT_FOUND");
+                var storedCtx = target["context"] as JsonObject;
+                // A stored target without a usable context can never match: it falls through to CONTEXT_MISMATCH in the pipeline.
+                var bindingOk = Guid.TryParseExact(storedCtx?["bindingId"]?.GetValue<string>(), "D", out var bindingId);
+                var sessionOk = Guid.TryParseExact(storedCtx?["sessionId"]?.GetValue<string>(), "D", out var sessionId);
+                var viewUniqueId = target["viewUniqueId"]?.GetValue<string>() ?? "";
+                var elementIds = (target["elementUniqueIds"] as JsonArray)?.Select(n => n!.GetValue<string>()).ToArray() ?? Array.Empty<string>();
+                return new FocusTarget(bindingOk ? bindingId : Guid.Empty, storedCtx?["documentKey"]?.GetValue<string>() ?? "", storedCtx?["epoch"]?.GetValue<long>() ?? -1,
+                    sessionOk ? sessionId : Guid.Empty, viewUniqueId, elementIds, target["camera"] is not null);
+            }, ct).ConfigureAwait(false);
         });
-    }
-
-    private static bool SameBindingAndDocument(JsonObject? stored, SnapshotMethods.ParsedContext ctx) =>
-        stored is not null &&
-        string.Equals(stored["bindingId"]?.GetValue<string>(), ctx.BindingId.ToString("D"), StringComparison.Ordinal) &&
-        string.Equals(stored["documentKey"]?.GetValue<string>(), ctx.DocumentKey, StringComparison.Ordinal);
-
-    private static async Task<JsonObject> RunAsync(Request req, Guid workId, JsonObject target, WorkWaiters waiters, AdapterWorkQueue queue, TimeSpan wait, CancellationToken ct)
-    {
-        try
-        {
-            var outcome = await waiters.Await(workId, wait, ct).ConfigureAwait(false);
-            switch (outcome.Kind)
-            {
-                case WorkOutcomeKind.TimedOut: throw new ChannelErrorException("DEADLINE_EXCEEDED");
-                case WorkOutcomeKind.AdapterLost: throw new ChannelErrorException("CONTEXT_MISMATCH");
-                case WorkOutcomeKind.Cancelled: ct.ThrowIfCancellationRequested(); throw new OperationCanceledException();
-            }
-            var focus = outcome.Focus ?? throw new ChannelErrorException("FOCUS_FAILED");
-            if (!focus.Applied)
-            {
-                throw new ChannelErrorException(focus.FailureCode switch
-                {
-                    "STALE" => "SNAPSHOT_STALE",
-                    "DOCUMENT_CLOSED" or "DOCUMENT_NOT_ACTIVE" => "CONTEXT_MISMATCH",
-                    _ => "FOCUS_FAILED",
-                });
-            }
-            var storedView = target["viewUniqueId"]?.GetValue<string>();
-            if (!string.Equals(focus.ActualViewUniqueId, storedView, StringComparison.Ordinal) ||
-                !string.Equals(focus.DocumentKey, req.Context.DocumentKey, StringComparison.Ordinal))
-                throw new ChannelErrorException("FOCUS_FAILED");
-
-            var warnings = new List<string>(focus.Warnings);
-            var storedCtx = target["context"] as JsonObject;
-            var changed = storedCtx is null ||
-                storedCtx["epoch"]?.GetValue<long>() != req.Context.Epoch ||
-                !string.Equals(storedCtx["sessionId"]?.GetValue<string>(), req.Context.SessionId.ToString("D"), StringComparison.Ordinal);
-            if (changed && !warnings.Contains("MODEL_CHANGED_SINCE_CAPTURE")) warnings.Add("MODEL_CHANGED_SINCE_CAPTURE");
-
-            var actual = req.ExpectedContext.DeepClone().AsObject();
-            actual["epoch"] = focus.Epoch;
-            return new JsonObject
-            {
-                ["operationId"] = Guid.NewGuid().ToString("D"),
-                ["state"] = "APPLIED",
-                ["actualContext"] = actual,
-                ["actualViewUniqueId"] = focus.ActualViewUniqueId,
-                ["selectedUniqueIds"] = new JsonArray(focus.SelectedUniqueIds.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray()),
-                ["warnings"] = new JsonArray(warnings.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray()),
-            };
-        }
-        finally
-        {
-            // Whatever happened, the session may take new work and the work is no longer ours.
-            queue.Complete(workId);
-        }
     }
 
     private static Request Parse(JsonNode? payload)

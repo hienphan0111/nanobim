@@ -83,6 +83,7 @@ export type BridgeMethod =
   | "shared.getViewpoint"
   | "assets.uploadViewpointImage"
   | "assets.getViewpointImage"
+  | "desktop.focusServerViewpoint"
 ;
 
 export interface BridgeRegistryEntry {
@@ -176,6 +177,7 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "shared.getViewpoint": { target: "shared", operationId: "getViewpoint", route: "GET /projects/{projectId}/viewpoints/{viewpointId}", phase: "P3", successStatus: 200, mutation: false },
   "assets.uploadViewpointImage": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
   "assets.getViewpointImage": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
+  "desktop.focusServerViewpoint": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
 };
 
 const BRIDGE_METHODS: ReadonlySet<string> = new Set(Object.keys(BRIDGE_REGISTRY));
@@ -266,6 +268,7 @@ interface BridgePayloads {
   "shared.getViewpoint": Payload78;
   "assets.uploadViewpointImage": Payload79;
   "assets.getViewpointImage": Payload80;
+  "desktop.focusServerViewpoint": Payload81;
 }
 
 interface BridgeResults {
@@ -350,6 +353,7 @@ interface BridgeResults {
   "shared.getViewpoint": Result78;
   "assets.uploadViewpointImage": Result79;
   "assets.getViewpointImage": Result80;
+  "desktop.focusServerViewpoint": Result81;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -2939,4 +2943,38 @@ export interface Result80 {
   byteLength: number;
   imageUrl: string;
   expiresAt: string;
+}
+/**
+ * Focuses a SERVER viewpoint in Revit on this machine: main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target. viewpointId is the SERVER id (shared.createViewpoint / shared.getViewpoint), not a local capture id. Errors: NOT_FOUND (unknown viewpoint), SCOPE_UNSUPPORTED (no target, or a sheet/viewport target), CONTEXT_MISMATCH, SNAPSHOT_STALE, REVIT_BUSY, DEADLINE_EXCEEDED, FOCUS_FAILED, IDEMPOTENCY_CONFLICT, LOCAL_HANDSHAKE_REQUIRED, DEVICE_NOT_ENROLLED, plus the forwarded backend codes.
+ */
+export interface Payload81 {
+  projectId: string;
+  /**
+   * SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint), not a local capture id.
+   */
+  viewpointId: string;
+  expectedContext: {
+    bindingId: string;
+    sessionId: string;
+    documentKey: string;
+    epoch: number;
+    revitBuild: string;
+  };
+}
+/**
+ * Applied ACK of local.focusViewpoint. In this feature the warnings strings are CAMERA_NOT_RESTORED, ELEMENTS_NOT_FOUND and MODEL_CHANGED_SINCE_CAPTURE.
+ */
+export interface Result81 {
+  operationId: string;
+  state: "APPLIED";
+  actualContext: {
+    bindingId: string;
+    sessionId: string;
+    documentKey: string;
+    epoch: number;
+    revitBuild: string;
+  };
+  actualViewUniqueId: string;
+  selectedUniqueIds: string[];
+  warnings: string[];
 }

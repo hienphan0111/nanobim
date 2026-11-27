@@ -14,4 +14,6 @@ export const issueDetailMessages = {
   imageNotReady: "Ảnh đang được kiểm tra. Mở lại sau ít phút.",
   imageError: "Không tải được ảnh.",
   imageReload: "Tải lại ảnh",
+  focusButton: "Mở trong Revit",
+  focusLabel: "Mở vị trí issue trong Revit",
 } as const;

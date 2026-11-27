@@ -7,8 +7,8 @@
     "tasks": 404,
     "testDesigns": 247,
     "priorityApis": 62,
-    "schemas": 118,
-    "desktopMethods": 81
+    "schemas": 119,
+    "desktopMethods": 82
   },
   "checks": [
     {
@@ -122,7 +122,7 @@
       "detail": ""
     },
     {
-      "name": "118 Draft2020-12 schemas and140 examples (3 expected-invalid rejected)",
+      "name": "119 Draft2020-12 schemas and144 examples (4 expected-invalid rejected)",
       "passed": true,
       "detail": "[]"
     },
@@ -137,7 +137,7 @@
       "detail": "[]"
     },
     {
-      "name": "81 malformed payloads rejected",
+      "name": "85 malformed payloads rejected",
       "passed": true,
       "detail": "[]"
     },
@@ -162,7 +162,7 @@
       "detail": ""
     },
     {
-      "name": "81 unique bridge methods,69 API bindings,11 native,1 bridge-only local",
+      "name": "82 unique bridge methods,69 API bindings,12 native,1 bridge-only local",
       "passed": true,
       "detail": ""
     },

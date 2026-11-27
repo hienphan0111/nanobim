@@ -3507,6 +3507,44 @@
           "format": "uuid"
         },
         "method": {
+          "const": "desktop.focusServerViewpoint"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "focus-result.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "enum": [
             "shared.createIssue",
             "shared.listIssues",
@@ -3588,7 +3626,8 @@
             "shared.createViewpoint",
             "shared.getViewpoint",
             "assets.uploadViewpointImage",
-            "assets.getViewpointImage"
+            "assets.getViewpointImage",
+            "desktop.focusServerViewpoint"
           ]
         },
         "ok": {

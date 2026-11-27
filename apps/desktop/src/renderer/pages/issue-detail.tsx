@@ -9,6 +9,9 @@ import { IssueCommentController, type IssueCommentApi } from "./issue-comment-co
 import { IssueCommentForm } from "./issue-comment.js";
 import { IssueImageController, type IssueImageApi, type IssueImageState } from "./issue-image-controller.js";
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
+import { FocusController, serverFocusSend, type FocusState, type ServerFocusApi } from "./focus-controller.js";
+import { focusMessages } from "./focus-messages.js";
+import type { RevitContext } from "./revit-connection-controller.js";
 
 export function IssueDetailPanel({
   api,
@@ -17,6 +20,8 @@ export function IssueDetailPanel({
   timezone,
   onClose,
   offlineDecision,
+  focusApi,
+  contexts = [],
 }: {
   api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi;
   projectId: string;
@@ -24,6 +29,10 @@ export function IssueDetailPanel({
   timezone: string;
   onClose: () => void;
   offlineDecision?: OfflineDecision;
+  /** Present only when `desktop.focusServerViewpoint` is advertised and the local methods are enabled. */
+  focusApi?: ServerFocusApi;
+  /** Latest Revit contexts from the connection section, in the order the agent returned them. */
+  contexts?: readonly RevitContext[];
 }) {
   const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
   const [controllers, setControllers] = useState<{
@@ -53,6 +62,8 @@ export function IssueDetailPanel({
       timezone={timezone}
       blocked={blocked}
       onClose={onClose}
+      focusApi={focusApi}
+      contexts={contexts}
     />
   );
 }
@@ -65,6 +76,8 @@ function DetailContent({
   timezone,
   blocked,
   onClose,
+  focusApi,
+  contexts,
 }: {
   api: IssueImageApi;
   controller: IssueDetailController;
@@ -73,6 +86,8 @@ function DetailContent({
   timezone: string;
   blocked: boolean;
   onClose: () => void;
+  focusApi?: ServerFocusApi;
+  contexts: readonly RevitContext[];
 }) {
   const { status, issue, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const viewpointId = status === "ready" ? issue?.viewpointId : undefined;
@@ -109,6 +124,17 @@ function DetailContent({
           {viewpointId !== undefined && (
             <IssueImage key={`${issue.projectId}/${viewpointId}`} api={api} projectId={issue.projectId} viewpointId={viewpointId} />
           )}
+          {viewpointId !== undefined && focusApi !== undefined && issue.source.kind === "MODEL" && (
+            <IssueFocus
+              key={`${issue.projectId}/${issue.id}`}
+              focusApi={focusApi}
+              projectId={issue.projectId}
+              viewpointId={viewpointId}
+              bindingId={issue.source.bindingId}
+              // The maintainer's decision: the first context of the binding, in agent order.
+              context={issue.source.bindingId === undefined ? undefined : contexts.find((c) => c.bindingId === issue.source.bindingId)}
+            />
+          )}
           {controller.ifMatch() === undefined && <p>{m.editingUnavailable}</p>}
         </>
       )}
@@ -144,4 +170,49 @@ function statusText(state: IssueImageState): string {
   if (state.kind === "notReady") return m.imageNotReady;
   if (state.kind === "error") return m.imageError;
   return "";
+}
+
+function focusLines(focus: FocusState): string[] {
+  if (focus.kind === "success") return focus.lines;
+  if (focus.kind === "error") return [focus.message];
+  return [];
+}
+
+function IssueFocus({ focusApi, projectId, viewpointId, bindingId, context }: {
+  focusApi: ServerFocusApi;
+  projectId: string;
+  viewpointId: string;
+  bindingId: string | undefined;
+  context: RevitContext | undefined;
+}) {
+  const [controller] = useState(
+    () => new FocusController({ send: serverFocusSend(focusApi), newIntentId: () => crypto.randomUUID(), variant: "issue" }),
+  );
+  // Another session, epoch or document, or the context disappearing, invalidates any result or in-flight reply.
+  const contextKey = context === undefined ? "" : `${context.sessionId}\n${context.epoch}\n${context.documentKey}`;
+  useEffect(() => {
+    controller.reset();
+    return () => controller.reset();
+  }, [controller, projectId, viewpointId, bindingId, contextKey]);
+  const focus = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const busy = focus.kind === "busy";
+  return (
+    <div>
+      <button
+        type="button"
+        aria-label={m.focusLabel}
+        disabled={busy}
+        onClick={() => {
+          if (busy) return;
+          if (context === undefined) controller.failWithoutSend("CONTEXT_MISMATCH");
+          else void controller.focus({ projectId, viewpointId, context });
+        }}
+      >
+        {busy ? focusMessages.busy : m.focusButton}
+      </button>
+      <div role="status">
+        {focusLines(focus).map((line) => <p key={line}>{line}</p>)}
+      </div>
+    </div>
+  );
 }

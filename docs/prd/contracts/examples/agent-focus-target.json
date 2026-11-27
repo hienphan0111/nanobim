@@ -1,0 +1,24 @@
+{
+  "projectId": "00000000-0000-4000-8000-000000000002",
+  "idempotencyKey": "00000000-0000-4000-8000-0000000000a1",
+  "expectedContext": {
+    "bindingId": "00000000-0000-4000-8000-000000000001",
+    "sessionId": "00000000-0000-4000-8000-000000000022",
+    "documentKey": "synthetic:host-01",
+    "epoch": 40,
+    "revitBuild": "2025-reference-fixture"
+  },
+  "target": {
+    "context": {
+      "bindingId": "00000000-0000-4000-8000-000000000001",
+      "sessionId": "00000000-0000-4000-8000-000000000012",
+      "documentKey": "synthetic:host-01",
+      "epoch": 3,
+      "revitBuild": "2025-reference-fixture"
+    },
+    "viewUniqueId": "view-fixture-01",
+    "elementUniqueIds": [
+      "element-fixture-01"
+    ]
+  }
+}
