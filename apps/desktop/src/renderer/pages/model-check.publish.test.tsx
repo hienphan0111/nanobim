@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RevitContext } from "./revit-connection-controller.js";
+import type { SnapshotApi } from "./snapshot-controller.js";
+import { SnapshotPublishController } from "./snapshot-publish-controller.js";
 import { CurrentProjectStore } from "../current-project.js";
 import { PageOutlet, type PageProps } from "./registry.js";
 
@@ -16,12 +18,13 @@ vi.mock("./revit-connection.js", () => ({
 }));
 
 const ctxA: RevitContext = { bindingId: "BIND-A", sessionId: "S1", documentKey: "DOCKEY-A", epoch: 1, revitBuild: "25" };
+const ctxB: RevitContext = { ...ctxA, bindingId: "BIND-B", documentKey: "DOCKEY-B" };
 const doc = { sessionId: "S1", documentKey: "DOCKEY-A", displayName: "A.rvt", active: true, revitMajor: 2025, identityKind: "CENTRAL", epoch: 1 };
 const frame = { bridgeVersion: 1, requestId: "r", rendererSessionId: "rs" } as const;
 const page = (state = "COMPLETE") => ({
   ...frame, method: "local.startSnapshot", ok: true, statusCode: 200,
   result: {
-    snapshotId: "snap-1", state, epochStart: 1, epochEnd: 1, scopeHash: "hash", nextCursor: null,
+    snapshotId: "snap-1", state, epochStart: 1, epochEnd: 1, scopeHash: "hash", nextCursor: state === "READING" ? "cursor" : null,
     elements: state === "STALE" || state === "FAILED" ? [] : [{ uniqueId: "uid-1", documentKey: "DOCKEY-A", linkInstancePath: [], parameters: [] }],
     coverage: { expected: 1, read: 1, failed: 0, unsupported: 0 },
   },
@@ -33,6 +36,7 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
   emit = undefined;
   container = document.createElement("div");
   document.body.append(container);
@@ -41,13 +45,14 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 function setup(opts: { state?: string; enabled?: boolean; publish?: ReturnType<typeof vi.fn> } = {}) {
   const publishSnapshot = opts.publish ?? vi.fn(async () => published());
-  const startSnapshot = vi.fn(async () => page(opts.state));
+  const startSnapshot = vi.fn(async (_request: Parameters<SnapshotApi["startSnapshot"]>[0]) => page(opts.state));
   const project = new CurrentProjectStore();
   project.select({ projectId: "p1", code: "P", name: "P", timezone: "UTC" });
   const enabledMethods = ["local.localHandshake", "local.localContext", ...(opts.enabled === false ? [] : ["desktop.publishSnapshot"])];
@@ -55,7 +60,7 @@ function setup(opts: { state?: string; enabled?: boolean; publish?: ReturnType<t
     api: {
       local: {
         localHandshake: vi.fn(), localContext: vi.fn(), startSnapshot, getSnapshotPage: vi.fn(),
-        listOpenDocuments: vi.fn(async () => ({ ...frame, ok: true, statusCode: 200, result: { deviceId: "d", items: [doc] } })),
+        listOpenDocuments: vi.fn(async () => ({ ...frame, ok: true, statusCode: 200, result: { deviceId: "d", items: [doc, { ...doc, documentKey: ctxB.documentKey, displayName: "B.rvt" }] } })),
         captureViewpoint: vi.fn(), getViewpointImage: vi.fn(), focusViewpoint: vi.fn(),
       },
       desktop: { publishSnapshot },
@@ -90,7 +95,7 @@ describe("ModelCheckPage snapshot publish", () => {
     expect(publishButton()).toBeDefined();
   });
 
-  it.each(["STALE", "FAILED"])("hides the button for %s", async (state) => {
+  it.each(["READING", "STALE", "FAILED"])("hides the button for %s", async (state) => {
     const t = setup({ state });
     await runSnapshot(t);
     expect(publishButton()).toBeUndefined();
@@ -110,6 +115,15 @@ describe("ModelCheckPage snapshot publish", () => {
   it("sends the exact request of the snapshot and shows the success line", async () => {
     const t = setup();
     await runSnapshot(t);
+    const request = t.startSnapshot.mock.calls[0]![0].body;
+    // Edits describe the next read; publishing must retain the completed read's request.
+    const scope = container.querySelector<HTMLInputElement>('input[value="ACTIVE_VIEW"]')!;
+    await click(scope);
+    const fields = container.querySelector<HTMLTextAreaElement>("#model-check-fields")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(fields, "builtin:ALL_MODEL_DESCRIPTION");
+      fields.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await click(publishButton()!);
     expect(t.publishSnapshot).toHaveBeenCalledTimes(1);
     const arg = t.publishSnapshot.mock.calls[0]![0];
@@ -118,8 +132,11 @@ describe("ModelCheckPage snapshot publish", () => {
       snapshotId: "snap-1",
       expectedContext: ctxA,
       scope: { kind: "SELECTED_ELEMENTS", elementRefs: [], includeLinks: false, scopeHash: "hash" },
-      fields: expect.any(Array),
+      fields: request.fields,
     });
+    expect(arg.scope).toBe(request.scope);
+    expect(arg.fields).toBe(request.fields);
+    expect(arg.expectedContext).toBe(request.expectedContext);
     expect(JSON.stringify(t.publishSnapshot.mock.calls[0])).not.toMatch(/intentId|Idempotency/);
     expect(container.textContent).toContain("Đã lưu snapshot lên server (3 phần tử)");
     expect(container.textContent).not.toContain("Snapshot chưa đủ (PARTIAL)");
@@ -151,5 +168,25 @@ describe("ModelCheckPage snapshot publish", () => {
     await act(async () => release(published()));
     expect(container.textContent).not.toContain("Đã lưu snapshot lên server");
     expect((publishButton() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it.each(["project", "model"])("clears a pending publish and ignores its reply after a %s change", async (target) => {
+    const publishSpy = vi.spyOn(SnapshotPublishController.prototype, "publish");
+    let release: (v: unknown) => void = () => undefined;
+    const t = setup({ publish: vi.fn(() => new Promise((r) => { release = r; })) });
+    await runSnapshot(t);
+    await click(publishButton()!);
+    const controller = publishSpy.mock.contexts[0];
+    if (!(controller instanceof SnapshotPublishController)) throw new Error("Expected the page publish controller");
+    expect(controller.getState().kind).toBe("PUBLISHING");
+    await act(async () => {
+      if (target === "project") t.props.project.select({ projectId: "p2", code: "Q", name: "Q", timezone: "UTC" });
+      else emit?.([ctxB]);
+    });
+    expect(controller.getState().kind).toBe("IDLE");
+    expect(publishButton()).toBeUndefined();
+    await act(async () => release(published()));
+    expect(controller.getState().kind).toBe("IDLE");
+    expect(container.textContent).not.toContain("Đã lưu snapshot lên server");
   });
 });
