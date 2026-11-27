@@ -7,7 +7,7 @@ import {
   systemClock,
   validateCommandPayload,
 } from "@mach-bim/bridge-core";
-import type { AgentState, BridgeCommand, BridgeHandler, DeadlineClock, HandlerOutcome } from "@mach-bim/bridge-core";
+import type { AgentState, BridgeCommand, BridgeError, BridgeHandler, DeadlineClock, HandlerOutcome } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import type { LocalAgentChannel } from "./agent-link.js";
 import type { BackendFetch } from "./backend-forwarder.js";
@@ -104,6 +104,8 @@ export function createSnapshotPublishHandler(options: SnapshotPublishHandlerOpti
         if (outcome.code === "NOT_FOUND") return { ok: false, outcome: fail(404, "NOT_FOUND", "Snapshot not found") };
         if (outcome.code === "SNAPSHOT_STALE") return { ok: false, outcome: stale() };
         if (outcome.code === "DEADLINE_EXCEEDED") return { ok: false, outcome: deadline() };
+        if (outcome.code === "LOCAL_HANDSHAKE_REQUIRED") return { ok: false, outcome: fail(409, outcome.code, "Local handshake is required") };
+        if (outcome.code === "DEVICE_NOT_ENROLLED") return { ok: false, outcome: fail(409, outcome.code, "Device is not enrolled") };
         return { ok: false, outcome: unavailable(outcome.code === "BACKPRESSURE") };
       }
       if (outcome.kind === "PROTOCOL_VIOLATION") {
@@ -175,23 +177,18 @@ export function createSnapshotPublishHandler(options: SnapshotPublishHandlerOpti
     const status = response.status;
     if (status === (method === "shared.createModelSnapshot" ? 201 : 200)) return { ok: true, value: body };
     if (status >= 400 && status <= 599 && validate("error", body).ok) {
-      const { code, message, correlationId, retryable, fieldErrors } = body as {
-        code: string;
-        message: string;
-        correlationId: string;
-        retryable: boolean;
-        fieldErrors?: { path: string; code: string; message: string }[];
-      };
-      log(`desktop.publishSnapshot backend ${status} ${code}`);
+      const error = body as BridgeError;
+      log(`desktop.publishSnapshot backend ${status} ${error.code}`);
       return {
         ok: false,
-        outcome: { ok: false, statusCode: status, error: { code, message, correlationId, retryable, ...(fieldErrors !== undefined ? { fieldErrors } : {}) } },
+        outcome: { ok: false, statusCode: status, error },
       };
     }
     return { ok: false, outcome: internal() };
   };
 
   const run = async (command: BridgeCommand, signal: AbortSignal, abortedOutcome: () => HandlerOutcome): Promise<HandlerOutcome> => {
+    if (signal.aborted) return abortedOutcome();
     if (!validateCommandPayload(command).ok) return invalid();
     const token = options.backend.getAccessToken();
     const actorId = options.actorId();
@@ -265,13 +262,20 @@ export function createSnapshotPublishHandler(options: SnapshotPublishHandlerOpti
     const controller = new AbortController();
     running.add(controller);
     let expired = false;
+    const abortedOutcome = () => (expired ? deadline() : cancelled());
+    let onAbort: () => void = () => undefined;
+    const aborted = new Promise<HandlerOutcome>((resolve) => {
+      onAbort = () => resolve(abortedOutcome());
+      controller.signal.addEventListener("abort", onAbort, { once: true });
+    });
     const timer = clock.setTimeout(() => {
       expired = true;
       controller.abort();
     }, Math.max(0, effectiveDeadline(command.timeoutMs, false) - SNAPSHOT_PUBLISH_DEADLINE_MARGIN_MS));
-    const abortedOutcome = () => (expired ? deadline() : cancelled());
     try {
-      return await run(command, controller.signal, abortedOutcome);
+      // Agent reads cannot be aborted. Settle promptly; the signal checks prevent late replies
+      // from starting another page read or backend write.
+      return await Promise.race([run(command, controller.signal, abortedOutcome), aborted]);
     } catch (error) {
       if (controller.signal.aborted) return abortedOutcome();
       if (error instanceof BackendRequestError && error.code === "INVALID_PAYLOAD") return invalid();
@@ -280,6 +284,7 @@ export function createSnapshotPublishHandler(options: SnapshotPublishHandlerOpti
       return internal();
     } finally {
       clock.clearTimeout(timer);
+      controller.signal.removeEventListener("abort", onAbort);
       running.delete(controller);
     }
   };

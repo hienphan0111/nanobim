@@ -153,6 +153,12 @@ describe("desktop.publishSnapshot handler", () => {
     expect(st.backend).not.toHaveBeenCalled();
   });
 
+  it.each(["LOCAL_HANDSHAKE_REQUIRED", "DEVICE_NOT_ENROLLED"])("preserves agent %s so the renderer can recover", async (code) => {
+    const t = setup({ pages: [{ kind: "AGENT_ERROR", code }] });
+    expect(errorOf(await t.handler(cmd()))).toMatchObject({ statusCode: 409, error: { code } });
+    expect(t.backend).not.toHaveBeenCalled();
+  });
+
   it("a repeated cursor is SNAPSHOT_STALE", async () => {
     const same = Array.from({ length: 5 }, () => ({ kind: "OK", result: page({ nextCursor: "loop" }, 1) }) as LocalRequestOutcome);
     const t = setup({ pages: same });
@@ -182,6 +188,33 @@ describe("desktop.publishSnapshot handler", () => {
     const fieldErrors = [{ path: "/body/fields", code: "invalid", message: "bad" }];
     const t = setup({ backend: () => json(errBody("VALIDATION_FAILED", { fieldErrors }), 422) });
     expect(errorOf(await t.handler(cmd()))).toMatchObject({ statusCode: 422, error: { code: "VALIDATION_FAILED", fieldErrors } });
+  });
+
+  it("preserves backend error details", async () => {
+    const body = errBody("IDEMPOTENCY_CONFLICT", { details: { snapshotId: SERVER_ID } });
+    const t = setup({ backend: () => json(body, 409) });
+    expect(await t.handler(cmd())).toEqual({ ok: false, statusCode: 409, error: body });
+  });
+
+  it.each(["cancel", "deadline"])("settles on %s while an agent page is pending and ignores its late reply", async (reason) => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      let resolvePage!: (outcome: LocalRequestOutcome) => void;
+      t.request.mockImplementationOnce(() => new Promise((resolve) => { resolvePage = resolve; }));
+      let result: HandlerOutcome | undefined;
+      const pending = t.handler({ ...cmd(), timeoutMs: 3000 }).then((outcome) => { result = outcome; });
+      if (reason === "cancel") t.aborts.forEach((abort) => abort());
+      await vi.advanceTimersByTimeAsync(reason === "cancel" ? 0 : 1000);
+      expect(result).toMatchObject({ ok: false, error: { code: reason === "cancel" ? "CANCELLED" : "DEADLINE_EXCEEDED" } });
+      resolvePage({ kind: "OK", result: THREE[0] });
+      await pending;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(t.request).toHaveBeenCalledTimes(1);
+      expect(t.backend).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("abort mid-upload is CANCELLED and never completes", async () => {
