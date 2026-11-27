@@ -53,11 +53,36 @@ def test_utf16_ordinal_sort() -> None:
     )
 
 
+def test_ordinal_sort_and_utf8_vectors_shared_with_desktop() -> None:
+    # Same canonical strings as apps/desktop/src/renderer/pages/snapshot-scope-hash.test.ts.
+    ordinal = (
+        '{"kind":"K","elementRefs":["B","_","a"],'
+        '"viewUniqueId":null,"includeLinks":true,"fields":[]}'
+    )
+    assert (
+        compute_scope_hash("K", ["a", "B", "_"], None, True, [])
+        == hashlib.sha256(ordinal.encode()).hexdigest()
+    )
+    non_ascii = (
+        '{"kind":"K","elementRefs":["é"],"viewUniqueId":null,"includeLinks":false,"fields":[]}'
+    )
+    assert (
+        compute_scope_hash("K", ["é"], None, False, [])
+        == hashlib.sha256(non_ascii.encode("utf-8")).hexdigest()
+    )
+
+
+def test_content_hash_keeps_link_instance_path_order() -> None:
+    a = {**_el("u1", "a"), "linkInstancePath": ["l1", "l2"]}
+    b = {**_el("u1", "a"), "linkInstancePath": ["l2", "l1"]}
+    assert compute_content_sha256([[a]]) != compute_content_sha256([[b]])
+
+
 def _el(uid: str, value: Any, unit: str | None = "mm") -> dict[str, Any]:
     p: dict[str, Any] = {"parameterIdentity": "builtin:X", "value": value}
     if unit is not None:
         p["unit"] = unit
-    return {"uniqueId": uid, "documentKey": "d", "linkInstancePath": None, "parameters": [p]}
+    return {"uniqueId": uid, "documentKey": "d", "linkInstancePath": [], "parameters": [p]}
 
 
 def test_content_hash_empty() -> None:
@@ -67,9 +92,9 @@ def test_content_hash_empty() -> None:
 def test_content_hash_canonical_form() -> None:
     els = [_el("u1", "Tường é", None), _el("u2", 1.5)]
     expected = (
-        '{"uniqueId":"u1","documentKey":"d","linkInstancePath":null,'
+        '{"uniqueId":"u1","documentKey":"d","linkInstancePath":[],'
         '"parameters":[{"parameterIdentity":"builtin:X","value":"Tường é"}]}\n'
-        '{"uniqueId":"u2","documentKey":"d","linkInstancePath":null,'
+        '{"uniqueId":"u2","documentKey":"d","linkInstancePath":[],'
         '"parameters":[{"parameterIdentity":"builtin:X","value":1.5,"unit":"mm"}]}'
     )
     assert compute_content_sha256([els]) == hashlib.sha256(expected.encode()).hexdigest()
@@ -79,7 +104,7 @@ def test_content_hash_ignores_dict_key_order() -> None:
     e = _el("u1", True)
     shuffled = {
         "parameters": [{"unit": "mm", "value": True, "parameterIdentity": "builtin:X"}],
-        "linkInstancePath": None,
+        "linkInstancePath": [],
         "documentKey": "d",
         "uniqueId": "u1",
     }
