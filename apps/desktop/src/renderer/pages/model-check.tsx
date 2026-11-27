@@ -22,6 +22,8 @@ import { CaptureSection } from "./capture-section.js";
 import { IssueFromCaptureController, type IssueFromCaptureApi } from "./issue-from-capture-controller.js";
 import { CaptureController } from "./capture-controller.js";
 import { FocusController, localFocusSend } from "./focus-controller.js";
+import { SnapshotPublishController } from "./snapshot-publish-controller.js";
+import { snapshotPublishErrorMessage, snapshotPublishMessages as pm, snapshotPublishSuccessLines } from "./snapshot-publish-messages.js";
 import { SnapshotResultView } from "./snapshot-result.js";
 
 type OpenDocument = BridgeResult<"local.listOpenDocuments">["items"][number];
@@ -277,6 +279,23 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
     controller?.getState ?? idleView,
     controller?.getState ?? idleView,
   );
+  const publishApiRef = useRef(api);
+  publishApiRef.current = api;
+  const [publishController] = useState(
+    () => new SnapshotPublishController({ publishSnapshot: (...a) => publishApiRef.current.desktop.publishSnapshot(...a) }),
+  );
+  const publishState = useSyncExternalStore(publishController.subscribe, publishController.getState, publishController.getState);
+  // A new snapshot (view change) or another project/model drops the publish status and any in-flight reply.
+  useEffect(() => {
+    publishController.reset();
+  }, [publishController, view, projectId, pickedKey]);
+  const publishEnabled = bootstrap.enabledMethods.includes("desktop.publishSnapshot");
+  const canPublish = publishEnabled && view.kind === "DONE" && (view.state === "COMPLETE" || view.state === "PARTIAL");
+  const publish = () => {
+    const request = controller?.getRequest() ?? null;
+    if (request === null) return;
+    void publishController.publish({ projectId, ...request });
+  };
   const running = view.kind === "STARTING" || view.kind === "READING";
 
   const idsMsg = kind === "EXPLICIT_IDS" ? idsError(idsText) : null;
@@ -395,6 +414,18 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
           />
         )}
         <SnapshotResultView view={view} fields={ranFields} />
+        {canPublish && (
+          <div>
+            <button type="button" disabled={publishState.kind === "PUBLISHING"} onClick={publish}>
+              {publishState.kind === "PUBLISHING" ? pm.publishing : pm.button}
+            </button>
+            {publishState.kind === "PUBLISHED" &&
+              snapshotPublishSuccessLines(publishState.snapshot.elementCount, publishState.snapshot.state).map((line) => (
+                <p key={line} role="status">{line}</p>
+              ))}
+            {publishState.kind === "FAILED" && <p role="alert">{snapshotPublishErrorMessage(publishState.code)}</p>}
+          </div>
+        )}
         <ModelRulesSection view={view} fields={ranFields} running={running} />
       </section>
     </>
