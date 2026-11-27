@@ -6777,7 +6777,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/error'
         '404':
-          description: Unknown viewpoint, or a viewpoint of another project
+          description: Structured domain/auth/validation error
           content:
             application/json:
               schema:

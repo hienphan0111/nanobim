@@ -12376,7 +12376,7 @@
       "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
       "payloadSchema": {
         "type": "object",
-        "description": "Stores one snapshot page; idempotent by content, so it carries no Idempotency-Key. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent,.",
+        "description": "Stores one snapshot page; idempotent by content, so it carries no Idempotency-Key. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent.",
         "properties": {
           "path": {
             "type": "object",

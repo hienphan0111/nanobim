@@ -5,7 +5,7 @@
   "schemas": 124,
   "sharedOperations": 65,
   "localOperations": 9,
-  "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs84, definitions69 across two profiles",
+  "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs89, definitions74 across two profiles",
   "examples": 153,
   "desktopBridgeMethods": 88,
   "desktopNativeMethods": 13,

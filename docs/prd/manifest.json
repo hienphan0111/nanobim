@@ -32,7 +32,7 @@
     "schemas": 124,
     "sharedOperations": 65,
     "localOperations": 9,
-    "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs84, definitions69 across two profiles",
+    "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs89, definitions74 across two profiles",
     "examples": 153,
     "desktopBridgeMethods": 88,
     "desktopNativeMethods": 13,
@@ -58,23 +58,23 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 245346,
-      "sha256": "add30e6e8b57b59064623932fb625e1817225d5d39d9c7a26a28a889a8e7792d"
+      "bytes": 245347,
+      "sha256": "090589984ef5deae605cca1dbdbd525c3ced4c9b3a6a25d69ffa3c1fd277774f"
     },
     {
       "path": "contracts/counts.json",
       "bytes": 350,
-      "sha256": "48f614f5bbbd7df1c5a41b2407d0fcb2e79ed78d391cce922116af9eb0f023e9"
+      "sha256": "585c27108ca69ea5737a1afae7e984588794298c2dcbfedbf51fd88805c33c1e"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 400288,
-      "sha256": "cd477ed24bd3bab10dc48425361e0356011c078aabb576688890af29ee94fd7e"
+      "bytes": 400287,
+      "sha256": "4fe5e8069cd007159b4b73e03584453a17005f4c4bd329f180439a6ad01e4e19"
     },
     {
       "path": "contracts/desktop-bridge.json",
-      "bytes": 117230,
-      "sha256": "8497203f184fc4ace9d7866c88d7725b3922d88f9db99c354c0c56d4c1950bc0"
+      "bytes": 117229,
+      "sha256": "11224927df4b441cc0860ca9801c2c26d7e646a321b6f8506f6812789314079f"
     },
     {
       "path": "contracts/examples/addin-channel-capture-result-failed.json",
@@ -883,13 +883,13 @@
     },
     {
       "path": "contracts/openapi.bundled.yaml",
-      "bytes": 500276,
-      "sha256": "bb3d2cb31bccfcb15f7a67b74be4cf4ee87d5e6bd899e87fb8b0a37f464bb7cc"
+      "bytes": 500263,
+      "sha256": "bc27b91739bb90fb6ccf65023efb724eaa9133d65ed0a742f82ec1929f71e67a"
     },
     {
       "path": "contracts/openapi.yaml",
-      "bytes": 217841,
-      "sha256": "15a6706aaa2c55e20befb53be57d979007523caccd7e88cf772a57249c903c5b"
+      "bytes": 217828,
+      "sha256": "14fa7d1670811b6dd167e7511671be10b105856c77d1dabcf17f7e084a51d70d"
     },
     {
       "path": "contracts/operation-catalog.csv",
@@ -1113,8 +1113,8 @@
     },
     {
       "path": "contracts/schemas/desktop-command.json",
-      "bytes": 166573,
-      "sha256": "19ec4ed41845e2c64acdef886c0cdb04badbb2a836585ce30a2418a62101d7ec"
+      "bytes": 166572,
+      "sha256": "0d8be9ebf86cac8f496ba7926b5dea4a9757a65e2cb9c690600e55581eeb12c5"
     },
     {
       "path": "contracts/schemas/desktop-event.json",
