@@ -2,6 +2,7 @@ import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generat
 import { validate } from "@mach-bim/contracts/browser";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
+import rulesetBaseline from "../../../docs/prd/contracts/examples/ruleset-version.baseline.json";
 import { CONFIG_DEFAULTS, createFixtures, PDF_DOCUMENT_KINDS, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
 import type { Fixtures, MockMemberRecord, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
@@ -32,6 +33,8 @@ export interface MockBridgeOptions {
   rejectUploads?: () => boolean;
   /** When it returns true at finalize, that upload's scan job ends FAILED (JOB_RETRY_EXHAUSTED) and its source REJECTED after `scanPolls` polls. */
   scanFails?: () => boolean;
+  /** When it returns a code, desktop.publishSnapshot fails with it (SNAPSHOT_STALE is 409, VALIDATION_FAILED 422). */
+  publishFails?: () => "SNAPSHOT_STALE" | "VALIDATION_FAILED" | undefined;
   /** Polls a scan job reports RUNNING before it SUCCEEDS or FAILS (default 3). */
   scanPolls?: number;
   /** Start in SIGNED_OUT instead of SIGNED_IN. */
@@ -309,6 +312,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "local.captureViewpoint",
             "local.getViewpointImage",
             "desktop.focusServerViewpoint",
+            "local.startSnapshot",
+            "local.getSnapshotPage",
+            "desktop.publishSnapshot",
+            "shared.getModelSnapshot",
+            "shared.listRulesetVersions",
           ] as const)
         : []),
     ],
@@ -1762,6 +1770,137 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     });
   };
 
+  type StartSnapshotBody = Parameters<BridgeApi["local"]["startSnapshot"]>[0]["body"];
+  type SnapshotElement = BridgeResult<"local.getSnapshotPage">["elements"][number];
+  /** Agent snapshot id -> snapshot started by local.startSnapshot; it completes at once, in one page. */
+  const agentSnapshots = new Map<string, { projectId: string; body: StartSnapshotBody; elements: SnapshotElement[]; createdAt: string }>();
+  /** Server model snapshot id -> project and resource published by desktop.publishSnapshot. */
+  const publishedSnapshots = new Map<string, { projectId: string; resource: BridgeResult<"desktop.publishSnapshot"> }>();
+  /** Agent snapshot id -> server id, so publishing twice yields the same snapshot. */
+  const publishedIds = new Map<string, string>();
+  let agentSnapshotCount = 0;
+
+  const startSnapshot = async (payload: Parameters<BridgeApi["local"]["startSnapshot"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"local.startSnapshot">> => {
+    const method = "local.startSnapshot";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { projectId } = payload.path;
+    if (!issuesByProject.has(projectId)) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    const { body } = payload;
+    const refs = body.scope.elementRefs.length > 0 ? body.scope.elementRefs : ["mock-element-0001", "mock-element-0002"];
+    const elements: SnapshotElement[] = refs.map((uniqueId) => ({
+      uniqueId,
+      documentKey: body.expectedContext.documentKey,
+      linkInstancePath: [],
+      parameters: body.fields.map((parameterIdentity) => ({ parameterIdentity, value: `mock ${uniqueId}` })),
+    }));
+    agentSnapshotCount += 1;
+    const snapshotId = mockUuid(0xf2000000, agentSnapshotCount);
+    agentSnapshots.set(snapshotId, { projectId, body, elements, createdAt: new Date().toISOString() });
+    return ok(method, {
+      snapshotId,
+      state: "COMPLETE",
+      epochStart: body.expectedContext.epoch,
+      epochEnd: body.expectedContext.epoch,
+      scopeHash: body.scope.scopeHash,
+      nextCursor: null,
+      elements: elements.map((e) => ({ ...e })),
+      coverage: { expected: elements.length, read: elements.length, unsupported: 0, failed: 0 },
+    });
+  };
+
+  const getSnapshotPage = async (payload: Parameters<BridgeApi["local"]["getSnapshotPage"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"local.getSnapshotPage">> => {
+    const method = "local.getSnapshotPage";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const stored = agentSnapshots.get(payload.path.snapshotId);
+    if (stored?.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown snapshot (mock).");
+    const { body, elements } = stored;
+    // One page only: any cursor is past it.
+    const page = payload.query?.cursor === undefined ? elements.map((e) => ({ ...e })) : [];
+    return ok(method, {
+      snapshotId: payload.path.snapshotId,
+      state: "COMPLETE",
+      epochStart: body.expectedContext.epoch,
+      epochEnd: body.expectedContext.epoch,
+      scopeHash: body.scope.scopeHash,
+      nextCursor: null,
+      elements: page,
+      coverage: { expected: elements.length, read: elements.length, unsupported: 0, failed: 0 },
+    });
+  };
+
+  const publishSnapshot = async (payload: Parameters<BridgeApi["desktop"]["publishSnapshot"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"desktop.publishSnapshot">> => {
+    const method = "desktop.publishSnapshot";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const stored = agentSnapshots.get(payload.snapshotId);
+    if (stored?.projectId !== payload.projectId) return fail(method, 404, "NOT_FOUND", "Unknown snapshot (mock).");
+    const forced = options.publishFails?.();
+    if (forced === "SNAPSHOT_STALE") return fail(method, 409, forced, "The snapshot is stale (mock).");
+    if (forced === "VALIDATION_FAILED") return fail(method, 422, forced, "The snapshot was rejected (mock).");
+    if (payload.scope.scopeHash !== stored.body.scope.scopeHash) {
+      return fail(method, 422, "VALIDATION_FAILED", "The scope hash does not match the snapshot (mock).", false, undefined, [
+        { path: "/scope/scopeHash", code: "invalid", message: "Does not match the snapshot's scope." },
+      ]);
+    }
+    let id = publishedIds.get(payload.snapshotId);
+    if (id === undefined) {
+      id = mockUuid(0xf3000000, publishedIds.size + 1);
+      publishedIds.set(payload.snapshotId, id);
+    }
+    const existing = publishedSnapshots.get(id);
+    if (existing) return ok(method, structuredClone(existing.resource));
+    const { body, elements } = stored;
+    // Canonical form: one compact JSON line per element, joined by LF (key order is the construction order).
+    const lines = elements.map((e) => JSON.stringify({ uniqueId: e.uniqueId, documentKey: e.documentKey, linkInstancePath: e.linkInstancePath, parameters: e.parameters }));
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(lines.join("\n")));
+    const resource: BridgeResult<"desktop.publishSnapshot"> = {
+      id,
+      bindingId: body.expectedContext.bindingId,
+      sessionId: body.expectedContext.sessionId,
+      documentKey: body.expectedContext.documentKey,
+      revitBuild: body.expectedContext.revitBuild,
+      epochStart: body.expectedContext.epoch,
+      epochEnd: body.expectedContext.epoch,
+      scopeHash: body.scope.scopeHash,
+      scope: structuredClone(body.scope),
+      fields: structuredClone(body.fields),
+      state: "COMPLETE",
+      coverage: { expected: elements.length, read: elements.length, unsupported: 0, failed: 0 },
+      elementCount: elements.length,
+      pageCount: 1,
+      receivedPages: 1,
+      contentSha256: [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+      createdAt: stored.createdAt,
+      completedAt: stored.createdAt,
+      createdBy: MOCK_USER_ID,
+    };
+    publishedSnapshots.set(id, { projectId: payload.projectId, resource });
+    return ok(method, structuredClone(resource));
+  };
+
+  const getModelSnapshot = async (payload: Payload<"getModelSnapshot">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getModelSnapshot">> => {
+    const method = "shared.getModelSnapshot";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const stored = publishedSnapshots.get(payload.path.snapshotId);
+    if (stored?.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown model snapshot (mock).");
+    return ok(method, structuredClone(stored.resource));
+  };
+
+  const listRulesetVersions = async (_payload: Payload<"listRulesetVersions">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listRulesetVersions">> => {
+    const method = "shared.listRulesetVersions";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return ok(method, { items: [structuredClone(rulesetBaseline) as BridgeResult<"shared.listRulesetVersions">["items"][number]], nextCursor: null });
+  };
+
   const events: EventApi = {
     // Mock mode never emits events; the unsubscribe function is a no-op.
     subscribe: () => Promise.resolve(() => undefined),
@@ -1772,7 +1911,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   const fallback = createFallbackApi(sessionId, randomUUID);
   return {
     ...fallback,
-    desktop: { ...fallback.desktop, bootstrap, focusServerViewpoint },
+    desktop: { ...fallback.desktop, bootstrap, focusServerViewpoint, publishSnapshot },
     auth: { ...fallback.auth, signIn, signOut },
     shared: {
       ...fallback.shared,
@@ -1815,8 +1954,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       approveBasis,
       createViewpoint,
       getViewpoint,
+      getModelSnapshot,
+      listRulesetVersions,
     },
-    local: { ...fallback.local, captureViewpoint, getViewpointImage: localGetViewpointImage },
+    local: { ...fallback.local, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage: localGetViewpointImage },
     assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage },
     events,
   } satisfies Window["machBim"];
