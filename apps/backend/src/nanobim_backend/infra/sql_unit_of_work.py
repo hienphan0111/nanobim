@@ -29,6 +29,7 @@ from nanobim_backend.infra.projects_repo import SqlProjectRepository
 from nanobim_backend.infra.provider_credentials_repo import SqlProviderCredentialRepository
 from nanobim_backend.infra.references_repo import SqlReferencesRepository
 from nanobim_backend.infra.results_repo import SqlResultRepository
+from nanobim_backend.infra.ruleset_versions_repo import SqlRulesetVersionRepository
 from nanobim_backend.infra.scopes_repo import SqlScopeRepository
 from nanobim_backend.infra.settings_scopes_repo import SqlSettingsScopeRepository
 from nanobim_backend.infra.sources_repo import SqlSourcesRepository
@@ -148,6 +149,10 @@ class SqlUnitOfWork:
     @property
     def model_snapshots(self) -> SqlModelSnapshotRepository:
         return SqlModelSnapshotRepository(self.session)
+
+    @property
+    def ruleset_versions(self) -> SqlRulesetVersionRepository:
+        return SqlRulesetVersionRepository(self.session)
 
     @property
     def families(self) -> SqlFamilyRepository:

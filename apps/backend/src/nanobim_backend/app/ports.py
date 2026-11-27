@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from types import TracebackType
-from typing import BinaryIO, Literal, Protocol, Self
+from typing import Any, BinaryIO, Literal, Protocol, Self
 
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -1224,6 +1224,29 @@ class ModelSnapshotPageRow:
     body_sha256: str
 
 
+@dataclass(frozen=True)
+class RulesetVersionRow:
+    id: uuid.UUID
+    ruleset_id: str
+    version: int
+    title: str
+    source: str
+    rules: list[dict[str, Any]]
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class RulesetVersionPage:
+    rows: tuple[RulesetVersionRow, ...]
+    next_position: tuple[datetime, uuid.UUID] | None  # (created_at, id) of the last row
+
+
+class RulesetVersionRepository(Protocol):
+    def list(self, after: tuple[datetime, uuid.UUID] | None, limit: int) -> RulesetVersionPage:
+        """System rulesets newest first by ``(created_at, id)`` DESC, at most ``limit`` rows."""
+        ...
+
+
 class ModelSnapshotRepository(Protocol):
     def insert(self, row: ModelSnapshotRow) -> None: ...
 
@@ -1758,6 +1781,9 @@ class UnitOfWork(Protocol):
 
     @property
     def model_snapshots(self) -> ModelSnapshotRepository: ...
+
+    @property
+    def ruleset_versions(self) -> RulesetVersionRepository: ...
 
     @property
     def families(self) -> FamilyRepository: ...
