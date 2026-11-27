@@ -535,4 +535,4 @@ def test_migration_0028_roundtrip(pg_server: str) -> None:
             assert conn.execute(probe).scalar_one() == 2
     finally:
         engine.dispose()
-    assert ScriptDirectory.from_config(config).get_heads() == ["0028"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0029"]

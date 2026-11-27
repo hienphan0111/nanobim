@@ -21,6 +21,7 @@ from nanobim_backend.app.ports import (
     LeaseRepository,
     MemberRepository,
     ModelBindingRepository,
+    ModelSnapshotRepository,
     NotificationRepository,
     OpenWorkCheck,
     ProjectConfigRepository,
@@ -182,6 +183,10 @@ class FakeUnitOfWork:
 
     @property
     def viewpoints(self) -> ViewpointRepository:
+        raise NotImplementedError
+
+    @property
+    def model_snapshots(self) -> ModelSnapshotRepository:
         raise NotImplementedError
 
     @property

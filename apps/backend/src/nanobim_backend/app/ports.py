@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from types import TracebackType
@@ -1188,6 +1188,90 @@ class ViewpointRow:
     created_at: datetime
 
 
+@dataclass(frozen=True)
+class ModelSnapshotRow:
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    binding_id: uuid.UUID
+    session_id: uuid.UUID
+    document_key: str
+    revit_build: str
+    epoch_start: int
+    epoch_end: int
+    scope_hash: str
+    scope: JsonValue
+    fields: JsonValue
+    state: str  # RECEIVING | COMPLETE | PARTIAL
+    declared_state: str  # COMPLETE | PARTIAL, as declared at create time
+    coverage: JsonValue
+    element_count: int
+    page_count: int
+    content_sha256: str | None
+    created_at: datetime
+    completed_at: datetime | None
+    created_by: uuid.UUID
+
+
+@dataclass(frozen=True)
+class ModelSnapshotPageRow:
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    snapshot_id: uuid.UUID
+    page_index: int
+    elements: JsonValue
+    element_count: int
+    body_sha256: str
+
+
+class ModelSnapshotRepository(Protocol):
+    def insert(self, row: ModelSnapshotRow) -> None: ...
+
+    def get(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, snapshot_id: uuid.UUID
+    ) -> ModelSnapshotRow | None: ...
+
+    def lock_for_update(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, snapshot_id: uuid.UUID
+    ) -> ModelSnapshotRow | None: ...
+
+    def get_page(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        snapshot_id: uuid.UUID,
+        page_index: int,
+    ) -> ModelSnapshotPageRow | None: ...
+
+    def insert_page(self, row: ModelSnapshotPageRow) -> None: ...
+
+    def page_summary(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, snapshot_id: uuid.UUID
+    ) -> tuple[int, int]:
+        """Return ``(page count, sum of page element counts)``."""
+        ...
+
+    def iter_pages(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, snapshot_id: uuid.UUID
+    ) -> Iterator[ModelSnapshotPageRow]:
+        """Yield pages ordered by ``page_index``, one at a time."""
+        ...
+
+    def complete(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        snapshot_id: uuid.UUID,
+        state: str,
+        content_sha256: str,
+        completed_at: datetime,
+    ) -> None: ...
+
+    def delete_receiving_older_than(self, cutoff: datetime, limit: int) -> int:
+        """Delete up to ``limit`` RECEIVING rows created before ``cutoff``; skip locked rows."""
+        ...
+
+
 class ViewpointRepository(Protocol):
     """Append-only: there is deliberately no update or delete."""
 
@@ -1671,6 +1755,9 @@ class UnitOfWork(Protocol):
 
     @property
     def viewpoints(self) -> ViewpointRepository: ...
+
+    @property
+    def model_snapshots(self) -> ModelSnapshotRepository: ...
 
     @property
     def families(self) -> FamilyRepository: ...
