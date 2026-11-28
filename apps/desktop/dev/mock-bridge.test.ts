@@ -2119,6 +2119,26 @@ describe("mock bridge check runs", () => {
     expect(await allFindings(bridge, projectId, runId, 100)).toEqual([]);
   });
 
+  it("keeps check run ids apart from scan job ids and scopes them to their project", async () => {
+    const bridge = make({ scanPolls: 3 });
+    const { projectId, snapshotId } = await published(bridge);
+    const upload = await bridge.shared.finalizeUpload(
+      { path: { projectId, uploadId: "00000000-0000-4000-8000-0000000000ff" }, body: { sha256: "0".repeat(64), sizeBytes: 1024 } },
+      { intentId: "up-check" },
+    );
+    if (!upload.ok) throw new Error("upload failed");
+    const runId = await run(bridge, projectId, snapshotId);
+    expect(runId).not.toBe(upload.result.jobId);
+    const scan = await bridge.shared.getJob({ path: { projectId, jobId: upload.result.jobId } });
+    expect(scan).toMatchObject({ ok: true, result: { jobId: upload.result.jobId, state: "RUNNING" } });
+    const foreign = "00000000-0000-4000-8000-0000000000aa";
+    expect(await bridge.shared.getJob({ path: { projectId: foreign, jobId: runId } })).toMatchObject({ ok: false, statusCode: 404 });
+    expect(await bridge.shared.cancelJob({ path: { projectId: foreign, jobId: runId }, header: { "If-Match": "x" } as { "Idempotency-Key": string; "If-Match": string }, body: { reason: "t" } })).toMatchObject({
+      ok: false,
+      statusCode: 404,
+    });
+  });
+
   it("lists runs newest first with a keyset cursor and a snapshot filter", async () => {
     const bridge = make({ scanPolls: 0 });
     const a = await published(bridge);

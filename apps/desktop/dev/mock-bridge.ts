@@ -1245,6 +1245,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const { jobId } = payload.path;
     const checkRun = checkRuns.get(jobId);
     if (checkRun !== undefined) {
+      if (checkRun.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown job (mock).");
       advanceCheck(checkRun);
       return ok(method, checkJobBody(checkRun), { etag: runEtag(checkRun) });
     }
@@ -1273,7 +1274,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
       const { jobId } = payload.path;
       const checkRun = checkRuns.get(jobId);
-      if (checkRun !== undefined) return cancelCheck(method, checkRun, payload.header?.["If-Match"]);
+      if (checkRun !== undefined) {
+        if (checkRun.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown job (mock).");
+        return cancelCheck(method, checkRun, payload.header?.["If-Match"]);
+      }
       const job = scanJobs.get(jobId);
       if (job === undefined) return fail(method, 404, "NOT_FOUND", "Unknown job (mock).");
       const sent = payload.header?.["If-Match"];
@@ -1941,6 +1945,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     results: { summaries: NonNullable<CheckRunBody["ruleSummaries"]>; coverage: NonNullable<CheckRunBody["coverage"]>; findings: CheckFinding[]; partial: boolean } | null;
   }
   const checkRuns = new Map<string, MockCheckRun>();
+  // Own id ranges: 0xf4000000 is the scan-job base, so a shared base would let a check run shadow a scan job in getJob.
+  const CHECK_RUN_ID_BASE = 0xfd000000;
+  const FINDING_ID_BASE = 0xfe000000;
+  const FINDING_IDS_PER_RUN = 0x100000;
   const runEtag = (run: MockCheckRun): string => `W/"${run.id}-${run.revision}"`;
   const baselineRuleVersionIds = new Map(rulesetBaseline.rules.map((r) => [r.ruleId, r.ruleVersionId]));
   const expectedText = (row: RuleRow): string => {
@@ -1966,7 +1974,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       if (row.status !== "FAIL" && row.status !== "NOT_EVALUATED") continue;
       const actual = row.reason === "PARAMETER_ABSENT" ? null : typeof row.actual === "string" || typeof row.actual === "number" || typeof row.actual === "boolean" ? row.actual : null;
       findings.push({
-        id: mockUuid(0xf5000000 + run.seq * 0x100000, findings.length + 1),
+        id: mockUuid(FINDING_ID_BASE + run.seq * FINDING_IDS_PER_RUN, findings.length + 1),
         runId: run.id,
         ruleVersionId: baselineRuleVersionIds.get(row.ruleId) ?? run.rulesetVersionId,
         status: row.status,
@@ -2079,7 +2087,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const elements = (agentId === undefined ? undefined : agentSnapshots.get(agentId)?.elements) ?? [];
       const seq = checkRuns.size + 1;
       const run: MockCheckRun = {
-        id: mockUuid(0xf4000000, seq),
+        id: mockUuid(CHECK_RUN_ID_BASE, seq),
         seq,
         projectId,
         snapshotId,
