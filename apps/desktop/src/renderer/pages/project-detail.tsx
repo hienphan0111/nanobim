@@ -8,6 +8,8 @@ import {
   type ProjectDetailState,
   type ProjectDto,
 } from "./project-detail-controller.js";
+import { Badge } from "../ui/components.js";
+import "./project-catalog.css";
 import { projectDetailMessages as m } from "./project-detail-messages.js";
 import { PROJECT_MODES } from "./project-create-controller.js";
 import type { PageProps } from "./registry.js";
@@ -86,7 +88,7 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
   const errId = (f: string) => `${id}-err-${f}`;
   const field = (f: DetailField, label: string, type: "text" | "date" = "text") => (
     <>
-      <label>
+      <label className="field">
         {label}
         <input
           type={type}
@@ -99,17 +101,23 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
             controller.setField(f, e.target.value);
           }}
         />
+        {state.fieldErrors[f] !== undefined && <small id={errId(f)} className="field-error">{state.fieldErrors[f]}</small>}
       </label>
-      {state.fieldErrors[f] !== undefined && <p id={errId(f)}>{state.fieldErrors[f]}</p>}
     </>
   );
   return (
-    <section aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`} ref={heading} tabIndex={-1}>
-        {project === null ? m.title : `${project.code} ${project.name}`}
-      </h3>
-      {archived && <p>{m.archivedBadge}</p>}
-      <div role="status" aria-live="polite">{status}</div>
+    <section className="panel" aria-labelledby={`${id}-title`}>
+      <div className="panel-header">
+        <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
+          {project === null ? m.title : `${project.code} ${project.name}`}
+        </h2>
+        <div className="button-row">
+          {archived && <Badge tone="gray">{m.archivedBadge}</Badge>}
+          <button type="button" className="button small" onClick={onClose}>{m.close}</button>
+        </div>
+      </div>
+      <div className="panel-content stack">
+      <div role="status" aria-live="polite" className="project-note muted">{status}</div>
       {state.status === "loading" && project === null && <p>{m.loading}</p>}
       {project !== null && (
         <>
@@ -122,10 +130,11 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
               void controller.save();
             }}
           >
+            <div className="form-grid">
             {field("code", m.fieldCode)}
             {field("name", m.fieldName)}
             {field("phase", m.fieldPhase)}
-            <label>
+            <label className="field">
               {m.fieldMode}
               <select
                 disabled={locked}
@@ -141,15 +150,18 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
                   <option key={x} value={x}>{m.modes[x]}</option>
                 ))}
               </select>
+              {state.fieldErrors.mode !== undefined && <small id={errId("mode")} className="field-error">{state.fieldErrors.mode}</small>}
             </label>
-            {state.fieldErrors.mode !== undefined && <p id={errId("mode")}>{state.fieldErrors.mode}</p>}
             {field("timezone", m.fieldTimezone)}
             {field("startDate", m.fieldStartDate, "date")}
             {field("endDate", m.fieldEndDate, "date")}
-            <button type="submit" disabled={!state.canSave}>{state.saving && pendingAction === "save" ? m.saving : m.save}</button>
+            </div>
+            <div className="project-form-actions">
+              <button type="submit" className="button primary" disabled={!state.canSave}>{state.saving && pendingAction === "save" ? m.saving : m.save}</button>
+            </div>
           </form>
           {!confirming && (
-            <button type="button" disabled={locked} onClick={() => setConfirming(true)}>{m.archiveTitle}</button>
+            <button type="button" className="button danger" disabled={locked} onClick={() => setConfirming(true)}>{m.archiveTitle}</button>
           )}
           {confirming && !archived && (
             <form
@@ -161,7 +173,7 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
                 void controller.archive();
               }}
             >
-              <label>
+              <label className="field">
                 {m.fieldReason}
                 <textarea
                   required
@@ -174,14 +186,14 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
                     controller.setReason(e.target.value);
                   }}
                 />
+                {state.fieldErrors.reason !== undefined && <small id={errId("reason")} className="field-error">{state.fieldErrors.reason}</small>}
               </label>
-              {state.fieldErrors.reason !== undefined && <p id={errId("reason")}>{state.fieldErrors.reason}</p>}
-              <button type="submit" disabled={!state.canArchive}>{m.confirmArchive}</button>
+              <button type="submit" className="button danger" disabled={!state.canArchive}>{m.confirmArchive}</button>
             </form>
           )}
         </>
       )}
-      <button type="button" onClick={onClose}>{m.close}</button>
+      </div>
     </section>
   );
 }

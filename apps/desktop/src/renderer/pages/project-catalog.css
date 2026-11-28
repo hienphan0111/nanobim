@@ -1,0 +1,9 @@
+.project-filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.project-search-label,.project-filter-label{display:contents}
+.project-filters .search input{padding-left:35px}
+.project-filters .filter{width:150px}
+.project-reload,.project-loading{padding:12px 18px;margin:0;font-size:12px;color:var(--muted)}
+.panel>.note{margin:12px 18px 0}
+.field-error{color:var(--red);font-weight:500}
+.project-form-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.project-note{margin:0 0 12px}

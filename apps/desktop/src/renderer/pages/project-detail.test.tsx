@@ -65,7 +65,7 @@ const status = () => container.querySelector('[role="status"]')!.textContent;
 describe("ProjectDetailPanel", () => {
   it("focuses the heading and prefills the form", async () => {
     await render(makeApi());
-    const h = container.querySelector("h3")!;
+    const h = container.querySelector("h2")!;
     expect(h.textContent).toBe("P-001 Tòa nhà A");
     expect(document.activeElement).toBe(h);
     expect(input(m.fieldName).value).toBe("Tòa nhà A");
