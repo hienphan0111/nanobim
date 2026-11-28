@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
-import { Badge, Notice, Panel } from "../ui/components.js";
+import { Badge, Notice, Panel, type Tone } from "../ui/components.js";
 import { desktopMessages } from "../messages.js";
 import { DocumentDetailController, type DocumentDetailApi, type DocumentDto } from "./document-detail-controller.js";
 import { DocumentDownloadController, type DocumentDownloadApi } from "./document-download-controller.js";
@@ -160,6 +160,16 @@ function pageStateLabel(state: string): string {
   return Object.hasOwn(m.pages.states, state) ? m.pages.states[state]! : state;
 }
 
+const PAGE_STATE_TONES: Readonly<Record<string, Tone>> = {
+  READY: "green",
+  FAILED: "red",
+  NOT_EVALUATED: "gray",
+};
+
+function pageStateTone(state: string): Tone {
+  return Object.hasOwn(PAGE_STATE_TONES, state) ? PAGE_STATE_TONES[state]! : "gray";
+}
+
 function PagesSection({ controller }: { controller: DocumentPagesController }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const pm = m.pages;
@@ -193,7 +203,7 @@ function PagesSection({ controller }: { controller: DocumentPagesController }) {
                   <td>{p.pageIndex}</td>
                   <td>{`${p.width.toLocaleString("vi-VN")} × ${p.height.toLocaleString("vi-VN")} ${pm.unit}`}</td>
                   <td>{`${p.rotation}°`}</td>
-                  <td><Badge tone={p.state === "READY" ? "green" : p.state === "FAILED" ? "red" : "gray"}>{pageStateLabel(p.state)}</Badge></td>
+                  <td><Badge tone={pageStateTone(p.state)}>{pageStateLabel(p.state)}</Badge></td>
                 </tr>
               ))}
             </tbody>

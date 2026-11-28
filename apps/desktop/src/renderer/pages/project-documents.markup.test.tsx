@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
 import { ProjectDocumentsPage, documentStateTone } from "./project-documents.js";
 import { projectDocumentsMessages as m } from "./project-documents-messages.js";
+
+type DocumentsApi = ComponentProps<typeof ProjectDocumentsPage>["api"];
 
 const P = "11111111-1111-4111-8111-111111111111";
 const doc = {
@@ -27,18 +29,26 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(listDocuments: ReturnType<typeof vi.fn>, selected = true, upload = false) {
+async function mount(listDocuments: DocumentsApi["shared"]["listDocuments"], selected = true, upload = false) {
   const project = new CurrentProjectStore();
   if (selected) project.select({ projectId: P, code: "P", name: "Dự án Alpha", timezone: "Asia/Ho_Chi_Minh" });
   const empty = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
-  const api = { shared: { listDocuments, listModels: empty, listReferences: empty, getDocument: vi.fn(), listMembers: empty } };
+  const api: DocumentsApi = {
+    shared: {
+      listDocuments, listModels: empty, listReferences: empty, getDocument: vi.fn(), listMembers: empty,
+      finalizeUpload: vi.fn(), getJob: vi.fn(), cancelJob: vi.fn(), createDocument: vi.fn(),
+      createDocumentRevision: vi.fn(), getDocumentPages: vi.fn(), createReference: vi.fn(),
+      approveReference: vi.fn(), archiveReference: vi.fn(),
+    },
+    assets: { export: vi.fn(), pick: vi.fn(), upload: vi.fn() },
+  };
   await act(async () => {
     root.render(
       <ProjectDocumentsPage
-        api={api as never}
+        api={api}
         events={fakeEvents()}
         project={project}
-        bootstrap={{ enabledMethods: upload ? ["assets.upload"] : [] } as never}
+        bootstrap={{ enabledMethods: upload ? ["assets.upload"] : [] }}
       />,
     );
   });
