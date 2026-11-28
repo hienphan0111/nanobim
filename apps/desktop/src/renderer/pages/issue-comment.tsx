@@ -1,22 +1,27 @@
 import { useSyncExternalStore } from "react";
 import type { IssueCommentController } from "./issue-comment-controller.js";
+import { Notice } from "../ui/components.js";
+import { formatCreatedAt } from "./issue-list.js";
 import { issueCommentMessages as m } from "./issue-comment-messages.js";
 
 export function IssueCommentForm({
   controller,
   canSubmit,
   blocked = false,
+  timezone,
 }: {
   controller: IssueCommentController;
   /** False while the detail is loading or its last read carried no ETag. */
   canSubmit: boolean;
   /** Offline decision for ISSUE_MUTATION is "not allowed". */
   blocked?: boolean;
+  /** Project timezone for comment times; the ISO instant is shown when absent. */
+  timezone?: string;
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   return (
-    <section aria-label={m.title}>
-      <h4>{m.title}</h4>
+    <section aria-label={m.title} className="issue-section">
+      <h3>{m.title}</h3>
       <form
         aria-label={m.text}
         onSubmit={(e) => {
@@ -24,31 +29,40 @@ export function IssueCommentForm({
           void controller.submit();
         }}
       >
-        <label>
+        <label className="field">
           {m.text}
           <textarea value={s.text} disabled={s.submitting} onChange={(e) => controller.edit(e.target.value)} />
         </label>
-        {s.textInvalid && <p role="alert">{m.text}: {m.textInvalid}</p>}
-        {blocked && <p role="status">{m.offline}</p>}
-        <button type="submit" disabled={s.submitting || !canSubmit || blocked}>
+        {s.textInvalid && <Notice tone="red">{m.text}: {m.textInvalid}</Notice>}
+        {blocked && <Notice tone="amber">{m.offline}</Notice>}
+        <button type="submit" className="button primary" disabled={s.submitting || !canSubmit || blocked}>
           {s.submitting ? m.submitting : m.submit}
         </button>
         {s.failure !== null && (
-          <p role="alert">
+          <Notice tone="red">
             {m[s.failure.kind]}
             {s.failure.code !== null && ` (${s.failure.code})`}
-          </p>
+          </Notice>
         )}
         {s.failure?.kind === "conflict" && (
-          <button type="button" onClick={() => void controller.reload()}>{m.reload}</button>
+          <button type="button" className="button small" onClick={() => void controller.reload()}>{m.reload}</button>
         )}
       </form>
       {s.comments.length > 0 && (
-        <ul aria-label={m.posted}>
+        <div className="thread" role="list" aria-label={m.posted}>
           {s.comments.map((c) => (
-            <li key={c.id}>{c.text}</li>
+            <div className="thread-item" role="listitem" key={c.id}>
+              <span className="thread-dot" />
+              <div>
+                <div className="thread-meta">
+                  <strong>{c.authorId}</strong>
+                  <time dateTime={c.createdAt}>{timezone === undefined ? c.createdAt : formatCreatedAt(c.createdAt, timezone)}</time>
+                </div>
+                <p>{c.text}</p>
+              </div>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
     </section>
   );

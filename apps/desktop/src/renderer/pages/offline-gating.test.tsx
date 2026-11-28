@@ -154,7 +154,7 @@ describe("issue detail forms offline", () => {
     expect(button(tm.submit).disabled).toBe(true);
     expect(button(com.submit).disabled).toBe(true);
     if (outcome === "success") {
-      expect(container.querySelector("ul")?.textContent).toBe("hello");
+      expect(container.querySelector(".thread-item p")?.textContent).toBe("hello");
       expect(container.querySelectorAll("textarea")[1]!.value).toBe("");
       expect(getIssue).toHaveBeenCalledTimes(3);
     } else {

@@ -293,6 +293,7 @@ function IssueListContent({
           }}
         />
       )}
+      <div className={openId === null ? "issue-layout" : "issue-layout selected"}>
       <div className="panel">
         <div className="tabs-compact" role="group" aria-label={m.views}>
           {tab("ALL", m.viewAll, true)}
@@ -403,6 +404,7 @@ function IssueListContent({
           onClose={() => setOpenId(null)}
         />
       )}
+      </div>
     </section>
   );
 }
