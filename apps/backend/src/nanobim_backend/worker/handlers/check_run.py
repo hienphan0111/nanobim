@@ -2,9 +2,10 @@
 
 Decide outside a transaction-scoped commit, write inside ``ctx.committing(state)``. Snapshot
 pages are streamed in ``page_index`` order with a cancel checkpoint per page. A cancel or any
-failure writes nothing, so the run keeps null results. A retry after a lost commit rewrites the
-same findings (deterministic ids, ``ON CONFLICT DO NOTHING``) and ``set_results`` is guarded by
-``completed_at IS NULL``. Audit carries counts only, never element values.
+failure writes nothing, so an unfinished run keeps null results. A retry after a lost commit
+skips writes for a completed run under its lock. Findings also use deterministic ids and
+``ON CONFLICT DO NOTHING``; ``set_results`` is guarded by ``completed_at IS NULL``.
+Audit carries counts only, never element values.
 """
 
 from __future__ import annotations
@@ -31,6 +32,12 @@ _COVERAGE_KEYS = ("expected", "read", "unsupported", "failed")
 def make_check_run_handler(uow_factory: UnitOfWorkFactory) -> Handler:
     def handle(ctx: JobContext) -> None:
         lease = ctx.lease
+
+        def checkpoint() -> None:
+            ctx.checkpoint()
+            # Evaluation continues after the page stream is exhausted; keep its lease alive too.
+            ctx.heartbeat()
+
         uow = uow_factory()
         with uow:
             payload = uow.outbox.accepted_job_payload(
@@ -59,8 +66,7 @@ def make_check_run_handler(uow_factory: UnitOfWorkFactory) -> Handler:
                 for page in uow.model_snapshots.iter_pages(
                     lease.tenant_id, lease.project_id, snapshot.id
                 ):
-                    ctx.checkpoint()
-                    ctx.heartbeat()
+                    checkpoint()
                     if isinstance(page.elements, list):
                         yield from (e for e in page.elements if isinstance(e, dict))
 
@@ -70,9 +76,9 @@ def make_check_run_handler(uow_factory: UnitOfWorkFactory) -> Handler:
                 fields,
                 {k: snapshot_coverage.get(k) for k in _COVERAGE_KEYS},
                 elements(),
-                ctx.checkpoint,
+                checkpoint,
             )
-        ctx.checkpoint()
+        checkpoint()
 
         rules = ruleset.rules
         version_ids = {
@@ -134,8 +140,12 @@ def make_check_run_handler(uow_factory: UnitOfWorkFactory) -> Handler:
                 owner = commit.leases.lock_job(lease)
                 if not owner.holds_lease:
                     raise LeaseLost(lease.job_id)
-                if commit.check_runs.lock_run(lease.tenant_id, lease.project_id, run_id) is None:
+                locked_run = commit.check_runs.lock_run(lease.tenant_id, lease.project_id, run_id)
+                if locked_run is None:
                     raise LookupError("check run not found")
+                if locked_run.completed_at is not None:
+                    # A previous attempt committed the results and their audit together.
+                    return
                 commit.check_runs.insert_findings_bulk(rows)
                 commit.check_runs.set_results(
                     lease.tenant_id,

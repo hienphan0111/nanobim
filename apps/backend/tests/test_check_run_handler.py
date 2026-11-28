@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -14,12 +15,14 @@ from nanobim_backend.app.checks import CHECK_JOB_SPEC
 from nanobim_backend.app.jobs import accept_job_in_uow
 from nanobim_backend.app.leases import claim_next
 from nanobim_backend.app.ports import ModelSnapshotPageRow
+from nanobim_backend.domain.rules.evaluate import EvaluateResult, SnapshotState, evaluate_ruleset
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.model_snapshots_repo import SqlModelSnapshotRepository
 from nanobim_backend.infra.ruleset_versions_repo import SqlRulesetVersionRepository
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from nanobim_backend.worker.authorization import CapabilityAuthorization
 from nanobim_backend.worker.handlers import HandlerDeps, build_handler_registry
+from nanobim_backend.worker.handlers import check_run as check_run_handler
 from nanobim_backend.worker.runner import JobRunner
 from tests.test_authorization import member
 from tests.test_check_runs_repo import NOW, Ctx
@@ -186,8 +189,55 @@ def test_missing_ruleset_fails_without_findings(s: Setup, monkeypatch: pytest.Mo
     run = s.make([[el("e1", "")]])
     monkeypatch.setattr(SqlRulesetVersionRepository, "get", lambda self, i: None)
     assert s.run_once()
-    assert s.job_state(run) != "SUCCEEDED"
+    assert s.job_state(run) == "FAILED"
     assert s.findings(run) == [] and s.results(run).completed_at is None
+
+
+def test_missing_snapshot_fails_without_results(s: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    run = s.make([[el("e1", "")]])
+    monkeypatch.setattr(SqlModelSnapshotRepository, "get", lambda self, *a: None)
+    assert s.run_once()
+    assert s.job_state(run) == "FAILED"
+    assert s.findings(run) == []
+    assert tuple(s.results(run)) == (None,) * 4
+
+
+def test_evaluator_checkpoints_extend_lease_after_pages_read(
+    s: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = s.make([[el("e1", "")]])
+    s.settings = replace(s.settings, job_heartbeat_seconds=0)
+
+    def evaluating(
+        ruleset: Mapping[str, object],
+        state: SnapshotState,
+        fields: Iterable[str],
+        coverage: object,
+        elements: Iterable[Mapping[str, object]],
+        checkpoint: Callable[[], None] | None = None,
+    ) -> EvaluateResult:
+        loaded = list(elements)
+        # Model a lease near expiry after the last page, without sleeping.
+        with s.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE jobs SET lease_until = clock_timestamp() + interval '10 seconds' "
+                    "WHERE id = :i"
+                ),
+                {"i": run},
+            )
+        assert checkpoint is not None
+        checkpoint()
+        assert s.q(
+            "SELECT lease_until > clock_timestamp() + interval '20 seconds' "
+            "FROM jobs WHERE id = :i",
+            i=run,
+        )[0][0]
+        return evaluate_ruleset(ruleset, state, fields, coverage, loaded, checkpoint)
+
+    monkeypatch.setattr(check_run_handler, "evaluate_ruleset", evaluating)
+    assert s.run_once()
+    assert s.job_state(run) == "SUCCEEDED"
 
 
 def test_missing_run_row_fails(s: Setup) -> None:
@@ -195,13 +245,14 @@ def test_missing_run_row_fails(s: Setup) -> None:
     with s.engine.begin() as conn:
         conn.execute(text("DELETE FROM check_runs WHERE id = :i"), {"i": run})
     assert s.run_once()
-    assert s.job_state(run) != "SUCCEEDED"
+    assert s.job_state(run) == "FAILED"
 
 
 def test_retry_writes_identical_rows_once(s: Setup) -> None:
     run = s.make([[el("e1", ""), el("e2", "AB-1"), el("e3", "AB-1")]])
     assert s.run_once()
     first = s.findings(run)
+    first_results = s.results(run)
     assert len(first) == 3
     with s.engine.begin() as conn:
         conn.execute(
@@ -209,7 +260,13 @@ def test_retry_writes_identical_rows_once(s: Setup) -> None:
         )
     assert s.run_once()
     assert s.findings(run) == first
+    assert s.results(run) == first_results
     assert s.results(run).finding_count == 3
+    audits = s.q(
+        "SELECT id FROM audit_records WHERE entity_id = :i AND action = 'check_run.completed'",
+        i=run,
+    )
+    assert len(audits) == 1
 
 
 def test_audit_and_logs_carry_no_element_values(s: Setup, caplog: pytest.LogCaptureFixture) -> None:
