@@ -3545,6 +3545,259 @@
           "format": "uuid"
         },
         "method": {
+          "const": "shared.createModelSnapshot"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 201
+        },
+        "result": {
+          "$ref": "model-snapshot.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.putModelSnapshotPage"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "model-snapshot.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.completeModelSnapshot"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "model-snapshot.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.getModelSnapshot"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "model-snapshot.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.listRulesetVersions"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "ruleset-version-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "desktop.publishSnapshot"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "model-snapshot.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "enum": [
             "shared.createIssue",
             "shared.listIssues",
@@ -3627,7 +3880,13 @@
             "shared.getViewpoint",
             "assets.uploadViewpointImage",
             "assets.getViewpointImage",
-            "desktop.focusServerViewpoint"
+            "desktop.focusServerViewpoint",
+            "shared.createModelSnapshot",
+            "shared.putModelSnapshotPage",
+            "shared.completeModelSnapshot",
+            "shared.getModelSnapshot",
+            "shared.listRulesetVersions",
+            "desktop.publishSnapshot"
           ]
         },
         "ok": {

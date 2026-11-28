@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { validate } from "@mach-bim/contracts/browser";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
@@ -1845,5 +1846,98 @@ describe("viewpoint upload, create and image", () => {
     const controller = new CaptureController({ api: bridge.local, newIntentId: () => `ci-${++n}` });
     await controller.capture({ projectId, context, activeView: { uniqueId: "view-1", name: "L1" }, includeSelection: false });
     expect(controller.getState()).toMatchObject({ kind: "done" });
+  });
+});
+
+describe("mock bridge snapshot publish", () => {
+  const baseline = JSON.parse(readFileSync(new URL("../../../docs/prd/contracts/examples/ruleset-version.baseline.json", import.meta.url), "utf8")) as unknown;
+  const context = { bindingId: "00000000-0000-4000-8000-000000000101", sessionId: "00000000-0000-4000-8000-000000000101", documentKey: "doc-key-0001", epoch: 1, revitBuild: "20250101_1515(x64)" };
+  const scope = { kind: "EXPLICIT_IDS" as const, elementRefs: ["a-1", "a-2", "a-3"], includeLinks: false, scopeHash: "0".repeat(64) };
+  const fields: [string, ...string[]] = ["builtin:ALL_MODEL_MARK"];
+
+  async function started(bridge: ReturnType<typeof make>) {
+    const projectId = (await bridge.shared.listProjects({ query: { limit: 1 } }));
+    if (!projectId.ok) throw new Error("no projects");
+    const pid = projectId.result.items[0]!.id;
+    const frame = await bridge.local.startSnapshot({ path: { projectId: pid }, body: { expectedContext: context, scope, fields } });
+    expectValid(frame);
+    if (!frame.ok) throw new Error("start failed");
+    return { projectId: pid, snapshotId: frame.result.snapshotId };
+  }
+  const publish = (bridge: ReturnType<typeof make>, projectId: string, snapshotId: string, scopeOverride = scope) =>
+    bridge.desktop.publishSnapshot({ projectId, snapshotId, expectedContext: context, scope: scopeOverride, fields });
+
+  it("advertises the new methods", async () => {
+    const boot = await make().desktop.bootstrap({});
+    if (!boot.ok) throw new Error("bootstrap");
+    expect(boot.result.enabledMethods).toEqual(expect.arrayContaining(["desktop.publishSnapshot", "shared.getModelSnapshot", "shared.listRulesetVersions"]));
+  });
+
+  it("publishes a completed snapshot as a valid model-snapshot with its element count", async () => {
+    const bridge = make();
+    const { projectId, snapshotId } = await started(bridge);
+    const page = await bridge.local.getSnapshotPage({ path: { projectId, snapshotId } });
+    expectValid(page);
+    if (!page.ok) throw new Error("page");
+    const frame = await publish(bridge, projectId, snapshotId);
+    expectValid(frame);
+    if (!frame.ok) throw new Error("publish failed");
+    expect(validate("model-snapshot", frame.result)).toEqual({ ok: true });
+    expect(frame.result).toMatchObject({ state: "COMPLETE", elementCount: page.result.elements.length, pageCount: 1, receivedPages: 1 });
+    expect(frame.result.contentSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(frame.result.completedAt).toBeTruthy();
+  });
+
+  it("derives the same contentSha256 from the same elements in another mock", async () => {
+    const hashes = await Promise.all(
+      [make(), make()].map(async (bridge) => {
+        const { projectId, snapshotId } = await started(bridge);
+        const frame = await publish(bridge, projectId, snapshotId);
+        if (!frame.ok) throw new Error("publish failed");
+        return frame.result.contentSha256;
+      }),
+    );
+    expect(hashes[0]).toBe(hashes[1]);
+  });
+
+  it("returns the same id for a second publish and serves it by getModelSnapshot", async () => {
+    const bridge = make();
+    const { projectId, snapshotId } = await started(bridge);
+    const first = await publish(bridge, projectId, snapshotId);
+    const second = await publish(bridge, projectId, snapshotId);
+    if (!first.ok || !second.ok) throw new Error("publish failed");
+    expect(second.result.id).toBe(first.result.id);
+    const got = await bridge.shared.getModelSnapshot({ path: { projectId, snapshotId: first.result.id } });
+    expectValid(got);
+    expect(got).toMatchObject({ ok: true, result: first.result });
+    const unknown = await bridge.shared.getModelSnapshot({ path: { projectId, snapshotId: "00000000-0000-4000-8000-0000000000ff" } });
+    expect(unknown).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND" } });
+    const foreign = await bridge.shared.getModelSnapshot({ path: { projectId: "00000000-0000-4000-8000-0000000000aa", snapshotId: first.result.id } });
+    expect(foreign).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND" } });
+  });
+
+  it("rejects unknown snapshots and a wrong scope hash", async () => {
+    const bridge = make();
+    const { projectId, snapshotId } = await started(bridge);
+    expect(await publish(bridge, projectId, "00000000-0000-4000-8000-0000000000ff")).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    expect(await publish(bridge, "00000000-0000-4000-8000-0000000000aa", snapshotId)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    const wrong = await publish(bridge, projectId, snapshotId, { ...scope, scopeHash: "1".repeat(64) });
+    expectValid(wrong);
+    expect(wrong).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+  });
+
+  it.each(["SNAPSHOT_STALE", "VALIDATION_FAILED"] as const)("fails with %s when publishFails says so", async (code) => {
+    const bridge = make({ publishFails: () => code });
+    const { projectId, snapshotId } = await started(bridge);
+    const frame = await publish(bridge, projectId, snapshotId);
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: false, error: { code } });
+  });
+
+  it("lists the baseline ruleset version from the contract example", async () => {
+    const bridge = make();
+    const frame = await bridge.shared.listRulesetVersions({ path: { projectId: "00000000-0000-4000-8000-0000000000aa" } });
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: true, result: { items: [baseline], nextCursor: null } });
   });
 });

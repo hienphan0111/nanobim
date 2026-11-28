@@ -22,19 +22,20 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | wbs JSON CSV consistency | PASS |  |
 | test-cases JSON CSV consistency | PASS |  |
 | OpenAPI3.1 bundled validation | PASS | [] |
-| all62 P1-P3 APIs complete | PASS | [] |
-| catalog84 unique operations | PASS |  |
+| all67 P1-P3 APIs complete | PASS | [] |
+| catalog89 unique operations | PASS |  |
 | method+path unique per boundary | PASS | [] |
 | bundled refs internal only | PASS |  |
-| 119 Draft2020-12 schemas and144 examples (4 expected-invalid rejected) | PASS | [] |
+| 124 Draft2020-12 schemas and153 examples (5 expected-invalid rejected) | PASS | [] |
 | raw MCP refs resolve after unzip | PASS |  |
 | MCP bundle has no external schema refs | PASS | [] |
-| 85 malformed payloads rejected | PASS | [] |
+| 93 malformed payloads rejected | PASS | [] |
+| ruleset-version baseline accepted and 4 malformed rulesets rejected | PASS |  |
 | 24 chapters internal references | PASS | [] |
 | chapter19 requirement phases | PASS |  |
 | UI reference unchanged | PASS |  |
 | receipt/worksharing/version/geometry specified | PASS |  |
-| 82 unique bridge methods,69 API bindings,12 native,1 bridge-only local | PASS |  |
+| 88 unique bridge methods,74 API bindings,13 native,1 bridge-only local | PASS |  |
 | API to desktop bridge bijection | PASS |  |
 | bundled bridge refs resolved | PASS |  |
 | IPC request/result session-bound | PASS |  |

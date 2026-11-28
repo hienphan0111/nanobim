@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Body of putModelSnapshotPage (PUT /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}). Element shape is the snapshot-page.json element.",
+  "properties": {
+    "elements": {
+      "type": "array",
+      "items": {
+        "$ref": "snapshot-page.json#/$defs/element"
+      },
+      "minItems": 0,
+      "maxItems": 200
+    }
+  },
+  "required": [
+    "elements"
+  ],
+  "additionalProperties": false
+}

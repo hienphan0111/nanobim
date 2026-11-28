@@ -60,6 +60,9 @@ class Settings:
     upload_sweep_interval_seconds: float = 300.0
     upload_sweep_grace_seconds: float = 900.0
     upload_sweep_limit: int = 100
+    model_snapshot_sweep_interval_seconds: float = 300.0
+    model_snapshot_max_age_seconds: float = 3600.0
+    model_snapshot_sweep_limit: int = 100
     lock_timeout_seconds: float = 10.0
     job_lease_seconds: float = 60.0
     job_heartbeat_seconds: float = 20.0
@@ -177,6 +180,20 @@ class Settings:
             ),
             upload_sweep_limit=int(
                 _positive(env, "upload_sweep_limit", int, cls.upload_sweep_limit)
+            ),
+            model_snapshot_sweep_interval_seconds=_positive(
+                env,
+                "model_snapshot_sweep_interval_seconds",
+                float,
+                _positive(
+                    env, "upload_sweep_interval_seconds", float, cls.upload_sweep_interval_seconds
+                ),
+            ),
+            model_snapshot_max_age_seconds=_positive(
+                env, "model_snapshot_max_age_seconds", float, cls.model_snapshot_max_age_seconds
+            ),
+            model_snapshot_sweep_limit=int(
+                _positive(env, "model_snapshot_sweep_limit", int, cls.model_snapshot_sweep_limit)
             ),
             lock_timeout_seconds=_positive(
                 env, "lock_timeout_seconds", float, cls.lock_timeout_seconds

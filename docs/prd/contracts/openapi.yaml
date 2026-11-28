@@ -6137,6 +6137,496 @@ paths:
             application/json:
               schema:
                 $ref: ./schemas/error.json
+  /projects/{projectId}/model-snapshots:
+    post:
+      operationId: createModelSnapshot
+      summary: createModelSnapshot
+      x-phase: P3
+      description: 'Creates a model snapshot in state RECEIVING; the pages follow through
+        putModelSnapshotPage and completeModelSnapshot. Idempotency-Key is required:
+        the same key and payload return the same snapshot, a different payload returns
+        409 IDEMPOTENCY_CONFLICT. Errors: 401/403 (membership or capability model.read,
+        checked at the current resource boundary); 422 VALIDATION_FAILED (context.bindingId
+        is not a binding of the project or context.documentKey does not match the binding,
+        fieldErrors path /body/context; scope.scopeHash does not match the scope, path
+        /body/scope/scopeHash; epochEnd < epochStart). Schema-valid is not authorization.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '201':
+          description: Model snapshot created in state RECEIVING.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/model-snapshot.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: IDEMPOTENCY_CONFLICT (Idempotency-Key reused with a different
+            payload)
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: 'VALIDATION_FAILED: target binding not in the project or documentKey
+            mismatch (fieldErrors path /body/context), scopeHash mismatch (/body/scope/scopeHash),
+            epochEnd < epochStart'
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/model-snapshot-create.json
+  /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}:
+    put:
+      operationId: putModelSnapshotPage
+      summary: putModelSnapshotPage
+      x-phase: P3
+      description: 'Stores one page of elements of a RECEIVING snapshot. No Idempotency-Key:
+        the operation is idempotent by content, so the same pageIndex with the same
+        body returns 200 again and the same pageIndex with a different body returns
+        409 IDEMPOTENCY_CONFLICT. Errors: 404 (unknown snapshot, or a snapshot of another
+        project); 409 SNAPSHOT_STALE (snapshot is not RECEIVING, or pageIndex >= pageCount);
+        409 IDEMPOTENCY_CONFLICT (same index, other body); 401/403 (membership or capability
+        model.read). Schema-valid is not authorization.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: snapshotId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: pageIndex
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 999
+      responses:
+        '200':
+          description: Page stored; snapshot returned with the updated receivedPages.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/model-snapshot.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Unknown snapshot, or a snapshot of another project
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: SNAPSHOT_STALE (snapshot not RECEIVING, or pageIndex >= pageCount)
+            or IDEMPOTENCY_CONFLICT (same pageIndex, different body)
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/model-snapshot-page-put.json
+  /projects/{projectId}/model-snapshots/{snapshotId}/complete:
+    post:
+      operationId: completeModelSnapshot
+      summary: completeModelSnapshot
+      x-phase: P3
+      description: 'Seals a RECEIVING snapshot (state COMPLETE or PARTIAL as announced
+        at creation) and computes contentSha256. The request has no body. Idempotency-Key
+        is required: the same key returns the same sealed snapshot. Errors: 404 (unknown
+        snapshot, or a snapshot of another project); 409 SNAPSHOT_STALE (a page is missing,
+        or the element sum differs from elementCount); 401/403 (membership or capability
+        model.read). Schema-valid is not authorization.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: snapshotId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Snapshot sealed.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/model-snapshot.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Unknown snapshot, or a snapshot of another project
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: SNAPSHOT_STALE (a page is missing, or the sum of page elements
+            differs from elementCount)
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+  /projects/{projectId}/model-snapshots/{snapshotId}:
+    get:
+      operationId: getModelSnapshot
+      summary: getModelSnapshot
+      x-phase: P3
+      description: Returns one model snapshot of the project (metadata only; elements
+        are not returned). 404 for an unknown snapshot or a snapshot of another project;
+        401/403 for membership or capability failures at the current resource boundary.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: snapshotId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; exact resource retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/model-snapshot.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Unknown snapshot, or a snapshot of another project
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+  /projects/{projectId}/ruleset-versions:
+    get:
+      operationId: listRulesetVersions
+      summary: listRulesetVersions
+      x-phase: P3
+      description: 'Lists the immutable ruleset versions available to the project, newest
+        first (system baseline rulesets). Keyset pagination: opaque cursor, limit 1-100
+        default 50. Errors: 401/403 (membership or capability model.read); 422 for an
+        invalid cursor.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Success. Keyset cursor, max 100 rows, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/ruleset-version-list.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Invalid cursor
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
 components:
   securitySchemes:
     bearerAuth:
@@ -6332,3 +6822,13 @@ components:
       $ref: ./schemas/entitlement-policy.json
     entitlement-summary:
       $ref: ./schemas/entitlement-summary.json
+    model-snapshot-create:
+      $ref: ./schemas/model-snapshot-create.json
+    model-snapshot-page-put:
+      $ref: ./schemas/model-snapshot-page-put.json
+    model-snapshot:
+      $ref: ./schemas/model-snapshot.json
+    ruleset-version:
+      $ref: ./schemas/ruleset-version.json
+    ruleset-version-list:
+      $ref: ./schemas/ruleset-version-list.json

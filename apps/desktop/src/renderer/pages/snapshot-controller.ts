@@ -3,6 +3,7 @@ import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-regi
 import { snapshotScopeHash, type SnapshotScopeHashInput } from "./snapshot-scope-hash";
 import type { SnapshotErrorKind } from "./snapshot-messages";
 import type { RevitContext } from "./revit-connection-controller";
+import type { SnapshotPublishInput } from "./snapshot-publish-controller";
 
 export type SnapshotApi = Pick<BridgeApi["local"], "startSnapshot" | "getSnapshotPage">;
 type PageResult = BridgeResult<"local.startSnapshot">;
@@ -53,6 +54,9 @@ export type SnapshotView =
       elements: SnapshotElement[];
     }
   | { kind: "ERROR"; errorKind: SnapshotErrorKind };
+
+/** What the last startSnapshot sent, plus the agent snapshot id: the publish payload minus the project. */
+export type SnapshotRequest = Omit<SnapshotPublishInput, "projectId">;
 
 export const SNAPSHOT_POLL_INTERVAL_MS = 500;
 export const SNAPSHOT_MAX_ELEMENTS = 10_000;
@@ -109,6 +113,7 @@ export class SnapshotController {
   /** A poll is due but waits for the window to become visible. */
   private pollPending = false;
   private snapshotId = "";
+  private request: SnapshotRequest | null = null;
   private scopeHash = "";
   private cursor: string | null = null;
   private retried = false;
@@ -124,6 +129,9 @@ export class SnapshotController {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  /** Request of the current snapshot, as sent to the agent; null until the first page is accepted. */
+  getRequest = (): SnapshotRequest | null => this.request;
 
   isRunning(): boolean {
     return this.view.kind === "STARTING" || this.view.kind === "READING";
@@ -154,6 +162,7 @@ export class SnapshotController {
 
   private reset(): void {
     this.generation++;
+    this.request = null;
     this.clearTimer();
     this.pollPending = false;
     this.elements = [];
@@ -212,6 +221,7 @@ export class SnapshotController {
     if (outcome.type === "ok") {
       this.scopeHash = scopeHash;
       this.snapshotId = outcome.page.snapshotId;
+      this.request = { snapshotId: outcome.page.snapshotId, ...body };
       this.applyPage(outcome.page);
       return;
     }

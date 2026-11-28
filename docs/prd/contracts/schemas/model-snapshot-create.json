@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Body of createModelSnapshot (POST /projects/{projectId}/model-snapshots on the shared API): the metadata of a model snapshot that desktop main then fills page by page (putModelSnapshotPage) and seals (completeModelSnapshot). The server assigns id, bindingId, sessionId, documentKey, revitBuild and scopeHash from context and scope. state is the final state the snapshot takes on completion (COMPLETE or PARTIAL), not the upload state.",
+  "properties": {
+    "context": {
+      "$ref": "common.json#/$defs/context"
+    },
+    "scope": {
+      "$ref": "common.json#/$defs/scope"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "COMPLETE",
+        "PARTIAL"
+      ]
+    },
+    "epochStart": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "epochEnd": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "coverage": {
+      "$ref": "snapshot-page.json#/$defs/coverage"
+    },
+    "elementCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "pageCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    }
+  },
+  "required": [
+    "context",
+    "scope",
+    "fields",
+    "state",
+    "epochStart",
+    "epochEnd",
+    "coverage",
+    "elementCount",
+    "pageCount"
+  ],
+  "additionalProperties": false
+}

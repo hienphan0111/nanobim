@@ -85,7 +85,7 @@ def test_migration_roundtrip(pg_server: str) -> None:
             assert conn.execute(text("SELECT to_regclass('viewpoints')")).scalar()
     finally:
         engine.dispose()
-    assert ScriptDirectory.from_config(config).get_heads() == ["0028"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0030"]
 
 
 def test_insert_get_roundtrip(db_engine: Engine) -> None:

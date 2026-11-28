@@ -147,6 +147,22 @@ Sau khi snapshot xong, dưới bảng "Kết quả snapshot" có phần "Kiểm 
 
 Ví dụ này được mã hóa trong `apps/desktop/src/renderer/pages/model-rules-baseline.test.ts`.
 
+### Lưu snapshot lên server
+
+Sau khi snapshot (và kiểm tra theo quy tắc nếu cần) xong, bạn có thể lưu snapshot lên server:
+
+1. **Nút:** nút **"Lưu snapshot lên server"** chỉ xuất hiện sau một snapshot `COMPLETE` hoặc `PARTIAL`, khi đã
+   đăng nhập và agent đang kết nối. Khi đang lưu nút hiện "Đang lưu…".
+2. **Kết quả mong đợi:** "Đã lưu snapshot lên server (N phần tử)". Với snapshot `PARTIAL`, thêm dòng
+   "Snapshot chưa đủ (PARTIAL)".
+3. **Giới hạn:**
+   - tối đa 10 000 phần tử mỗi snapshot;
+   - agent chỉ giữ snapshot 15 phút sau khi đọc xong; quá hạn sẽ hiện "Snapshot đã hết hạn trên máy, hãy đọc lại."
+     (hãy chạy snapshot lại);
+   - bấm hai lần chỉ tạo một snapshot trên server.
+4. **Lưu ý:** snapshot trên server là bất biến (không sửa được). Việc chạy kiểm tra trên server và xem kết quả
+   sẽ có ở bản sau (f82).
+
 ## Chụp view trên Revit thật
 
 Quy trình để REV kiểm tra đường chụp view bằng giao diện desktop trên một model Revit thật. Giao diện gọi

@@ -6328,6 +6328,496 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+  /projects/{projectId}/model-snapshots:
+    post:
+      operationId: createModelSnapshot
+      summary: createModelSnapshot
+      x-phase: P3
+      description: 'Creates a model snapshot in state RECEIVING; the pages follow through
+        putModelSnapshotPage and completeModelSnapshot. Idempotency-Key is required:
+        the same key and payload return the same snapshot, a different payload returns
+        409 IDEMPOTENCY_CONFLICT. Errors: 401/403 (membership or capability model.read,
+        checked at the current resource boundary); 422 VALIDATION_FAILED (context.bindingId
+        is not a binding of the project or context.documentKey does not match the binding,
+        fieldErrors path /body/context; scope.scopeHash does not match the scope, path
+        /body/scope/scopeHash; epochEnd < epochStart). Schema-valid is not authorization.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '201':
+          description: Model snapshot created in state RECEIVING.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/model-snapshot'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: IDEMPOTENCY_CONFLICT (Idempotency-Key reused with a different
+            payload)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: 'VALIDATION_FAILED: target binding not in the project or documentKey
+            mismatch (fieldErrors path /body/context), scopeHash mismatch (/body/scope/scopeHash),
+            epochEnd < epochStart'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/model-snapshot-create'
+  /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}:
+    put:
+      operationId: putModelSnapshotPage
+      summary: putModelSnapshotPage
+      x-phase: P3
+      description: 'Stores one page of elements of a RECEIVING snapshot. No Idempotency-Key:
+        the operation is idempotent by content, so the same pageIndex with the same
+        body returns 200 again and the same pageIndex with a different body returns
+        409 IDEMPOTENCY_CONFLICT. Errors: 404 (unknown snapshot, or a snapshot of another
+        project); 409 SNAPSHOT_STALE (snapshot is not RECEIVING, or pageIndex >= pageCount);
+        409 IDEMPOTENCY_CONFLICT (same index, other body); 401/403 (membership or capability
+        model.read). Schema-valid is not authorization.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: snapshotId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: pageIndex
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 999
+      responses:
+        '200':
+          description: Page stored; snapshot returned with the updated receivedPages.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/model-snapshot'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Unknown snapshot, or a snapshot of another project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: SNAPSHOT_STALE (snapshot not RECEIVING, or pageIndex >= pageCount)
+            or IDEMPOTENCY_CONFLICT (same pageIndex, different body)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/model-snapshot-page-put'
+  /projects/{projectId}/model-snapshots/{snapshotId}/complete:
+    post:
+      operationId: completeModelSnapshot
+      summary: completeModelSnapshot
+      x-phase: P3
+      description: 'Seals a RECEIVING snapshot (state COMPLETE or PARTIAL as announced
+        at creation) and computes contentSha256. The request has no body. Idempotency-Key
+        is required: the same key returns the same sealed snapshot. Errors: 404 (unknown
+        snapshot, or a snapshot of another project); 409 SNAPSHOT_STALE (a page is missing,
+        or the element sum differs from elementCount); 401/403 (membership or capability
+        model.read). Schema-valid is not authorization.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: snapshotId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Snapshot sealed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/model-snapshot'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Unknown snapshot, or a snapshot of another project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: SNAPSHOT_STALE (a page is missing, or the sum of page elements
+            differs from elementCount)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+  /projects/{projectId}/model-snapshots/{snapshotId}:
+    get:
+      operationId: getModelSnapshot
+      summary: getModelSnapshot
+      x-phase: P3
+      description: Returns one model snapshot of the project (metadata only; elements
+        are not returned). 404 for an unknown snapshot or a snapshot of another project;
+        401/403 for membership or capability failures at the current resource boundary.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: snapshotId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; exact resource retained.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/model-snapshot'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Unknown snapshot, or a snapshot of another project
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+  /projects/{projectId}/ruleset-versions:
+    get:
+      operationId: listRulesetVersions
+      summary: listRulesetVersions
+      x-phase: P3
+      description: 'Lists the immutable ruleset versions available to the project, newest
+        first (system baseline rulesets). Keyset pagination: opaque cursor, limit 1-100
+        default 50. Errors: 401/403 (membership or capability model.read); 422 for an
+        invalid cursor.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Success. Keyset cursor, max 100 rows, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ruleset-version-list'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: Revision/idempotency/context conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '410':
+          description: Replay cursor expired; full query required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Invalid cursor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
 components:
   securitySchemes:
     bearerAuth:
@@ -15786,41 +16276,59 @@ components:
         elements:
           type: array
           items:
-            type: object
-            properties:
-              uniqueId:
+            $ref: '#/components/schemas/snapshot-page/$defs/element'
+        coverage:
+          $ref: '#/components/schemas/snapshot-page/$defs/coverage'
+      required:
+      - snapshotId
+      - state
+      - epochStart
+      - epochEnd
+      - scopeHash
+      - nextCursor
+      - elements
+      - coverage
+      additionalProperties: false
+      $defs:
+        element:
+          type: object
+          properties:
+            uniqueId:
+              type: string
+            documentKey:
+              type: string
+            linkInstancePath:
+              type: array
+              items:
                 type: string
-              documentKey:
-                type: string
-              linkInstancePath:
-                type: array
-                items:
-                  type: string
-              parameters:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    parameterIdentity:
-                      type: string
-                    value:
-                      type:
-                      - string
-                      - number
-                      - boolean
-                      - 'null'
-                    unit:
-                      type: string
-                  required:
-                  - parameterIdentity
-                  - value
-                  additionalProperties: false
-            required:
-            - uniqueId
-            - documentKey
-            - linkInstancePath
-            - parameters
-            additionalProperties: false
+            parameters:
+              type: array
+              items:
+                type: object
+                properties:
+                  parameterIdentity:
+                    type: string
+                    description: 'Format: `builtin:<BuiltInParameter name>` (^builtin:[A-Z0-9_]+$)
+                      or `shared:<lowercase guid>`; documented only, not enforced by a
+                      schema pattern (the agent rejects other values with INVALID_REQUEST).'
+                  value:
+                    type:
+                    - string
+                    - number
+                    - boolean
+                    - 'null'
+                  unit:
+                    type: string
+                required:
+                - parameterIdentity
+                - value
+                additionalProperties: false
+          required:
+          - uniqueId
+          - documentKey
+          - linkInstancePath
+          - parameters
+          additionalProperties: false
         coverage:
           type: object
           properties:
@@ -15842,16 +16350,6 @@ components:
           - unsupported
           - failed
           additionalProperties: false
-      required:
-      - snapshotId
-      - state
-      - epochStart
-      - epochEnd
-      - scopeHash
-      - nextCursor
-      - elements
-      - coverage
-      additionalProperties: false
     snapshot-request:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
@@ -16592,4 +17090,388 @@ components:
       - exp
       - checkedAt
       - interim
+      additionalProperties: false
+    model-snapshot-create:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: 'Body of createModelSnapshot (POST /projects/{projectId}/model-snapshots
+        on the shared API): the metadata of a model snapshot that desktop main then fills
+        page by page (putModelSnapshotPage) and seals (completeModelSnapshot). The server
+        assigns id, bindingId, sessionId, documentKey, revitBuild and scopeHash from context
+        and scope. state is the final state the snapshot takes on completion (COMPLETE
+        or PARTIAL), not the upload state.'
+      properties:
+        context:
+          $ref: '#/components/schemas/common/$defs/context'
+        scope:
+          $ref: '#/components/schemas/common/$defs/scope'
+        fields:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 1
+          maxItems: 100
+        state:
+          type: string
+          enum:
+          - COMPLETE
+          - PARTIAL
+        epochStart:
+          type: integer
+          minimum: 0
+        epochEnd:
+          type: integer
+          minimum: 0
+        coverage:
+          $ref: '#/components/schemas/snapshot-page/$defs/coverage'
+        elementCount:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        pageCount:
+          type: integer
+          minimum: 1
+          maximum: 1000
+      required:
+      - context
+      - scope
+      - fields
+      - state
+      - epochStart
+      - epochEnd
+      - coverage
+      - elementCount
+      - pageCount
+      additionalProperties: false
+    model-snapshot-page-put:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: Body of putModelSnapshotPage (PUT /projects/{projectId}/model-snapshots/{snapshotId}/pages/{pageIndex}).
+        Element shape is the snapshot-page.json element.
+      properties:
+        elements:
+          type: array
+          items:
+            $ref: '#/components/schemas/snapshot-page/$defs/element'
+          minItems: 0
+          maxItems: 200
+      required:
+      - elements
+      additionalProperties: false
+    model-snapshot:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: 'A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage,
+        completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive
+        and immutable once COMPLETE or PARTIAL. Errors of these operations are named in
+        the operation descriptions only. contentSha256 is server-owned and canonical:
+        the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a
+        single LF (\n, no trailing newline), in page order then position within the page.
+        Each line is the compact JSON of one element as the server stores it, with keys
+        in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each
+        parameter has keys in the order parameterIdentity, value, unit (unit only when
+        present). Compact JSON means no whitespace outside strings; non-ASCII characters
+        are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=('','',
+        '':''), ensure_ascii=False)); strings use the standard JSON escapes for the double
+        quote, the backslash and control characters. It is computed over the server''s
+        stored form of each element and the client never computes it. It is null until
+        the snapshot is COMPLETE or PARTIAL.'
+      properties:
+        id:
+          type: string
+          format: uuid
+        bindingId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        documentKey:
+          type: string
+          minLength: 1
+        revitBuild:
+          type: string
+          minLength: 1
+        epochStart:
+          type: integer
+          minimum: 0
+        epochEnd:
+          type: integer
+          minimum: 0
+        scopeHash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        scope:
+          $ref: '#/components/schemas/common/$defs/scope'
+        fields:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          minItems: 1
+          maxItems: 100
+        state:
+          type: string
+          enum:
+          - RECEIVING
+          - COMPLETE
+          - PARTIAL
+        coverage:
+          $ref: '#/components/schemas/snapshot-page/$defs/coverage'
+        elementCount:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        pageCount:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        receivedPages:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        contentSha256:
+          oneOf:
+          - type: string
+            pattern: ^[a-f0-9]{64}$
+          - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          oneOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        createdBy:
+          type: string
+          format: uuid
+      required:
+      - id
+      - bindingId
+      - sessionId
+      - documentKey
+      - revitBuild
+      - epochStart
+      - epochEnd
+      - scopeHash
+      - scope
+      - fields
+      - state
+      - coverage
+      - elementCount
+      - pageCount
+      - receivedPages
+      - contentSha256
+      - createdAt
+      - completedAt
+      - createdBy
+      additionalProperties: false
+    ruleset-version:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: An immutable ruleset version (resource of listRulesetVersions). Each
+        rule mirrors packages/check-core/src/rules/types.ts RuleVersion plus the server-assigned
+        ruleVersionId; when and check are strict unions with the same discriminants, enums
+        and bounds as check-core rules/validate.ts (at most 5 predicates, 1..200 values,
+        1..100 rules, pattern at most 200 characters). ruleId values are unique within
+        a version (not expressible in JSON Schema; enforced by the server and by check-core
+        validateRuleset). source SYSTEM_BASELINE is the only source today.
+      properties:
+        id:
+          type: string
+          format: uuid
+        rulesetId:
+          type: string
+          minLength: 1
+          pattern: \S
+        version:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          pattern: \S
+        source:
+          const: SYSTEM_BASELINE
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/ruleset-version/$defs/rule'
+          minItems: 1
+          maxItems: 100
+      required:
+      - id
+      - rulesetId
+      - version
+      - title
+      - source
+      - rules
+      additionalProperties: false
+      $defs:
+        field:
+          type: string
+          pattern: ^(?:builtin:[A-Z0-9_]+|shared:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$
+          description: '`builtin:<NAME>` or `shared:<lowercase guid>`; same format as
+            the snapshot request fields (check-core FieldId).'
+        predicate:
+          oneOf:
+          - type: object
+            properties:
+              field:
+                $ref: '#/components/schemas/ruleset-version/$defs/field'
+              op:
+                const: EQUALS
+              value:
+                type: string
+            required:
+            - field
+            - op
+            - value
+            additionalProperties: false
+          - type: object
+            properties:
+              field:
+                $ref: '#/components/schemas/ruleset-version/$defs/field'
+              op:
+                const: IN
+              values:
+                type: array
+                items:
+                  type: string
+                minItems: 1
+                maxItems: 200
+            required:
+            - field
+            - op
+            - values
+            additionalProperties: false
+          - type: object
+            properties:
+              field:
+                $ref: '#/components/schemas/ruleset-version/$defs/field'
+              op:
+                type: string
+                enum:
+                - NOT_EMPTY
+                - EMPTY
+            required:
+            - field
+            - op
+            additionalProperties: false
+        check:
+          oneOf:
+          - type: object
+            properties:
+              kind:
+                const: REQUIRED
+              field:
+                $ref: '#/components/schemas/ruleset-version/$defs/field'
+            required:
+            - kind
+            - field
+            additionalProperties: false
+          - type: object
+            properties:
+              kind:
+                const: UNIQUE
+              field:
+                $ref: '#/components/schemas/ruleset-version/$defs/field'
+            required:
+            - kind
+            - field
+            additionalProperties: false
+          - type: object
+            properties:
+              kind:
+                const: ENUM
+              field:
+                $ref: '#/components/schemas/ruleset-version/$defs/field'
+              allowed:
+                type: array
+                items:
+                  type: string
+                minItems: 1
+                maxItems: 200
+            required:
+            - kind
+            - field
+            - allowed
+            additionalProperties: false
+          - type: object
+            properties:
+              kind:
+                const: PATTERN
+              field:
+                $ref: '#/components/schemas/ruleset-version/$defs/field'
+              pattern:
+                type: string
+                minLength: 1
+                maxLength: 200
+            required:
+            - kind
+            - field
+            - pattern
+            additionalProperties: false
+        rule:
+          type: object
+          properties:
+            ruleVersionId:
+              type: string
+              format: uuid
+            ruleId:
+              type: string
+              pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+            version:
+              type: integer
+              minimum: 1
+            title:
+              type: string
+              minLength: 1
+              pattern: \S
+            message:
+              type: string
+              minLength: 1
+              pattern: \S
+            severity:
+              type: string
+              enum:
+              - LOW
+              - MEDIUM
+              - HIGH
+              - CRITICAL
+            when:
+              type: array
+              items:
+                $ref: '#/components/schemas/ruleset-version/$defs/predicate'
+              maxItems: 5
+            check:
+              $ref: '#/components/schemas/ruleset-version/$defs/check'
+          required:
+          - ruleVersionId
+          - ruleId
+          - version
+          - title
+          - message
+          - severity
+          - check
+          additionalProperties: false
+    ruleset-version-list:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: 'Page of listRulesetVersions: newest first, keyset cursor (opaque),
+        nextCursor null on the last page.'
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ruleset-version'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
       additionalProperties: false

@@ -1,0 +1,51 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-0000000005a0",
+      "rulesetId": "co-ban",
+      "version": 1,
+      "title": "Bộ quy tắc cơ bản",
+      "source": "SYSTEM_BASELINE",
+      "rules": [
+        {
+          "ruleVersionId": "00000000-0000-4000-8000-0000000005a1",
+          "ruleId": "mark-bat-buoc",
+          "version": 1,
+          "title": "Mark không được để trống",
+          "message": "Phần tử chưa có Mark.",
+          "severity": "HIGH",
+          "check": {
+            "kind": "REQUIRED",
+            "field": "builtin:ALL_MODEL_MARK"
+          }
+        },
+        {
+          "ruleVersionId": "00000000-0000-4000-8000-0000000005a2",
+          "ruleId": "mark-khong-trung",
+          "version": 1,
+          "title": "Mark không được trùng",
+          "message": "Mark bị trùng với phần tử khác.",
+          "severity": "HIGH",
+          "check": {
+            "kind": "UNIQUE",
+            "field": "builtin:ALL_MODEL_MARK"
+          }
+        },
+        {
+          "ruleVersionId": "00000000-0000-4000-8000-0000000005a3",
+          "ruleId": "mark-dinh-dang",
+          "version": 1,
+          "title": "Mark theo dạng ABC-123",
+          "message": "Mark không theo dạng ABC-123.",
+          "severity": "MEDIUM",
+          "check": {
+            "kind": "PATTERN",
+            "field": "builtin:ALL_MODEL_MARK",
+            "pattern": "[A-Z]{1,4}-\\d{1,4}"
+          }
+        }
+      ]
+    }
+  ],
+  "nextCursor": null
+}

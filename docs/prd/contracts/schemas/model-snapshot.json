@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \\uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "bindingId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "documentKey": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revitBuild": {
+      "type": "string",
+      "minLength": 1
+    },
+    "epochStart": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "epochEnd": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "scopeHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "scope": {
+      "$ref": "common.json#/$defs/scope"
+    },
+    "fields": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "RECEIVING",
+        "COMPLETE",
+        "PARTIAL"
+      ]
+    },
+    "coverage": {
+      "$ref": "snapshot-page.json#/$defs/coverage"
+    },
+    "elementCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    },
+    "pageCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "receivedPages": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "contentSha256": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completedAt": {
+      "oneOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "createdBy": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "id",
+    "bindingId",
+    "sessionId",
+    "documentKey",
+    "revitBuild",
+    "epochStart",
+    "epochEnd",
+    "scopeHash",
+    "scope",
+    "fields",
+    "state",
+    "coverage",
+    "elementCount",
+    "pageCount",
+    "receivedPages",
+    "contentSha256",
+    "createdAt",
+    "completedAt",
+    "createdBy"
+  ],
+  "additionalProperties": false
+}

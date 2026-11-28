@@ -21,6 +21,7 @@ from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepositor
 from nanobim_backend.infra.leases import SqlLeaseRepository
 from nanobim_backend.infra.members_repo import SqlMemberRepository
 from nanobim_backend.infra.model_bindings_repo import SqlModelBindingRepository
+from nanobim_backend.infra.model_snapshots_repo import SqlModelSnapshotRepository
 from nanobim_backend.infra.notifications_repo import SqlNotificationRepository
 from nanobim_backend.infra.open_work_issues import SqlOpenWorkCheck
 from nanobim_backend.infra.project_config_repo import SqlProjectConfigRepository
@@ -28,6 +29,7 @@ from nanobim_backend.infra.projects_repo import SqlProjectRepository
 from nanobim_backend.infra.provider_credentials_repo import SqlProviderCredentialRepository
 from nanobim_backend.infra.references_repo import SqlReferencesRepository
 from nanobim_backend.infra.results_repo import SqlResultRepository
+from nanobim_backend.infra.ruleset_versions_repo import SqlRulesetVersionRepository
 from nanobim_backend.infra.scopes_repo import SqlScopeRepository
 from nanobim_backend.infra.settings_scopes_repo import SqlSettingsScopeRepository
 from nanobim_backend.infra.sources_repo import SqlSourcesRepository
@@ -143,6 +145,14 @@ class SqlUnitOfWork:
     @property
     def viewpoints(self) -> SqlViewpointRepository:
         return SqlViewpointRepository(self.session)
+
+    @property
+    def model_snapshots(self) -> SqlModelSnapshotRepository:
+        return SqlModelSnapshotRepository(self.session)
+
+    @property
+    def ruleset_versions(self) -> SqlRulesetVersionRepository:
+        return SqlRulesetVersionRepository(self.session)
 
     @property
     def families(self) -> SqlFamilyRepository:
