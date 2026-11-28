@@ -431,39 +431,39 @@ export function IssueTable({
 }) {
   return (
     <div className="table-scroll">
-    <table className="data-table issue-table">
-      <thead>
-        <tr>
-          <th scope="col">{m.colTitle}</th>
-          <th scope="col">{m.colStatus}</th>
-          <th scope="col">{m.colAssignee}</th>
-          <th scope="col">{m.colSource}</th>
-          <th scope="col">{m.colCreatedAt}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {items.map((i) => (
-          <tr key={i.id}>
-            <td>
-              {onOpen === undefined ? (
-                i.title
-              ) : (
-                <button type="button" className="link-button" onClick={() => onOpen(i.id)}>{i.title}</button>
-              )}
-            </td>
-            <td>
-              <Badge tone={statusTone(i.status)}>
-                <span aria-hidden="true">{statusIcon(i.status)} </span>
-                {statusLabel(i.status)}
-              </Badge>
-            </td>
-            <td>{i.assigneeId}</td>
-            <td>{i.source.kind}</td>
-            <td>{formatCreatedAt(i.createdAt, timezone)}</td>
+      <table className="data-table issue-table">
+        <thead>
+          <tr>
+            <th scope="col">{m.colTitle}</th>
+            <th scope="col">{m.colStatus}</th>
+            <th scope="col">{m.colAssignee}</th>
+            <th scope="col">{m.colSource}</th>
+            <th scope="col">{m.colCreatedAt}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {items.map((i) => (
+            <tr key={i.id}>
+              <td>
+                {onOpen === undefined ? (
+                  i.title
+                ) : (
+                  <button type="button" className="link-button" onClick={() => onOpen(i.id)}>{i.title}</button>
+                )}
+              </td>
+              <td>
+                <Badge tone={statusTone(i.status)}>
+                  <span aria-hidden="true">{statusIcon(i.status)} </span>
+                  {statusLabel(i.status)}
+                </Badge>
+              </td>
+              <td>{i.assigneeId}</td>
+              <td>{i.source.kind}</td>
+              <td>{formatCreatedAt(i.createdAt, timezone)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
