@@ -130,6 +130,11 @@ def test_related_capped_at_20() -> None:
     assert all(len(r["related_unique_ids"]) == 20 for r in res.rows)
 
 
+def _rs_n(kind: str, n: int) -> dict[str, Any]:
+    rule = {**RULE, "check": {"kind": kind, "field": "builtin:A"}}
+    return {"rules": [{**rule, "ruleId": f"r{i}"} for i in range(n)]}
+
+
 def test_checkpoint_called_every_500_rows() -> None:
     calls = 0
 
@@ -137,13 +142,30 @@ def test_checkpoint_called_every_500_rows() -> None:
         nonlocal calls
         calls += 1
 
-    els = iter(_el(f"e{i}", "x") for i in range(1600))
-    res = evaluate_ruleset(_rs("REQUIRED"), "COMPLETE", ["builtin:A"], None, els, cp)
-    assert len(res.rows) == 1600
-    assert calls >= 3
+    # 499 elements never trigger the per-element checkpoint, so every call comes from rows.
+    els = [_el(f"e{i}", "x") for i in range(499)]
+    res = evaluate_ruleset(_rs_n("REQUIRED", 4), "COMPLETE", ["builtin:A"], None, els, cp)
+    assert len(res.rows) == 1996
+    assert calls == 3
 
 
-def test_checkpoint_exception_propagates() -> None:
+def test_checkpoint_exception_while_emitting_rows_propagates() -> None:
+    class Abort(Exception):
+        pass
+
+    rows_seen: list[int] = []
+
+    def cp() -> None:
+        rows_seen.append(1)
+        raise Abort
+
+    els = [_el(f"e{i}", "x") for i in range(300)]
+    with pytest.raises(Abort):
+        evaluate_ruleset(_rs_n("REQUIRED", 2), "COMPLETE", ["builtin:A"], None, els, cp)
+    assert rows_seen == [1]
+
+
+def test_checkpoint_exception_while_consuming_elements_propagates() -> None:
     class Abort(Exception):
         pass
 
