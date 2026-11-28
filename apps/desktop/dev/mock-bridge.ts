@@ -1434,8 +1434,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       id: mockUuid(0xf7000000, ++initialConfigCount),
       projectId,
       sequence: 1,
-      // The hash helper only knows config origins; any fixed origin keeps it a pure function of the values.
-      effectiveHash: mockEffectiveHash(values.map((v) => ({ ...v, origin: "TENANT_DEFAULT" as const }))),
+      effectiveHash: mockEffectiveHash(values),
       state: "APPROVED",
       values,
     };
