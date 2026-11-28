@@ -106,7 +106,11 @@ async def put_model_snapshot_page_route(
     scope: Annotated[ProjectScope, Depends(require_project_capability(MODEL_READ))],
 ) -> dict[str, object]:
     parsed = _snapshot_id(snapshotId)
-    index = int(pageIndex) if pageIndex.isascii() and pageIndex.isdigit() else -1
+    try:
+        index = int(pageIndex) if pageIndex.isascii() and pageIndex.isdigit() else -1
+    except ValueError:
+        # Python limits decimal conversion length; oversized paths are validation errors too.
+        index = -1
     if not 0 <= index <= MAX_PAGE_INDEX:
         raise AppError(
             422,

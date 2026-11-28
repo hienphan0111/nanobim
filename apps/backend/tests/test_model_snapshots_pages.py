@@ -12,9 +12,12 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
+from nanobim_backend.app.authorization import ProjectScope
+from nanobim_backend.app.model_snapshots import create_model_snapshot, put_model_snapshot_page
 from nanobim_backend.domain.model_snapshots import compute_content_sha256
+from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.leak_scan import columns_containing, log_text
-from tests.test_authorization import token
+from tests.test_authorization import member, project, token
 from tests.test_model_snapshots_create import World, conforms, count, post
 from tests.test_model_snapshots_create import client as client
 
@@ -134,6 +137,20 @@ def test_put_validation_and_unknown(client: TestClient, db_engine: Engine) -> No
     assert put(client, w, str(uuid.uuid4()), 0, []).status_code == 404
 
 
+def test_put_overlong_page_index_is_validation_error(client: TestClient, db_engine: Engine) -> None:
+    w = World(db_engine)
+    sid = make(client, w)
+    resp = client.put(
+        f"/v2/projects/{w.pid}/model-snapshots/{sid}/pages/" + "9" * 5000,
+        json={"elements": []},
+        headers=token(w.sub),
+    )
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["code"] == "VALIDATION_FAILED"
+    assert resp.json()["fieldErrors"][0]["path"] == "/path/pageIndex"
+    assert count(db_engine, "SELECT count(*) FROM model_snapshot_pages") == 0
+
+
 def test_complete_incomplete_is_stale(client: TestClient, db_engine: Engine) -> None:
     w = World(db_engine)
     sid = make(client, w)
@@ -175,6 +192,37 @@ def test_complete_requires_key_and_empty_body(client: TestClient, db_engine: Eng
     )
     assert nokey.status_code == 400
     assert complete(client, w, sid, content=b"{}").status_code == 422
+
+
+@pytest.mark.parametrize("foreign_scope", ["project", "tenant"])
+def test_put_and_complete_hide_foreign_snapshot(
+    client: TestClient, db_engine: Engine, foreign_scope: str
+) -> None:
+    caller = World(db_engine)
+    if foreign_scope == "tenant":
+        owner = World(db_engine)
+        scope = ProjectScope(owner.tenant, owner.pid, owner.uid, frozenset())
+        payload = owner.snap_body(owner.binding_with_key())
+        with SqlUnitOfWork(db_engine) as uow:
+            row = create_model_snapshot(uow, scope, payload, uuid.uuid4())
+            put_model_snapshot_page(uow, scope, row.id, 0, page(0))
+        sid = str(row.id)
+    else:
+        sid = make(client, caller, pages=1)
+        assert put(client, caller, sid, 0, page(0)).status_code == 200
+        caller.pid = project(db_engine, caller.tenant)
+        member(db_engine, caller.tenant, caller.pid, caller.uid, "REVIEWER")
+    for resp in (put(client, caller, sid, 0, page(0)), complete(client, caller, sid)):
+        assert (resp.status_code, resp.json()["code"]) == (404, "NOT_FOUND")
+    assert count(db_engine, "SELECT count(*) FROM model_snapshots WHERE state = 'RECEIVING'") == 1
+    assert count(db_engine, "SELECT count(*) FROM model_snapshot_pages") == 1
+    assert (
+        count(
+            db_engine,
+            "SELECT count(*) FROM audit_records WHERE action = 'model_snapshot.completed'",
+        )
+        == 0
+    )
 
 
 def test_concurrent_conflicting_puts(client: TestClient, db_engine: Engine) -> None:
