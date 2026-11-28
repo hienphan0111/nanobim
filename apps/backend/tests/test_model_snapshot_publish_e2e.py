@@ -83,8 +83,10 @@ def test_450_elements_publish_complete_with_stable_hash(
     pages = pages_of()
     assert [len(p) for p in pages] == [200, 200, 50]
     hashes = []
+    snapshot_ids = []
     for _ in range(2):
         sid = publish(client, w, pages)
+        snapshot_ids.append(sid)
         done = complete(client, w, sid)
         assert done.status_code == 200, done.text
         conforms(client, "completeModelSnapshot", done)
@@ -93,6 +95,7 @@ def test_450_elements_publish_complete_with_stable_hash(
         assert got["state"] == "COMPLETE" and got["receivedPages"] == 3
         assert got["elementCount"] == 450
         hashes.append(got["contentSha256"])
+    assert len(set(snapshot_ids)) == 2
     assert hashes[0] == hashes[1] == compute_content_sha256(pages)
 
 
@@ -112,7 +115,9 @@ def test_missing_page_complete_is_stale(client: TestClient, db_engine: Engine) -
     pages = pages_of()
     sid = create(client, w, pages)
     for i in (0, 2):
-        assert put(client, w, sid, i, pages[i]).status_code == 200
+        uploaded = put(client, w, sid, i, pages[i])
+        assert uploaded.status_code == 200, uploaded.text
+        conforms(client, "putModelSnapshotPage", uploaded)
     resp = complete(client, w, sid)
     assert (resp.status_code, resp.json()["code"]) == (409, "SNAPSHOT_STALE")
     conforms(client, "completeModelSnapshot", resp)
@@ -126,6 +131,8 @@ def test_replayed_page_is_noop_and_different_body_conflicts(
     pages = pages_of()
     sid = create(client, w, pages)
     first = put(client, w, sid, 0, pages[0])
+    assert first.status_code == 200, first.text
+    conforms(client, "putModelSnapshotPage", first)
     assert first.json()["receivedPages"] == 1
     again = put(client, w, sid, 0, pages[0])
     assert again.status_code == 200, again.text
@@ -160,6 +167,8 @@ def test_create_replay_with_same_key_is_one_snapshot(client: TestClient, db_engi
     first = post(client, w.pid, w.sub, payload, key)
     again = post(client, w.pid, w.sub, payload, key)
     assert first.status_code == again.status_code == 201
+    conforms(client, "createModelSnapshot", first)
+    conforms(client, "createModelSnapshot", again)
     assert again.json() == first.json()
     assert count(db_engine, "SELECT count(*) FROM model_snapshots") == 1
 
