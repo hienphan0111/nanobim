@@ -5,6 +5,7 @@ import { formatInZone } from "../format-time.js";
 import type { PreferencesStore } from "../preferences-store.js";
 import { inboxMessages } from "../messages.js";
 import { InboxController, type InboxViewState } from "./inbox-controller.js";
+import { Icon } from "../ui/icons.js";
 
 export function InboxView({
   view,
@@ -26,13 +27,16 @@ export function InboxView({
 }) {
   const { inbox, loading, acking, error } = view;
   const canReload = inbox.needsReload || (error !== null && inbox.items.length === 0 && inbox.nextCursor === null);
+  const unread = unreadLoadedCount(inbox);
   return (
-    <section aria-label={inboxMessages.toggle}>
-      <button type="button" aria-expanded={open} onClick={onToggle}>
-        {inboxMessages.toggle} ({unreadLoadedCount(inbox)} {inboxMessages.unread})
+    <section className="inbox" aria-label={inboxMessages.toggle}>
+      <button type="button" className="icon-button bell" aria-expanded={open} onClick={onToggle}>
+        <Icon name="bell" />
+        <span className="sr">{inboxMessages.toggle} ({unread} {inboxMessages.unread})</span>
+        {unread > 0 && <span className="bell-count" aria-hidden="true">{unread}</span>}
       </button>
       {open && (
-        <div>
+        <div className="inbox-popover">
           {error !== null && <p role="alert">{inboxMessages.failed} ({error})</p>}
           {inbox.needsReload && <p>{inboxMessages.needsReload}</p>}
           {canReload && <button type="button" disabled={loading} onClick={onReload}>{inboxMessages.reload}</button>}
