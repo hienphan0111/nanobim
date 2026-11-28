@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
-import { formatOccurredAt, HistoryPage, HistoryTable } from "./history.js";
+import { formatOccurredAt, HistoryPage, HistoryTimeline } from "./history.js";
 import type { AuditItem } from "./history-controller.js";
 
 describe("history markup", () => {
@@ -29,7 +29,7 @@ describe("history markup", () => {
       correlationId: "corr-1",
       occurredAt: "2026-10-19T17:30:00Z",
     };
-    const html = renderToStaticMarkup(<HistoryTable items={[item]} timezone="Asia/Ho_Chi_Minh" />);
+    const html = renderToStaticMarkup(<HistoryTimeline items={[item]} timezone="Asia/Ho_Chi_Minh" />);
     for (const s of ["weird.Action", "ODD_OUTCOME", "actor-1", "ent-1", ">7<", "corr-1", "2026-10-20"]) {
       expect(html).toContain(s);
     }

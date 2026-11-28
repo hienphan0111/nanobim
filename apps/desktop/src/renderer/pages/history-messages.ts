@@ -1,5 +1,8 @@
 export const historyMessages = {
-  title: "Lịch sử",
+  title: "Lịch sử hoạt động",
+  eyebrow: "AUDIT TRAIL",
+  lead: "Theo dõi người thực hiện, thời điểm và lý do thay đổi trong dự án.",
+  timelineLabel: "Dòng thời gian hoạt động",
   selectProject: "Chọn dự án",
   selectProjectHint: "Hãy chọn một dự án để xem lịch sử.",
   search: "Tìm kiếm",
