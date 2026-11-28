@@ -1,4 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Badge, EmptyState, Notice, Panel, type Tone } from "../ui/components.js";
+import "./app-settings.css";
 import { isInvalidCursorError } from "../keyset-list.js";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
@@ -16,6 +18,9 @@ const statusLabel: Record<DeviceStatus, string> = {
   EXPIRED: t.statusExpired,
   REVOKED: t.statusRevoked,
 };
+
+// Device status -> badge tone; unknown codes stay gray.
+const statusTones: Readonly<Record<string, Tone>> = { ACTIVE: "green", EXPIRED: "amber", REVOKED: "gray" };
 
 const revokeText: Record<RevokeMessage, string> = {
   success: t.revokeSuccess,
@@ -51,9 +56,8 @@ function DeviceListContent({
   const pending = revoke.pending !== null;
 
   return (
-    <section aria-labelledby="device-list-title">
-      <h2 id="device-list-title">{t.title}</h2>
-      <label>
+    <Panel title={t.title} titleId="device-list-title">
+      <label className="check-label device-filter">
         {t.statusFilter}
         <select
           value={status ?? ""}
@@ -68,22 +72,26 @@ function DeviceListContent({
         </select>
       </label>
       {list.error !== null && (
-        <p role="alert">{["FORBIDDEN", "ACCESS_DENIED", "403"].includes(list.error) ? t.denied : t.failed}</p>
+        <Notice tone="red">{["FORBIDDEN", "ACCESS_DENIED", "403"].includes(list.error) ? t.denied : t.failed}</Notice>
       )}
       {isInvalidCursorError(list.error) && (
-        <button type="button" onClick={() => void controller.load()}>
+        <button type="button" className="button small" onClick={() => void controller.load()}>
           {t.reload}
         </button>
       )}
       {revoke.message !== null && (
-        <p role={revoke.message === "success" ? "status" : "alert"}>{revokeText[revoke.message]}</p>
+        <Notice tone={revoke.message === "success" ? "blue" : "red"}>
+          {revoke.message === "success" && <Badge tone="green">{revokeText[revoke.message]}</Badge>}
+          {revoke.message !== "success" && revokeText[revoke.message]}
+        </Notice>
       )}
-      {(blocked || offlineHit) && confirmingItem !== undefined && <p role="alert">{t.revokeOffline}</p>}
+      {(blocked || offlineHit) && confirmingItem !== undefined && <Notice tone="red">{t.revokeOffline}</Notice>}
       {confirmingItem !== undefined && (
-        <div role="group" aria-label={t.revoke}>
+        <div role="group" aria-label={t.revoke} className="note amber device-confirm">
           <p>{t.revokeConfirm(confirmingItem.hostname)}</p>
           <button
             type="button"
+            className="button small danger"
             disabled={pending || blocked}
             onClick={() => {
               if (!canSubmit()) {
@@ -98,6 +106,7 @@ function DeviceListContent({
           </button>
           <button
             type="button"
+            className="button small"
             disabled={pending}
             onClick={() => {
               setOfflineHit(false);
@@ -108,8 +117,9 @@ function DeviceListContent({
           </button>
         </div>
       )}
-      {list.notice !== null && <p role="status">{list.notice}</p>}
-      <table>
+      {list.notice !== null && <Notice>{list.notice}</Notice>}
+      <div className="table-scroll">
+      <table className="data-table">
         <thead>
           <tr>
             <th scope="col">{t.colHostname}</th>
@@ -126,7 +136,7 @@ function DeviceListContent({
               <td>{d.hostname}</td>
               <td>{d.osBuild}</td>
               <td>
-                {statusLabel[d.status]}
+                <Badge tone={statusTones[d.status] ?? "gray"}>{statusLabel[d.status]}</Badge>
                 {d.status === "REVOKED" && <> {t.terminal}</>}
               </td>
               <td>{new Date(d.lastSeen).toLocaleString()}</td>
@@ -135,7 +145,7 @@ function DeviceListContent({
               </td>
               <td>
                 {d.status !== "REVOKED" && (
-                  <button type="button" disabled={pending} onClick={() => controller.requestRevoke(d.id)}>
+                  <button type="button" className="button small danger" disabled={pending} onClick={() => controller.requestRevoke(d.id)}>
                     {t.revoke}
                   </button>
                 )}
@@ -144,13 +154,14 @@ function DeviceListContent({
           ))}
         </tbody>
       </table>
-      {!list.loading && list.error === null && list.items.length === 0 && <p>{t.empty}</p>}
-      {list.loading && <p>{desktopMessages.loading}</p>}
+      </div>
+      {!list.loading && list.error === null && list.items.length === 0 && <EmptyState title={t.empty} />}
+      {list.loading && <p className="muted">{desktopMessages.loading}</p>}
       {list.nextCursor !== null && !list.capped && (
-        <button type="button" disabled={list.loading} onClick={() => void controller.loadMore()}>
+        <button type="button" className="button small" disabled={list.loading} onClick={() => void controller.loadMore()}>
           {t.loadMore}
         </button>
       )}
-    </section>
+    </Panel>
   );
 }

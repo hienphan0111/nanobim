@@ -3,6 +3,8 @@ import { DEFAULT_PREFERENCES, type ProviderKind } from "@mach-bim/settings-core"
 import { formatInZone } from "../format-time.js";
 import type { PreferencesStore } from "../preferences-store.js";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
+import { Badge, Notice, Panel, type Tone } from "../ui/components.js";
+import "./app-settings.css";
 import { markClean, markDirty } from "../dirty-state.js";
 import {
   ProviderSettingsController,
@@ -17,6 +19,9 @@ import {
   providerTestFallbackMessage,
   providerTestStateMessages,
 } from "./provider-settings-messages.js";
+
+// Test state -> badge tone; unknown states stay gray.
+const testTones: Readonly<Record<string, Tone>> = { READY: "green", FAILED: "red", CAPABILITY_NOT_ENABLED: "amber" };
 
 const KINDS: readonly ProviderKind[] = ["anthropic", "openai", "openai_compatible"];
 const NO_SUBSCRIBE = () => () => {};
@@ -133,14 +138,13 @@ function ProviderSettingsContent({
   }
   const saveDisabled = (!s.dirty && !hasKey) || s.saving || blocked || !s.canSave;
   return (
-    <section aria-labelledby="provider-settings-title">
-      <h2 id="provider-settings-title">{t.title}</h2>
+    <Panel title={t.title} titleId="provider-settings-title">
       {s.status === "loading" && <p>{t.loading}</p>}
-      {s.error !== null && <p role="alert">{formError(s.error, ready)}</p>}
-      {messageText !== null && <p role="status">{messageText}</p>}
-      {blocked && <p id="provider-save-offline">{t.offline}</p>}
+      {s.error !== null && <Notice tone="red">{formError(s.error, ready)}</Notice>}
+      {messageText !== null && <Notice>{messageText}</Notice>}
+      {blocked && <p id="provider-save-offline" className="note amber">{t.offline}</p>}
       {s.status === "error" && (
-        <button type="button" onClick={() => void controller.load(scopeId)}>
+        <button type="button" className="button" onClick={() => void controller.load(scopeId)}>
           {t.reload}
         </button>
       )}
@@ -166,7 +170,8 @@ function ProviderSettingsContent({
             });
           }}
         >
-          <div>
+          <div className="form-grid">
+          <div className="field">
             <label htmlFor="provider-kind">{t.kind}</label>
             <select
               id="provider-kind"
@@ -186,7 +191,7 @@ function ProviderSettingsContent({
           </div>
           {draft.kind === "openai_compatible" && (
             <div>
-              <label htmlFor="provider-baseUrl">{t.baseUrl}</label>
+              <label className="field" htmlFor="provider-baseUrl">{t.baseUrl}
               <input
                 id="provider-baseUrl"
                 type="text"
@@ -196,11 +201,12 @@ function ProviderSettingsContent({
                 onChange={(e) => controller.setField("baseUrl", e.target.value)}
                 {...describe("baseUrl")}
               />
+</label>
               {fieldError("baseUrl")}
             </div>
           )}
           <div>
-            <label htmlFor="provider-defaultModel">{t.defaultModel}</label>
+            <label className="field" htmlFor="provider-defaultModel">{t.defaultModel}
             <input
               id="provider-defaultModel"
               type="text"
@@ -209,9 +215,11 @@ function ProviderSettingsContent({
               onChange={(e) => controller.setField("defaultModel", e.target.value)}
               {...describe("defaultModel")}
             />
+</label>
             {fieldError("defaultModel")}
           </div>
-          <div>
+          <div className="field">
+            <span className="check-label">
             <input
               id="provider-egressProjectDocuments"
               type="checkbox"
@@ -221,10 +229,11 @@ function ProviderSettingsContent({
               {...describe("egressProjectDocuments")}
             />
             <label htmlFor="provider-egressProjectDocuments">{t.egressProjectDocuments}</label>
+            </span>
             {fieldError("egressProjectDocuments")}
           </div>
           <div>
-            <label htmlFor="provider-monthlyTokens">{t.monthlyTokens}</label>
+            <label className="field" htmlFor="provider-monthlyTokens">{t.monthlyTokens}
             <input
               id="provider-monthlyTokens"
               type="number"
@@ -233,10 +242,11 @@ function ProviderSettingsContent({
               onChange={(e) => controller.setField("monthlyTokens", e.target.value)}
               {...describe("monthlyTokens")}
             />
+</label>
             {fieldError("monthlyTokens")}
           </div>
           <div>
-            <label htmlFor="provider-monthlyCostUsd">{t.monthlyCostUsd}</label>
+            <label className="field" htmlFor="provider-monthlyCostUsd">{t.monthlyCostUsd}
             <input
               id="provider-monthlyCostUsd"
               type="number"
@@ -247,10 +257,11 @@ function ProviderSettingsContent({
               onChange={(e) => controller.setField("monthlyCostUsd", e.target.value)}
               {...describe("monthlyCostUsd")}
             />
+</label>
             {fieldError("monthlyCostUsd")}
           </div>
           <div>
-            <label htmlFor="provider-apiKey">{t.apiKey}</label>
+            <label className="field" htmlFor="provider-apiKey">{t.apiKey}
             <input
               id="provider-apiKey"
               type="password"
@@ -263,13 +274,17 @@ function ProviderSettingsContent({
                 setShowTestFeedback(false);
               }}
             />
-            <p id="provider-apiKey-status">{s.credentialRefs.length > 0 ? t.keySaved : t.keyMissing}</p>
+</label>
+            <small id="provider-apiKey-status">{s.credentialRefs.length > 0 ? t.keySaved : t.keyMissing}</small>
           </div>
-          <button type="submit" disabled={saveDisabled} aria-describedby={blocked ? "provider-save-offline" : undefined}>
+          </div>
+          <div className="button-row">
+          <button type="submit" className="button primary" disabled={saveDisabled} aria-describedby={blocked ? "provider-save-offline" : undefined}>
             {s.saving ? t.saving : t.save}
           </button>
           <button
             type="button"
+            className="button ghost"
             disabled={(!s.dirty && !hasKey) || s.saving}
             onClick={() => {
               if (apiKeyRef.current) apiKeyRef.current.value = "";
@@ -281,6 +296,7 @@ function ProviderSettingsContent({
           </button>
           <button
             type="button"
+            className="button"
             disabled={testDisabled}
             aria-describedby={testReason !== null ? "provider-test-reason" : undefined}
             onClick={() => {
@@ -290,17 +306,25 @@ function ProviderSettingsContent({
           >
             {s.testing ? t.testing : t.testConnection}
           </button>
-          {testReason !== null && <p id="provider-test-reason">{testReason}</p>}
-          <div id="provider-test-result" role="status">
-            {testText.map((line, i) => <p key={i}>{line}</p>)}
+          </div>
+          {testReason !== null && <p id="provider-test-reason" className="muted">{testReason}</p>}
+          <div id="provider-test-result" role="status" className="provider-test-result">
+            {testText.length > 0 && (
+              <div className="note blue">
+                <div>
+                  {testResult !== null && <Badge tone={testTones[testResult.state] ?? "gray"}>{testText[0]}</Badge>}
+                  {(testResult !== null ? testText.slice(1) : testText).map((line, i) => <p key={i}>{line}</p>)}
+                </div>
+              </div>
+            )}
             {testResult !== null && (
-              <p>
+              <p className="muted">
                 {t.checkedAt}: {formatInZone(testResult.checkedAt, timeZone)}
               </p>
             )}
           </div>
         </form>
       )}
-    </section>
+    </Panel>
   );
 }

@@ -26,12 +26,25 @@ export function PageHeading({
   );
 }
 
-export function Panel({ title, actions, children, label }: { title?: string; actions?: ReactNode; children: ReactNode; label?: string }) {
+export function Panel({
+  title,
+  actions,
+  children,
+  label,
+  titleId,
+}: {
+  title?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  label?: string;
+  /** Id for the `h2`; the section is then named by it (`aria-labelledby`) instead of `label`. */
+  titleId?: string;
+}) {
   return (
-    <section className="panel" aria-label={label}>
+    <section className="panel" aria-label={titleId === undefined ? label : undefined} aria-labelledby={titleId}>
       {(title !== undefined || actions !== undefined) && (
         <div className="panel-header">
-          {title !== undefined && <h2>{title}</h2>}
+          {title !== undefined && <h2 id={titleId}>{title}</h2>}
           {actions}
         </div>
       )}
