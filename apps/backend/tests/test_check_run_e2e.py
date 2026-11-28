@@ -12,13 +12,13 @@ from sqlalchemy import Engine, text
 
 from nanobim_backend.domain.etag import make_etag
 from nanobim_backend.domain.rules.evaluate import SnapshotState, evaluate_ruleset
-from nanobim_backend.domain.rules.findings import map_findings
+from nanobim_backend.domain.rules.findings import Finding, map_findings
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from nanobim_backend.worker.handlers import HandlerDeps, build_handler_registry
 from nanobim_backend.worker.runner import JobRunner
 from tests.test_authorization import token
-from tests.test_model_snapshot_publish_e2e import publish, viewer
+from tests.test_model_snapshot_publish_e2e import World, fetch, publish, viewer
 from tests.test_model_snapshots_create import client as client
 from tests.test_model_snapshots_create import conforms
 from tests.test_model_snapshots_pages import complete
@@ -30,7 +30,7 @@ FIELDS = [MARK, "shared:b"]
 
 @pytest.fixture(autouse=True)
 def _no_queued_jobs(db_engine: Engine) -> None:
-    # The worker claims any queued job; leftovers from other tests must not be picked up.
+    # Jobs survive tenant cleanup; the global claim loop must not pick up earlier tests' jobs.
     with db_engine.begin() as conn:
         conn.execute(text("UPDATE jobs SET state = 'CANCELLED' WHERE state = 'QUEUED'"))
 
@@ -52,9 +52,9 @@ def pages() -> list[list[dict[str, Any]]]:
 
 
 def start(
-    client: TestClient, w: Any, sid: str, ruleset: str, key: str | None = None
+    client: TestClient, w: World, sid: str, ruleset: str, key: str | None = None
 ) -> httpx.Response:
-    snap = client.get(f"/v2/projects/{w.pid}/model-snapshots/{sid}", headers=token(w.sub)).json()
+    snap = fetch(client, w, sid).json()
     resp: httpx.Response = client.post(
         f"/v2/projects/{w.pid}/checks",
         json={
@@ -65,10 +65,20 @@ def start(
         },
         headers={**token(w.sub), "Idempotency-Key": key or str(uuid.uuid4())},
     )
+    assert resp.status_code == 202, resp.text
+    conforms(client, "startCheck", resp)
+    assert resp.headers["Location"] == f"/v2/projects/{w.pid}/jobs/{resp.json()['jobId']}"
     return resp
 
 
-def ruleset(client: TestClient, w: Any) -> dict[str, Any]:
+def seal(client: TestClient, w: World, sid: str) -> httpx.Response:
+    resp = complete(client, w, sid)
+    assert resp.status_code == 200, resp.text
+    conforms(client, "completeModelSnapshot", resp)
+    return resp
+
+
+def ruleset(client: TestClient, w: World) -> dict[str, Any]:
     resp = client.get(f"/v2/projects/{w.pid}/ruleset-versions", headers=token(w.sub))
     assert resp.status_code == 200, resp.text
     conforms(client, "listRulesetVersions", resp)
@@ -77,19 +87,21 @@ def ruleset(client: TestClient, w: Any) -> dict[str, Any]:
 
 
 def work(engine: Engine, settings: Settings) -> bool:
-    factory = lambda: SqlUnitOfWork(engine)  # noqa: E731
+    def factory() -> SqlUnitOfWork:
+        return SqlUnitOfWork(engine)
+
     registry = build_handler_registry(HandlerDeps(settings, SpyStore(), factory))
     return JobRunner(factory, settings, Allow()).run_once(registry)
 
 
-def job(client: TestClient, w: Any, jid: str) -> httpx.Response:
+def job(client: TestClient, w: World, jid: str) -> httpx.Response:
     resp: httpx.Response = client.get(f"/v2/projects/{w.pid}/jobs/{jid}", headers=token(w.sub))
     assert resp.status_code == 200, resp.text
     conforms(client, "getJob", resp)
     return resp
 
 
-def api_findings(client: TestClient, w: Any, jid: str, limit: int) -> list[list[dict[str, Any]]]:
+def api_findings(client: TestClient, w: World, jid: str, limit: int) -> list[list[dict[str, Any]]]:
     out: list[list[dict[str, Any]]] = []
     cursor: str | None = None
     while True:
@@ -107,7 +119,7 @@ def api_findings(client: TestClient, w: Any, jid: str, limit: int) -> list[list[
 
 def expected_rows(
     rs: dict[str, Any], state: SnapshotState, elements: list[dict[str, Any]], jid: str
-) -> list[Any]:
+) -> list[Finding]:
     n = len(elements)
     result = evaluate_ruleset(
         {"rules": rs["rules"]},
@@ -120,6 +132,25 @@ def expected_rows(
     return map_findings(result.rows, uuid.UUID(jid), versions)
 
 
+def assert_findings_equal_engine(
+    db_engine: Engine, jid: str, items: list[dict[str, Any]], want: list[Finding]
+) -> None:
+    assert [
+        (i["id"], i["ruleId"], i["status"], i["elementUniqueId"], i["expected"]) for i in items
+    ] == [
+        (str(f["id"]), f["rule_id"], f["status"], f["element_unique_id"], f["expected"])
+        for f in want
+    ]
+    with db_engine.begin() as conn:
+        rows = conn.execute(
+            text("SELECT id, ordinal FROM check_findings WHERE run_id = :r ORDER BY ordinal"),
+            {"r": jid},
+        ).all()
+    assert [(str(r.id), int(r.ordinal)) for r in rows] == [
+        (str(f["id"]), f["ordinal"]) for f in want
+    ]
+
+
 def test_complete_snapshot_findings_equal_engine(
     client: TestClient, db_engine: Engine, settings: Settings
 ) -> None:
@@ -128,18 +159,16 @@ def test_complete_snapshot_findings_equal_engine(
     sid = publish(
         client, w, data, coverage={"expected": 12, "read": 12, "unsupported": 0, "failed": 0}
     )
-    assert complete(client, w, sid).status_code == 200
+    assert seal(client, w, sid).json()["state"] == "COMPLETE"
     rs = ruleset(client, w)
     started = start(client, w, sid, rs["id"])
-    assert started.status_code == 202, started.text
-    conforms(client, "startCheck", started)
     jid = started.json()["jobId"]
-    assert started.headers["Location"] == f"/v2/projects/{w.pid}/jobs/{jid}"
     assert job(client, w, jid).json()["state"] == "QUEUED"
     assert work(db_engine, settings)
     assert job(client, w, jid).json()["state"] == "SUCCEEDED"
 
     run = client.get(f"/v2/projects/{w.pid}/checks/{jid}", headers=token(w.sub))
+    assert run.status_code == 200, run.text
     conforms(client, "getCheckRun", run)
     body = run.json()
     elements = [e for p in data for e in p]
@@ -177,19 +206,7 @@ def test_complete_snapshot_findings_equal_engine(
     paged = api_findings(client, w, jid, limit)
     assert len(paged) >= 2
     items = [i for page in paged for i in page]
-    assert [
-        (i["id"], i["ruleId"], i["status"], i["elementUniqueId"], i["expected"]) for i in items
-    ] == [
-        (str(f["id"]), f["rule_id"], f["status"], f["element_unique_id"], f["expected"])
-        for f in want
-    ]
-    with db_engine.begin() as conn:
-        rows = conn.execute(
-            text("SELECT ordinal FROM check_findings WHERE run_id = :r ORDER BY ordinal"),
-            {"r": jid},
-        ).all()
-    ordinals = [int(r.ordinal) for r in rows]
-    assert ordinals == [f["ordinal"] for f in want]
+    assert_findings_equal_engine(db_engine, jid, items, want)
 
 
 def test_partial_snapshot_ends_partial_with_not_evaluated(
@@ -198,24 +215,25 @@ def test_partial_snapshot_ends_partial_with_not_evaluated(
     w = viewer(db_engine)
     data = pages()
     sid = publish(client, w, data, state="PARTIAL")
-    assert complete(client, w, sid).json()["state"] == "PARTIAL"
+    assert seal(client, w, sid).json()["state"] == "PARTIAL"
     rs = ruleset(client, w)
     jid = start(client, w, sid, rs["id"]).json()["jobId"]
     assert work(db_engine, settings)
     assert job(client, w, jid).json()["state"] == "PARTIAL"
     run = client.get(f"/v2/projects/{w.pid}/checks/{jid}", headers=token(w.sub))
+    assert run.status_code == 200, run.text
     conforms(client, "getCheckRun", run)
     assert run.json()["state"] == "PARTIAL" and run.json()["completedAt"] is not None
     items = [i for page in api_findings(client, w, jid, 5) for i in page]
     assert "NOT_EVALUATED" in {i["status"] for i in items}
     want = expected_rows(rs, "PARTIAL", [e for p in data for e in p], jid)
-    assert [(i["id"], i["status"]) for i in items] == [(str(f["id"]), f["status"]) for f in want]
+    assert_findings_equal_engine(db_engine, jid, items, want)
 
 
 def test_replayed_start_is_one_job_and_one_run(client: TestClient, db_engine: Engine) -> None:
     w = viewer(db_engine)
     sid = publish(client, w, pages())
-    assert complete(client, w, sid).status_code == 200
+    assert seal(client, w, sid).json()["state"] == "COMPLETE"
     rs = ruleset(client, w)
     key = str(uuid.uuid4())
     first = start(client, w, sid, rs["id"], key)
@@ -224,6 +242,7 @@ def test_replayed_start_is_one_job_and_one_run(client: TestClient, db_engine: En
     conforms(client, "startCheck", again)
     assert again.json() == first.json()
     listed = client.get(f"/v2/projects/{w.pid}/checks", headers=token(w.sub))
+    assert listed.status_code == 200, listed.text
     conforms(client, "listCheckRuns", listed)
     assert [i["id"] for i in listed.json()["items"]] == [first.json()["jobId"]]
 
@@ -233,7 +252,7 @@ def test_cancel_before_worker_runs_leaves_no_results(
 ) -> None:
     w = viewer(db_engine)
     sid = publish(client, w, pages())
-    assert complete(client, w, sid).status_code == 200
+    assert seal(client, w, sid).json()["state"] == "COMPLETE"
     rs = ruleset(client, w)
     jid = start(client, w, sid, rs["id"]).json()["jobId"]
     # The VIEWER fixture cannot cancel; promote the member as the cancel route needs MEMBER_WRITE.
@@ -258,6 +277,7 @@ def test_cancel_before_worker_runs_leaves_no_results(
     assert job(client, w, jid).json()["state"] == "CANCELLED"
     assert api_findings(client, w, jid, 5) == [[]]
     run = client.get(f"/v2/projects/{w.pid}/checks/{jid}", headers=token(w.sub))
+    assert run.status_code == 200, run.text
     conforms(client, "getCheckRun", run)
     body = run.json()
     assert body["state"] == "CANCELLED"
