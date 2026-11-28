@@ -87,7 +87,7 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
   if (!status && saved !== null) status = saved;
   const errId = (f: string) => `${id}-err-${f}`;
   const field = (f: DetailField, label: string, type: "text" | "date" = "text") => (
-    <>
+    <div>
       <label className="field">
         {label}
         <input
@@ -101,9 +101,9 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
             controller.setField(f, e.target.value);
           }}
         />
-        {state.fieldErrors[f] !== undefined && <small id={errId(f)} className="field-error">{state.fieldErrors[f]}</small>}
       </label>
-    </>
+      {state.fieldErrors[f] !== undefined && <small id={errId(f)} className="project-field-error">{state.fieldErrors[f]}</small>}
+    </div>
   );
   return (
     <section className="panel" aria-labelledby={`${id}-title`}>
@@ -134,6 +134,7 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
             {field("code", m.fieldCode)}
             {field("name", m.fieldName)}
             {field("phase", m.fieldPhase)}
+            <div>
             <label className="field">
               {m.fieldMode}
               <select
@@ -150,8 +151,9 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
                   <option key={x} value={x}>{m.modes[x]}</option>
                 ))}
               </select>
-              {state.fieldErrors.mode !== undefined && <small id={errId("mode")} className="field-error">{state.fieldErrors.mode}</small>}
             </label>
+            {state.fieldErrors.mode !== undefined && <small id={errId("mode")} className="project-field-error">{state.fieldErrors.mode}</small>}
+            </div>
             {field("timezone", m.fieldTimezone)}
             {field("startDate", m.fieldStartDate, "date")}
             {field("endDate", m.fieldEndDate, "date")}
@@ -186,8 +188,8 @@ function PanelContent({ controller, blocked, saved, clearSaved, onClose }: {
                     controller.setReason(e.target.value);
                   }}
                 />
-                {state.fieldErrors.reason !== undefined && <small id={errId("reason")} className="field-error">{state.fieldErrors.reason}</small>}
               </label>
+              {state.fieldErrors.reason !== undefined && <small id={errId("reason")} className="project-field-error">{state.fieldErrors.reason}</small>}
               <button type="submit" className="button danger" disabled={!state.canArchive}>{m.confirmArchive}</button>
             </form>
           )}

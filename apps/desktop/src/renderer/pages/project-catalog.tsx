@@ -55,7 +55,7 @@ export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }:
           onCancel={() => setCreating(false)}
         />
       )}
-      <div className="panel">
+      <div className="panel project-list">
         <form role="search" className="project-filters" onSubmit={(e) => e.preventDefault()}>
           <div className="search">
             <Icon name="search" />
@@ -112,8 +112,7 @@ export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }:
             </button>
           </div>
         )}
-        {(
-          <div className="table-scroll">
+        <div className="table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
@@ -154,8 +153,7 @@ export function ProjectCatalogPage({ api, project, bootstrap, offlineDecision }:
                 ))}
               </tbody>
             </table>
-          </div>
-        )}
+        </div>
         {!list.loading && list.error === null && list.items.length === 0 && state.queryError === null && (
           <EmptyState title={t.empty} />
         )}

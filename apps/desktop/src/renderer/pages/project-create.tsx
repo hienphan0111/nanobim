@@ -43,7 +43,7 @@ function FormContent({
     controller.getState,
   );
   const err = (path: string) =>
-    fieldErrors[path] === undefined ? null : <small role="alert" className="field-error">{m.fieldErrors[path] ?? m.invalidField}</small>;
+    fieldErrors[path] === undefined ? null : <small role="alert" className="project-field-error">{m.fieldErrors[path] ?? m.invalidField}</small>;
   return (
     <Panel title={m.title}>
     <form
@@ -54,16 +54,21 @@ function FormContent({
       }}
     >
       <div className="form-grid">
+      <div>
       <label className="field">
         {m.fieldCode}
         <input disabled={submitting} value={values.code} onChange={(e) => controller.setField("code", e.target.value)} />
-        {err("/code")}
       </label>
+      {err("/code")}
+      </div>
+      <div>
       <label className="field">
         {m.fieldName}
         <input disabled={submitting} value={values.name} onChange={(e) => controller.setField("name", e.target.value)} />
-        {err("/name")}
       </label>
+      {err("/name")}
+      </div>
+      <div>
       <label className="field">
         {m.fieldMode}
         <select
@@ -78,30 +83,39 @@ function FormContent({
             <option key={x} value={x}>{m.modes[x]}</option>
           ))}
         </select>
-        {err("/mode")}
       </label>
+      {err("/mode")}
+      </div>
+      <div>
       <label className="field">
         {m.fieldTimezone}
         <input disabled={submitting} value={values.timezone} onChange={(e) => controller.setField("timezone", e.target.value)} />
-        {err("/timezone")}
       </label>
+      {err("/timezone")}
+      </div>
+      <div>
       <label className="field">
         {m.fieldPhase}
         <input disabled={submitting} value={values.phase} onChange={(e) => controller.setField("phase", e.target.value)} />
-        {err("/phase")}
       </label>
+      {err("/phase")}
+      </div>
+      <div>
       <label className="field">
         {m.fieldStartDate}
         <input disabled={submitting} value={values.startDate} placeholder={m.datePlaceholder} onChange={(e) => controller.setField("startDate", e.target.value)} />
-        {err("/startDate")}
       </label>
+      {err("/startDate")}
+      </div>
+      <div>
       <label className="field">
         {m.fieldEndDate}
         <input disabled={submitting} value={values.endDate} placeholder={m.datePlaceholder} onChange={(e) => controller.setField("endDate", e.target.value)} />
-        {err("/endDate")}
       </label>
+      {err("/endDate")}
       </div>
-      {err("/ownerId") !== null && <Notice tone="red">{m.fieldErrors["/ownerId"] ?? m.invalidField}</Notice>}
+      </div>
+      {fieldErrors["/ownerId"] !== undefined && <Notice tone="red">{m.fieldErrors["/ownerId"] ?? m.invalidField}</Notice>}
       {error !== null && <Notice tone="red">{m.requestFailed} ({error})</Notice>}
       <div className="project-form-actions">
         <button type="submit" className="button primary" disabled={submitting || !canSubmit}>{submitting ? m.submitting : m.submit}</button>

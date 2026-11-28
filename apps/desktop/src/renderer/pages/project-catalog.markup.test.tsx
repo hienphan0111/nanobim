@@ -89,7 +89,7 @@ describe("project catalog markup", () => {
     expect(inputs.length).toBeGreaterThan(0);
     for (const i of inputs) expect(i.closest("label.field")).not.toBeNull();
     await act(async () => button(t.details)!.click());
-    const detail = container.querySelector("section.panel")!;
+    const detail = container.querySelector("section.panel[aria-labelledby]")!;
     const fields = [...detail.querySelectorAll("form[aria-label] input, form[aria-label] select")];
     expect(fields.length).toBeGreaterThan(0);
     for (const i of fields) expect(i.closest("label.field")).not.toBeNull();
