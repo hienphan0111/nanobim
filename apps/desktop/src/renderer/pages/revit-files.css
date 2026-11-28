@@ -1,0 +1,18 @@
+.revit-status { display: grid; gap: 10px; margin-bottom: 14px; }
+.revit-matched { margin: 0; font-size: 12px; color: var(--muted); }
+.revit-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 12px; }
+.revit-facts dt { color: var(--muted); font-weight: 500; }
+.revit-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.revit-live { font-size: 11px; color: var(--muted); }
+.revit-live:empty { display: none; }
+.revit-loading { margin: 0; font-size: 12px; color: var(--muted); }
+.revit-search { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.revit-search .search { flex: 1 1 260px; max-width: 420px; }
+.revit-search .check-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.revit-row-form { background: var(--blue-soft); }
+.reference-create { margin-bottom: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.reference-create h3 { margin: 0 0 12px; font-size: 14px; }
+.reference-create .field-error { color: var(--red); font-size: 11px; }
+.reference-create .field small.field-error { margin-top: 6px; }
+.reference-create .button-row { margin-top: 12px; }
+.data-table .button-row, .data-table td > .note { margin-top: 6px; }

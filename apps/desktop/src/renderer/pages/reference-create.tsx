@@ -1,4 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { Notice } from "../ui/components.js";
+import "./revit-files.css";
 import { desktopMessages } from "../messages.js";
 import { ReferenceCreateController, type ReferenceListSink } from "./reference-create-controller.js";
 import type { ProjectReferencesApi } from "./project-references-controller.js";
@@ -38,7 +40,7 @@ function CreateContent({ controller, userId, onClose }: { controller: ReferenceC
     "aria-describedby": err(path) !== undefined ? errId(name) : undefined,
   });
   const note = (path: string, name: string) =>
-    err(path) !== undefined ? <span id={errId(name)}>{err(path)}</span> : null;
+    err(path) !== undefined ? <small id={errId(name)} className="field-error">{err(path)}</small> : null;
   const disabled = state.saving || state.archived;
   const listed = new Set(state.sources.map((s) => s.sourceRevisionId));
   const rows = state.chosenSource !== null && !listed.has(state.chosenSource.sourceRevisionId)
@@ -46,6 +48,7 @@ function CreateContent({ controller, userId, onClose }: { controller: ReferenceC
     : state.sources;
   return (
     <form
+      className="reference-create"
       aria-label={m.createTitle}
       onSubmit={(e) => {
         e.preventDefault();
@@ -53,10 +56,10 @@ function CreateContent({ controller, userId, onClose }: { controller: ReferenceC
       }}
     >
       <h3>{m.createTitle}</h3>
-      <div role="alert">{state.message ?? ""}</div>
-      <p>
+      <div role="alert" className="field-error">{state.message ?? ""}</div>
+      <div className="field">
         <label>
-          {m.createSourceSearch}{" "}
+          {m.createSourceSearch}
           <input
             type="search"
             value={search}
@@ -70,21 +73,21 @@ function CreateContent({ controller, userId, onClose }: { controller: ReferenceC
             }}
           />
         </label>
-        <button type="button" disabled={disabled} onClick={() => void controller.setDocumentSearch(search)}>
+        <button type="button" className="button small" disabled={disabled} onClick={() => void controller.setDocumentSearch(search)}>
           {m.createSourceSearchAction}
         </button>
-      </p>
-      {state.documentsTruncated && <p>{m.createSourcesTruncated}</p>}
+      </div>
+      {state.documentsTruncated && <Notice tone="amber">{m.createSourcesTruncated}</Notice>}
       {state.sourcesLoading && <p>{m.createSourcesLoading}</p>}
       {state.sourcesError && (
-        <p role="alert">
+        <Notice tone="red">
           {m.createSourcesLoadFailed}{" "}
-          <button type="button" disabled={disabled} onClick={() => void controller.setDocumentSearch(search)}>{m.createReload}</button>
-        </p>
+          <button type="button" className="button small" disabled={disabled} onClick={() => void controller.setDocumentSearch(search)}>{m.createReload}</button>
+        </Notice>
       )}
-      <p>
+      <div className="field">
         <label>
-          {m.createSource}{" "}
+          {m.createSource}
           <select
             value={state.sourceRevisionId}
             disabled={disabled}
@@ -99,24 +102,24 @@ function CreateContent({ controller, userId, onClose }: { controller: ReferenceC
         </label>
         {note("/sourceRevisionId", "source")}
         {!state.sourcesLoading && !state.sourcesError && rows.length === 0 && <span> {m.createSourcesEmpty}</span>}
-      </p>
-      <p>
+      </div>
+      <div className="field">
         <label>
-          {m.createCode}{" "}
+          {m.createCode}
           <input value={state.code} disabled={disabled} {...aria("/code", "code")} onChange={(e) => controller.setCode(e.target.value)} />
         </label>
         {note("/code", "code")}
-      </p>
-      <p>
+      </div>
+      <div className="field">
         <label>
-          {m.createTitleField}{" "}
+          {m.createTitleField}
           <input value={state.title} disabled={disabled} {...aria("/title", "title")} onChange={(e) => controller.setTitle(e.target.value)} />
         </label>
         {note("/title", "title")}
-      </p>
-      <p>
+      </div>
+      <div className="field">
         <label>
-          {m.createCategory}{" "}
+          {m.createCategory}
           <select value={state.category} disabled={disabled} {...aria("/category", "category")} onChange={(e) => controller.setCategory(e.target.value)}>
             <option value="">{m.createCategoryPlaceholder}</option>
             {m.categoryOptions.map(([value, label]) => (
@@ -125,24 +128,24 @@ function CreateContent({ controller, userId, onClose }: { controller: ReferenceC
           </select>
         </label>
         {note("/category", "category")}
-      </p>
-      <p>
+      </div>
+      <div className="field">
         <label>
-          {m.createDiscipline}{" "}
+          {m.createDiscipline}
           <input value={state.discipline} disabled={disabled} {...aria("/discipline", "discipline")} onChange={(e) => controller.setDiscipline(e.target.value)} />
         </label>
         {note("/discipline", "discipline")}
-      </p>
-      <p>
+      </div>
+      <div className="field">
         <label>
-          {m.createEffectiveDate}{" "}
+          {m.createEffectiveDate}
           <input type="date" value={state.effectiveDate} disabled={disabled} {...aria("/effectiveDate", "date")} onChange={(e) => controller.setEffectiveDate(e.target.value)} />
         </label>
         {note("/effectiveDate", "date")}
-      </p>
-      <p>
+      </div>
+      <div className="field">
         <label>
-          {m.createOwner}{" "}
+          {m.createOwner}
           <select value={state.ownerId} disabled={disabled} {...aria("/ownerId", "owner")} onChange={(e) => controller.setOwner(e.target.value)}>
             <option value="">{m.createOwnerPlaceholder}</option>
             {state.owners.map((o) => (
@@ -151,18 +154,20 @@ function CreateContent({ controller, userId, onClose }: { controller: ReferenceC
           </select>
         </label>
         {note("/ownerId", "owner")}
-      </p>
-      {state.ownersTruncated && <p>{m.createOwnersTruncated}</p>}
+      </div>
+      {state.ownersTruncated && <Notice tone="amber">{m.createOwnersTruncated}</Notice>}
       {state.ownersLoading && <p>{m.createOwnersLoading}</p>}
       {state.ownersError && (
-        <p role="alert">
+        <Notice tone="red">
           {m.createOwnersLoadFailed}{" "}
-          <button type="button" disabled={disabled} onClick={() => void controller.loadOwners()}>{m.createReload}</button>
-        </p>
+          <button type="button" className="button small" disabled={disabled} onClick={() => void controller.loadOwners()}>{m.createReload}</button>
+        </Notice>
       )}
-      <p>{m.createDualControl}</p>
-      <button type="submit" disabled={!state.canSubmit}>{state.saving ? m.createSubmitting : m.createSubmit}</button>{" "}
-      <button type="button" onClick={onClose}>{m.createCancel}</button>
+      <Notice tone="blue">{m.createDualControl}</Notice>
+      <div className="button-row">
+        <button type="submit" className="button primary" disabled={!state.canSubmit}>{state.saving ? m.createSubmitting : m.createSubmit}</button>
+        <button type="button" className="button" onClick={onClose}>{m.createCancel}</button>
+      </div>
     </form>
   );
 }

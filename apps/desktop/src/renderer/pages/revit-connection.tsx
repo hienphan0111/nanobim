@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Bootstrap } from "../auth-controller.js";
 import { ExpectedAdapterHashStore, isAdapterBuildHash } from "../expected-adapter-hash.js";
 import { formatInZone } from "../format-time.js";
+import { Badge, Notice, Panel, type Tone } from "../ui/components.js";
+import "./revit-files.css";
 import { revitConnectionMessages as m } from "./revit-connection-messages.js";
 import {
   RevitConnectionController,
@@ -92,6 +94,46 @@ function viewText(view: RevitConnectionView): string {
   }
 }
 
+const RESULT_TONES: Readonly<Record<string, Tone>> = {
+  READY: "green",
+  BUSY: "blue",
+  NO_REVIT: "amber",
+  RESTART_REVIT_REQUIRED: "amber",
+  UNSUPPORTED: "red",
+};
+
+const ERROR_TONES: Readonly<Record<string, Tone>> = {
+  DEVICE_NOT_ENROLLED: "amber",
+  SIGNED_OUT: "amber",
+  AGENT_BUILD_HASH_MISMATCH: "red",
+  AGENT_UNAVAILABLE: "red",
+  INVALID: "red",
+};
+
+function lookup<T>(map: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
+/** Badge tone + label for the connection state; unknown codes are neutral gray. */
+export function connectionBadge(view: RevitConnectionView): { tone: Tone; label: string } {
+  switch (view.kind) {
+    case "AGENT_NOT_READY":
+      return { tone: "gray", label: m.badge.AGENT_NOT_READY! };
+    case "NEEDS_EXPECTED_HASH":
+      return { tone: "amber", label: m.badge.NEEDS_EXPECTED_HASH! };
+    case "CHECKING":
+      return { tone: "blue", label: m.badge.CHECKING! };
+    case "RESULT":
+      return { tone: lookup(RESULT_TONES, view.state) ?? "gray", label: lookup(m.badge, view.state) ?? m.badge.UNKNOWN! };
+    case "ERROR":
+      return { tone: lookup(ERROR_TONES, view.errorKind) ?? "gray", label: m.badge.ERROR! };
+  }
+}
+
+function noticeTone(tone: Tone): "blue" | "amber" | "red" {
+  return tone === "amber" || tone === "red" ? tone : "blue";
+}
+
 export function RevitConnectionSection(props: RevitConnectionSectionProps) {
   const { api, bootstrap, projectId, timezone, refreshBootstrap, deps } = props;
   const [ownStore] = useState(() => new ExpectedAdapterHashStore(safeStorage()));
@@ -150,20 +192,21 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
     else if (result.state === "READY") matchedText = m.noMatchedModels;
   }
 
+  const badge = connectionBadge(view);
+
   return (
-    <section aria-labelledby="revit-connection-title">
-      <h3 id="revit-connection-title">{m.title}</h3>
-      <div role="status" aria-live="polite">
-        <p>
+    <Panel title={m.title} titleId="revit-connection-title" actions={<Badge tone={badge.tone}>{badge.label}</Badge>}>
+      <div role="status" aria-live="polite" className="revit-status">
+        <Notice tone={noticeTone(badge.tone)}>
           {viewText(view)}
           {result?.stale === true && ` ${m.stale(formatInZone(result.checkedAt, timezone))}`}
-        </p>
-        {matchedText !== null && <p>{matchedText}</p>}
+        </Notice>
+        {matchedText !== null && <p className="revit-matched">{matchedText}</p>}
         {view.kind === "ERROR" && view.errorKind === "DEVICE_NOT_ENROLLED" && (
-          <a href="#/app-settings">{m.deviceNotEnrolledLink}</a>
+          <a className="link-button" href="#/app-settings">{m.deviceNotEnrolledLink}</a>
         )}
         {result !== null && (
-          <dl>
+          <dl className="revit-facts">
             <dt>{m.adapterHash}</dt>
             <dd title={result.adapterBuildHash ?? undefined}>
               {result.adapterBuildHash === null ? m.noValue : result.adapterBuildHash.slice(0, 12)}
@@ -173,7 +216,7 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
           </dl>
         )}
       </div>
-      <div>
+      <div className="field">
         <label htmlFor="revit-expected-hash">{m.hashLabel}</label>
         {/* shortcut: dev-entered expected hash; replace with the signed release manifest in P7. */}
         <input
@@ -186,17 +229,19 @@ export function RevitConnectionSection(props: RevitConnectionSectionProps) {
           spellCheck={false}
           autoComplete="off"
         />
-        {draftInvalid && <p id="revit-expected-hash-error">{m.hashInvalid}</p>}
+        {draftInvalid && <small id="revit-expected-hash-error">{m.hashInvalid}</small>}
       </div>
-      {result !== null && result.state === "RESTART_REVIT_REQUIRED" && result.adapterBuildHash !== null && (
-        <button type="button" onClick={() => store.use(result.adapterBuildHash!)}>
-          {m.useHash}
+      <div className="button-row">
+        {result !== null && result.state === "RESTART_REVIT_REQUIRED" && result.adapterBuildHash !== null && (
+          <button type="button" className="button" onClick={() => store.use(result.adapterBuildHash!)}>
+            {m.useHash}
+          </button>
+        )}
+        <button type="button" className="button primary" disabled={recheckDisabled} onClick={() => controller?.recheck()}>
+          {m.recheck}
         </button>
-      )}
-      <button type="button" disabled={recheckDisabled} onClick={() => controller?.recheck()}>
-        {m.recheck}
-      </button>
-    </section>
+      </div>
+    </Panel>
   );
 }
 
@@ -207,11 +252,10 @@ const subscribeNone = () => () => undefined;
 /** Shown instead of the section when the local methods are not enabled. */
 export function RevitConnectionSignedOut() {
   return (
-    <section aria-labelledby="revit-connection-title">
-      <h3 id="revit-connection-title">{m.title}</h3>
-      <div role="status" aria-live="polite">
-        <p>{m.signedOut}</p>
+    <Panel title={m.title} titleId="revit-connection-title">
+      <div role="status" aria-live="polite" className="revit-status">
+        <Notice tone="amber">{m.signedOut}</Notice>
       </div>
-    </section>
+    </Panel>
   );
 }

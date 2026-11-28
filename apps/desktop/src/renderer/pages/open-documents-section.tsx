@@ -6,6 +6,8 @@ import {
   type OpenDocumentsDeps,
   type OpenDocumentsView,
 } from "./open-documents-controller.js";
+import { Badge, EmptyState, Notice, Panel, type Tone } from "../ui/components.js";
+import "./revit-files.css";
 import { openDocumentsMessages as m } from "./open-documents-messages.js";
 
 export interface OpenDocumentsSectionProps {
@@ -65,45 +67,58 @@ export function OpenDocumentsSection({ api, projectId, deps }: OpenDocumentsSect
 
   let content: ReactNode;
   if (view.error !== null) {
-    content = <p role="alert">{view.error}</p>;
+    content = <Notice tone="red">{view.error}</Notice>;
   } else if (view.loading) {
-    content = <p>{m.loading}</p>;
+    content = <p className="revit-loading">{m.loading}</p>;
   } else if (view.rows.length === 0) {
-    content = <p>{m.empty}</p>;
+    content = <EmptyState title={m.empty} />;
   } else {
     content = (
-      <ul>
-        {view.rows.map((row) => (
-          <OpenDocumentItem key={row.rowId} row={row} onBind={() => void controller?.bind(row.rowId)} />
-        ))}
-      </ul>
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">{m.colName}</th>
+              <th scope="col">{m.colDetail}</th>
+              <th scope="col">{m.colStatus}</th>
+              <th scope="col">{m.colActions}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.rows.map((row) => (
+              <OpenDocumentItem key={row.rowId} row={row} onBind={() => void controller?.bind(row.rowId)} />
+            ))}
+          </tbody>
+        </table>
+      </div>
     );
   }
 
   return (
-    <section aria-labelledby="open-documents-title">
-      <h3 id="open-documents-title">{m.title}</h3>
-      <div role="status" aria-live="polite">
+    <Panel title={m.title} titleId="open-documents-title">
+      <div role="status" aria-live="polite" className="revit-live">
         {announcement}
       </div>
       {content}
-    </section>
+    </Panel>
   );
 }
 
+const STATUS_TONES: Readonly<Record<string, Tone>> = { BOUND: "green", UNBOUND: "amber", SESSION_ONLY: "gray" };
+
 function OpenDocumentItem({ row, onBind }: { row: OpenDocumentRow; onBind: () => void }) {
   const secondary = [m.revitYear(row.revitMajor), m.epoch(row.epoch), ...(row.active ? [m.active] : [])].join(" · ");
+  const label = row.status === "BOUND" ? m.bound : row.status === "UNBOUND" ? m.unbound : row.status === "SESSION_ONLY" ? m.sessionOnly : null;
   return (
-    <li>
-      <strong>{row.displayName}</strong>
-      <small> {secondary}</small>
-      <div>
-        {row.status === "BOUND" && <span>{m.bound}</span>}
-        {row.status === "UNBOUND" && <span>{m.unbound}</span>}
-        {row.status === "SESSION_ONLY" && <span>{m.sessionOnly}</span>}
+    <tr>
+      <td><strong>{row.displayName}</strong></td>
+      <td>{secondary}</td>
+      <td>{label !== null && <Badge tone={Object.hasOwn(STATUS_TONES, row.status) ? STATUS_TONES[row.status]! : "gray"}>{label}</Badge>}</td>
+      <td>
         {row.status !== "BOUND" && (
           <button
             type="button"
+            className="button small"
             aria-label={m.bindLabel(row.displayName)}
             disabled={row.status === "SESSION_ONLY" || row.binding}
             onClick={onBind}
@@ -111,9 +126,9 @@ function OpenDocumentItem({ row, onBind }: { row: OpenDocumentRow; onBind: () =>
             {row.binding ? m.binding : m.bindAction}
           </button>
         )}
-        {row.bindError !== undefined && <p role="alert">{row.bindError}</p>}
-      </div>
-    </li>
+        {row.bindError !== undefined && <Notice tone="red">{row.bindError}</Notice>}
+      </td>
+    </tr>
   );
 }
 
