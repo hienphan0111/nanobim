@@ -95,7 +95,7 @@ describe("CheckRunSection markup", () => {
     }]);
     expect(q("section.panel h2")).toHaveLength(1);
     expect(q(".badge.amber").length).toBeGreaterThan(0);
-    expect(q(".note.amber")).toHaveLength(1);
+    expect(q(".note.amber[role=alert]")).toHaveLength(1);
     expect(q("table.data-table").length).toBe(2);
     expect(buttonByText("Kiểm tra trên server")!.className).toBe("button primary");
   });

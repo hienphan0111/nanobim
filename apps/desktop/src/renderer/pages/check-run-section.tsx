@@ -3,6 +3,7 @@ import type { BridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { JobState } from "@mach-bim/job-core";
 import { Badge, EmptyState, Notice, Panel, type Tone } from "../ui/components.js";
+import { Icon } from "../ui/icons.js";
 import "./model-check-sections.css";
 import { formatInZone } from "../format-time.js";
 import {
@@ -166,7 +167,13 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
             </select>
           </div>
         )}
-        {view.banner !== null && <Notice tone={run?.state === "PARTIAL" ? "amber" : "red"}>{view.banner}</Notice>}
+        {view.banner !== null && (
+          // The banner is derived from jobState and stays an alert; Notice would demote the amber PARTIAL banner to a status.
+          <div className={`note ${view.jobState === "PARTIAL" ? "amber" : "red"}`} role="alert">
+            <Icon name="alert" />
+            <div>{view.banner}</div>
+          </div>
+        )}
         {terminal && run !== null && (
           <>
             <div className="model-check-run-meta">

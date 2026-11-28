@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Notice, Panel } from "../ui/components.js";
 import "./model-check-sections.css";
 import { formatInZone } from "../format-time.js";
@@ -107,6 +107,15 @@ function liveText(state: CaptureState): string {
   if (state.kind === "done") return m.captured(state.viewName);
   if (state.kind === "error") return captureErrorMessage(state.errorKind);
   return "";
+}
+
+/** One message for the live region: issue progress first, then focus result, then the capture outcome. */
+function liveContent(state: CaptureState, issueOpen: boolean, issueRun: IssueFromCaptureState, focus: FocusState): ReactNode {
+  if (state.kind === "done" && issueOpen && issueRun.kind !== "idle") return issueLiveText(issueRun);
+  const lines = focusLines(focus);
+  if (state.kind === "done" && lines.length > 0) return lines.map((line, i) => <p key={i}>{line}</p>);
+  if (state.kind === "error") return <Notice tone="red">{liveText(state)}</Notice>;
+  return liveText(state);
 }
 
 function focusLines(focus: FocusState): string[] {
@@ -239,13 +248,7 @@ export function CaptureSection({
         />
       )}
       <div className="model-check-capture-live" role="status" aria-live="polite" aria-atomic="true">
-        {state.kind === "done" && issueOpen && issueRun.kind !== "idle"
-          ? issueLiveText(issueRun)
-          : state.kind === "done" && focusLines(focus).length > 0
-          ? focusLines(focus).map((line, i) => <p key={i}>{line}</p>)
-          : state.kind === "error"
-          ? <Notice tone="red">{liveText(state)}</Notice>
-          : liveText(state)}
+        {liveContent(state, issueOpen, issueRun, focus)}
       </div>
     </Panel>
   );
