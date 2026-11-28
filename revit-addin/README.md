@@ -180,7 +180,8 @@ Sau khi lưu snapshot lên server, trang "Kiểm tra model" có phần **"Kiểm
 Lưu ý:
 
 - **PARTIAL:** "Kết quả chưa đầy đủ — đây không phải lần quét hoàn chỉnh". Lần kiểm tra không quét hết model;
-  phần tử chưa được đọc không được coi là "đã giải quyết" (không phải là đạt). Các dòng đó là "Chưa đánh giá".
+  phần tử chưa được đọc không được coi là "đã giải quyết" (không phải là đạt). Dòng không kết luận được vì
+  snapshot chưa đầy đủ hiện "Chưa đánh giá" ("Snapshot chưa đầy đủ nên chưa kết luận được.").
   Lần "Đã hủy" và "Kiểm tra thất bại" cũng không phải lần quét hoàn chỉnh.
 - **Lưu trên server:** kết quả được lưu trên server và còn nguyên khi khởi động lại ứng dụng. Lần kiểm tra đang
   chạy sẽ được tiếp tục sau khi mở lại và không bao giờ bắt đầu hai lần.
@@ -195,7 +196,7 @@ Lưu ý:
 - [ ] Giữa lúc đang chạy, đóng và mở lại ứng dụng: lần chạy được tiếp tục, tiến độ không bị mất.
 - [ ] Xác nhận chỉ có một lần chạy (không có lần thứ hai trong "Lần kiểm tra").
 - [ ] Với tài khoản người xem: bắt đầu được, "Hủy" báo "Bạn không có quyền hủy".
-- [ ] Với snapshot `PARTIAL`: thấy "Kết quả chưa đầy đủ — đây không phải lần quét hoàn chỉnh".
+- [ ] Với snapshot đọc chưa đủ phần tử (lần kiểm tra `PARTIAL`): thấy "Kết quả chưa đầy đủ — đây không phải lần quét hoàn chỉnh".
 
 ## Chụp view trên Revit thật
 
