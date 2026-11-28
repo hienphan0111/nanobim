@@ -1,0 +1,19 @@
+/* Model check child sections (rules, server check, capture). Shared classes live in style.css. */
+.model-check-lead { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+.model-check-rules { margin: 0 0 12px; font-size: 12px; }
+.model-check-rules summary { cursor: pointer; color: var(--muted); }
+.model-check-rules ul { margin: 8px 0 0; padding-left: 18px; line-height: 1.8; }
+.model-check-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.model-check-filter { max-width: 320px; margin-bottom: 0; }
+.model-check-run-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; font-size: 12px; }
+.model-check-run-meta p { margin: 0; }
+.model-check-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.model-check-actions p { margin: 0; font-size: 12px; }
+.model-check-capture-image { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 7px; display: block; margin-bottom: 12px; }
+.model-check-capture-thumb { max-width: 160px; height: auto; border: 1px solid var(--line); border-radius: 7px; display: block; margin-bottom: 8px; }
+.model-check-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 12px; font-size: 12px; }
+.model-check-facts dt { color: var(--muted); font-weight: 500; }
+.model-check-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.model-check-capture-issue { display: grid; gap: 10px; margin-top: 12px; }
+.model-check-capture-issue p { margin: 0; font-size: 12px; color: var(--muted); }
+.model-check-capture-live p { margin: 6px 0 0; font-size: 12px; }

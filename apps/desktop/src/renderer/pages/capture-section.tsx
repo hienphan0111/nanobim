@@ -1,4 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { Notice, Panel } from "../ui/components.js";
+import "./model-check-sections.css";
 import { formatInZone } from "../format-time.js";
 import { captureErrorMessage, captureMessages as m } from "./capture-messages.js";
 import type { CaptureController, CaptureState } from "./capture-controller.js";
@@ -63,8 +65,8 @@ function IssueFromCapture({
   const running = run.kind === "running";
   const submitted = run.kind === "done";
   return (
-    <div>
-      <img src={state.image.imageUrl} alt={m.issueImageAlt} style={{ maxWidth: "160px", height: "auto" }} />
+    <div className="model-check-capture-issue">
+      <img className="model-check-capture-thumb" src={state.image.imageUrl} alt={m.issueImageAlt} />
       <p>{m.issueSource(modelName ?? context.documentKey, state.viewName)}</p>
       {!submitted && (
         <IssueCreateForm
@@ -81,10 +83,11 @@ function IssueFromCapture({
         />
       )}
       {run.kind === "failed" && run.canRetry && (
-        <button type="button" onClick={() => void issueController.retry()}>{m.issueRetry}</button>
+        <button type="button" className="button small" onClick={() => void issueController.retry()}>{m.issueRetry}</button>
       )}
       {run.kind === "done" && (
         <a
+          className="link-button"
           href="#/issues"
           onClick={(e) => {
             e.preventDefault();
@@ -95,7 +98,7 @@ function IssueFromCapture({
           {m.issueOpen}
         </a>
       )}
-      <button type="button" disabled={running} onClick={onClose}>{m.issueCancel}</button>
+      <button type="button" className="button small ghost" disabled={running} onClick={onClose}>{m.issueCancel}</button>
     </div>
   );
 }
@@ -128,16 +131,16 @@ function CaptureImage({
   return (
     <div>
       {expired ? (
-        <p>{captureErrorMessage("NOT_FOUND")}</p>
+        <Notice tone="amber">{captureErrorMessage("NOT_FOUND")}</Notice>
       ) : (
         <img
           src={image.imageUrl}
           alt={m.alt(viewName)}
-          style={{ maxWidth: "100%", height: "auto" }}
+          className="model-check-capture-image"
           onError={() => setExpired(true)}
         />
       )}
-      <dl>
+      <dl className="model-check-facts">
         <dt>{m.capturedAtLabel}</dt>
         <dd><time dateTime={viewpoint.capturedAt}>{formatInZone(viewpoint.capturedAt, timezone)}</time></dd>
         <dt>{m.viewLabel}</dt>
@@ -147,9 +150,10 @@ function CaptureImage({
         <dt>{m.sha256Label}</dt>
         <dd title={viewpoint.imageSha256}>{viewpoint.imageSha256.slice(0, 12)}</dd>
       </dl>
-      <p>{m.notUploaded}</p>
+      <p className="model-check-lead">{m.notUploaded}</p>
       <button
         type="button"
+        className="button small"
         disabled={focusBusy}
         onClick={() => {
           if (focusBusy) return;
@@ -183,10 +187,9 @@ export function CaptureSection({
   const titleId = useId();
   const busy = state.kind === "capturing";
   return (
-    <section aria-labelledby={titleId}>
-      <h3 id={titleId}>{m.sectionTitle}</h3>
-      <p>{activeView === undefined ? m.noActiveView : m.activeView(activeView.name)}</p>
-      <label>
+    <Panel title={m.sectionTitle} titleId={titleId}>
+      <p className="model-check-lead">{activeView === undefined ? m.noActiveView : m.activeView(activeView.name)}</p>
+      <label className="check-label">
         <input
           type="checkbox"
           checked={includeSelection}
@@ -194,16 +197,19 @@ export function CaptureSection({
         />
         {m.includeSelection}
       </label>
-      <button
-        type="button"
-        disabled={activeView === undefined || busy}
-        onClick={() => {
-          if (activeView === undefined || busy) return;
-          void controller.capture({ projectId, context, activeView, includeSelection });
-        }}
-      >
-        {busy ? m.busy : m.button}
-      </button>
+      <div className="model-check-actions">
+        <button
+          type="button"
+          className="button primary"
+          disabled={activeView === undefined || busy}
+          onClick={() => {
+            if (activeView === undefined || busy) return;
+            void controller.capture({ projectId, context, activeView, includeSelection });
+          }}
+        >
+          {busy ? m.busy : m.button}
+        </button>
+      </div>
       {state.kind === "done" && (
         <CaptureImage
           key={state.image.imageUrl}
@@ -215,7 +221,7 @@ export function CaptureSection({
         />
       )}
       {state.kind === "done" && !issueOpen && (
-        <button type="button" onClick={() => setIssueOpen(true)}>{m.issueButton}</button>
+        <button type="button" className="button" onClick={() => setIssueOpen(true)}>{m.issueButton}</button>
       )}
       {state.kind === "done" && issueOpen && (
         <IssueFromCapture
@@ -232,13 +238,15 @@ export function CaptureSection({
           }}
         />
       )}
-      <div role="status" aria-live="polite" aria-atomic="true">
+      <div className="model-check-capture-live" role="status" aria-live="polite" aria-atomic="true">
         {state.kind === "done" && issueOpen && issueRun.kind !== "idle"
           ? issueLiveText(issueRun)
           : state.kind === "done" && focusLines(focus).length > 0
           ? focusLines(focus).map((line, i) => <p key={i}>{line}</p>)
+          : state.kind === "error"
+          ? <Notice tone="red">{liveText(state)}</Notice>
           : liveText(state)}
       </div>
-    </section>
+    </Panel>
   );
 }

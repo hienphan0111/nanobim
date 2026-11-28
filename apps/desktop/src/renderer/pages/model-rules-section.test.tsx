@@ -118,7 +118,7 @@ describe("ModelRulesSection", () => {
     });
     expect(failBody()).toBe(100);
     expect(container.textContent).toContain("Trang 1/3");
-    const code = container.querySelector("table:nth-of-type(2) code")!;
+    const code = container.querySelectorAll("table")[1]!.querySelector("code")!;
     expect(code.textContent).toHaveLength(12);
     expect(code.parentElement!.getAttribute("title")).toContain("long-identifier");
   });

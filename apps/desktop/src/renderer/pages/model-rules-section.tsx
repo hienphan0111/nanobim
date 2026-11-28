@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { evaluateRuleset, type EvaluateResult, type FindingStatus, type Ruleset } from "@mach-bim/check-core";
+import { Badge, MetricCard, Notice, Panel, type Tone } from "../ui/components.js";
+import "./model-check-sections.css";
 import { BASELINE_RULESET } from "./model-rules-baseline.js";
 import { modelRulesMessages as m } from "./model-rules-messages.js";
 import { snapshotMessages as sm } from "./snapshot-messages.js";
@@ -10,6 +12,10 @@ import { SNAPSHOT_PAGE_SIZE, UNIQUE_ID_CHARS } from "./snapshot-result.js";
 type DoneView = Extract<SnapshotView, { kind: "DONE" }>;
 const STATUSES: readonly FindingStatus[] = ["PASS", "FAIL", "NOT_APPLICABLE", "NOT_EVALUATED"];
 const ALL = "";
+
+// Rule severity -> badge tone: critical/high red, medium amber, low blue; unknown codes fall back to gray.
+const SEVERITY_TONE: Record<string, Tone> = { CRITICAL: "red", HIGH: "red", MEDIUM: "amber", LOW: "blue" };
+const severityTone = (severity: string): Tone => SEVERITY_TONE[severity] ?? "gray";
 
 export interface ModelRulesSectionProps {
   view: SnapshotView;
@@ -88,11 +94,20 @@ export function ModelRulesSection({ view, fields, running, ruleset = BASELINE_RU
   const evaluated = res?.coverage.rules.evaluatedRows ?? 0;
   const anyFail = res?.rows.some((r) => r.status === "FAIL") ?? false;
 
+  const severityOf = new Map((res?.summary ?? []).map((s) => [s.ruleId, s.severity]));
+  const totals = STATUSES.map((st) => ({ status: st, count: (res?.summary ?? []).reduce((n, s) => n + s.counts[st], 0) }));
+  const totalRows = totals.reduce((n, t) => n + t.count, 0);
+
   return (
-    <section aria-labelledby="model-rules-title">
-      <h2 id="model-rules-title">{m.sectionTitle}</h2>
-      <p>{m.rulesetSummary(ruleset.title, ruleset.version, ruleset.rules.length)}</p>
-      <details>
+    <Panel
+      title={m.sectionTitle}
+      titleId="model-rules-title"
+      actions={
+        <button type="button" className="button primary" disabled={running || checking} onClick={run}>{m.run}</button>
+      }
+    >
+      <p className="model-check-lead">{m.rulesetSummary(ruleset.title, ruleset.version, ruleset.rules.length)}</p>
+      <details className="model-check-rules">
         <summary>{m.ruleList}</summary>
         <ul>
           {ruleset.rules.map((r) => (
@@ -100,46 +115,58 @@ export function ModelRulesSection({ view, fields, running, ruleset = BASELINE_RU
           ))}
         </ul>
       </details>
-      <button type="button" disabled={running || checking} onClick={run}>{m.run}</button>
       <div aria-live="polite" role="status">
         {current === null ? "" : m.checkAnnouncement(current.seq)}
       </div>
       {current !== null && res !== undefined && (
-        <>
-          <p>{m.localBanner(time)}</p>
-          {res.run.status === "PARTIAL" && <p>{m.partialBanner(res.run.reasons)}</p>}
+        <div className="stack">
+          <Notice tone="blue">{m.localBanner(time)}</Notice>
+          {res.run.status === "PARTIAL" && <Notice tone="amber">{m.partialBanner(res.run.reasons)}</Notice>}
           {evaluated === 0 ? (
-            <p>{m.noneEvaluated}</p>
+            <Notice tone="amber">{m.noneEvaluated}</Notice>
           ) : (
-            !anyFail && <p>{m.noFailures(evaluated)}</p>
+            !anyFail && <Notice tone="blue">{m.noFailures(evaluated)}</Notice>
           )}
-          <table>
-            <caption>{m.summaryCaption}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{m.ruleHeader}</th>
-                <th scope="col">{m.severityHeader}</th>
-                {STATUSES.map((s) => (
-                  <th scope="col" key={s}>{m.statusHeaders[s]}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {res.summary.map((s) => (
-                <tr key={s.ruleId}>
-                  <th scope="row">{s.title}</th>
-                  <td>{m.severityText[s.severity]}</td>
-                  {STATUSES.map((st) => (
-                    <td key={st}>{s.counts[st]}</td>
+          <div className="model-check-metrics">
+            {totals.map((t) => (
+              <MetricCard
+                key={t.status}
+                label={m.statusHeaders[t.status]}
+                value={t.count}
+                caption={m.metricCaption(totalRows)}
+                icon={t.status === "FAIL" ? "alert" : t.status === "PASS" ? "check-circle" : "info"}
+              />
+            ))}
+          </div>
+          <div className="table-scroll">
+            <table className="data-table">
+              <caption>{m.summaryCaption}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{m.ruleHeader}</th>
+                  <th scope="col">{m.severityHeader}</th>
+                  {STATUSES.map((s) => (
+                    <th scope="col" key={s}>{m.statusHeaders[s]}</th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {res.summary.map((s) => (
+                  <tr key={s.ruleId}>
+                    <th scope="row">{s.title}</th>
+                    <td><Badge tone={severityTone(s.severity)}>{m.severityText[s.severity]}</Badge></td>
+                    {STATUSES.map((st) => (
+                      <td key={st}>{s.counts[st]}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {anyFail && (
             <>
-              <label>
-                {m.ruleFilter}{" "}
+              <label className="field model-check-filter">
+                <span>{m.ruleFilter}</span>
                 <select value={rule} onChange={(e) => go(1, e.target.value)}>
                   <option value={ALL}>{m.filterAll}</option>
                   {ruleset.rules.map((r) => (
@@ -147,42 +174,51 @@ export function ModelRulesSection({ view, fields, running, ruleset = BASELINE_RU
                   ))}
                 </select>
               </label>
-              <table>
-                <caption>{m.failuresCaption}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">{m.ruleHeader}</th>
-                    <th scope="col">{sm.uniqueIdHeader}</th>
-                    <th scope="col">{m.actualHeader}</th>
-                    <th scope="col">{m.expectedHeader}</th>
-                    <th scope="col">{m.relatedIdsHeader}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r, i) => (
-                    <tr key={`${r.ruleId}:${r.uniqueId}:${i}`}>
-                      <td>{titles.get(r.ruleId) ?? r.ruleId}</td>
-                      <td title={r.uniqueId}><code>{r.uniqueId.slice(0, UNIQUE_ID_CHARS)}</code></td>
-                      <td>{actualText(r.actual)}</td>
-                      <td>{m.expectedText(r.expected)}</td>
-                      <td>
-                        {(r.relatedUniqueIds ?? []).map((u) => (
-                          <code key={u} title={u}>{u.slice(0, UNIQUE_ID_CHARS)} </code>
-                        ))}
-                      </td>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <caption>{m.failuresCaption}</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">{m.ruleHeader}</th>
+                      <th scope="col">{m.severityHeader}</th>
+                      <th scope="col">{sm.uniqueIdHeader}</th>
+                      <th scope="col">{m.actualHeader}</th>
+                      <th scope="col">{m.expectedHeader}</th>
+                      <th scope="col">{m.relatedIdsHeader}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div>
-                <button type="button" disabled={page <= 1} onClick={() => go(page - 1)}>{sm.prev}</button>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, i) => {
+                      const severity = severityOf.get(r.ruleId);
+                      return (
+                        <tr key={`${r.ruleId}:${r.uniqueId}:${i}`}>
+                          <td>{titles.get(r.ruleId) ?? r.ruleId}</td>
+                          <td>
+                            {severity !== undefined && <Badge tone={severityTone(severity)}>{m.severityText[severity]}</Badge>}
+                          </td>
+                          <td title={r.uniqueId}><code>{r.uniqueId.slice(0, UNIQUE_ID_CHARS)}</code></td>
+                          <td>{actualText(r.actual)}</td>
+                          <td>{m.expectedText(r.expected)}</td>
+                          <td>
+                            {(r.relatedUniqueIds ?? []).map((u) => (
+                              <code key={u} title={u}>{u.slice(0, UNIQUE_ID_CHARS)} </code>
+                            ))}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="table-bottom">
+                <button type="button" className="button small" disabled={page <= 1} onClick={() => go(page - 1)}>{sm.prev}</button>
                 <span>{sm.page(page, total)}</span>
-                <button type="button" disabled={page >= total} onClick={() => go(page + 1)}>{sm.next}</button>
+                <button type="button" className="button small" disabled={page >= total} onClick={() => go(page + 1)}>{sm.next}</button>
               </div>
             </>
           )}
-        </>
+        </div>
       )}
-    </section>
+    </Panel>
   );
 }
