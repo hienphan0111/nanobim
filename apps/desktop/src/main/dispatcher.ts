@@ -82,6 +82,8 @@ export const FORWARDED_METHODS = [
   "shared.getViewpoint",
   "shared.getModelSnapshot",
   "shared.listRulesetVersions",
+  "shared.getCheckRun",
+  "shared.listCheckRuns",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */

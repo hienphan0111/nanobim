@@ -339,6 +339,8 @@ describe("app dispatcher auth flow", () => {
     }
     expect(FORWARDED_METHODS).toContain("shared.getModelSnapshot");
     expect(FORWARDED_METHODS).toContain("shared.listRulesetVersions");
+    expect(FORWARDED_METHODS).toContain("shared.getCheckRun");
+    expect(FORWARDED_METHODS).toContain("shared.listCheckRuns");
 
     const noAgent = setup({ extra: { local: { agentState: () => "OFFLINE", channel: () => undefined } } });
     await noAgent.send("auth.signIn", {}, 1);
@@ -423,6 +425,8 @@ describe("app dispatcher auth flow", () => {
     "shared.listBasisVersions": { payload: { path: { projectId: U1 }, query: { cursor: "abc", limit: 5 } }, path: `/projects/${U1}/basis-versions?cursor=abc&limit=5` },
     "shared.getProject": { payload: { path: { projectId: U1 } }, path: `/projects/${U1}` },
     "shared.listMembers": { payload: { path: { projectId: U1 }, query: { limit: 5, cursor: "abc" } }, path: `/projects/${U1}/members?limit=5&cursor=abc` },
+    "shared.getCheckRun": { payload: { path: { projectId: U1, runId: U2 } }, path: `/projects/${U1}/checks/${U2}` },
+    "shared.listCheckRuns": { payload: { path: { projectId: U1 }, query: { snapshotId: U2, cursor: "abc", limit: 5 } }, path: `/projects/${U1}/checks?snapshotId=${U2}&cursor=abc&limit=5` },
   };
 
   it.each(Object.entries(NEW_READS))("signed in: %s issues one GET to its route", async (method, { payload, path }) => {
