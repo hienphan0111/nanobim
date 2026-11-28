@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Notice, Panel } from "../ui/components.js";
 import { desktopMessages } from "../messages.js";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { ProjectEventsController } from "../project-events.js";
@@ -25,9 +26,9 @@ export function UploadDocumentAction({ api, events, projectId, userId, onCreated
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div>
+    <div className="documents-upload">
       {!open && (
-        <button type="button" onClick={() => setOpen(true)}>{m.open}</button>
+        <button type="button" className="button primary" onClick={() => setOpen(true)}>{m.open}</button>
       )}
       {open && (
         <UploadDocumentForm
@@ -103,8 +104,9 @@ function FormContent({ controller, blocked, onClose }: { controller: DocumentUpl
   const [reason, setReason] = useState<string>(m.defaultCancelReason);
   const [reasonInvalid, setReasonInvalid] = useState(false);
   const fieldError = (path: string) =>
-    fieldErrors[path] === undefined ? null : <p role="alert">{m.fieldErrors[fieldErrors[path]!] ?? m.invalidField}</p>;
+    fieldErrors[path] === undefined ? null : <p className="field-error" role="alert">{m.fieldErrors[fieldErrors[path]!] ?? m.invalidField}</p>;
   return (
+    <Panel title={m.title}>
     <form
       aria-label={m.title}
       onSubmit={(e) => {
@@ -112,18 +114,17 @@ function FormContent({ controller, blocked, onClose }: { controller: DocumentUpl
         controller.submit();
       }}
     >
-      <h3>{m.title}</h3>
-      <label>
+      <label className="field">
         {m.fieldCode}
         <input value={values.code} disabled={busy} onChange={(e) => controller.setField("code", e.target.value)} />
       </label>
       {fieldError("/code")}
-      <label>
+      <label className="field">
         {m.fieldName}
         <input value={values.name} disabled={busy} onChange={(e) => controller.setField("name", e.target.value)} />
       </label>
       {fieldError("/name")}
-      <label>
+      <label className="field">
         {m.fieldKind}
         <select value={values.kind} disabled={busy} onChange={(e) => controller.setField("kind", e.target.value as DocumentKind)}>
           {DOCUMENT_KINDS.map((k) => (
@@ -132,16 +133,16 @@ function FormContent({ controller, blocked, onClose }: { controller: DocumentUpl
         </select>
       </label>
       {fieldError("/kind")}
-      <p role="status" aria-live="polite">{stepLabel(state)}</p>
-      {blocked && <p role="status">{m.offline}</p>}
-      {error !== null && <p role="alert">{uploadErrorMessage(error.code, error.backendCode)}</p>}
-      <button type="submit" disabled={busy || blocked}>{m.submit}</button>
+      <p className="note-line" role="status" aria-live="polite">{stepLabel(state)}</p>
+      {blocked && <Notice tone="amber">{m.offline}</Notice>}
+      {error !== null && <Notice tone="red">{uploadErrorMessage(error.code, error.backendCode)}</Notice>}
+      <button type="submit" className="button primary" disabled={busy || blocked}>{m.submit}</button>
       {error?.code === "UPLOAD_TRANSPORT_FAILED" && (
-        <button type="button" disabled={busy || blocked} onClick={() => controller.retryUpload()}>{m.retry}</button>
+        <button type="button" className="button" disabled={busy || blocked} onClick={() => controller.retryUpload()}>{m.retry}</button>
       )}
       {scanning && (
         <>
-          <label>
+          <label className="field">
             {m.cancelReason}
             <input
               value={reason}
@@ -152,9 +153,10 @@ function FormContent({ controller, blocked, onClose }: { controller: DocumentUpl
               }}
             />
           </label>
-          {reasonInvalid && <p role="alert">{m.cancelReasonInvalid}</p>}
+          {reasonInvalid && <Notice tone="red">{m.cancelReasonInvalid}</Notice>}
           <button
             type="button"
+            className="button danger"
             disabled={blocked || upload.canCancelRemote !== true || reason.trim() === ""}
             onClick={() => {
               void controller.upload.cancelProcessing(reason).then((r) => setReasonInvalid(!r.ok));
@@ -164,8 +166,9 @@ function FormContent({ controller, blocked, onClose }: { controller: DocumentUpl
           </button>
         </>
       )}
-      {active && !scanning && <button type="button" onClick={() => controller.cancel()}>{m.cancel}</button>}
-      <button type="button" disabled={busy} onClick={onClose}>{m.close}</button>
+      {active && !scanning && <button type="button" className="button danger" onClick={() => controller.cancel()}>{m.cancel}</button>}
+      <button type="button" className="button ghost" disabled={busy} onClick={onClose}>{m.close}</button>
     </form>
+    </Panel>
   );
 }
