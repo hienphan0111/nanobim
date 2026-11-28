@@ -1357,6 +1357,12 @@ class ModelSnapshotRepository(Protocol):
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, snapshot_id: uuid.UUID
     ) -> ModelSnapshotRow | None: ...
 
+    def lock_shared(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, snapshot_id: uuid.UUID
+    ) -> ModelSnapshotRow | None:
+        """Read the snapshot ``FOR SHARE``: it cannot be sealed or deleted until commit."""
+        ...
+
     def get_page(
         self,
         tenant_id: uuid.UUID,

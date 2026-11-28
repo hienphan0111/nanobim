@@ -85,6 +85,11 @@ class SqlModelSnapshotRepository:
     ) -> ModelSnapshotRow | None:
         return self._select(tenant_id, project_id, snapshot_id, " FOR UPDATE")
 
+    def lock_shared(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, snapshot_id: uuid.UUID
+    ) -> ModelSnapshotRow | None:
+        return self._select(tenant_id, project_id, snapshot_id, " FOR SHARE")
+
     def get_page(
         self,
         tenant_id: uuid.UUID,

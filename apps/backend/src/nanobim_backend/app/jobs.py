@@ -53,12 +53,14 @@ def accept_job_in_uow(
     spec: JobSpec,
     correlation_id: uuid.UUID,
     payload: Mapping[str, Any] | None = None,
+    job_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """``accept_job`` inside the caller's open uow; the job commits or rolls back with it.
 
     ``payload`` travels in the ``job.accepted`` outbox row (jobs have no payload column).
+    ``job_id`` fixes the id up front for callers whose payload or sibling row must name it.
     """
-    job_id = uuid.uuid4()
+    job_id = job_id or uuid.uuid4()
     uow.jobs.insert_job(job_id, tenant_id, project_id, requested_by, spec, correlation_id)
     uow.outbox.insert_outbox(
         uuid.uuid4(),
