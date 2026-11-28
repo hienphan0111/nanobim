@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useSyncExternalStore, useState } from "react";
-import { ROUTE_IDS } from "@mach-bim/app-routes";
+import { useEffect, useMemo, useSyncExternalStore, useState, type ReactNode } from "react";
+import { ROUTE_IDS, type RouteId } from "@mach-bim/app-routes";
 import { AuthController, type AuthViewState, type Bootstrap } from "./auth-controller.js";
 import { applyAppearance } from "./appearance.js";
 import { CurrentProjectStore } from "./current-project.js";
@@ -8,8 +8,13 @@ import { InboxPanel } from "./notifications/InboxPanel.js";
 import { PageOutlet } from "./pages/registry.js";
 import { NetworkStatusStore, useOfflineDecision, type NetworkSource } from "./network-status.js";
 import { bootstrapErrorMessage, desktopMessages } from "./messages.js";
+import { Icon } from "./ui/icons.js";
+import { NAV_GROUPS, ROUTE_META } from "./ui/route-meta.js";
 
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: Bootstrap };
+
+// Read at render time: Vite defines it at build time, tests stub it (or not) per case.
+const appVersion = (): string => (typeof __APP_VERSION__ === "undefined" ? "" : __APP_VERSION__);
 
 const currentRoute = (): string => window.location.hash.replace(/^#\/?/, "") || ROUTE_IDS[0];
 
@@ -38,24 +43,83 @@ export function App() {
       );
   }, []);
 
+  if (state.status === "ready") return <Ready initial={state.data} route={route} />;
   return (
-    <>
+    <CenteredScreen>
+      {state.status === "loading" && <p className="muted">{desktopMessages.loading}</p>}
+      {state.status === "error" && <p role="alert">{state.message}</p>}
+    </CenteredScreen>
+  );
+}
+
+function Brand() {
+  return (
+    <div className="brand">
+      <div className="mark">m</div>
+      <div>
+        <div className="brand-name">{desktopMessages.shell.brand}</div>
+        <small>{desktopMessages.shell.tagline}</small>
+      </div>
+    </div>
+  );
+}
+
+/** Pre-sign-in screens (loading, bootstrap error, signed out): brand card in the middle of the window. */
+function CenteredScreen({ children }: { children: ReactNode }) {
+  return (
+    <main className="auth-screen" id="mainContent">
+      <div className="auth-card">
+        <Brand />
+        {children}
+        <p className="auth-version">{desktopMessages.appVersion} {appVersion()}</p>
+      </div>
+    </main>
+  );
+}
+
+function Sidebar({ route, footer }: { route: string; footer: ReactNode }) {
+  return (
+    <aside className="sidebar" aria-label={desktopMessages.routes}>
+      <Brand />
       <nav aria-label={desktopMessages.routes}>
-        {ROUTE_IDS.map((id) => (
-          <a key={id} href={`#/${id}`} aria-current={id === route ? "page" : undefined}>
-            {id}
-          </a>
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label}>
+            <div className="nav-label">{group.label}</div>
+            {group.routes.map((id) => (
+              <a
+                key={id}
+                className={id === route ? "nav-link active" : "nav-link"}
+                href={`#/${id}`}
+                aria-current={id === route ? "page" : undefined}
+              >
+                <Icon name={ROUTE_META[id].icon} />
+                <span>{ROUTE_META[id].label}</span>
+              </a>
+            ))}
+          </div>
         ))}
       </nav>
-      <main>
-        <h1>{desktopMessages.title}</h1>
-        <p>{desktopMessages.appVersion}: {__APP_VERSION__}</p>
-        <p>{desktopMessages.route}: {route}</p>
-        {state.status === "loading" && <p>{desktopMessages.loading}</p>}
-        {state.status === "error" && <p role="alert">{state.message}</p>}
-        {state.status === "ready" && <Ready initial={state.data} route={route} />}
-      </main>
-    </>
+      <div className="sidebar-foot">{footer}</div>
+    </aside>
+  );
+}
+
+function Topbar({ route, project, actions }: { route: string; project: CurrentProjectStore; actions: ReactNode }) {
+  const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
+  const label = (ROUTE_IDS as readonly string[]).includes(route) ? ROUTE_META[route as RouteId].label : route;
+  return (
+    <header className="topbar">
+      <div className="breadcrumb">
+        {current === null ? (
+          <a href="#/project-management">{desktopMessages.shell.noProject}</a>
+        ) : (
+          <span title={current.code}>{current.name}</span>
+        )}
+        <Icon name="chevron" />
+        <b>{label}</b>
+      </div>
+      <div className="top-actions">{actions}</div>
+    </header>
   );
 }
 
@@ -72,20 +136,31 @@ export function AuthPanel({
   const canSignIn =
     (bootstrap.authState === "SIGNED_OUT" || bootstrap.authState === "EXPIRED") &&
     bootstrap.enabledMethods.includes("auth.signIn");
+  if (bootstrap.authState === "SIGNED_IN") {
+    return (
+      <div className="profile">
+        <div className="avatar"><Icon name="user" /></div>
+        <div className="profile-text">
+          <strong>{desktopMessages.shell.signedIn}</strong>
+          {bootstrap.userId !== null && <small title={bootstrap.userId}>{bootstrap.userId}</small>}
+        </div>
+        {!signingIn && (
+          <button type="button" className="button small ghost" onClick={onSignOut}>{desktopMessages.signOut}</button>
+        )}
+        {error !== null && <p role="alert">{error}</p>}
+      </div>
+    );
+  }
   return (
-    <>
-      <p>{desktopMessages.authState}: {bootstrap.authState}</p>
-      {bootstrap.userId !== null && <p>{desktopMessages.userId}: {bootstrap.userId}</p>}
+    <div className="stack">
+      <p className="muted">{desktopMessages.shell.authStates[bootstrap.authState] ?? bootstrap.authState}</p>
       {(canSignIn || signingIn) && (
-        <button type="button" disabled={signingIn} onClick={onSignIn}>
+        <button type="button" className="button primary" disabled={signingIn} onClick={onSignIn}>
           {signingIn ? desktopMessages.signingIn : desktopMessages.signIn}
         </button>
       )}
-      {bootstrap.authState === "SIGNED_IN" && !signingIn && (
-        <button type="button" onClick={onSignOut}>{desktopMessages.signOut}</button>
-      )}
       {error !== null && <p role="alert">{error}</p>}
-    </>
+    </div>
   );
 }
 
@@ -93,7 +168,14 @@ export function NetworkBanner({ store, authState }: { store: NetworkStatusStore;
   const decision = useOfflineDecision(store, authState);
   // Offline-only: while online the same action is allowed.
   if (authState !== "SIGNED_IN" || decision("ISSUE_MUTATION").allowed) return null;
-  return <p role="status">{desktopMessages.offlineBanner}</p>;
+  return (
+    <div className="app-body">
+      <div className="workspace-note" role="status">
+        <Icon name="alert" />
+        <span>{desktopMessages.offlineBanner}</span>
+      </div>
+    </div>
+  );
 }
 
 function NetworkPageOutlet({
@@ -162,27 +244,26 @@ export function Ready({ initial, route, networkSource }: { initial: Bootstrap; r
       setNetwork(null);
     };
   }, [networkSource]);
+  const auth = (
+    <AuthPanel view={view} onSignIn={() => void controller.signIn()} onSignOut={() => void controller.signOut()} />
+  );
+  if (view.bootstrap.authState !== "SIGNED_IN") return <CenteredScreen>{auth}</CenteredScreen>;
   return (
     <>
-      {network !== null && <NetworkBanner store={network} authState={view.bootstrap.authState} />}
-      <p>{desktopMessages.rendererSession}: {view.bootstrap.rendererSessionId}</p>
-      <AuthPanel
-        view={view}
-        onSignIn={() => void controller.signIn()}
-        onSignOut={() => void controller.signOut()}
-      />
-      {view.bootstrap.authState === "SIGNED_IN" && <InboxPanel api={window.machBim} preferences={preferences} />}
-      {view.bootstrap.authState === "SIGNED_IN" && (
-        <section>
-          <NetworkPageOutlet store={network} route={route} bootstrap={view.bootstrap} project={project} preferences={preferences} refreshBootstrap={controller.refreshBootstrap} />
-        </section>
-      )}
-      <p>{desktopMessages.enabledMethods} ({view.bootstrap.enabledMethods.length}):</p>
-      <ul>
-        {view.bootstrap.enabledMethods.map((m) => (
-          <li key={m}>{m}</li>
-        ))}
-      </ul>
+      <a className="skip-link" href="#mainContent">{desktopMessages.shell.skipToContent}</a>
+      <div className="shell">
+        <Sidebar route={route} footer={auth} />
+        <div className="workspace">
+          <Topbar route={route} project={project} actions={<InboxPanel api={window.machBim} preferences={preferences} />} />
+          {network !== null && <NetworkBanner store={network} authState={view.bootstrap.authState} />}
+          <main className="main" id="mainContent" tabIndex={-1}>
+            <NetworkPageOutlet store={network} route={route} bootstrap={view.bootstrap} project={project} preferences={preferences} refreshBootstrap={controller.refreshBootstrap} />
+          </main>
+          <footer className="app-status">
+            <span>{desktopMessages.shell.statusName} · {desktopMessages.appVersion} {appVersion()}</span>
+          </footer>
+        </div>
+      </div>
     </>
   );
 }

@@ -19,12 +19,19 @@ workspace packages ship TypeScript sources that Node cannot load directly. `tsc`
 
 ## What the renderer shows
 
-- **Signed out** (or sign-in not configured / failed): the app version, the renderer session id, a sign-in button and the localized error.
-  While `AUTHENTICATING` it polls `desktop.bootstrap` until main reports the result.
-- **Signed in**: the user id, a sign-out button, the route navigation and the pages:
-  the **project catalog** (search, filters, load-more, archived projects cannot be selected), the **issue list** of the selected project
-  (saved views such as "Việc của tôi", server-side filters, load-more) and the **notification inbox** (load-more, idempotent mark-as-read).
-  Pages render only when `bootstrap.authState === "SIGNED_IN"`.
+- **Signed out / loading / bootstrap error**: a centred brand card with the sign-in button and the localized error.
+- **Signed in**: the Mạch shell from `docs/prd/reference/baseline-ui.html`: sidebar with the three route groups
+  (`src/renderer/ui/route-meta.ts`), topbar with the current project breadcrumb and the notification bell, the page
+  outlet in `main.main`, and a status footer with the app version.
+
+### Styling
+
+`src/renderer/style.css` holds the design tokens (light, dark, compact) followed by the baseline's shared layer
+(shell, `.button`, `.panel`, `.metric-card`, `.data-table`, `.badge`, `.field`, `.note`, `.empty-state`) with the same
+class names as the baseline file. `src/renderer/ui/components.tsx` wraps the common ones (`PageHeading`, `Panel`,
+`MetricCard`, `Badge`, `EmptyState`, `Notice`) and `ui/icons.tsx` the baseline icons. Colours are tokens only
+(a test rejects hex colours outside custom properties). Pages not yet rebuilt on these components get an interim
+look from element rules under `.main`.
 
 Labels and errors use the Vietnamese message catalog; server error text is never shown.
 

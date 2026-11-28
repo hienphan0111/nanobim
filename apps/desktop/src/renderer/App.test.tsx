@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ROUTE_IDS } from "@mach-bim/app-routes";
 import { App, AuthPanel, Ready } from "./App.js";
+import { NAV_GROUPS } from "./ui/route-meta.js";
 import type { AuthViewState, Bootstrap } from "./auth-controller.js";
 import { CurrentProjectStore } from "./current-project.js";
 import { authErrorMessage, bootstrapErrorMessage } from "./messages.js";
@@ -13,9 +15,19 @@ describe("desktop messages", () => {
     vi.stubGlobal("__APP_VERSION__", "0.0.0");
     const html = renderToStaticMarkup(<App />);
     expect(html).toContain("Đang tải…");
-    expect(html).toContain("Phiên bản ứng dụng: 0.0.0");
-    expect(html).toContain("Tuyến hiện tại: issues");
-    expect(html).toContain('href="#/issues" aria-current="page"');
+    expect(html).toContain("Phiên bản ứng dụng 0.0.0");
+  });
+
+  it("renders the signed-in shell: grouped Vietnamese nav for every route, active link and breadcrumb", () => {
+    vi.stubGlobal("window", { location: { hash: "#/issues" }, machBim: {} });
+    const html = renderToStaticMarkup(<Ready initial={view("SIGNED_IN", []).bootstrap} route="issues" />);
+    for (const id of ROUTE_IDS) expect(html).toContain(`href="#/${id}"`);
+    for (const group of NAV_GROUPS) expect(html).toContain(group.label);
+    expect(html).toContain('class="nav-link active" href="#/issues" aria-current="page"');
+    expect(html).toContain("<b>Quản lý Issues</b>");
+    expect(html).toContain("Chưa chọn dự án");
+    expect(html).toContain("Đăng xuất</button>");
+    expect(html).not.toContain("enabledMethods");
   });
 
   it("maps capability denial by code and uses a safe fallback for unknown errors", () => {
@@ -48,7 +60,7 @@ describe("desktop messages", () => {
 
   it("shows the pending label for AUTHENTICATING and catalog errors in the markup", () => {
     const pending = render(view("AUTHENTICATING", ["auth.signIn"], true));
-    expect(pending).toContain("AUTHENTICATING");
+    expect(pending).toContain("Đang chờ xác thực trong trình duyệt…");
     expect(pending).toContain("Đang đăng nhập…</button>");
     expect(pending).toContain("disabled");
     const failed = render({
