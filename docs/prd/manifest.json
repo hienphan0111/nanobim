@@ -23,7 +23,7 @@
     "deferredWebTasks": 7,
     "optionalExtensionTasks": 13,
     "schemas": 126,
-    "examples": 156
+    "examples": 157
   },
   "contractCounts": {
     "total": 91,
@@ -33,7 +33,7 @@
     "sharedOperations": 67,
     "localOperations": 9,
     "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs91, definitions76 across two profiles",
-    "examples": 156,
+    "examples": 157,
     "desktopBridgeMethods": 90,
     "desktopNativeMethods": 13,
     "desktopApiBindings": 76
@@ -58,13 +58,13 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 255046,
-      "sha256": "83a3a45a3677e18c3621e8f67b6ea88caed7beb7ec7dade58589ee2ba54b2690"
+      "bytes": 257329,
+      "sha256": "b1e8f26e5e00517dfc976ecf5a33286cabeb9244713d4b7ca3c363a270fe3704"
     },
     {
       "path": "contracts/counts.json",
       "bytes": 350,
-      "sha256": "64037aa7761945decdbb89f4048ad5ac8b72d6a47ed80d396cd97902c2e2a189"
+      "sha256": "74b87e04c1a793aa436417b0316147a32a079f3796c47e8ad3b6ec4e49b6fdae"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
@@ -598,8 +598,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 25742,
-      "sha256": "23f1f67970ffcd9971cff162788ffdf8c5e576393128194303ab8c42a4149fa7"
+      "bytes": 25922,
+      "sha256": "ff2f246defee44f253d44829357f9fa1156585ae518d95c26347ee82f9286f7d"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -863,8 +863,8 @@
     },
     {
       "path": "contracts/local-openapi.bundled.yaml",
-      "bytes": 293172,
-      "sha256": "48bda4a00313d73c0ae52ecc3bbe8ed17fdb4371dbebc054470fefc48d610a8c"
+      "bytes": 304121,
+      "sha256": "25a07df1738691d80fb93ee5351fb42189e49d51de17c252b1ae25e9fa577d0a"
     },
     {
       "path": "contracts/local-openapi.yaml",
@@ -883,8 +883,8 @@
     },
     {
       "path": "contracts/openapi.bundled.yaml",
-      "bytes": 512521,
-      "sha256": "286ce282835885e1e1f4c15a1dfced57e8a7fee30a7f7b1806e2a8276e2e66e8"
+      "bytes": 517070,
+      "sha256": "ef85762d96edfad4fcde1173257fd8e3b0ec49eeeea2eac209655af86675d554"
     },
     {
       "path": "contracts/openapi.yaml",
@@ -1113,8 +1113,8 @@
     },
     {
       "path": "contracts/schemas/desktop-command.json",
-      "bytes": 166572,
-      "sha256": "0d8be9ebf86cac8f496ba7926b5dea4a9757a65e2cb9c690600e55581eeb12c5"
+      "bytes": 170237,
+      "sha256": "48a1e0383bf7a7f0c97932cc0b681c0aa03bd6a7438126322dde235d69fe0321"
     },
     {
       "path": "contracts/schemas/desktop-event.json",
@@ -1128,8 +1128,8 @@
     },
     {
       "path": "contracts/schemas/desktop-result.json",
-      "bytes": 83530,
-      "sha256": "47bb662c787128ae11046a1b4c015f052f868c1c5c986843ae0342ba028264d0"
+      "bytes": 85367,
+      "sha256": "7e5c8ecaba3edc9ea9bbe75c89ae01de2eaae46d5eec3241b963fc22aa4c3b28"
     },
     {
       "path": "contracts/schemas/document-create.json",
@@ -1854,12 +1854,12 @@
     {
       "path": "validation/report.json",
       "bytes": 5069,
-      "sha256": "3884b487ec6cab39bf40292eaea09ca29458ff2c0bcde69d2ea31594af981245"
+      "sha256": "5db788c0376f18bf5e6e8ae1a40b3609fa088cc33ae04a11a7c684f858822a80"
     },
     {
       "path": "validation/report.md",
       "bytes": 2327,
-      "sha256": "a2a69410263b13670334a51b2fec866cbb9607335270c7e7f67affc0d44042bd"
+      "sha256": "947e5843f15008f345165a55e4401b486b4627ec01501ceb47b114e4dde0a65f"
     },
     {
       "path": "validation/requirements.txt",
@@ -1893,13 +1893,13 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 20652,
-      "sha256": "afff0b17ce6052a521e3c220f4c0a1d50f55d595d2c2e760f40a4ca76b1d26e8"
+      "bytes": 20670,
+      "sha256": "1e0e420762662e439e28ef7f2c3572a092354f69fde45825156e437bd503ef60"
     },
     {
       "path": "contracts/examples/check-run-list.json",
       "bytes": 2868,
-      "sha256": "b87080cf9d0fe0f6cd0db75c699c4f12dbb4dda90bcda0fac853d0dcb73e6c97"
+      "sha256": "40e3445498c902e923da64fef78c7d69f0030233b5c51c59e90cd5c250eda80f"
     },
     {
       "path": "contracts/examples/check-run-partial.json",
@@ -2030,6 +2030,11 @@
       "path": "contracts/schemas/qto-row.json",
       "bytes": 4803,
       "sha256": "e9083338163827044284ed0ed9a4b11b5fda62d68de57bf5e0a31f88fb7775f2"
+    },
+    {
+      "path": "contracts/examples/check-run-invalid.json",
+      "bytes": 1250,
+      "sha256": "027662b3fb29605715f12aeef51099dee5ba98461abe3a297edb2a308fbb4490"
     }
   ]
 }

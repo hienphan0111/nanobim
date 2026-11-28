@@ -783,5 +783,11 @@
     "schema": "../schemas/check-run-list.json",
     "example": "check-run-list.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/check-run.json",
+    "example": "check-run-invalid.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE",
+    "expect": "invalid"
   }
 ]

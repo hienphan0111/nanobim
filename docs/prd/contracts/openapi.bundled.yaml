@@ -11938,9 +11938,9 @@ components:
             type: object
             description: 'Uploads the PNG of a local capture held by the agent as an ISSUE_EVIDENCE
               asset without base64 over IPC; viewpointId is the LOCAL capture id (local.captureViewpoint),
-              not a server id. Errors: NOT_FOUND (expired capture or unknown viewpoint),
-              SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED,
-              plus the forwarded backend codes.'
+              not a server id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY,
+              INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend
+              codes.'
             properties:
               projectId:
                 type: string
@@ -11985,10 +11985,10 @@ components:
           payload:
             type: object
             description: 'Fetches the PNG of a server viewpoint (getViewpoint, then getSourceDownload
-              of its image revision) and returns an app:// handle; viewpointId is the SERVER
-              id returned by createViewpoint, not a local capture id. Errors: NOT_FOUND
-              (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or
-              signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.'
+              of its image revision) and returns an app:// handle; viewpointId is the SERVER id
+              returned by createViewpoint, not a local capture id. Errors: NOT_FOUND (expired
+              capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch),
+              DEADLINE_EXCEEDED, plus the forwarded backend codes.'
             properties:
               projectId:
                 type: string
@@ -12000,6 +12000,113 @@ components:
             required:
             - projectId
             - viewpointId
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getCheckRun
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                  runId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                - runId
+                additionalProperties: false
+            required:
+            - path
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.listCheckRuns
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                additionalProperties: false
+              query:
+                type: object
+                properties:
+                  cursor:
+                    type: string
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+                    default: 20
+                  snapshotId:
+                    type: string
+                    format: uuid
+                required: []
+                additionalProperties: false
+            required:
+            - path
             additionalProperties: false
         required:
         - bridgeVersion
@@ -14235,6 +14342,8 @@ components:
             - drafts.save
             - drafts.get
             - __invalid__
+            - shared.getCheckRun
+            - shared.listCheckRuns
           ok:
             const: false
           statusCode:
@@ -14374,6 +14483,68 @@ components:
             const: 200
           result:
             $ref: '#/components/schemas/viewpoint-image'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getCheckRun
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/check-run'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.listCheckRuns
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/check-run-list'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
         required:
         - bridgeVersion
         - requestId

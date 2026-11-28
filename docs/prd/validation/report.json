@@ -6,9 +6,9 @@
     "requirements": 110,
     "tasks": 404,
     "testDesigns": 247,
-    "priorityApis": 67,
+    "priorityApis": 69,
     "schemas": 126,
-    "desktopMethods": 88
+    "desktopMethods": 90
   },
   "checks": [
     {
@@ -122,7 +122,7 @@
       "detail": ""
     },
     {
-      "name": "126 Draft2020-12 schemas and156 examples (5 expected-invalid rejected)",
+      "name": "126 Draft2020-12 schemas and157 examples (6 expected-invalid rejected)",
       "passed": true,
       "detail": "[]"
     },
