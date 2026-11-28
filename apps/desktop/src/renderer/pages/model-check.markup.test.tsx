@@ -12,7 +12,7 @@ let emit: ((c: RevitContext[]) => void) | undefined;
 vi.mock("./revit-connection.js", () => ({
   RevitConnectionSection: (p: { onContexts?: (c: RevitContext[]) => void }) => {
     emit = p.onContexts;
-    return <p>revit-section</p>;
+    return <p data-testid="revit-connection">revit-section</p>;
   },
   RevitConnectionSignedOut: () => <p>revit-signed-out</p>,
 }));
@@ -34,6 +34,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   emit = undefined;
+  localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -41,14 +42,21 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
-async function renderPage() {
+async function renderPage(publishEnabled = false) {
   const project = new CurrentProjectStore();
   project.select({ projectId: "p1", code: "P", name: "P", timezone: "UTC" });
   const props = {
     api: {
+      desktop: {
+        publishSnapshot: vi.fn(async () => ({
+          ...frame, method: "desktop.publishSnapshot", ok: true, statusCode: 200,
+          result: { id: "server-s1", state: "COMPLETE", elementCount: 1 },
+        })),
+      },
       local: {
         localHandshake: vi.fn(), localContext: vi.fn(),
         listOpenDocuments: vi.fn(async () => ({ ...frame, ok: true, statusCode: 200, result: { deviceId: "d", items: [doc] } })),
@@ -57,7 +65,7 @@ async function renderPage() {
       },
     },
     events: {},
-    bootstrap: { authState: "SIGNED_IN", userId: "u1", enabledMethods: ["local.localHandshake", "local.localContext"], agentState: "READY", agentBuildHash: null },
+    bootstrap: { authState: "SIGNED_IN", userId: "u1", enabledMethods: ["local.localHandshake", "local.localContext", ...(publishEnabled ? ["desktop.publishSnapshot"] : [])], agentState: "READY", agentBuildHash: null },
     project,
     preferences: {},
     deps: {
@@ -84,17 +92,33 @@ describe("Model check page markup", () => {
     expect(container.querySelector(".app-heading h1")?.textContent).toBe("Kiểm tra mô hình");
     expect(container.querySelectorAll("h1")).toHaveLength(1);
     expect(container.querySelector("label.field, .field")?.querySelector("select.filter#model-check-model")).not.toBeNull();
-    expect(container.querySelector("label.field textarea#model-check-fields, .field textarea#model-check-fields")).not.toBeNull();
+    expect(container.querySelector("label.field textarea#model-check-fields")).not.toBeNull();
     expect(container.querySelector("form button.button.primary")?.textContent).toBe("Chạy snapshot");
+    const pickerPanel = container.querySelector("#model-check-model")?.closest(".panel");
+    expect(pickerPanel?.querySelector('[data-testid="revit-connection"]')).toBeTruthy();
+    expect(container.querySelector(".model-check-page")?.firstElementChild?.className).toBe("app-heading");
     expect(container.querySelectorAll(".panel").length).toBeGreaterThan(1);
   });
 
   it("shows a completed snapshot as a blue note with a data table", async () => {
     await renderPage();
     await act(async () => (container.querySelector("form button.button.primary") as HTMLButtonElement).click());
-    expect(container.querySelector(".note.blue")).not.toBeNull();
+    expect(container.querySelector(".snapshot-result .note.blue")?.textContent).toContain("chưa được lưu");
     expect(container.querySelector(".table-scroll > table.data-table")).not.toBeNull();
     expect(container.querySelector(".table-bottom .button.small")).not.toBeNull();
+  });
+
+  it("removes the unsaved notice after publishing and restores it for a new snapshot", async () => {
+    await renderPage(true);
+    const run = () => act(async () => container.querySelector<HTMLButtonElement>("form button.button.primary")!.click());
+    const localNotes = () => [...container.querySelectorAll(".snapshot-result .note.blue")].map((node) => node.textContent).join(" ");
+    await run();
+    expect(localNotes()).toContain("chưa được lưu");
+    await act(async () => container.querySelector<HTMLButtonElement>(".model-check-publish button")!.click());
+    expect(localNotes()).not.toContain("chưa được lưu");
+    expect(container.querySelector(".model-check-publish .note.blue")?.textContent).toContain("Đã lưu snapshot lên server");
+    await run();
+    expect(localNotes()).toContain("chưa được lưu");
   });
 
   it("shows PARTIAL and STALE as amber notes", async () => {

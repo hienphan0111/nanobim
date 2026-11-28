@@ -115,12 +115,19 @@ function Announcement({ view }: { view: SnapshotView }) {
   }
 }
 
-export function SnapshotResultView({ view, fields }: { view: SnapshotView; fields: readonly string[] }) {
+export function SnapshotResultView({ view, fields, published = false }: {
+  view: SnapshotView;
+  fields: readonly string[];
+  published?: boolean;
+}) {
   const progress = view.kind === "STARTING" || view.kind === "READING";
   const read = view.kind === "READING" ? view.read : 0;
   const expected = view.kind === "READING" ? view.expected : 0;
   return (
     <section className="snapshot-result">
+      {!published && view.kind === "DONE" && (view.state === "COMPLETE" || view.state === "PARTIAL") && (
+        <Notice tone="blue">{m.localSnapshot}</Notice>
+      )}
       <div aria-live="polite" role="status" data-state={view.kind === "DONE" ? view.state : view.kind}>
         <Announcement view={view} />
       </div>

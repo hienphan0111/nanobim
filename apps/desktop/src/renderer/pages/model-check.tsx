@@ -320,22 +320,21 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
   const revitApi = { localHandshake: api.local.localHandshake, localContext: api.local.localContext };
 
   return (
-    <>
-      {localEnabled ? (
-        <RevitConnectionSection
-          api={revitApi}
-          bootstrap={{ agentState: bootstrap.agentState ?? "OFFLINE", agentBuildHash: bootstrap.agentBuildHash ?? null }}
-          projectId={projectId}
-          timezone={timezone}
-          refreshBootstrap={refreshBootstrap}
-          onContexts={onContexts}
-        />
-      ) : (
-        <RevitConnectionSignedOut />
-      )}
-      <div className="model-check-page">
+    <div className="model-check-page">
       <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
       <Panel label={m.modelLabel}>
+        {localEnabled ? (
+          <RevitConnectionSection
+            api={revitApi}
+            bootstrap={{ agentState: bootstrap.agentState ?? "OFFLINE", agentBuildHash: bootstrap.agentBuildHash ?? null }}
+            projectId={projectId}
+            timezone={timezone}
+            refreshBootstrap={refreshBootstrap}
+            onContexts={onContexts}
+          />
+        ) : (
+          <RevitConnectionSignedOut />
+        )}
         {options.length === 0 ? (
           <div>
             <p>{m.noModels}</p>
@@ -379,8 +378,8 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
           {showHint && <p id="model-check-hint" className="model-check-hint">{m.notActiveHint}</p>}
           <div className="form-grid">
             {kind === "EXPLICIT_IDS" && (
-              <div className="field">
-                <label htmlFor="model-check-ids">{m.uniqueIdsLabel}</label>
+              <label className="field" htmlFor="model-check-ids">
+                <span>{m.uniqueIdsLabel}</span>
                 <textarea
                   id="model-check-ids"
                   value={idsText}
@@ -390,10 +389,10 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
                   spellCheck={false}
                 />
                 {idsMsg !== null && <small id="model-check-ids-error">{idsMsg}</small>}
-              </div>
+              </label>
             )}
-            <div className="field">
-              <label htmlFor="model-check-fields">{m.fieldsLabel}</label>
+            <label className="field" htmlFor="model-check-fields">
+              <span>{m.fieldsLabel}</span>
               <textarea
                 id="model-check-fields"
                 value={fieldsText}
@@ -403,7 +402,7 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
                 spellCheck={false}
               />
               {fieldsMsg !== null && <small id="model-check-fields-error">{fieldsMsg}</small>}
-            </div>
+            </label>
           </div>
           <button type="submit" className="button primary" disabled={!valid || picked === null || controller === null || running}>
             {running ? m.running : m.run}
@@ -427,7 +426,7 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
         </Panel>
       )}
       <Panel title={m.tableCaption}>
-        <SnapshotResultView view={view} fields={ranFields} />
+        <SnapshotResultView view={view} fields={ranFields} published={publishState.kind === "PUBLISHED"} />
         {canPublish && (
           <div className="model-check-publish">
             <button type="button" className="button" disabled={publishState.kind === "PUBLISHING"} onClick={publish}>
@@ -458,7 +457,6 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
       <Panel title={csm.localLabel}>
         <ModelRulesSection view={view} fields={ranFields} running={running} />
       </Panel>
-      </div>
-    </>
+    </div>
   );
 }

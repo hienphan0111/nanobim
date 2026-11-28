@@ -48,6 +48,7 @@ export const snapshotMessages = {
   starting: "Đang bắt đầu snapshot…",
   preparing: "Đang chuẩn bị…",
 
+  localSnapshot: "Snapshot cục bộ, chưa được lưu lên server.",
   complete: (read: number) => `Đã đọc đủ ${read} phần tử.`,
   partial: (read: number, expected: number, failed: number) =>
     `Chỉ đọc được ${read}/${expected} phần tử (${failed} lỗi). Kết quả chưa đầy đủ.`,
