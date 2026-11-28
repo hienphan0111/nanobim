@@ -1,8 +1,11 @@
 import type { BridgeMethod, BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import { validate } from "@mach-bim/contracts/browser";
+import { evaluateRuleset } from "@mach-bim/check-core";
+import type { RuleRow } from "@mach-bim/check-core";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
 import rulesetBaseline from "../../../docs/prd/contracts/examples/ruleset-version.baseline.json";
+import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
 import { CONFIG_DEFAULTS, createFixtures, PDF_DOCUMENT_KINDS, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
 import type { Fixtures, MockMemberRecord, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
@@ -33,6 +36,8 @@ export interface MockBridgeOptions {
   rejectUploads?: () => boolean;
   /** When it returns true at finalize, that upload's scan job ends FAILED (JOB_RETRY_EXHAUSTED) and its source REJECTED after `scanPolls` polls. */
   scanFails?: () => boolean;
+  /** When it returns true at startCheck, that check job ends FAILED (null results) after `scanPolls` polls. */
+  checkFails?: () => boolean;
   /** When it returns a code, desktop.publishSnapshot fails with it (SNAPSHOT_STALE is 409, VALIDATION_FAILED 422). */
   publishFails?: () => "SNAPSHOT_STALE" | "VALIDATION_FAILED" | undefined;
   /** Polls a scan job reports RUNNING before it SUCCEEDS or FAILS (default 3). */
@@ -317,6 +322,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "desktop.publishSnapshot",
             "shared.getModelSnapshot",
             "shared.listRulesetVersions",
+            "shared.startCheck",
+            "shared.getCheckRun",
+            "shared.listCheckRuns",
+            "shared.listFindings",
           ] as const)
         : []),
     ],
@@ -1234,6 +1243,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const denied = unauthenticated(method);
     if (denied) return denied;
     const { jobId } = payload.path;
+    const checkRun = checkRuns.get(jobId);
+    if (checkRun !== undefined) {
+      if (checkRun.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown job (mock).");
+      advanceCheck(checkRun);
+      return ok(method, checkJobBody(checkRun), { etag: runEtag(checkRun) });
+    }
     const job = scanJobs.get(jobId);
     if (job === undefined) return ok(method, { jobId, state: "SUCCEEDED", progress: 1, correlationId: randomUUID() });
     if (job.state === "RUNNING" || job.state === "QUEUED") {
@@ -1258,6 +1273,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (denied) return denied;
     return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
       const { jobId } = payload.path;
+      const checkRun = checkRuns.get(jobId);
+      if (checkRun !== undefined) {
+        if (checkRun.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown job (mock).");
+        return cancelCheck(method, checkRun, payload.header?.["If-Match"]);
+      }
       const job = scanJobs.get(jobId);
       if (job === undefined) return fail(method, 404, "NOT_FOUND", "Unknown job (mock).");
       const sent = payload.header?.["If-Match"];
@@ -1901,6 +1921,256 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return ok(method, { items: [structuredClone(rulesetBaseline) as BridgeResult<"shared.listRulesetVersions">["items"][number]], nextCursor: null });
   };
 
+
+  type CheckFinding = BridgeResult<"shared.listFindings">["items"][number];
+  type CheckRunBody = BridgeResult<"shared.getCheckRun">;
+  interface MockCheckRun {
+    id: string;
+    seq: number;
+    projectId: string;
+    snapshotId: string;
+    rulesetVersionId: string;
+    scopeHash: string;
+    createdAt: string;
+    completedAt: string | null;
+    state: CheckRunBody["state"];
+    revision: number;
+    polls: number;
+    progress: number;
+    fails: boolean;
+    snapshotState: "COMPLETE" | "PARTIAL";
+    fields: readonly string[];
+    snapshotCoverage: { expected: number; read: number; unsupported: number; failed: number };
+    elements: SnapshotElement[];
+    results: { summaries: NonNullable<CheckRunBody["ruleSummaries"]>; coverage: NonNullable<CheckRunBody["coverage"]>; findings: CheckFinding[]; partial: boolean } | null;
+  }
+  const checkRuns = new Map<string, MockCheckRun>();
+  // Own id ranges: 0xf4000000 is the scan-job base, so a shared base would let a check run shadow a scan job in getJob.
+  const CHECK_RUN_ID_BASE = 0xfd000000;
+  const FINDING_ID_BASE = 0xfe000000;
+  const FINDING_IDS_PER_RUN = 0x100000;
+  const runEtag = (run: MockCheckRun): string => `W/"${run.id}-${run.revision}"`;
+  const baselineRuleVersionIds = new Map(rulesetBaseline.rules.map((r) => [r.ruleId, r.ruleVersionId]));
+  const expectedText = (row: RuleRow): string => {
+    switch (row.expected.kind) {
+      case "REQUIRED":
+        return "REQUIRED";
+      case "UNIQUE":
+        return "UNIQUE";
+      case "ENUM":
+        return `ENUM: ${row.expected.allowed.join(", ")}`;
+      case "PATTERN":
+        return `PATTERN: ${row.expected.pattern}`;
+    }
+  };
+  const computeCheckResults = (run: MockCheckRun): NonNullable<MockCheckRun["results"]> => {
+    const evaluated = evaluateRuleset(
+      BASELINE_RULESET,
+      { snapshotState: run.snapshotState, fields: run.fields, elements: run.elements },
+      { now: () => Date.now() },
+    );
+    const findings: CheckFinding[] = [];
+    for (const row of evaluated.rows) {
+      if (row.status !== "FAIL" && row.status !== "NOT_EVALUATED") continue;
+      const actual = row.reason === "PARAMETER_ABSENT" ? null : typeof row.actual === "string" || typeof row.actual === "number" || typeof row.actual === "boolean" ? row.actual : null;
+      findings.push({
+        id: mockUuid(FINDING_ID_BASE + run.seq * FINDING_IDS_PER_RUN, findings.length + 1),
+        runId: run.id,
+        ruleVersionId: baselineRuleVersionIds.get(row.ruleId) ?? run.rulesetVersionId,
+        status: row.status,
+        severity: row.severity,
+        snapshotId: run.snapshotId,
+        elementUniqueId: row.uniqueId,
+        actual,
+        expected: expectedText(row),
+        evidenceRevisionIds: [],
+        issueId: null,
+        ruleId: row.ruleId,
+        ruleVersion: row.ruleVersion,
+        ...(row.reason === undefined ? {} : { reason: row.reason }),
+        documentKey: row.documentKey,
+        // The evaluator caps related ids at MAX_RELATED (20), the contract's maxItems; the generated type is a 20-tuple union.
+        ...(row.relatedUniqueIds === undefined || row.relatedUniqueIds.length === 0 ? {} : { relatedUniqueIds: [...row.relatedUniqueIds] as NonNullable<CheckFinding["relatedUniqueIds"]> }),
+      });
+    }
+    const summaries = evaluated.summary.map((s) => ({
+      ruleVersionId: baselineRuleVersionIds.get(s.ruleId) ?? run.rulesetVersionId,
+      ruleId: s.ruleId,
+      title: s.title,
+      severity: s.severity,
+      pass: s.counts.PASS,
+      fail: s.counts.FAIL,
+      notApplicable: s.counts.NOT_APPLICABLE,
+      notEvaluated: s.counts.NOT_EVALUATED,
+    }));
+    const coverage = { elements: { ...run.snapshotCoverage }, rules: { ...evaluated.coverage.rules } };
+    const partial = run.snapshotState === "PARTIAL" || evaluated.coverage.rules.notEvaluatedRows > 0;
+    return { summaries, coverage, findings, partial };
+  };
+  const advanceCheck = (run: MockCheckRun): void => {
+    if (run.state !== "RUNNING" && run.state !== "QUEUED") return;
+    if (run.polls < scanPolls) {
+      run.polls += 1;
+      run.state = "RUNNING";
+      run.progress = Math.min(0.9, run.polls / (scanPolls + 1));
+      return;
+    }
+    run.revision += 1;
+    run.completedAt = new Date().toISOString();
+    if (run.fails) {
+      run.state = "FAILED";
+      return;
+    }
+    run.results = computeCheckResults(run);
+    run.state = run.results.partial ? "PARTIAL" : "SUCCEEDED";
+    run.progress = 1;
+  };
+  const checkJobBody = (run: MockCheckRun): BridgeResult<"shared.getJob"> => ({
+    jobId: run.id,
+    state: run.state,
+    progress: run.progress,
+    correlationId: randomUUID(),
+    ...(run.state === "FAILED"
+      ? { error: { code: "JOB_RETRY_EXHAUSTED", message: "The check run failed after bounded retries (mock).", correlationId: randomUUID(), retryable: false } }
+      : {}),
+  });
+  const checkRunBody = (run: MockCheckRun): CheckRunBody => ({
+    id: run.id,
+    snapshotId: run.snapshotId,
+    rulesetVersionId: run.rulesetVersionId,
+    scopeHash: run.scopeHash,
+    state: run.state,
+    createdAt: run.createdAt,
+    createdBy: MOCK_USER_ID,
+    completedAt: run.completedAt,
+    coverage: run.results === null ? null : structuredClone(run.results.coverage),
+    ruleSummaries: run.results === null ? null : structuredClone(run.results.summaries),
+    findingCount: run.results === null ? null : run.results.findings.length,
+  });
+  const cancelCheck = (method: "shared.cancelJob", run: MockCheckRun, sent: string | undefined): BridgeResponse<"shared.cancelJob"> => {
+    if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
+    if (sent !== runEtag(run)) {
+      return fail(method, 409, "PRECONDITION_FAILED_STALE", "The job changed; reload it (mock).", false, { currentRevision: run.revision });
+    }
+    if (run.state === "CANCEL_REQUESTED") return ok(method, checkJobBody(run), { statusCode: 202, etag: runEtag(run) });
+    if (run.state !== "RUNNING" && run.state !== "QUEUED") {
+      return fail(method, 409, "JOB_ALREADY_TERMINAL", "The job already finished (mock).", false, { job: checkJobBody(run) });
+    }
+    run.state = "CANCELLED";
+    run.revision += 1;
+    run.completedAt = new Date().toISOString();
+    run.results = null;
+    return ok(method, checkJobBody(run), { statusCode: 202, etag: runEtag(run) });
+  };
+
+  const startCheck = async (payload: Payload<"startCheck">, options_?: BridgeCallOptions): Promise<BridgeResponse<"shared.startCheck">> => {
+    const method = "shared.startCheck";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options_?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const { projectId } = payload.path;
+      const { body } = payload;
+      const snapshotId = body.snapshotId;
+      const stored = snapshotId === undefined ? undefined : publishedSnapshots.get(snapshotId);
+      if (snapshotId === undefined || stored?.projectId !== projectId) {
+        return fail(method, 422, "VALIDATION_FAILED", "The snapshot is not a published snapshot of this project (mock).", false, undefined, [
+          { path: "/body/snapshotId", code: "invalid", message: "Unknown or unpublished snapshot." },
+        ]);
+      }
+      if (body.rulesetVersionId !== rulesetBaseline.id) {
+        return fail(method, 422, "VALIDATION_FAILED", "Unknown ruleset version (mock).", false, undefined, [
+          { path: "/body/rulesetVersionId", code: "invalid", message: "Unknown ruleset version." },
+        ]);
+      }
+      const agentId = [...publishedIds.entries()].find(([, serverId]) => serverId === snapshotId)?.[0];
+      const elements = (agentId === undefined ? undefined : agentSnapshots.get(agentId)?.elements) ?? [];
+      const seq = checkRuns.size + 1;
+      const run: MockCheckRun = {
+        id: mockUuid(CHECK_RUN_ID_BASE, seq),
+        seq,
+        projectId,
+        snapshotId,
+        rulesetVersionId: body.rulesetVersionId,
+        scopeHash: stored.resource.scopeHash,
+        createdAt: new Date().toISOString(),
+        completedAt: null,
+        state: "QUEUED",
+        revision: 1,
+        polls: 0,
+        progress: 0,
+        fails: options.checkFails?.() === true,
+        snapshotState: stored.resource.state === "PARTIAL" ? "PARTIAL" : "COMPLETE",
+        fields: [...stored.resource.fields],
+        snapshotCoverage: { ...stored.resource.coverage },
+        elements: structuredClone(elements),
+        results: null,
+      };
+      checkRuns.set(run.id, run);
+      return ok(method, checkJobBody(run), { statusCode: 202, etag: runEtag(run) });
+    });
+  };
+
+  const getCheckRun = async (payload: Payload<"getCheckRun">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getCheckRun">> => {
+    const method = "shared.getCheckRun";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const run = checkRuns.get(payload.path.runId);
+    if (run?.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown check run (mock).");
+    advanceCheck(run);
+    return ok(method, checkRunBody(run));
+  };
+
+  const listCheckRuns = async (payload: Payload<"listCheckRuns">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listCheckRuns">> => {
+    const method = "shared.listCheckRuns";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const query = payload.query ?? {};
+    let before = Number.POSITIVE_INFINITY;
+    if (query.cursor !== undefined) {
+      const match = /^k:(\d+)$/.exec((() => { try { return atob(query.cursor); } catch { return ""; } })());
+      if (!match) return invalidCursor(method);
+      before = Number(match[1]);
+    }
+    const limit = Math.max(1, Math.min(MAX_LIMIT, query.limit ?? DEFAULT_LIMIT));
+    // Keyset on the creation sequence: newest first, so the cursor is the last seq served.
+    const rows = [...checkRuns.values()]
+      .filter((r) => r.projectId === payload.path.projectId && (query.snapshotId === undefined || r.snapshotId === query.snapshotId) && r.seq < before)
+      .sort((a, b) => b.seq - a.seq);
+    const slice = rows.slice(0, limit);
+    for (const run of slice) advanceCheck(run);
+    const last = slice[slice.length - 1];
+    return ok(method, { items: slice.map(checkRunBody), nextCursor: rows.length > limit && last ? btoa(`k:${last.seq}`) : null });
+  };
+
+  const FINDING_STATUSES: readonly string[] = ["PASS", "FAIL", "NOT_APPLICABLE", "NOT_EVALUATED"];
+  const listFindings = async (payload: Payload<"listFindings">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listFindings">> => {
+    const method = "shared.listFindings";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const run = checkRuns.get(payload.path.runId);
+    if (run?.projectId !== payload.path.projectId) return fail(method, 404, "NOT_FOUND", "Unknown check run (mock).");
+    const query = payload.query ?? {};
+    const reject = (path: string, message: string) =>
+      fail(method, 422, "VALIDATION_FAILED", message, false, undefined, [{ path, code: "invalid", message }]);
+    if (query.discipline !== undefined) return reject("/query/discipline", "Model findings have no discipline filter.");
+    let statuses: string[] | undefined;
+    if (query.status !== undefined) {
+      statuses = query.status.split(",").map((v) => v.trim());
+      if (statuses.some((v) => !FINDING_STATUSES.includes(v))) return reject("/query/status", "Unknown finding status.");
+    }
+    const needle = query.q?.toLowerCase();
+    const rows = (run.results?.findings ?? []).filter(
+      (f) => (statuses === undefined || statuses.includes(f.status)) && (needle === undefined || `${f.elementUniqueId ?? ""} ${f.ruleId ?? ""}`.toLowerCase().includes(needle)),
+    );
+    const paged = page(rows, { ...(query.cursor === undefined ? {} : { cursor: query.cursor }), ...(query.limit === undefined ? {} : { limit: query.limit }) });
+    if (paged === null) return invalidCursor(method);
+    return ok(method, structuredClone(paged));
+  };
+
   const events: EventApi = {
     // Mock mode never emits events; the unsubscribe function is a no-op.
     subscribe: () => Promise.resolve(() => undefined),
@@ -1956,6 +2226,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       getViewpoint,
       getModelSnapshot,
       listRulesetVersions,
+      startCheck,
+      getCheckRun,
+      listCheckRuns,
+      listFindings,
     },
     local: { ...fallback.local, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage: localGetViewpointImage },
     assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage },
