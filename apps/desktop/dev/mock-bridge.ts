@@ -326,6 +326,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.getCheckRun",
             "shared.listCheckRuns",
             "shared.listFindings",
+            "shared.getSettings",
+            "shared.saveSettings",
           ] as const)
         : []),
     ],
@@ -1432,7 +1434,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       id: mockUuid(0xf7000000, ++initialConfigCount),
       projectId,
       sequence: 1,
-      effectiveHash: mockEffectiveHash(values),
+      // The hash helper only knows config origins; any fixed origin keeps it a pure function of the values.
+      effectiveHash: mockEffectiveHash(values.map((v) => ({ ...v, origin: "TENANT_DEFAULT" as const }))),
       state: "APPROVED",
       values,
     };
@@ -2171,6 +2174,66 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return ok(method, structuredClone(paged));
   };
 
+  // Settings per scope id, in memory. Provider keys are never stored: only a credentialRefs indicator.
+  interface MockSettingsRecord { scope: "USER" | "TENANT"; revision: number; values: Map<string, string | number | boolean | null>; credentialRefs: string[] }
+  const settingsByScope = new Map<string, MockSettingsRecord>([
+    [MOCK_SETTINGS_SCOPE_IDS.user, {
+      scope: "USER", revision: 1, credentialRefs: [],
+      values: new Map<string, string | number | boolean | null>([["ui.density", "COMFORTABLE"], ["ui.theme", "light"], ["ui.language", "vi"], ["ui.panelRatio", 0.5]]),
+    }],
+    [MOCK_SETTINGS_SCOPE_IDS.tenant, {
+      scope: "TENANT", revision: 1, credentialRefs: ["00000000-0000-4000-8000-00000000f001"],
+      values: new Map<string, string | number | boolean | null>([["provider.kind", "OPENAI_COMPATIBLE"], ["provider.baseUrl", "https://llm.example.test/v1"], ["provider.model.default", "mock-model"], ["provider.egress.projectDocuments", false]]),
+    }],
+  ]);
+  const settingsEtag = (scopeId: string, revision: number): string => `W/"s-${scopeId}-${revision}"`;
+  const settingsBody = (scopeId: string, rec: MockSettingsRecord): BridgeResult<"shared.getSettings"> => {
+    const values = [...rec.values].map(([key, value]) => ({ key, value, origin: rec.scope }));
+    return { scopeId, revision: rec.revision, effectiveHash: mockEffectiveHash(values.map((v) => ({ ...v, origin: "TENANT_DEFAULT" as const }))), values, credentialRefs: [...rec.credentialRefs] };
+  };
+
+  const getSettings = async (payload: Payload<"getSettings">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getSettings">> => {
+    const method = "shared.getSettings";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { scopeId } = payload.path;
+    const rec = settingsByScope.get(scopeId);
+    if (rec === undefined) return fail(method, 404, "NOT_FOUND", "Unknown settings scope (mock).");
+    return ok(method, settingsBody(scopeId, rec), { etag: settingsEtag(scopeId, rec.revision) });
+  };
+
+  const saveSettings = async (payload: Payload<"saveSettings">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.saveSettings">> => {
+    const method = "shared.saveSettings";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return withIntent(method, options?.intentId, { path: payload.path, header: payload.header, body: payload.body }, () => {
+      const { scopeId } = payload.path;
+      const rec = settingsByScope.get(scopeId);
+      if (rec === undefined) return fail(method, 404, "NOT_FOUND", "Unknown settings scope (mock).");
+      const rejected = checkEtag(method, payload.header, settingsEtag(scopeId, rec.revision), rec.revision);
+      if (rejected) return rejected;
+      const checked = validate("settings-update", payload.body);
+      if (!checked.ok) {
+        return fail(method, 422, "VALIDATION_FAILED", "The settings body is invalid (mock).", false, undefined, bodyErrors(checked.errors));
+      }
+      if (payload.body.scope !== rec.scope) {
+        return fail(method, 422, "VALIDATION_FAILED", "The scope does not match the settings scope id (mock).", false, undefined, [
+          { path: "/body/scope", code: "scope", message: `scope must be ${rec.scope}` },
+        ]);
+      }
+      // PATCH: a null value removes the key; omitted keys keep their stored value.
+      for (const { key, value } of payload.body.values) {
+        if (value === null) rec.values.delete(key);
+        else rec.values.set(key, value);
+      }
+      rec.credentialRefs = [...payload.body.credentialRefs];
+      rec.revision += 1;
+      return ok(method, settingsBody(scopeId, rec), { etag: settingsEtag(scopeId, rec.revision) });
+    });
+  };
+
   const events: EventApi = {
     // Mock mode never emits events; the unsubscribe function is a no-op.
     subscribe: () => Promise.resolve(() => undefined),
@@ -2230,6 +2293,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       getCheckRun,
       listCheckRuns,
       listFindings,
+      getSettings,
+      saveSettings,
     },
     local: { ...fallback.local, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage: localGetViewpointImage },
     assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage },
