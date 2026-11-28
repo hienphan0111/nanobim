@@ -52,3 +52,32 @@ export function findingReasonText(reason: string | undefined): string {
 }
 
 export type { RunReason };
+
+export const checkRunSectionMessages = {
+  title: "Kiểm tra trên server",
+  localLabel: "Kiểm tra cục bộ (trên máy này)",
+  start: "Kiểm tra trên server",
+  starting: "Đang bắt đầu…",
+  cancel: "Hủy",
+  noSnapshot: "Lưu snapshot lên server trước khi kiểm tra trên server.",
+  rulesetSummary: (title: string, version: number) => `Bộ quy tắc: ${title} (phiên bản ${version})`,
+  rulesetUnavailable: "Chưa tải được bộ quy tắc.",
+  progress: (percent: number) => `Tiến độ: ${percent}%`,
+  runLabel: "Lần kiểm tra",
+  runOption: (time: string, state: string, elements: string) => `${time} — ${state} — ${elements} phần tử`,
+  coverage: (read: number, expected: number, unsupported: number, failed: number, notEvaluated: number) =>
+    `Đã đọc ${read}/${expected} phần tử; không hỗ trợ ${unsupported}; lỗi đọc ${failed}; dòng chưa đánh giá ${notEvaluated}.`,
+  zeroFailures: "0 lỗi",
+  summaryCaption: "Tóm tắt theo quy tắc",
+  summaryColumns: ["Quy tắc", "Đạt", "Lỗi", "Không áp dụng", "Chưa đánh giá"],
+  findingsCaption: "Kết quả chi tiết",
+  findingColumns: ["Quy tắc", "UniqueId", "Giá trị thực tế", "Mong đợi", "Lý do", "Id liên quan"],
+  statusFilter: "Lọc trạng thái",
+  filterAll: "Tất cả",
+  filterFail: "Lỗi",
+  filterNotEvaluated: "Chưa đánh giá",
+  loadMore: "Tải thêm",
+  loading: "Đang tải…",
+  noFindings: "Không có kết quả nào.",
+  absent: "—",
+} as const;
