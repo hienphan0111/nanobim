@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
-import { IssueListPage } from "./issue-list.js";
+import { IssueListPage, type IssueListPageApi } from "./issue-list.js";
+import { issueCommentMessages } from "./issue-comment-messages.js";
 
 const P = "11111111-1111-4111-8111-111111111111";
 const U = "33333333-3333-4333-8333-333333333333";
@@ -29,7 +30,7 @@ afterEach(async () => {
 });
 
 async function mount(createIssue = vi.fn(), addIssueComment = vi.fn()) {
-  const api = {
+  const api: IssueListPageApi = {
     shared: {
       listIssues: vi.fn().mockResolvedValue({ result: { items: [issue], nextCursor: null } }),
       getIssue: vi.fn().mockResolvedValue({ result: issue, etag: '"2"' }),
@@ -40,7 +41,7 @@ async function mount(createIssue = vi.fn(), addIssueComment = vi.fn()) {
   const project = new CurrentProjectStore();
   project.select({ projectId: P, code: "P", name: "P", timezone: "UTC" });
   await act(async () => {
-    root.render(<IssueListPage api={api as never} events={fakeEvents()} bootstrap={{ userId: U }} project={project} />);
+    root.render(<IssueListPage api={api} events={fakeEvents()} bootstrap={{ userId: U }} project={project} />);
   });
 }
 const byText = (t: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(t))!;
@@ -74,11 +75,13 @@ describe("issue detail markup", () => {
     await mount(vi.fn(), add);
     await act(async () => container.querySelector<HTMLElement>("tbody .link-button, tbody button")!.click());
     expect(container.querySelector(".thread")).toBeNull();
+    expect(container.querySelector(".issue-section .muted")?.textContent).toBe(`${issueCommentMessages.posted}: ${issueCommentMessages.empty}`);
     const ta = container.querySelector<HTMLTextAreaElement>("form[aria-label='Nội dung bình luận'] textarea")!;
     await type(ta, "Đã xem");
     await act(async () => container.querySelector<HTMLFormElement>("form[aria-label='Nội dung bình luận']")!.requestSubmit());
     expect(container.querySelector(".thread .thread-item time")).not.toBeNull();
     expect(container.querySelector(".thread-item p")?.textContent).toBe("Đã xem");
+    expect(container.querySelector(".issue-section .muted")).toBeNull();
   });
 });
 

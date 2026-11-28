@@ -48,7 +48,9 @@ export function IssueCommentForm({
           <button type="button" className="button small" onClick={() => void controller.reload()}>{m.reload}</button>
         )}
       </form>
-      {s.comments.length > 0 && (
+      {s.comments.length === 0 ? (
+        <p className="muted">{m.posted}: {m.empty}</p>
+      ) : (
         <div className="thread" role="list" aria-label={m.posted}>
           {s.comments.map((c) => (
             <div className="thread-item" role="listitem" key={c.id}>
