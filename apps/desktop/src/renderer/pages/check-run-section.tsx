@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { BridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
+import type { JobState } from "@mach-bim/job-core";
+import { Badge, EmptyState, Notice, Panel, type Tone } from "../ui/components.js";
+import { Icon } from "../ui/icons.js";
+import "./model-check-sections.css";
 import { formatInZone } from "../format-time.js";
 import {
   CheckRunController,
@@ -26,6 +30,18 @@ export interface CheckRunSectionProps {
   /** Changes with the picked model: drops the shown run. */
   modelKey: string | null;
 }
+
+// Run state -> badge tone: done green, in progress blue, partial/cancelling amber, failed/cancelled red.
+const STATE_TONE: Record<JobState, Tone> = {
+  SUCCEEDED: "green",
+  RUNNING: "blue",
+  QUEUED: "blue",
+  PARTIAL: "amber",
+  CANCEL_REQUESTED: "amber",
+  FAILED: "red",
+  CANCELLED: "red",
+};
+const stateTone = (state: string): Tone => (Object.hasOwn(STATE_TONE, state) ? STATE_TONE[state as JobState] : "gray");
 
 function actualText(f: CheckFinding): string {
   return f.actual === null ? m.absent : String(f.actual);
@@ -109,125 +125,144 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
   else if (view.runId !== null) unlistedLabel = m.currentRun;
 
   return (
-    <section aria-labelledby="check-run-title">
-      <h3 id="check-run-title">{m.title}</h3>
-      {snapshot === null && <p>{m.noSnapshot}</p>}
-      {ruleset !== null && <p>{m.rulesetSummary(ruleset.title, ruleset.version)}</p>}
-      {rulesetFailed && <p>{m.rulesetUnavailable}</p>}
-      <button
-        type="button"
-        disabled={!canStart}
-        onClick={() => {
-          if (snapshot !== null && ruleset !== null) void controller?.start(snapshot, ruleset.id);
-        }}
-      >
-        {view.starting ? m.starting : m.start}
-      </button>
-      {view.error !== null && <p role="alert">{view.error}</p>}
-      {view.jobState !== null && !terminal && (
-        <div>
-          <p role="status">
-            {checkRunMessages.jobState(view.jobState)} {m.progress(view.display?.progressPercent ?? 0)}
-          </p>
-          <button type="button" disabled={!view.canCancel} onClick={() => void controller?.cancel()}>
-            {m.cancel}
-          </button>
-        </div>
-      )}
-      {view.runs.length > 0 && (
-        <div>
-          <label htmlFor="check-run-select">{m.runLabel}</label>
-          <select id="check-run-select" value={view.runId ?? ""} onChange={(e) => void controller?.select(e.target.value)}>
-            {/* A run started here is not in the listed runs; without its own option the select would show an older run. */}
-            {!listed && <option value={view.runId ?? ""}>{unlistedLabel}</option>}
-            {view.runs.map((r) => (
-              <option key={r.id} value={r.id}>
-                {runLabel(r)}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      {view.banner !== null && <p role="alert">{view.banner}</p>}
-      {terminal && run !== null && (
-        <div>
-          {run.coverage !== null && (
-            <p>
-              {m.coverage(
-                run.coverage.elements.read,
-                run.coverage.elements.expected,
-                run.coverage.elements.unsupported,
-                run.coverage.elements.failed,
-                run.coverage.rules.notEvaluatedRows,
-              )}
+    <Panel title={m.title} titleId="check-run-title">
+      {snapshot === null && <p className="model-check-lead">{m.noSnapshot}</p>}
+      {ruleset !== null && <p className="model-check-lead">{m.rulesetSummary(ruleset.title, ruleset.version)}</p>}
+      {rulesetFailed && <p className="model-check-lead">{m.rulesetUnavailable}</p>}
+      <div className="model-check-actions">
+        <button
+          type="button"
+          className="button primary"
+          disabled={!canStart}
+          onClick={() => {
+            if (snapshot !== null && ruleset !== null) void controller?.start(snapshot, ruleset.id);
+          }}
+        >
+          {view.starting ? m.starting : m.start}
+        </button>
+      </div>
+      <div className="stack">
+        {view.error !== null && <Notice tone="red">{view.error}</Notice>}
+        {view.jobState !== null && !terminal && (
+          <div className="model-check-actions">
+            <p role="status">
+              <Badge tone={stateTone(view.jobState)}>{checkRunMessages.jobState(view.jobState)}</Badge> {m.progress(view.display?.progressPercent ?? 0)}
             </p>
-          )}
-          {view.zeroFailures && <p role="status">{m.zeroFailures}</p>}
-          {run.ruleSummaries !== null && (
-            <table>
-              <caption>{m.summaryCaption}</caption>
-              <thead>
-                <tr>{m.summaryColumns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
-              </thead>
-              <tbody>
-                {run.ruleSummaries.map((s) => (
-                  <tr key={s.ruleVersionId}>
-                    <th scope="row">{s.title}</th>
-                    <td>{s.pass}</td>
-                    <td>{s.fail}</td>
-                    <td>{s.notApplicable}</td>
-                    <td>{s.notEvaluated}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <div>
-            <label htmlFor="check-run-status">{m.statusFilter}</label>
-            <select
-              id="check-run-status"
-              value={view.statusFilter}
-              onChange={(e) => controller?.setStatusFilter(e.target.value as StatusFilter)}
-            >
-              <option value="all">{m.filterAll}</option>
-              <option value="FAIL">{m.filterFail}</option>
-              <option value="NOT_EVALUATED">{m.filterNotEvaluated}</option>
+            <button type="button" className="button small" disabled={!view.canCancel} onClick={() => void controller?.cancel()}>
+              {m.cancel}
+            </button>
+          </div>
+        )}
+        {view.runs.length > 0 && (
+          <div className="field">
+            <label htmlFor="check-run-select">{m.runLabel}</label>
+            <select id="check-run-select" value={view.runId ?? ""} onChange={(e) => void controller?.select(e.target.value)}>
+              {/* A run started here is not in the listed runs; without its own option the select would show an older run. */}
+              {!listed && <option value={view.runId ?? ""}>{unlistedLabel}</option>}
+              {view.runs.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {runLabel(r)}
+                </option>
+              ))}
             </select>
           </div>
-          {view.findings.length > 0 ? (
-            <table>
-              <caption>{m.findingsCaption}</caption>
-              <thead>
-                <tr>{m.findingColumns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
-              </thead>
-              <tbody>
-                {view.findings.map((f) => (
-                  <tr key={f.id}>
-                    <td>{f.ruleId ?? f.ruleVersionId}</td>
-                    <td title={f.elementUniqueId}><code>{f.elementUniqueId === undefined ? m.absent : short(f.elementUniqueId)}</code></td>
-                    <td>{actualText(f)}</td>
-                    <td>{f.expected === null ? m.absent : String(f.expected)}</td>
-                    <td>{findingReasonText(f.reason)}</td>
-                    <td>
-                      {(f.relatedUniqueIds ?? []).map((u) => (
-                        <code key={u} title={u}>{short(u)} </code>
-                      ))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            !view.loadingFindings && <p>{m.noFindings}</p>
-          )}
-          {view.loadingFindings && <p role="status">{m.loading}</p>}
-          {view.nextCursor !== null && (
-            <button type="button" disabled={view.loadingFindings} onClick={() => void controller?.loadMore()}>
-              {m.loadMore}
-            </button>
-          )}
-        </div>
-      )}
-    </section>
+        )}
+        {view.banner !== null && (
+          // The banner is derived from jobState and stays an alert; Notice would demote the amber PARTIAL banner to a status.
+          <div className={`note ${view.jobState === "PARTIAL" ? "amber" : "red"}`} role="alert">
+            <Icon name="alert" />
+            <div>{view.banner}</div>
+          </div>
+        )}
+        {terminal && run !== null && (
+          <>
+            <div className="model-check-run-meta">
+              <Badge tone={stateTone(run.state)}>{checkRunMessages.jobState(run.state)}</Badge>
+              {run.coverage !== null && (
+                <p>
+                  {m.coverage(
+                    run.coverage.elements.read,
+                    run.coverage.elements.expected,
+                    run.coverage.elements.unsupported,
+                    run.coverage.elements.failed,
+                    run.coverage.rules.notEvaluatedRows,
+                  )}
+                </p>
+              )}
+            </div>
+            {view.zeroFailures && <Notice tone="blue">{m.zeroFailures}</Notice>}
+            {run.ruleSummaries !== null && (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <caption>{m.summaryCaption}</caption>
+                  <thead>
+                    <tr>{m.summaryColumns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {run.ruleSummaries.map((s) => (
+                      <tr key={s.ruleVersionId}>
+                        <th scope="row">{s.title}</th>
+                        <td>{s.pass}</td>
+                        <td>{s.fail}</td>
+                        <td>{s.notApplicable}</td>
+                        <td>{s.notEvaluated}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="field model-check-filter">
+              <label htmlFor="check-run-status">{m.statusFilter}</label>
+              <select
+                id="check-run-status"
+                value={view.statusFilter}
+                onChange={(e) => controller?.setStatusFilter(e.target.value as StatusFilter)}
+              >
+                <option value="all">{m.filterAll}</option>
+                <option value="FAIL">{m.filterFail}</option>
+                <option value="NOT_EVALUATED">{m.filterNotEvaluated}</option>
+              </select>
+            </div>
+            {view.findings.length > 0 ? (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <caption>{m.findingsCaption}</caption>
+                  <thead>
+                    <tr>{m.findingColumns.map((c) => <th key={c} scope="col">{c}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {view.findings.map((f) => (
+                      <tr key={f.id}>
+                        <td>{f.ruleId ?? f.ruleVersionId}</td>
+                        <td title={f.elementUniqueId}><code>{f.elementUniqueId === undefined ? m.absent : short(f.elementUniqueId)}</code></td>
+                        <td>{actualText(f)}</td>
+                        <td>{f.expected === null ? m.absent : String(f.expected)}</td>
+                        <td>{findingReasonText(f.reason)}</td>
+                        <td>
+                          {(f.relatedUniqueIds ?? []).map((u) => (
+                            <code key={u} title={u}>{short(u)} </code>
+                          ))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              !view.loadingFindings && <EmptyState title={m.noFindings} />
+            )}
+            {view.loadingFindings && <p role="status">{m.loading}</p>}
+            {view.nextCursor !== null && (
+              <div className="table-bottom">
+                <button type="button" className="button small" disabled={view.loadingFindings} onClick={() => void controller?.loadMore()}>
+                  {m.loadMore}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </Panel>
   );
 }

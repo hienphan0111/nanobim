@@ -38,6 +38,7 @@ export const modelRulesMessages = {
   run: "Kiểm tra",
   rulesetSummary: (title: string, version: number, count: number) => `${title} v${version} · ${count} quy tắc`,
   ruleList: "Danh sách quy tắc",
+  metricCaption: (total: number) => `trên ${total} lượt kiểm tra`,
   summaryCaption: "Kết quả theo quy tắc",
   ruleHeader: "Quy tắc",
   severityHeader: "Mức độ",
