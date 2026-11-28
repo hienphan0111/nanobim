@@ -64,6 +64,7 @@ export const checkRunSectionMessages = {
   rulesetUnavailable: "Chưa tải được bộ quy tắc.",
   progress: (percent: number) => `Tiến độ: ${percent}%`,
   runLabel: "Lần kiểm tra",
+  currentRun: "Lần kiểm tra hiện tại",
   runOption: (time: string, state: string, elements: string) => `${time} — ${state} — ${elements} phần tử`,
   coverage: (read: number, expected: number, unsupported: number, failed: number, notEvaluated: number) =>
     `Đã đọc ${read}/${expected} phần tử; không hỗ trợ ${unsupported}; lỗi đọc ${failed}; dòng chưa đánh giá ${notEvaluated}.`,

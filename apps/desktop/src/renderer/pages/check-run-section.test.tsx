@@ -87,6 +87,16 @@ describe("CheckRunSection", () => {
     expect(button("Hủy")).toBeDefined();
   });
 
+  it("selects the started run in the run selector instead of an older listed run", async () => {
+    const shared = makeApi();
+    shared.listCheckRuns.mockResolvedValue(ok({ items: [run("SUCCEEDED", J2)], nextCursor: null }));
+    await mount(shared);
+    await act(async () => button("Kiểm tra trên server")!.click());
+    const select = container.querySelector<HTMLSelectElement>("#check-run-select")!;
+    expect(select.value).toBe(J);
+    expect(select.selectedOptions[0]!.textContent).toBe("Lần kiểm tra hiện tại");
+  });
+
   it("resumes a running run on mount without a second startCheck", async () => {
     const shared = makeApi();
     shared.listCheckRuns.mockResolvedValue(ok({ items: [run("RUNNING")], nextCursor: null }));

@@ -5,6 +5,7 @@ import { formatInZone } from "../format-time.js";
 import {
   CheckRunController,
   type CheckFinding,
+  type CheckRun,
   type CheckRunApi,
   type CheckSnapshot,
   type StatusFilter,
@@ -100,6 +101,12 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
   const canStart = startEnabled && snapshot !== null && ruleset !== null && controller !== null && !busy;
   const run = view.run;
   const terminal = view.display?.terminal === true;
+  const listed = view.runs.some((r) => r.id === view.runId);
+  const runLabel = (r: CheckRun): string =>
+    m.runOption(formatInZone(r.createdAt, timezone), checkRunMessages.jobState(r.state), r.coverage === null ? m.absent : String(r.coverage.elements.expected));
+  let unlistedLabel = "";
+  if (run !== null) unlistedLabel = runLabel(run);
+  else if (view.runId !== null) unlistedLabel = m.currentRun;
 
   return (
     <section aria-labelledby="check-run-title">
@@ -131,10 +138,11 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
         <div>
           <label htmlFor="check-run-select">{m.runLabel}</label>
           <select id="check-run-select" value={view.runId ?? ""} onChange={(e) => void controller?.select(e.target.value)}>
-            {view.runId === null && <option value="" />}
+            {/* A run started here is not in the listed runs; without its own option the select would show an older run. */}
+            {!listed && <option value={view.runId ?? ""}>{unlistedLabel}</option>}
             {view.runs.map((r) => (
               <option key={r.id} value={r.id}>
-                {m.runOption(formatInZone(r.createdAt, timezone), checkRunMessages.jobState(r.state), r.coverage === null ? m.absent : String(r.coverage.elements.expected))}
+                {runLabel(r)}
               </option>
             ))}
           </select>
