@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Notice } from "../ui/components.js";
 import { desktopMessages } from "../messages.js";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { documentDetailMessages } from "./document-detail-messages.js";
@@ -33,7 +34,7 @@ export function DocumentRevisionAction({ api, detail, projectId, hasEtag, onRevi
     // onRevised is captured once per controller.
   }, [api, detail, projectId, canSubmit]);
   if (!open) {
-    return <button type="button" disabled={!hasEtag || blocked} onClick={() => setOpen(true)}>{m.open}</button>;
+    return <button type="button" className="button" disabled={!hasEtag || blocked} onClick={() => setOpen(true)}>{m.open}</button>;
   }
   if (controller === null) return <p>{desktopMessages.loading}</p>;
   return <RevisionForm controller={controller} hasEtag={hasEtag} blocked={blocked} onClose={() => setOpen(false)} />;
@@ -61,7 +62,7 @@ export function RevisionForm({ controller, hasEtag, blocked, onClose }: {
   const active = isUploadActive(upload.step);
   const busy = active || state.creating;
   const fieldError = (path: string) =>
-    fieldErrors[path] === undefined ? null : <p role="alert">{m.fieldErrors[fieldErrors[path]!] ?? m.invalidField}</p>;
+    fieldErrors[path] === undefined ? null : <p className="field-error" role="alert">{m.fieldErrors[fieldErrors[path]!] ?? m.invalidField}</p>;
   return (
     <form
       aria-label={m.title}
@@ -71,27 +72,27 @@ export function RevisionForm({ controller, hasEtag, blocked, onClose }: {
       }}
     >
       <h4>{m.title}</h4>
-      <label>
+      <label className="field">
         {m.fieldLabel}
         <input value={values.revisionLabel} disabled={busy} onChange={(e) => controller.setField("revisionLabel", e.target.value)} />
       </label>
       {fieldError("/revisionLabel")}
-      <label>
+      <label className="field">
         {m.fieldDate}
         <input type="date" value={values.effectiveDate} disabled={busy} onChange={(e) => controller.setField("effectiveDate", e.target.value)} />
       </label>
       {fieldError("/effectiveDate")}
       <p role="status" aria-live="polite">{stepLabel(state)}</p>
-      {state.stale && <p role="status">{m.stale}</p>}
-      {!hasEtag && <p role="status">{m.noEtag}</p>}
-      {blocked && <p role="status">{m.offline}</p>}
-      {error !== null && <p role="alert">{errorText(error.code, error.backendCode)}</p>}
-      <button type="submit" disabled={busy || blocked || !hasEtag}>{m.submit}</button>
+      {state.stale && <Notice tone="amber">{m.stale}</Notice>}
+      {!hasEtag && <Notice tone="amber">{m.noEtag}</Notice>}
+      {blocked && <Notice tone="amber">{m.offline}</Notice>}
+      {error !== null && <Notice tone="red">{errorText(error.code, error.backendCode)}</Notice>}
+      <button type="submit" className="button primary" disabled={busy || blocked || !hasEtag}>{m.submit}</button>
       {error?.code === "UPLOAD_TRANSPORT_FAILED" && (
-        <button type="button" disabled={busy || blocked || !hasEtag} onClick={() => controller.retryUpload()}>{m.retry}</button>
+        <button type="button" className="button" disabled={busy || blocked || !hasEtag} onClick={() => controller.retryUpload()}>{m.retry}</button>
       )}
-      {active && <button type="button" onClick={() => controller.cancel()}>{m.cancel}</button>}
-      <button type="button" disabled={busy} onClick={onClose}>{m.close}</button>
+      {active && <button type="button" className="button danger" onClick={() => controller.cancel()}>{m.cancel}</button>}
+      <button type="button" className="button ghost" disabled={busy} onClick={onClose}>{m.close}</button>
     </form>
   );
 }

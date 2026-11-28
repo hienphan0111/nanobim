@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Icon } from "../ui/icons.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import {
@@ -19,6 +20,8 @@ import { UploadDocumentAction } from "./project-documents-upload.js";
 import type { DocumentUploadApi } from "./document-upload-controller.js";
 import type { DocumentRevisionApi } from "./document-revision-controller.js";
 import type { DocumentPagesApi } from "./document-pages-controller.js";
+import { Badge, EmptyState, Notice, PageHeading, Panel, type Tone } from "../ui/components.js";
+import "./project-documents.css";
 import { projectDocumentsMessages as m } from "./project-documents-messages.js";
 import { RevitConnectionSection, RevitConnectionSignedOut } from "./revit-connection.js";
 import type { RevitConnectionApi } from "./revit-connection-controller.js";
@@ -29,6 +32,21 @@ const LIVE_EVENT_TYPES = ["source.ready", "source.revoked"] as const;
 /** Label text (never colour alone); unknown future states render raw with a neutral label. */
 export function documentStateLabel(state: string): string {
   return Object.hasOwn(m.states, state) ? m.states[state]! : `${state} (${m.unknownState})`;
+}
+
+const STATE_TONES: Readonly<Record<string, Tone>> = {
+  READY: "green",
+  APPROVED: "green",
+  PROCESSING: "blue",
+  SCANNING: "blue",
+  PENDING: "amber",
+  REJECTED: "red",
+  FAILED: "red",
+};
+
+/** Badge tone for a document/revision state; unknown codes are neutral gray. */
+export function documentStateTone(state: string): Tone {
+  return Object.hasOwn(STATE_TONES, state) ? STATE_TONES[state]! : "gray";
 }
 
 /** Unknown page count is "—"; a real 0 stays "0". */
@@ -47,11 +65,12 @@ export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineD
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
     return (
-      <section>
-        <h2>{m.title}</h2>
-        <p>{m.selectProjectHint}</p>
-        <a href="#/project-management">{m.selectProject}</a>
-      </section>
+      <>
+        <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
+        <EmptyState title={m.selectProjectHint}>
+          <a className="button primary" href="#/project-management">{m.selectProject}</a>
+        </EmptyState>
+      </>
     );
   }
   const localHandshake = api.local?.localHandshake;
@@ -71,7 +90,9 @@ export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineD
       ? { local: { listOpenDocuments }, shared: { listModels: api.shared.listModels, bindModel } }
       : undefined;
   return (
-    <>
+    <div className="project-documents-page">
+      <PageHeading eyebrow={m.eyebrow} title={current.name} lead={m.lead} />
+      <Panel>
       {localEnabled ? (
         // Not keyed by projectId: project changes go through controller.update so the generation token applies.
         <RevitConnectionSection
@@ -84,8 +105,9 @@ export function ProjectDocumentsPage({ api, events, project, bootstrap, offlineD
       ) : (
         <RevitConnectionSignedOut />
       )}
+      </Panel>
       <ProjectDocumentsView key={current.projectId} api={api} openDocumentsApi={openDocumentsApi} events={events} projectId={current.projectId} canExport={bootstrap?.enabledMethods.includes("assets.export") ?? false} canUpload={bootstrap?.enabledMethods.includes("assets.upload") ?? false} userId={bootstrap?.userId ?? null} offlineDecision={offlineDecision} />
-    </>
+    </div>
   );
 }
 
@@ -112,9 +134,13 @@ export function ProjectDocumentsView({ api, openDocumentsApi, events, projectId,
   }
   return (
     <>
-      <ProjectModelsView api={api} projectId={projectId} openDocumentsApi={openDocumentsApi} />
+      <Panel>
+        <ProjectModelsView api={api} projectId={projectId} openDocumentsApi={openDocumentsApi} />
+      </Panel>
       <ProjectDocumentsContent controller={session.controller} live={live} api={api} events={events} projectId={projectId} canExport={canExport} canUpload={canUpload} userId={userId} offlineDecision={offlineDecision} />
-      <ProjectReferencesView api={api} projectId={projectId} userId={userId} />
+      <Panel>
+        <ProjectReferencesView api={api} projectId={projectId} userId={userId} />
+      </Panel>
     </>
   );
 }
@@ -135,8 +161,7 @@ function ProjectDocumentsContent({ controller, live, api, events, projectId, can
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailReloads, setDetailReloads] = useState(0);
   return (
-    <section>
-      <h2>{m.title}</h2>
+    <Panel title={m.title}>
       {live !== null && (
         <DocumentsChangedBanner
           live={live}
@@ -157,34 +182,39 @@ function ProjectDocumentsContent({ controller, live, api, events, projectId, can
         />
       )}
       <form
+        className="documents-search"
         onSubmit={(e) => {
           e.preventDefault();
           void controller.setSearch(q);
         }}
       >
-        <label>
-          {m.search}
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <button type="submit">{m.searchAction}</button>
-        {searchTooLong && <p role="alert">{m.searchTooLong}</p>}
+        <div className="search">
+          <Icon name="search" />
+          <input type="search" aria-label={m.search} value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <button type="submit" className="button">{m.searchAction}</button>
+        {searchTooLong && <Notice tone="red">{m.searchTooLong}</Notice>}
       </form>
-      {list.error !== null && <p role="alert">{m.loadFailed} ({list.error})</p>}
+      {list.error !== null && <Notice tone="red">{m.loadFailed} ({list.error})</Notice>}
       {list.error !== null && (
-        <button type="button" onClick={() => void controller.reload()}>
+        <button type="button" className="button small" onClick={() => void controller.reload()}>
           {m.reload}
         </button>
       )}
       {!searchTooLong && (
         <>
-          <DocumentTable items={list.items} onOpen={setSelectedId} />
-          {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
+          <div className="table-scroll">
+            <DocumentTable items={list.items} onOpen={setSelectedId} />
+          </div>
+          {!list.loading && list.items.length === 0 && list.error === null && <EmptyState title={m.empty} />}
           {list.notice !== null && <p>{list.notice}</p>}
           {list.loading && <p>{desktopMessages.loading}</p>}
           {list.nextCursor !== null && !list.capped && (
-            <button type="button" disabled={list.loading} onClick={() => void controller.loadMore()}>
-              {m.loadMore}
-            </button>
+            <div className="table-bottom">
+              <button type="button" className="button small" disabled={list.loading} onClick={() => void controller.loadMore()}>
+                {m.loadMore}
+              </button>
+            </div>
           )}
         </>
       )}
@@ -202,7 +232,7 @@ function ProjectDocumentsContent({ controller, live, api, events, projectId, can
           onClose={() => setSelectedId(null)}
         />
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -210,23 +240,24 @@ function DocumentsChangedBanner({ live, onReload }: { live: ProjectEventsControl
   const { pending } = useSyncExternalStore(live.subscribe, live.getState, live.getState);
   if (!pending) return null;
   return (
-    <p role="status">
+    <Notice tone="blue">
       {m.documentsChanged}{" "}
       <button
         type="button"
+        className="button small"
         onClick={() => {
           void onReload().then(() => live.acknowledge());
         }}
       >
         {m.reload}
       </button>
-    </p>
+    </Notice>
   );
 }
 
 export function DocumentTable({ items, onOpen }: { items: readonly DocumentItem[]; onOpen?: (documentId: string) => void }) {
   return (
-    <table>
+    <table className="data-table">
       <thead>
         <tr>
           <th scope="col">{m.colCode}</th>
@@ -246,10 +277,10 @@ export function DocumentTable({ items, onOpen }: { items: readonly DocumentItem[
             <td>{d.kind}</td>
             <td>{formatPageCount(d.pageCount)}</td>
             <td>{d.revision}</td>
-            <td>{documentStateLabel(d.state)}</td>
+            <td><Badge tone={documentStateTone(d.state)}>{documentStateLabel(d.state)}</Badge></td>
             {onOpen && (
               <td>
-                <button type="button" aria-label={`${m.open} ${d.code}`} onClick={() => onOpen(d.id)}>{m.open}</button>
+                <button type="button" className="button small" aria-label={`${m.open} ${d.code}`} onClick={() => onOpen(d.id)}>{m.open}</button>
               </td>
             )}
           </tr>

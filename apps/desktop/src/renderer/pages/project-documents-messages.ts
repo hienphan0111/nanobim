@@ -1,4 +1,6 @@
 export const projectDocumentsMessages = {
+  eyebrow: "PROJECT WORKSPACE",
+  lead: "Quản lý tiêu chuẩn và tài liệu BIM của dự án.",
   title: "Tài liệu thiết kế",
   selectProject: "Chọn dự án",
   selectProjectHint: "Hãy chọn một dự án để xem tài liệu.",
