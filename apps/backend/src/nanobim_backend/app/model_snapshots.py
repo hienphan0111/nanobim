@@ -29,6 +29,7 @@ from nanobim_backend.app.ports import ModelSnapshotPageRow, ModelSnapshotRow, Un
 from nanobim_backend.domain.capabilities import MODEL_READ, effective_capabilities
 from nanobim_backend.domain.model_snapshots import (
     ContentHasher,
+    complete_declaration_errors,
     compute_content_sha256,
     compute_scope_hash,
 )
@@ -134,6 +135,14 @@ def create_model_snapshot(
             raise _invalid(f"/body/{name}", f"{name} must be within 0..{BIGINT_MAX}")
     if body["epochEnd"] < body["epochStart"]:
         raise _invalid("/body/epochEnd", "epochEnd must not be less than epochStart")
+    if complete_declaration_errors(
+        str(body["state"]),
+        int(body["epochStart"]),
+        int(body["epochEnd"]),
+        body["coverage"],
+        int(body["elementCount"]),
+    ):
+        raise _invalid("/body/state", "COMPLETE declaration is inconsistent")
     row = ModelSnapshotRow(
         id=uuid.uuid4(),
         tenant_id=scope.tenant_id,
@@ -265,6 +274,11 @@ def complete_model_snapshot(
                 ),
             ),
         )
+    coverage = row.coverage if isinstance(row.coverage, dict) else {}
+    if complete_declaration_errors(
+        row.declared_state, row.epoch_start, row.epoch_end, coverage, row.element_count
+    ):
+        raise AppError(409, SNAPSHOT_STALE, "declared COMPLETE is inconsistent", False)
     hasher = ContentHasher()
     for page in uow.model_snapshots.iter_pages(tenant, project, snapshot_id):
         stored = page.elements

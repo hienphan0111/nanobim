@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from nanobim_backend.domain.model_snapshots import compute_content_sha256
 from tests.leak_scan import columns_containing, log_text
@@ -49,9 +49,14 @@ def complete(
 
 
 def make(client: TestClient, w: World, pages: int = 3, per_page: int = 2, **extra: Any) -> str:
-    body = w.snap_body(
-        w.binding_with_key(), pageCount=pages, elementCount=pages * per_page, **extra
-    )
+    n = pages * per_page
+    fields: dict[str, Any] = {
+        "pageCount": pages,
+        "elementCount": n,
+        "coverage": {"expected": n, "read": n, "unsupported": 0, "failed": 0},
+        **extra,
+    }
+    body = w.snap_body(w.binding_with_key(), **fields)
     resp = post(client, w.pid, w.sub, body)
     assert resp.status_code == 201, resp.text
     return str(resp.json()["id"])
@@ -213,3 +218,71 @@ def test_no_element_value_in_logs_or_audit(
     found = {(t, c) for t, c, _ in columns_containing(db_engine, [sentinel])}
     assert ("audit_records", "reason") not in found
     assert found <= {("model_snapshot_pages", "elements"), ("idempotency_records", "response_body")}
+
+
+def _bad(client: TestClient, db_engine: Engine, **extra: Any) -> None:
+    w = World(db_engine)
+    resp = post(client, w.pid, w.sub, w.snap_body(w.binding_with_key(), **extra))
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["code"] == "VALIDATION_FAILED"
+    assert [f["path"] for f in resp.json()["fieldErrors"]] == ["/body/state"]
+    assert count(db_engine, "SELECT count(*) FROM model_snapshots") == 0
+
+
+def test_create_complete_epoch_changed(client: TestClient, db_engine: Engine) -> None:
+    _bad(client, db_engine, epochStart=1, epochEnd=2)
+
+
+def test_create_complete_failed(client: TestClient, db_engine: Engine) -> None:
+    _bad(client, db_engine, coverage={"expected": 2, "read": 2, "unsupported": 0, "failed": 1})
+
+
+def test_create_complete_unsupported(client: TestClient, db_engine: Engine) -> None:
+    _bad(client, db_engine, coverage={"expected": 2, "read": 2, "unsupported": 1, "failed": 0})
+
+
+def test_create_complete_read_below_expected(client: TestClient, db_engine: Engine) -> None:
+    _bad(client, db_engine, coverage={"expected": 3, "read": 2, "unsupported": 0, "failed": 0})
+
+
+def test_create_complete_read_not_element_count(client: TestClient, db_engine: Engine) -> None:
+    _bad(
+        client,
+        db_engine,
+        elementCount=3,
+        coverage={"expected": 2, "read": 2, "unsupported": 0, "failed": 0},
+    )
+
+
+def test_partial_inconsistent_accepted_and_stays_partial(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w = World(db_engine)
+    sid = make(
+        client,
+        w,
+        pages=1,
+        state="PARTIAL",
+        epochEnd=3,
+        coverage={"expected": 5, "read": 2, "unsupported": 0, "failed": 1},
+    )
+    put(client, w, sid, 0, page(0))
+    resp = complete(client, w, sid)
+    assert resp.status_code == 200 and resp.json()["state"] == "PARTIAL"
+
+
+def test_complete_rechecks_stored_declaration(client: TestClient, db_engine: Engine) -> None:
+    w = World(db_engine)
+    sid = make(client, w, pages=1)
+    put(client, w, sid, 0, page(0))
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE model_snapshots SET epoch_end = epoch_start + 1 WHERE id = :i"),
+            {"i": sid},
+        )
+    resp = complete(client, w, sid)
+    assert (resp.status_code, resp.json()["code"]) == (409, "SNAPSHOT_STALE")
+    assert count(db_engine, "SELECT count(*) FROM model_snapshots WHERE state = 'RECEIVING'") == 1
+    assert (
+        count(db_engine, "SELECT count(*) FROM audit_records WHERE action LIKE '%completed'") == 0
+    )

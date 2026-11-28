@@ -55,6 +55,35 @@ def _element_line(element: Mapping[str, Any]) -> str:
     )
 
 
+def complete_declaration_errors(
+    declared_state: str,
+    epoch_start: int,
+    epoch_end: int,
+    coverage: Mapping[str, Any],
+    element_count: int,
+) -> list[str]:
+    """Reasons a declared ``COMPLETE`` is inconsistent (DATA-6); empty for ``PARTIAL``/valid.
+
+    Mirrors ``SnapshotStore.cs``: unchanged epoch, everything expected was read, nothing
+    unsupported or failed, and ``read`` equals the element count.
+    """
+    if declared_state != "COMPLETE":
+        return []
+    errors: list[str] = []
+    if epoch_end != epoch_start:
+        errors.append("epochEnd must equal epochStart")
+    read = coverage.get("read")
+    if read != coverage.get("expected"):
+        errors.append("coverage.read must equal coverage.expected")
+    if coverage.get("unsupported") != 0:
+        errors.append("coverage.unsupported must be 0")
+    if coverage.get("failed") != 0:
+        errors.append("coverage.failed must be 0")
+    if read != element_count:
+        errors.append("coverage.read must equal elementCount")
+    return errors
+
+
 class ContentHasher:
     """Incremental ``contentSha256``: feed pages in order, then read ``hexdigest``."""
 
