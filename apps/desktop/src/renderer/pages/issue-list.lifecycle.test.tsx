@@ -90,7 +90,7 @@ describe("issue list lifecycle", () => {
     await act(async () => resolve(ok([issue("Late P issue")])));
     expect(container.textContent).toContain("Q issue");
     expect(container.textContent).not.toContain("Late P issue");
-    expect(button("Tất cả").getAttribute("aria-selected")).toBe("true");
+    expect(button("Tất cả").getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector('input:checked')).toBeNull();
   });
 

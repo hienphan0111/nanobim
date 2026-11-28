@@ -3,6 +3,9 @@ import type { IssueView } from "@mach-bim/issue-core";
 import { ProjectEventsController } from "../project-events.js";
 import { isInvalidCursorError } from "../keyset-list.js";
 import type { OfflineDecision } from "../network-status.js";
+import "./issue-list.css";
+import { Icon } from "../ui/icons.js";
+import { Badge, EmptyState, Notice, PageHeading, type Tone } from "../ui/components.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
@@ -45,6 +48,20 @@ const STATUS_ICONS: Readonly<Record<string, string>> = {
   CLOSED: "●",
   REOPENED: "↺",
 };
+
+const STATUS_TONES: Readonly<Record<string, Tone>> = {
+  CLOSED: "green",
+  IN_PROGRESS: "blue",
+  TRIAGED: "blue",
+  OPEN: "amber",
+  REOPENED: "amber",
+  RESOLVED_PENDING_CHECK: "amber",
+};
+
+/** Badge tone for a status; unknown server codes are gray. */
+export function statusTone(status: string): Tone {
+  return Object.hasOwn(STATUS_TONES, status) ? STATUS_TONES[status]! : "gray";
+}
 
 /** Icon shown next to the status label; "?" for unknown server codes. */
 export function statusIcon(status: string): string {
@@ -101,9 +118,10 @@ export function IssueListPage({ api, events, bootstrap, project, offlineDecision
   if (current === null) {
     return (
       <section>
-        <h2>{m.title}</h2>
-        <p>{m.selectProjectHint}</p>
-        <a href="#/project-management">{m.selectProject}</a>
+        <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
+        <EmptyState title={m.selectProjectHint}>
+          <a href="#/project-management">{m.selectProject}</a>
+        </EmptyState>
       </section>
     );
   }
@@ -172,7 +190,7 @@ export function IssueListView({
     return () => controller.dispose();
   }, [api, projectId, userId]);
   if (session === null || session.api !== api || session.projectId !== projectId || session.userId !== userId) {
-    return <p>{desktopMessages.loading}</p>;
+    return <p className="note">{desktopMessages.loading}</p>;
   }
   return (
     <IssueListContent
@@ -231,8 +249,8 @@ function IssueListContent({
     <button
       key={id}
       type="button"
-      role="tab"
-      aria-selected={view === id}
+      className={view === id ? "tab active" : "tab"}
+      aria-pressed={view === id}
       disabled={!enabled}
       title={!enabled && id !== "MINE" ? m.notSupported : undefined}
       onClick={() => void controller.setView(id)}
@@ -242,11 +260,17 @@ function IssueListContent({
   );
 
   return (
-    <section>
-      <h2>{m.title}</h2>
-      <button type="button" disabled={creating} onClick={() => setCreating(true)}>
-        {issueCreateMessages.open}
-      </button>
+    <section className="issue-list-page">
+      <PageHeading
+        eyebrow={m.eyebrow}
+        title={m.title}
+        lead={m.lead}
+        actions={
+          <button type="button" className="button primary" disabled={creating} onClick={() => setCreating(true)}>
+            <Icon name="plus" />{issueCreateMessages.open}
+          </button>
+        }
+      />
       {creating && (
         <IssueCreateForm
           api={api}
@@ -269,78 +293,104 @@ function IssueListContent({
           }}
         />
       )}
-      <div role="tablist" aria-label={m.views}>
-        {tab("ALL", m.viewAll, true)}
-        {tab("MINE", m.viewMine, controller.canSelect("MINE"))}
-        {tab("CREATED", m.viewCreated, false)}
-        {tab("AWAITING_MY_REVIEW", m.viewAwaitingReview, false)}
+      <div className="panel">
+        <div className="tabs-compact" role="group" aria-label={m.views}>
+          {tab("ALL", m.viewAll, true)}
+          {tab("MINE", m.viewMine, controller.canSelect("MINE"))}
+          {tab("CREATED", m.viewCreated, false)}
+          {tab("AWAITING_MY_REVIEW", m.viewAwaitingReview, false)}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void controller.setFilters({ q });
+          }}
+        >
+          <div className="issue-filters">
+            <div className="search">
+              <Icon name="search" />
+              <label className="sr" htmlFor="issue-list-search">{m.search}</label>
+              <input
+                id="issue-list-search"
+                type="search"
+                value={q}
+                placeholder={m.searchPlaceholder}
+                autoComplete="off"
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </div>
+            <label className="sr" htmlFor="issue-list-status">{m.filterStatus}</label>
+            <select
+              id="issue-list-status"
+              className="filter"
+              value={filters.status ?? ""}
+              onChange={(e) => void controller.setFilters({ status: e.target.value || undefined })}
+            >
+              <option value="">{m.anyOption}</option>
+              {ISSUE_STATUSES.map((s) => (
+                <option key={s} value={s}>{statusLabel(s)}</option>
+              ))}
+            </select>
+            <label className="sr" htmlFor="issue-list-severity">{m.filterSeverity}</label>
+            <select
+              id="issue-list-severity"
+              className="filter"
+              value={filters.severity ?? ""}
+              onChange={(e) =>
+                void controller.setFilters({ severity: (e.target.value || undefined) as typeof filters.severity })
+              }
+            >
+              <option value="">{m.anyOption}</option>
+              {ISSUE_SEVERITIES.map((s) => (
+                <option key={s} value={s}>{m.severities[s]}</option>
+              ))}
+            </select>
+            <button type="submit" className="button small">{m.searchAction}</button>
+          </div>
+          <div className="issue-filter-line">
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={filters.overdue === true}
+                onChange={(e) => void controller.setFilters({ overdue: e.target.checked })}
+              />
+              {m.overdue}
+            </label>
+          </div>
+          {fieldError !== null && <Notice tone="red">{fieldErrorMessage(fieldError)}</Notice>}
+        </form>
+        {list.error !== null && (
+          <Notice tone="red">
+            {m.loadFailed} ({list.error})
+            {isInvalidCursorError(list.error) && (
+              <>
+                {" "}
+                <button type="button" className="button ghost small" onClick={() => void controller.reload()}>
+                  {m.reload}
+                </button>
+              </>
+            )}
+          </Notice>
+        )}
+        {fieldError === null && (
+          <>
+            {!list.loading && list.items.length === 0 && list.error === null ? (
+              <EmptyState title={m.emptyTitle}>{m.empty}</EmptyState>
+            ) : (
+              <IssueTable items={list.items} timezone={timezone} onOpen={setOpenId} />
+            )}
+            {list.notice !== null && <p className="note">{list.notice}</p>}
+            {list.loading && <p className="note">{desktopMessages.loading}</p>}
+            {list.nextCursor !== null && !list.capped && (
+              <div className="table-bottom">
+                <button type="button" className="button small" disabled={list.loading} onClick={() => void controller.loadMore()}>
+                  {m.loadMore}
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void controller.setFilters({ q });
-        }}
-      >
-        <label>
-          {m.filterStatus}
-          <select
-            value={filters.status ?? ""}
-            onChange={(e) => void controller.setFilters({ status: e.target.value || undefined })}
-          >
-            <option value="">{m.anyOption}</option>
-            {ISSUE_STATUSES.map((s) => (
-              <option key={s} value={s}>{statusLabel(s)}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {m.filterSeverity}
-          <select
-            value={filters.severity ?? ""}
-            onChange={(e) =>
-              void controller.setFilters({ severity: (e.target.value || undefined) as typeof filters.severity })
-            }
-          >
-            <option value="">{m.anyOption}</option>
-            {ISSUE_SEVERITIES.map((s) => (
-              <option key={s} value={s}>{m.severities[s]}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={filters.overdue === true}
-            onChange={(e) => void controller.setFilters({ overdue: e.target.checked })}
-          />
-          {m.overdue}
-        </label>
-        <label>
-          {m.search}
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-        <button type="submit">{m.searchAction}</button>
-        {fieldError !== null && <p role="alert">{fieldErrorMessage(fieldError)}</p>}
-      </form>
-      {list.error !== null && <p role="alert">{m.loadFailed} ({list.error})</p>}
-      {isInvalidCursorError(list.error) && (
-        <button type="button" onClick={() => void controller.reload()}>
-          {m.reload}
-        </button>
-      )}
-      {fieldError === null && (
-        <>
-          <IssueTable items={list.items} timezone={timezone} onOpen={setOpenId} />
-          {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
-          {list.notice !== null && <p>{list.notice}</p>}
-          {list.loading && <p>{desktopMessages.loading}</p>}
-          {list.nextCursor !== null && !list.capped && (
-            <button type="button" disabled={list.loading} onClick={() => void controller.loadMore()}>
-              {m.loadMore}
-            </button>
-          )}
-        </>
-      )}
       {openId !== null && (
         <IssueDetailPanel
           api={api}
@@ -361,12 +411,12 @@ function IssueChangedBanner({ live, onReload }: { live: ProjectEventsController;
   const { pending } = useSyncExternalStore(live.subscribe, live.getState, live.getState);
   if (!pending) return null;
   return (
-    <p role="status">
+    <Notice tone="blue">
       {m.eventsChanged}{" "}
-      <button type="button" onClick={() => void onReload()}>
+      <button type="button" className="button ghost small" onClick={() => void onReload()}>
         {m.reload}
       </button>
-    </p>
+    </Notice>
   );
 }
 
@@ -380,7 +430,8 @@ export function IssueTable({
   onOpen?: (issueId: string) => void;
 }) {
   return (
-    <table>
+    <div className="table-scroll">
+    <table className="data-table issue-table">
       <thead>
         <tr>
           <th scope="col">{m.colTitle}</th>
@@ -397,12 +448,14 @@ export function IssueTable({
               {onOpen === undefined ? (
                 i.title
               ) : (
-                <button type="button" onClick={() => onOpen(i.id)}>{i.title}</button>
+                <button type="button" className="link-button" onClick={() => onOpen(i.id)}>{i.title}</button>
               )}
             </td>
             <td>
-              <span aria-hidden="true">{statusIcon(i.status)} </span>
-              {statusLabel(i.status)}
+              <Badge tone={statusTone(i.status)}>
+                <span aria-hidden="true">{statusIcon(i.status)} </span>
+                {statusLabel(i.status)}
+              </Badge>
             </td>
             <td>{i.assigneeId}</td>
             <td>{i.source.kind}</td>
@@ -411,5 +464,6 @@ export function IssueTable({
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
