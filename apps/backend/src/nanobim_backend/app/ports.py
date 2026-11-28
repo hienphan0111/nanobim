@@ -1246,6 +1246,105 @@ class RulesetVersionRepository(Protocol):
         """System rulesets newest first by ``(created_at, id)`` DESC, at most ``limit`` rows."""
         ...
 
+    def get(self, ruleset_version_id: uuid.UUID) -> RulesetVersionRow | None: ...
+
+
+@dataclass(frozen=True)
+class CheckRunRow:
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    id: uuid.UUID  # also the id of the job that executes the run
+    snapshot_id: uuid.UUID
+    ruleset_version_id: uuid.UUID
+    scope_hash: str
+    coverage: JsonValue  # results: null until set_results
+    rule_summaries: JsonValue
+    finding_count: int | None
+    created_at: datetime
+    created_by: uuid.UUID
+    completed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class CheckRunWithState:
+    run: CheckRunRow
+    state: str  # the job state
+
+
+@dataclass(frozen=True)
+class CheckFindingRow:
+    tenant_id: uuid.UUID
+    project_id: uuid.UUID
+    run_id: uuid.UUID
+    ordinal: int
+    id: uuid.UUID
+    rule_version_id: uuid.UUID
+    rule_id: str
+    rule_version: int
+    status: str  # FAIL | NOT_EVALUATED
+    severity: str
+    element_unique_id: str
+    document_key: str
+    actual: JsonValue
+    expected: str
+    reason: str | None
+    related_unique_ids: JsonValue
+
+
+class CheckRunRepository(Protocol):
+    def insert_run(self, row: CheckRunRow) -> None: ...
+
+    def get_run(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, run_id: uuid.UUID
+    ) -> CheckRunWithState | None:
+        """The run joined with its job's ``state``."""
+        ...
+
+    def lock_run(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, run_id: uuid.UUID
+    ) -> CheckRunRow | None: ...
+
+    def list_runs(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        snapshot_id: uuid.UUID | None,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[CheckRunWithState]:
+        """Newest first by ``(created_at, id)`` DESC, strictly after the keyset position."""
+        ...
+
+    def insert_findings_bulk(self, rows: Sequence[CheckFindingRow]) -> None:
+        """Batched insert; rows whose primary key already exists are skipped (retry-safe)."""
+        ...
+
+    def set_results(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        run_id: uuid.UUID,
+        coverage: JsonValue,
+        rule_summaries: JsonValue,
+        finding_count: int,
+        completed_at: datetime,
+    ) -> bool:
+        """Write the results once; False (nothing written) when the run is already completed."""
+        ...
+
+    def list_findings(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        run_id: uuid.UUID,
+        after_ordinal: int | None,
+        limit: int,
+        status: str | None = None,
+        q: str | None = None,
+    ) -> list[CheckFindingRow]:
+        """By ordinal ascending; ``q`` is a literal substring of element_unique_id or rule_id."""
+        ...
+
 
 class ModelSnapshotRepository(Protocol):
     def insert(self, row: ModelSnapshotRow) -> None: ...
@@ -1781,6 +1880,9 @@ class UnitOfWork(Protocol):
 
     @property
     def model_snapshots(self) -> ModelSnapshotRepository: ...
+
+    @property
+    def check_runs(self) -> CheckRunRepository: ...
 
     @property
     def ruleset_versions(self) -> RulesetVersionRepository: ...

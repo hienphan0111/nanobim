@@ -36,3 +36,14 @@ class SqlRulesetVersionRepository:
         )
         next_position = (page[-1].created_at, page[-1].id) if len(found) > limit else None
         return RulesetVersionPage(rows=rows, next_position=next_position)
+
+    def get(self, ruleset_version_id: uuid.UUID) -> RulesetVersionRow | None:
+        r = self._session.execute(
+            text(f"SELECT {_FIELDS} FROM ruleset_versions WHERE id = :id"),
+            {"id": ruleset_version_id},
+        ).one_or_none()
+        if r is None:
+            return None
+        return RulesetVersionRow(
+            r.id, r.ruleset_id, r.version, r.title, r.source, r.rules, r.created_at
+        )
