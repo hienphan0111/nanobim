@@ -6,7 +6,20 @@ import { BasisProposeForm } from "./basis-propose.js";
 import type { BasisProposeApi } from "./basis-propose-controller.js";
 import { BasisDecisionController, type BasisDecision, type BasisDecisionApi, type BasisReloadSink } from "./basis-decision-controller.js";
 import { BasisVersionsController, type BasisVersionItem, type BasisVersionsApi } from "./basis-versions-controller.js";
+import { Badge, type Tone, EmptyState, Notice } from "../ui/components.js";
+import "./project-settings.css";
 import { basisStateLabels, projectSettingsMessages as m } from "./project-settings-messages.js";
+
+// Basis state -> badge tone; unknown states stay gray with their own text.
+const stateTones: Readonly<Record<string, Tone>> = {
+  APPROVED: "green",
+  APPROVED_ACTIVE: "green",
+  PROPOSED: "amber",
+  IN_REVIEW: "amber",
+  SUPERSEDED: "gray",
+  REJECTED: "red",
+};
+const stateTone = (state: string): Tone => (Object.hasOwn(stateTones, state) ? stateTones[state]! : "gray");
 
 const ASSUMPTIONS_MAX = 80;
 const CREATED_BY_PREFIX = 8;
@@ -61,16 +74,17 @@ function BasisVersionsContent({ controller, api, projectId, userId, preferences,
   }), [controller]);
   return (
     <>
-      <div role="status" aria-live="polite">{decisionNotice}</div>
+      <div role="status" aria-live="polite">{decisionNotice !== "" && <Notice tone="amber">{decisionNotice}</Notice>}</div>
       <BasisProposeForm api={api} projectId={projectId} basis={controller} blocked={blocked} canSubmit={canSubmit} />
       {list.error !== null && (
         <>
-          <p role="alert">{RETRYABLE_CODES.has(list.error) ? m.basisRetryable : m.basisLoadFailed}</p>
-          <button type="button" onClick={() => void controller.reload()}>{m.basisReload}</button>
+          <Notice tone="red">{RETRYABLE_CODES.has(list.error) ? m.basisRetryable : m.basisLoadFailed}</Notice>
+          <button type="button" className="button small" onClick={() => void controller.reload()}>{m.basisReload}</button>
         </>
       )}
       {list.items.length > 0 && (
-        <table>
+        <div className="table-scroll">
+        <table className="data-table">
           <thead>
             <tr>
               <th scope="col">{m.basisColSequence}</th>
@@ -89,12 +103,15 @@ function BasisVersionsContent({ controller, api, projectId, userId, preferences,
             ))}
           </tbody>
         </table>
+        </div>
       )}
-      {!list.loading && list.items.length === 0 && list.error === null && <p>{m.basisEmpty}</p>}
-      {list.notice !== null && <p>{list.notice}</p>}
+      {!list.loading && list.items.length === 0 && list.error === null && <EmptyState title={m.basisEmpty} />}
+      {list.notice !== null && <Notice tone="amber">{list.notice}</Notice>}
       {list.loading && <p>{desktopMessages.loading}</p>}
       {list.nextCursor !== null && !list.capped && (
-        <button type="button" disabled={list.loading} onClick={() => void controller.loadMore()}>{m.basisLoadMore}</button>
+        <div className="table-bottom settings-bottom">
+          <button type="button" className="button small" disabled={list.loading} onClick={() => void controller.loadMore()}>{m.basisLoadMore}</button>
+        </div>
       )}
     </>
   );
@@ -118,7 +135,7 @@ function BasisRow({ item, userId, timeZone, api, projectId, basis, blocked, canS
     <>
       <tr>
         <td>{item.sequence}</td>
-        <td>{basisStateLabel(item.state)}</td>
+        <td><Badge tone={stateTone(item.state)}>{basisStateLabel(item.state)}</Badge></td>
         <td>{item.effectiveDate}</td>
         <td>{item.sourceRevisionIds.length}</td>
         <td title={item.assumptions ?? undefined}>{item.assumptions === null ? m.basisNoValue : truncate(item.assumptions)}</td>
@@ -126,11 +143,10 @@ function BasisRow({ item, userId, timeZone, api, projectId, basis, blocked, canS
         <td><time dateTime={item.createdAt}>{formatInZone(item.createdAt, timeZone)}</time></td>
         <td>
           {canDecide && (
-            <>
-              <button type="button" aria-pressed={decision === "APPROVE"} onClick={() => setDecision("APPROVE")}>{m.basisApprove}</button>
-              {" "}
-              <button type="button" aria-pressed={decision === "REJECT"} onClick={() => setDecision("REJECT")}>{m.basisReject}</button>
-            </>
+            <div className="settings-basis-actions">
+              <button type="button" className="button small" aria-pressed={decision === "APPROVE"} onClick={() => setDecision("APPROVE")}>{m.basisApprove}</button>
+              <button type="button" className="button small danger" aria-pressed={decision === "REJECT"} onClick={() => setDecision("REJECT")}>{m.basisReject}</button>
+            </div>
           )}
         </td>
       </tr>
@@ -182,9 +198,9 @@ function DecisionContent({ controller, decision, blocked }: { controller: BasisD
         void controller.submit();
       }}
     >
-      <div role="status" aria-live="polite">{status}</div>
-      <label>
-        {m.basisDecisionNote}{" "}
+      <div role="status" aria-live="polite">{status !== "" && <Notice tone="amber">{status}</Notice>}</div>
+      <label className="field">
+        {m.basisDecisionNote}
         <textarea
           value={state.note}
           disabled={state.saving || state.done}
@@ -193,8 +209,8 @@ function DecisionContent({ controller, decision, blocked }: { controller: BasisD
           onChange={(e) => controller.setNote(e.target.value)}
         />
       </label>
-      {state.noteError !== null && <span id={errorId}>{state.noteError}</span>}
-      <button type="submit" disabled={!state.canSubmit}>
+      {state.noteError !== null && <Notice tone="red"><span id={errorId}>{state.noteError}</span></Notice>}
+      <button type="submit" className="button small primary" disabled={!state.canSubmit}>
         {decision === "APPROVE" ? m.basisDecisionConfirmApprove : m.basisDecisionConfirmReject}
       </button>
     </form>

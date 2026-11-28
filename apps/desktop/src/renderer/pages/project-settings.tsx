@@ -11,10 +11,16 @@ import {
   type ProjectConfigState,
 } from "./project-config-controller.js";
 import { BasisVersionsSection } from "./basis-versions.js";
+import "./project-settings.css";
 import type { BasisProposeApi } from "./basis-propose-controller.js";
 import type { BasisDecisionApi } from "./basis-decision-controller.js";
 import type { BasisVersionsApi } from "./basis-versions-controller.js";
+import { Badge, type Tone, EmptyState, Notice, PageHeading, Panel } from "../ui/components.js";
 import { configKeyLabels, configOriginLabels, projectSettingsMessages as m } from "./project-settings-messages.js";
+
+// Config origin -> badge tone; unknown origins stay gray with their own text.
+const originTones: Readonly<Record<string, Tone>> = { TENANT_DEFAULT: "gray", PROJECT_OVERRIDE: "blue" };
+const originTone = (origin: string): Tone => (Object.hasOwn(originTones, origin) ? originTones[origin]! : "gray");
 
 const keyLabel = (key: string): string => (Object.hasOwn(configKeyLabels, key) ? configKeyLabels[key]! : key);
 const originLabel = (origin: string): string =>
@@ -24,16 +30,22 @@ export function ProjectSettingsPage({ api, project, bootstrap, preferences, offl
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (current === null) {
     return (
-      <section>
-        <h2>{m.title}</h2>
-        <p>{m.selectProjectHint}</p>
-        <a href="#/project-management">{m.selectProject}</a>
-      </section>
+      <>
+        <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
+        <EmptyState title={m.selectProjectHint}>
+          <a href="#/project-management">{m.selectProject}</a>
+        </EmptyState>
+      </>
     );
   }
   // Sign-out drops the whole view, and with it the controller and its rendered config.
   if (bootstrap.authState !== "SIGNED_IN") return null;
-  return <ProjectSettingsView key={current.projectId} api={api} projectId={current.projectId} userId={bootstrap.userId} preferences={preferences} offlineDecision={offlineDecision} />;
+  return (
+    <>
+      <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
+      <ProjectSettingsView key={current.projectId} api={api} projectId={current.projectId} userId={bootstrap.userId} preferences={preferences} offlineDecision={offlineDecision} />
+    </>
+  );
 }
 
 function ProjectSettingsView({ api, projectId, userId, preferences, offlineDecision }: {
@@ -86,8 +98,8 @@ function ConfigContent({ controller, blocked, canSubmit, api, projectId, userId,
   if (!status && savedSequence !== null) status = `${m.saved} ${savedSequence}`;
   return (
     <>
-      <section>
-        <h2>{m.effectiveTitle}</h2>
+      <div className="settings-grid">
+      <Panel title={m.effectiveTitle}>
         <div role="status" aria-live="polite">
           {status}
           {Object.entries(state.fieldErrors).map(([key, error]) => (
@@ -99,7 +111,8 @@ function ConfigContent({ controller, blocked, canSubmit, api, projectId, userId,
           <>
             <p>{m.sequence}: {version.sequence}</p>
             <p>{m.hash}: <span title={version.effectiveHash}>{version.effectiveHash.slice(0, 12)}</span></p>
-            <table>
+            <div className="table-scroll">
+            <table className="data-table">
               <thead>
                 <tr>
                   <th scope="col">{m.colKey}</th>
@@ -112,19 +125,24 @@ function ConfigContent({ controller, blocked, canSubmit, api, projectId, userId,
                   <tr key={v.key}>
                     <td>{keyLabel(v.key)}</td>
                     <td>{String(v.value)}</td>
-                    <td>{originLabel(v.origin)}</td>
+                    <td><Badge tone={originTone(v.origin)}>{originLabel(v.origin)}</Badge></td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <PublishForm controller={controller} state={state} blocked={blocked} />
+            </div>
           </>
         )}
-      </section>
-      <section>
-        <h2>{m.basisTitle}</h2>
+      </Panel>
+      {version !== null && (
+        <Panel title={m.publishTitle}>
+          <PublishForm controller={controller} state={state} blocked={blocked} />
+        </Panel>
+      )}
+      </div>
+      <Panel title={m.basisTitle}>
         <BasisVersionsSection api={api} projectId={projectId} userId={userId} preferences={preferences} blocked={blocked} canSubmit={canSubmit} />
-      </section>
+      </Panel>
     </>
   );
 }
@@ -150,43 +168,46 @@ function PublishForm({ controller, state, blocked }: { controller: ProjectConfig
         const describedBy = error ? errorId : undefined;
         return (
           <div key={key}>
-            <label htmlFor={id}>{keyLabel(key)}</label>
-            {key === "rounding.mode" ? (
-              <select
-                id={id}
-                value={typeof value === "string" ? value : ""}
-                disabled={disabled}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={describedBy}
-                onChange={(e) => controller.setValue(key, e.target.value)}
-              >
-                {value === null || value === undefined ? <option value="" disabled>—</option> : null}
-                {ROUNDING_MODES.map((mode) => <option key={mode} value={mode}>{mode}</option>)}
-              </select>
-            ) : (
-              <input
-                id={id}
-                type="number"
-                min={0}
-                max={6}
-                step={1}
-                value={typeof value === "number" && !Number.isNaN(value) ? value : ""}
-                disabled={disabled}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={describedBy}
-                onChange={(e) => controller.setValue(key, e.target.value === "" ? Number.NaN : Number(e.target.value))}
-              />
-            )}
-            <button type="button" disabled={disabled} onClick={() => controller.useDefault(key)}>{m.useDefault}</button>
+            <label className="field" htmlFor={id}>
+              {keyLabel(key)}
+              {key === "rounding.mode" ? (
+                <select
+                  id={id}
+                  value={typeof value === "string" ? value : ""}
+                  disabled={disabled}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={describedBy}
+                  onChange={(e) => controller.setValue(key, e.target.value)}
+                >
+                  {value === null || value === undefined ? <option value="" disabled>—</option> : null}
+                  {ROUNDING_MODES.map((mode) => <option key={mode} value={mode}>{mode}</option>)}
+                </select>
+              ) : (
+                <input
+                  id={id}
+                  type="number"
+                  min={0}
+                  max={6}
+                  step={1}
+                  value={typeof value === "number" && !Number.isNaN(value) ? value : ""}
+                  disabled={disabled}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={describedBy}
+                  onChange={(e) => controller.setValue(key, e.target.value === "" ? Number.NaN : Number(e.target.value))}
+                />
+              )}
+            </label>
+            <button type="button" className="button small ghost" disabled={disabled} onClick={() => controller.useDefault(key)}>{m.useDefault}</button>
             {value === null && <span> {m.defaultChosen}</span>}
-            {error && <p id={errorId}>{error}</p>}
+            {error && <Notice tone="red">{<span id={errorId}>{error}</span>}</Notice>}
           </div>
         );
       })}
       {state.unknown.map((u) => (
         <p key={u.key}>{u.key}: {String(u.value)}</p>
       ))}
-      <label htmlFor="config-reason">{m.reason}</label>
+      <label className="field" htmlFor="config-reason">
+      {m.reason}
       <textarea
         id="config-reason"
         required
@@ -196,7 +217,8 @@ function PublishForm({ controller, state, blocked }: { controller: ProjectConfig
         aria-invalid={state.reason.length > 0 && !reasonOk ? true : undefined}
         onChange={(e) => controller.setReason(e.target.value)}
       />
-      <button type="submit" disabled={!state.canPublish || blocked}>{state.saving ? m.saving : m.submit}</button>
+      </label>
+      <button type="submit" className="button primary" disabled={!state.canPublish || blocked}>{state.saving ? m.saving : m.submit}</button>
     </form>
   );
 }
