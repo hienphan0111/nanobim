@@ -23,7 +23,7 @@ describe("project models markup", () => {
       <ModelTable items={states.map((state, n) => ({ ...base, id: `m${n}`, state }))} />,
     );
     for (const label of ["Chưa liên kết", "Đã đóng", "Khớp", "Không khớp", "Mơ hồ", "Cũ"]) {
-      expect(html).toContain(`<td>${label}</td>`);
+      expect(html).toContain(`>${label}</span>`);
     }
     expect(html).toContain("Tòa A");
     expect(html).toContain("<td>CLOUD</td>");

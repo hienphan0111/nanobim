@@ -26,7 +26,9 @@ export const desktopMessages = {
   refineFilters: "Đã đạt giới hạn kết quả. Hãy tinh chỉnh bộ lọc để thu hẹp danh sách.",
   issueList: {
     eventsChanged: "Danh sách issue đã thay đổi.",
-    title: "Danh sách issue",
+    title: "Quản lý Issues",
+    eyebrow: "REVIEW & PHỐI HỢP",
+    lead: "Từ phát hiện đến xác nhận xử lý. Mỗi issue đều có người chịu trách nhiệm.",
     selectProject: "Chọn dự án",
     selectProjectHint: "Hãy chọn một dự án để xem issue.",
     views: "Chế độ xem",
@@ -41,6 +43,8 @@ export const desktopMessages = {
     overdue: "Quá hạn",
     search: "Tìm kiếm",
     searchAction: "Tìm",
+    searchPlaceholder: "Tìm theo tiêu đề hoặc từ khóa…",
+    emptyTitle: "Không có issue phù hợp",
     colTitle: "Tiêu đề",
     colStatus: "Trạng thái",
     colAssignee: "Người phụ trách",
@@ -71,6 +75,8 @@ export const desktopMessages = {
   authFailed: "Thao tác xác thực không thành công.",
   projectCatalog: {
     title: "Quản lý dự án",
+    eyebrow: "PROJECT WORKSPACE",
+    lead: "Tổ chức đội ngũ, theo dõi tiến độ và mở đúng không gian làm việc.",
     search: "Tìm theo tên hoặc mã",
     status: "Trạng thái",
     phase: "Giai đoạn",

@@ -5,7 +5,9 @@ import { formatInZone } from "../format-time.js";
 import type { PreferencesStore } from "../preferences-store.js";
 import { inboxMessages } from "../messages.js";
 import { InboxController, type InboxViewState } from "./inbox-controller.js";
+import { EmptyState, Notice } from "../ui/components.js";
 import { Icon } from "../ui/icons.js";
+import "./inbox.css";
 
 export function InboxView({
   view,
@@ -37,28 +39,40 @@ export function InboxView({
       </button>
       {open && (
         <div className="inbox-popover">
-          {error !== null && <p role="alert">{inboxMessages.failed} ({error})</p>}
-          {inbox.needsReload && <p>{inboxMessages.needsReload}</p>}
-          {canReload && <button type="button" disabled={loading} onClick={onReload}>{inboxMessages.reload}</button>}
-          {loading && <p>{inboxMessages.loading}</p>}
-          {!loading && !inbox.needsReload && error === null && inbox.items.length === 0 && <p>{inboxMessages.empty}</p>}
+          {error !== null && <Notice tone="red">{inboxMessages.failed} ({error})</Notice>}
+          {inbox.needsReload && <p className="inbox-hint">{inboxMessages.needsReload}</p>}
+          {canReload && (
+            <button type="button" className="button small" disabled={loading} onClick={onReload}>{inboxMessages.reload}</button>
+          )}
+          {loading && <p className="inbox-hint">{inboxMessages.loading}</p>}
+          {!loading && !inbox.needsReload && error === null && inbox.items.length === 0 && (
+            <EmptyState title={inboxMessages.empty} icon="bell" />
+          )}
           <ul>
-            {inbox.items.map((n) => (
-              <li key={n.id}>
-                <span>{inboxMessages.type}: {n.type}</span>{" "}
-                <span>{inboxMessages.project}: {n.projectId}</span>{" "}
-                <time dateTime={n.createdAt}>{formatInZone(n.createdAt, timeZone)}</time>{" "}
-                <strong>{n.readAt === null ? inboxMessages.unreadLabel : inboxMessages.read}</strong>
-                {n.readAt === null && (
-                  <button type="button" disabled={acking.includes(n.id)} onClick={() => onAck(n.id)}>
-                    {inboxMessages.markRead}
-                  </button>
-                )}
-              </li>
-            ))}
+            {inbox.items.map((n) => {
+              const isUnread = n.readAt === null;
+              return (
+                <li key={n.id} className={`notification-item${isUnread ? "" : " read"}`}>
+                  {isUnread && <span className="notification-dot" aria-hidden="true" />}
+                  <div className="notification-body">
+                    <strong>{inboxMessages.type}: {n.type}</strong>
+                    <span>{inboxMessages.project}: {n.projectId}</span>
+                    <small>
+                      <time dateTime={n.createdAt}>{formatInZone(n.createdAt, timeZone)}</time>{" "}
+                      <span className="notification-state">{isUnread ? inboxMessages.unreadLabel : inboxMessages.read}</span>
+                    </small>
+                  </div>
+                  {isUnread && (
+                    <button type="button" className="link-button" disabled={acking.includes(n.id)} onClick={() => onAck(n.id)}>
+                      {inboxMessages.markRead}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {inbox.nextCursor !== null && !inbox.needsReload && (
-            <button type="button" disabled={loading} onClick={onLoadMore}>{inboxMessages.loadMore}</button>
+            <button type="button" className="button small" disabled={loading} onClick={onLoadMore}>{inboxMessages.loadMore}</button>
           )}
         </div>
       )}

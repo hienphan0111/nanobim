@@ -109,7 +109,7 @@ describe("project catalog details panel", () => {
     await act(async () => late.resolve(ok(full(A, { name: "LATE-A" }))));
     expect(api.shared.getProject).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("LATE-A");
-    expect(container.querySelector("section section h3")?.textContent).toBe("B-1 Beta");
+    expect(container.querySelector("section section h2")?.textContent).toBe("B-1 Beta");
   });
 
   it("saving patches the row without reloading and updates the current project", async () => {

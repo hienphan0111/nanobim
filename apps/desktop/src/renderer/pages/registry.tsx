@@ -6,6 +6,10 @@ import type { CurrentProjectStore } from "../current-project.js";
 import type { PreferencesStore } from "../preferences-store.js";
 import type { OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
+import { EmptyState, PageHeading } from "../ui/components.js";
+import { NAV_GROUPS, ROUTE_META } from "../ui/route-meta.js";
+import { appSettingsMessages as m } from "./app-settings-messages.js";
+import "./app-settings.css";
 import { ProjectCatalogPage } from "./project-catalog.js";
 import { IssueListPage } from "./issue-list.js";
 import { FamilyCatalogPage } from "./family-catalog.js";
@@ -34,7 +38,8 @@ function AppSettingsPage({ api, bootstrap, preferences, offlineDecision, refresh
   const tenantScopeId = bootstrap.settingsScopeIds?.tenant;
   const userScopeId = bootstrap.settingsScopeIds?.user;
   return (
-    <>
+    <div className="app-settings-page">
+      <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
       {bootstrap.authState === "SIGNED_IN" && tenantScopeId && (
         <ProviderSettingsSection key={tenantScopeId} api={api} scopeId={tenantScopeId} offlineDecision={offlineDecision} preferences={preferences} />
       )}
@@ -49,7 +54,7 @@ function AppSettingsPage({ api, bootstrap, preferences, offlineDecision, refresh
       )}
       <LicenseStatusSection api={api} bootstrap={bootstrap} preferences={preferences} onLoaded={refreshBootstrap} />
       <DeviceListPage api={api} offlineDecision={offlineDecision} />
-    </>
+    </div>
   );
 }
 
@@ -65,8 +70,20 @@ export const pageRegistry: Partial<Record<RouteId, ComponentType<PageProps>>> = 
   "app-settings": AppSettingsPage,
 };
 
+function PlaceholderPage({ route }: { route: string }) {
+  const meta = Object.hasOwn(ROUTE_META, route) ? ROUTE_META[route as RouteId] : undefined;
+  if (meta === undefined) return <EmptyState title={desktopMessages.pageUnavailable} />;
+  const group = NAV_GROUPS.find((g) => g.routes.includes(route as RouteId));
+  return (
+    <div className="placeholder-page">
+      <PageHeading eyebrow={group?.label ?? ""} title={meta.label} />
+      <EmptyState title={desktopMessages.pageUnavailable} />
+    </div>
+  );
+}
+
 export function PageOutlet({ route, ...props }: PageProps & { route: string }) {
   const Page = Object.hasOwn(pageRegistry, route) ? pageRegistry[route as RouteId] : undefined;
-  if (!Page) return <p>{desktopMessages.pageUnavailable}</p>;
+  if (!Page) return <PlaceholderPage route={route} />;
   return <Page {...props} />;
 }

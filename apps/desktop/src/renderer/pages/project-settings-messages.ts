@@ -18,7 +18,9 @@ export const basisStateLabels: Readonly<Record<string, string>> = {
 };
 
 export const projectSettingsMessages = {
+  eyebrow: "PROJECT SETTINGS",
   title: "Cấu hình dự án",
+  lead: "Thông tin dự án, căn cứ phối hợp và thành viên cùng làm việc.",
   selectProject: "Chọn dự án",
   selectProjectHint: "Hãy chọn một dự án để xem cấu hình.",
   effectiveTitle: "Cấu hình hiệu lực",

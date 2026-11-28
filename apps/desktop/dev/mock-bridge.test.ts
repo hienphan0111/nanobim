@@ -7,7 +7,7 @@ import { createMockBridge } from "./mock-bridge.js";
 import type { MockBridgeOptions } from "./mock-bridge.js";
 import { evaluateRuleset } from "@mach-bim/check-core";
 import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
-import { MOCK_USER_ID } from "./fixtures.js";
+import { MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
 import { CaptureController } from "../src/renderer/pages/capture-controller.js";
 import { ISSUE_SEVERITIES, ISSUE_STATUSES, createFixtures } from "./fixtures.js";
 
@@ -2157,5 +2157,82 @@ describe("mock bridge check runs", () => {
     const filtered = await bridge.shared.listCheckRuns({ path: { projectId: a.projectId }, query: { snapshotId: b.snapshotId } });
     expect(filtered.ok && filtered.result.items.map((r) => r.id)).toEqual([ids[2]]);
     expect(await bridge.shared.listCheckRuns({ path: { projectId: a.projectId }, query: { cursor: "nope" } })).toMatchObject({ ok: false, statusCode: 422 });
+  });
+});
+
+describe("mock bridge settings", () => {
+  const ids = MOCK_SETTINGS_SCOPE_IDS;
+  const SENTINEL = "sk-SENTINEL-do-not-leak";
+  const key = (n: number) => `00000000-0000-4000-8000-${(0xa5000000 + n).toString(16).padStart(12, "0")}`;
+  const get = async (bridge: ReturnType<typeof make>, scopeId: string) => {
+    const frame = await bridge.shared.getSettings({ path: { scopeId } });
+    expectValid(frame);
+    return frame;
+  };
+  const save = (bridge: ReturnType<typeof make>, scopeId: string, etag: string, body: unknown, n = 1) =>
+    bridge.shared.saveSettings(
+      { path: { scopeId }, header: { "Idempotency-Key": key(n), "If-Match": etag }, body } as never,
+      { intentId: key(n) },
+    );
+
+  it("lists the settings methods only when signed in", async () => {
+    const boot = await make().desktop.bootstrap({});
+    expect(boot.ok && boot.result.enabledMethods).toEqual(expect.arrayContaining(["shared.getSettings", "shared.saveSettings"]));
+    const out = await make({ signedOut: true }).desktop.bootstrap({});
+    expect(out.ok && out.result.enabledMethods).not.toContain("shared.getSettings");
+    expect(out.ok && out.result.enabledMethods).not.toContain("shared.saveSettings");
+  });
+
+  it("serves schema-valid settings per scope and 404s unknown scopes", async () => {
+    const bridge = make();
+    for (const scopeId of Object.values(ids)) {
+      const frame = await get(bridge, scopeId);
+      expect(frame.ok).toBe(true);
+      if (frame.ok) expect(validate("settings", frame.result)).toEqual({ ok: true });
+    }
+    const missing = await get(bridge, key(99));
+    expect(!missing.ok && missing.statusCode).toBe(404);
+  });
+
+  it("applies a patch, bumps the revision and serves it back", async () => {
+    const bridge = make();
+    const before = await get(bridge, ids.user);
+    if (!before.ok) throw new Error("get failed");
+    const saved = await save(bridge, ids.user, before.etag!, { scope: "USER", values: [{ key: "ui.theme", value: "dark" }], credentialRefs: [] });
+    expectValid(saved);
+    if (!saved.ok) throw new Error("save failed");
+    expect(validate("settings", saved.result)).toEqual({ ok: true });
+    expect(saved.result.revision).toBe(before.result.revision + 1);
+    expect(saved.result.values.find((v) => v.key === "ui.theme")?.value).toBe("dark");
+    expect(saved.result.values.find((v) => v.key === "ui.density")).toBeDefined();
+    const after = await get(bridge, ids.user);
+    expect(after.ok && after.result).toEqual(saved.result);
+  });
+
+  it("rejects stale revisions and invalid payloads without mutating state", async () => {
+    const bridge = make();
+    const before = await get(bridge, ids.tenant);
+    if (!before.ok) throw new Error("get failed");
+    const good = { scope: "TENANT", values: [{ key: "provider.model.default", value: "other" }], credentialRefs: [] };
+    const stale = await save(bridge, ids.tenant, 'W/"s-stale"', good, 1);
+    expect(!stale.ok && stale.statusCode).toBe(409);
+    expect(!stale.ok && stale.error.code).toBe("PRECONDITION_FAILED_STALE");
+    const bad = await save(bridge, ids.tenant, before.etag!, { scope: "NOPE", values: [], credentialRefs: [] }, 2);
+    expect(!bad.ok && bad.statusCode).toBe(422);
+    const wrongScope = await save(bridge, ids.tenant, before.etag!, { ...good, scope: "USER" }, 3);
+    expect(!wrongScope.ok && wrongScope.statusCode).toBe(422);
+    const after = await get(bridge, ids.tenant);
+    expect(after.ok && after.result).toEqual(before.result);
+  });
+
+  it("never exposes a secret value", async () => {
+    const bridge = make();
+    const frames: unknown[] = [];
+    for (const scopeId of Object.values(ids)) frames.push(await get(bridge, scopeId));
+    const tenant = await get(bridge, ids.tenant);
+    if (!tenant.ok) throw new Error("get failed");
+    frames.push(await save(bridge, ids.tenant, tenant.etag!, { scope: "TENANT", values: [{ key: "provider.kind", value: "OPENAI_COMPATIBLE" }], credentialRefs: tenant.result.credentialRefs }));
+    expect(JSON.stringify(frames)).not.toContain(SENTINEL);
+    expect(JSON.stringify(frames)).not.toMatch(/sk-|apiKey/i);
   });
 });

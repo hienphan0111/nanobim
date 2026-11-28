@@ -1,5 +1,7 @@
 export const familyCatalogMessages = {
   title: "Thư viện Family",
+  eyebrow: "THƯ VIỆN BIM",
+  lead: "Tìm family theo catalog, type hoặc tên và kiểm tra thông tin trước khi sử dụng.",
   search: "Tìm kiếm",
   queryTooLong: "Từ khóa tối đa 200 ký tự.",
   name: "Tên",

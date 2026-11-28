@@ -7,6 +7,8 @@ import {
   type IssueCreateApi,
 } from "./issue-create-controller.js";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
+import { Notice } from "../ui/components.js";
+import "./issue-detail.css";
 import { issueCreateMessages as m } from "./issue-create-messages.js";
 
 export function IssueCreateForm({
@@ -66,27 +68,29 @@ function FormContent({ controller, onCancel, blocked, fixed, busy }: {
     controller.getState,
   );
   const err = (path: string) =>
-    fieldErrors[path] === undefined ? null : <p role="alert">{m.fieldErrors[path] ?? m.invalidField}</p>;
+    fieldErrors[path] === undefined ? null : <Notice tone="red">{m.fieldErrors[path] ?? m.invalidField}</Notice>;
   return (
     <form
+      className="issue-create-form panel"
       aria-label={m.title}
       onSubmit={(e) => {
         e.preventDefault();
         void controller.submit();
       }}
     >
-      <h3>{m.title}</h3>
-      <label>
+      <h2>{m.title}</h2>
+      <div className="form-grid">
+      <label className="field wide">
         {m.fieldTitle}
         <input ref={titleRef} value={values.title} onChange={(e) => controller.setField("title", e.target.value)} />
       </label>
       {err("/title")}
-      <label>
+      <label className="field wide">
         {m.fieldDescription}
         <textarea value={values.description} onChange={(e) => controller.setField("description", e.target.value)} />
       </label>
       {err("/description")}
-      <label>
+      <label className="field">
         {m.fieldSeverity}
         <select
           value={values.severity}
@@ -101,20 +105,23 @@ function FormContent({ controller, onCancel, blocked, fixed, busy }: {
         </select>
       </label>
       {err("/severity")}
-      <label>
+      <label className="field">
         {m.fieldAssignee}
         <input value={values.assigneeId} onChange={(e) => controller.setField("assigneeId", e.target.value)} />
       </label>
       {err("/assigneeId")}
-      <label>
+      <label className="field">
         {m.fieldDueDate}
         <input value={values.dueDate} placeholder="YYYY-MM-DD" onChange={(e) => controller.setField("dueDate", e.target.value)} />
       </label>
       {err("/dueDate")}
-      {error !== null && <p role="alert">{m.requestFailed} ({error})</p>}
-      {blocked && <p role="status">{m.offline}</p>}
-      <button type="submit" disabled={submitting || blocked || busy}>{submitting ? m.submitting : m.submit}</button>
-      {!fixed && <button type="button" onClick={onCancel}>{m.cancel}</button>}
+      {error !== null && <Notice tone="red">{m.requestFailed} ({error})</Notice>}
+      {blocked && <Notice tone="amber">{m.offline}</Notice>}
+      </div>
+      <div className="button-row">
+        <button type="submit" className="button primary" disabled={submitting || blocked || busy}>{submitting ? m.submitting : m.submit}</button>
+        {!fixed && <button type="button" className="button ghost" onClick={onCancel}>{m.cancel}</button>}
+      </div>
     </form>
   );
 }

@@ -60,7 +60,7 @@ describe("OpenDocumentsSection", () => {
   it("renders the heading and the three statuses", async () => {
     await mount([doc("a"), doc("b", { displayName: "B", active: false }), doc("c", { displayName: "C", identityKind: "SESSION_ONLY" })], ["a"]);
     const text = container.textContent ?? "";
-    expect(container.querySelector("h3")!.textContent).toBe("Đang mở trong Revit");
+    expect(container.querySelector("h2")!.textContent).toBe("Đang mở trong Revit");
     expect(text).toContain("Đã gắn vào dự án này");
     expect(text).toContain("Chưa gắn");
     expect(text).toContain("Lưu file trước khi gắn");
@@ -94,7 +94,7 @@ describe("OpenDocumentsSection", () => {
     bindModel.mockResolvedValue(err(status, code));
     await act(async () => { buttons()[0]!.click(); });
     await flush();
-    expect(container.querySelector('p[role="alert"]')!.textContent).toBe(message);
+    expect(container.querySelector('.note.red[role="alert"]')!.textContent).toBe(message);
     expect(live()).toBe(message);
   });
 
@@ -108,7 +108,7 @@ describe("OpenDocumentsSection", () => {
     const api = { local: { listOpenDocuments }, shared: { listModels: vi.fn(), bindModel: vi.fn() } } satisfies OpenDocumentsApi;
     await act(async () => { root.render(<OpenDocumentsSection api={api} projectId={P} />); });
     await flush();
-    expect(container.querySelector('p[role="alert"]')!.textContent).toBe("Máy này chưa được đăng ký. Đăng ký thiết bị trong Cài đặt.");
+    expect(container.querySelector('.note.red[role="alert"]')!.textContent).toBe("Máy này chưa được đăng ký. Đăng ký thiết bị trong Cài đặt.");
     expect(live()).toBe("Máy này chưa được đăng ký. Đăng ký thiết bị trong Cài đặt.");
   });
 
@@ -116,9 +116,9 @@ describe("OpenDocumentsSection", () => {
     const { listOpenDocuments } = await mount([doc("a")]);
     listOpenDocuments.mockResolvedValueOnce(err(503, "AGENT_UNAVAILABLE", "local.listOpenDocuments"));
     await flush(15_000);
-    expect(live()).toBe(container.querySelector('p[role="alert"]')!.textContent);
+    expect(live()).toBe(container.querySelector('.note.red[role="alert"]')!.textContent);
     await flush(15_000);
-    expect(container.querySelector('p[role="alert"]')).toBeNull();
+    expect(container.querySelector('.note.red[role="alert"]')).toBeNull();
     expect(live()).toBe("Đã tải 1 tài liệu đang mở trong Revit.");
   });
 

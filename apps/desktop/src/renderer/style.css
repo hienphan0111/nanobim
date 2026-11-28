@@ -353,34 +353,27 @@ body[data-density=compact] .data-table td{padding-top:9px;padding-bottom:9px}
 .auth-version { color: var(--muted); font-size: 11px; margin: 0; }
 .app-body .workspace-note { margin: 0; }
 
-/* ---- Interim base for pages not yet rebuilt on the components above ----
-   Raw elements inside .main get the baseline look so every page is usable before its redesign.
-   Pages that use .panel/.data-table/.button opt out through those classes. */
-.main > section, .main > div > section { margin-bottom: 18px; }
-.main h2 { font-size: 18px; font-weight: 650; letter-spacing: -.3px; margin: 4px 0 14px; }
-.main h3 { font-size: 15px; font-weight: 650; margin: 18px 0 10px; }
-.main p { line-height: 1.6; }
-.main section:not(.panel) {
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px;
-}
-.main section section:not(.panel) { border: 0; padding: 0; background: transparent; }
-.main table:not(.data-table) { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); }
-.main table:not(.data-table) th {
+/* ---- Fallback for raw elements inside .main ----
+   :where() keeps these at zero specificity, so the baseline classes and pages/*.css always win
+   (an earlier version out-ranked .search-field input and boxed every page section as a card). */
+:where(.main) :where(h2) { font-size: 18px; font-weight: 650; letter-spacing: -.3px; margin: 4px 0 14px; }
+:where(.main) :where(h3) { font-size: 15px; font-weight: 650; margin: 18px 0 10px; }
+:where(.main) :where(p) { line-height: 1.6; }
+:where(.main) :where(table) { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); }
+:where(.main) :where(th) {
   text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 12px;
   border-bottom: 1px solid var(--line); background: var(--surface-2);
 }
-.main table:not(.data-table) td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.main table:not(.data-table) tbody tr:hover { background: var(--surface-2); }
-.main button:not(.button):not(.icon-button):not(.link-button):not(.tab) {
+:where(.main) :where(td) { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+:where(.main) :where(button) {
   border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink);
-  padding: 6px 12px; min-height: 32px; font-size: 12px; font-weight: 600; margin: 2px 4px 2px 0;
+  padding: 6px 12px; min-height: 32px; font-size: 12px; font-weight: 600;
 }
-.main button:not(.button):not(.icon-button):not(.link-button):not(.tab):hover:not(:disabled) { background: var(--surface-2); }
-.main input:not([type=checkbox]):not([type=radio]):not([type=file]), .main select, .main textarea {
+:where(.main) :where(input:not([type=checkbox], [type=radio], [type=file]), select, textarea) {
   border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink);
-  padding: 7px 10px; min-height: 34px; margin: 2px 8px 2px 4px;
+  padding: 7px 10px; min-height: 34px;
 }
-.main label { color: var(--muted); font-size: 12px; }
-.main [role="alert"] { color: var(--red); background: var(--red-soft); border-radius: 6px; padding: 8px 12px; }
-.main ul { padding-left: 20px; }
+:where(.main) :where(label) { color: var(--muted); font-size: 12px; }
+:where(.main) :where(ul) { padding-left: 20px; }
+:where(.main) :where([role="alert"]) { color: var(--red); }
 .brand { color: var(--ink); }

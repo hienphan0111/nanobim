@@ -90,7 +90,7 @@ describe("issue list lifecycle", () => {
     await act(async () => resolve(ok([issue("Late P issue")])));
     expect(container.textContent).toContain("Q issue");
     expect(container.textContent).not.toContain("Late P issue");
-    expect(button("Tất cả").getAttribute("aria-selected")).toBe("true");
+    expect(button("Tất cả").getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector('input:checked')).toBeNull();
   });
 
@@ -124,11 +124,11 @@ describe("issue list lifecycle", () => {
     // Strict Mode replays the effect once; each call carries the same ids.
     expect(getIssue.mock.calls.length).toBeLessThanOrEqual(2);
     expect(getIssue).toHaveBeenCalledWith({ path: { projectId: P, issueId: P } });
-    expect(container.querySelector("aside")?.textContent).toContain("Mở");
-    expect(container.querySelector("aside")?.textContent).not.toContain("ETag");
+    expect(container.querySelector(".issue-layout > section.panel")?.textContent).toContain("Mở");
+    expect(container.querySelector(".issue-layout > section.panel")?.textContent).not.toContain("ETag");
     listIssues.mockResolvedValue(ok([]));
     await act(async () => select(project, Q));
-    expect(container.querySelector("aside")).toBeNull();
+    expect(container.querySelector(".issue-layout > section.panel")).toBeNull();
   });
 
   it("shows the server error code and a Tải lại button in the panel, and retries only on click", async () => {
@@ -138,7 +138,7 @@ describe("issue list lifecycle", () => {
     getIssue.mockResolvedValue({ error: { code: "NOT_FOUND" } });
     await mount();
     await act(async () => button("Nứt tường").click());
-    const panel = () => container.querySelector("aside");
+    const panel = () => container.querySelector(".issue-layout > section.panel");
     expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain("NOT_FOUND");
     const calls = getIssue.mock.calls.length;
     await act(async () => {});
@@ -157,7 +157,7 @@ describe("issue list lifecycle", () => {
     getIssue.mockResolvedValue({ result: issue("Nứt tường") });
     await mount();
     await act(async () => button("Nứt tường").click());
-    expect(container.querySelector("aside")?.textContent).toContain("ETag");
+    expect(container.querySelector(".issue-layout > section.panel")?.textContent).toContain("ETag");
   });
 
   it("shows the banner only when pending; clicking reloads once and hides it", async () => {

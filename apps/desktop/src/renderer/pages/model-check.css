@@ -1,0 +1,17 @@
+/* Model check page. Shared classes live in style.css. */
+.model-check-page > .panel + .panel { margin-top: 18px; }
+.model-check-page select.filter { max-width: 320px; width: 100%; }
+.model-check-scope { border: 0; padding: 0; margin: 0 0 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.model-check-scope legend { font-size: 11px; font-weight: 600; color: var(--muted); padding: 0; margin-bottom: 7px; }
+.model-check-hint { font-size: 11px; color: var(--muted); margin: 0 0 12px; }
+.model-check-page .field small { color: var(--red); }
+.model-check-publish { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 14px; }
+.model-check-publish .note { align-self: stretch; }
+.snapshot-result { background: transparent; border: 0; padding: 0; }
+.snapshot-result > div[role=status] { margin-bottom: 10px; }
+.snapshot-meta { font-size: 11px; color: var(--muted); margin: 8px 0; }
+.snapshot-progress { margin-bottom: 10px; }
+.snapshot-progress [role=progressbar] { height: 6px; border-radius: 3px; background: var(--blue-soft); border: 1px solid var(--line); }
+.snapshot-progress p { font-size: 11px; color: var(--muted); margin: 6px 0 0; }
+.snapshot-result .table-bottom { align-items: center; }
+.snapshot-result .data-table code { font-size: 11px; }

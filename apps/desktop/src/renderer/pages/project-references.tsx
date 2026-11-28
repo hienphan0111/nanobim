@@ -1,5 +1,8 @@
 import { Fragment, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { knowledgeBadge } from "@mach-bim/document-core/src/reference-approval.js";
+import { Badge, EmptyState, Notice, Panel, type Tone } from "../ui/components.js";
+import { Icon } from "../ui/icons.js";
+import "./revit-files.css";
 import { desktopMessages } from "../messages.js";
 import {
   ProjectReferencesController,
@@ -33,6 +36,21 @@ export function formatOptional(value: string | undefined | null): string {
   return value === undefined || value === null || value === "" ? m.noValue : value;
 }
 
+const STATE_TONES: Readonly<Record<string, Tone>> = {
+  DRAFT: "gray",
+  IN_REVIEW: "amber",
+  APPROVED_ACTIVE: "green",
+  APPROVED: "green",
+  SUPERSEDED: "gray",
+  ARCHIVED: "gray",
+  REJECTED: "red",
+};
+
+/** Badge tone for a reference state; unknown codes are neutral gray. */
+export function referenceStateTone(state: string): Tone {
+  return Object.hasOwn(STATE_TONES, state) ? STATE_TONES[state]! : "gray";
+}
+
 export function ProjectReferencesView({ api, projectId, userId = null }: { api: ProjectReferencesApi; projectId: string; userId?: string | null }) {
   const [session, setSession] = useState<{
     api: ProjectReferencesApi;
@@ -63,14 +81,17 @@ function ProjectReferencesContent({ controller, api, projectId, userId }: {
   // One row form at a time; a changed project or unmount discards it with its controller.
   const [open, setOpen] = useState<OpenForm | null>(null);
   return (
-    <section>
-      <h2>{m.title}</h2>
+    <Panel
+      title={m.title}
+      actions={
+        !creating ? (
+          <button type="button" className="button primary small" onClick={() => setCreating(true)}>
+            {m.create}
+          </button>
+        ) : undefined
+      }
+    >
       <div role="status" aria-live="polite">{notice ?? ""}</div>
-      {!creating && (
-        <button type="button" onClick={() => setCreating(true)}>
-          {m.create}
-        </button>
-      )}
       {creating && (
         <ReferenceCreateForm
           api={api}
@@ -81,52 +102,57 @@ function ProjectReferencesContent({ controller, api, projectId, userId }: {
         />
       )}
       <form
+        className="revit-search"
         onSubmit={(e) => {
           e.preventDefault();
           void controller.setSearch(q);
         }}
       >
-        <label>
-          {m.search}
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="search">
+          <Icon name="search" />
+          <input type="search" aria-label={m.search} placeholder={m.search} value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <button type="submit" className="button">{m.searchAction}</button>
+        <label className="check-label">
+          {m.statusFilter}
+          <select className="filter" value={status} onChange={(e) => void controller.setStatus(e.target.value)}>
+            <option value="">{m.statusAll}</option>
+            {REFERENCE_STATES.map((s) => (
+              <option key={s} value={s}>
+                {referenceStateLabel(s)}
+              </option>
+            ))}
+          </select>
         </label>
-        <button type="submit">{m.searchAction}</button>
-        {searchTooLong && <p role="alert">{m.searchTooLong}</p>}
+        {searchTooLong && <Notice tone="red">{m.searchTooLong}</Notice>}
       </form>
-      <label>
-        {m.statusFilter}
-        <select value={status} onChange={(e) => void controller.setStatus(e.target.value)}>
-          <option value="">{m.statusAll}</option>
-          {REFERENCE_STATES.map((s) => (
-            <option key={s} value={s}>
-              {referenceStateLabel(s)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {list.error !== null && <p role="alert">{m.loadFailed} ({list.error})</p>}
+      {list.error !== null && <Notice tone="red">{m.loadFailed} ({list.error})</Notice>}
       {list.error !== null && (
-        <button type="button" onClick={() => void controller.reload()}>
+        <button type="button" className="button small" onClick={() => void controller.reload()}>
           {m.reload}
         </button>
       )}
       {!searchTooLong && (
         <>
-          <ReferenceTable
-            items={list.items}
-            decisions={{ api, projectId, userId, references: controller, open, setOpen }}
-          />
-          {!list.loading && list.items.length === 0 && list.error === null && <p>{m.empty}</p>}
+          <div className="table-scroll">
+            <ReferenceTable
+              items={list.items}
+              decisions={{ api, projectId, userId, references: controller, open, setOpen }}
+            />
+          </div>
+          {!list.loading && list.items.length === 0 && list.error === null && <EmptyState title={m.empty} />}
           {list.notice !== null && <p>{list.notice}</p>}
           {list.loading && <p>{desktopMessages.loading}</p>}
           {list.nextCursor !== null && !list.capped && (
-            <button type="button" disabled={list.loading} onClick={() => void controller.loadMore()}>
-              {m.loadMore}
-            </button>
+            <div className="table-bottom">
+              <button type="button" className="button small" disabled={list.loading} onClick={() => void controller.loadMore()}>
+                {m.loadMore}
+              </button>
+            </div>
           )}
         </>
       )}
-    </section>
+    </Panel>
   );
 }
 
@@ -143,7 +169,7 @@ export interface ReferenceDecisionContext {
 
 export function ReferenceTable({ items, decisions }: { items: readonly ReferenceItem[]; decisions?: ReferenceDecisionContext }) {
   return (
-    <table>
+    <table className="data-table">
       <thead>
         <tr>
           <th scope="col">{m.colCode}</th>
@@ -172,21 +198,21 @@ export function ReferenceTable({ items, decisions }: { items: readonly Reference
                 <td>{referenceCategoryLabel(r.category)}</td>
                 <td>{formatOptional(r.discipline)}</td>
                 <td>{formatOptional(r.effectiveDate)}</td>
-                <td>{referenceStateLabel(r.state)}</td>
-                <td>{m[knowledgeBadge(r)]}</td>
+                <td><Badge tone={referenceStateTone(r.state)}>{referenceStateLabel(r.state)}</Badge></td>
+                <td><Badge tone={knowledgeTone(knowledgeBadge(r))}>{m[knowledgeBadge(r)]}</Badge></td>
                 {decisions && (
                   <td>
                     {canDecide && (
                       <>
-                        <button type="button" aria-pressed={decision === "APPROVE"} onClick={() => decisions.setOpen({ id: r.id, decision: "APPROVE" })}>{m.approve}</button>
+                        <button type="button" className="button small" aria-pressed={decision === "APPROVE"} onClick={() => decisions.setOpen({ id: r.id, decision: "APPROVE" })}>{m.approve}</button>
                         {" "}
-                        <button type="button" aria-pressed={decision === "REJECT"} onClick={() => decisions.setOpen({ id: r.id, decision: "REJECT" })}>{m.reject}</button>
+                        <button type="button" className="button small danger" aria-pressed={decision === "REJECT"} onClick={() => decisions.setOpen({ id: r.id, decision: "REJECT" })}>{m.reject}</button>
                       </>
                     )}
                     {canArchive && (
                       <>
                         {canDecide && " "}
-                        <button type="button" aria-pressed={archiving} onClick={() => decisions.setOpen({ id: r.id, decision: "ARCHIVE" })}>{m.archive}</button>
+                        <button type="button" className="button small danger" aria-pressed={archiving} onClick={() => decisions.setOpen({ id: r.id, decision: "ARCHIVE" })}>{m.archive}</button>
                       </>
                     )}
                   </td>
@@ -194,14 +220,14 @@ export function ReferenceTable({ items, decisions }: { items: readonly Reference
               </tr>
               {decisions && archiving && (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={8} className="revit-row-form">
                     <ArchiveForm ctx={decisions} row={r} />
                   </td>
                 </tr>
               )}
               {decisions && decision !== null && (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={8} className="revit-row-form">
                     {/* keyed by decision: switching decision discards the note and the intent */}
                     <DecisionForm key={decision} ctx={decisions} row={r} decision={decision} />
                   </td>
@@ -213,6 +239,12 @@ export function ReferenceTable({ items, decisions }: { items: readonly Reference
       </tbody>
     </table>
   );
+}
+
+const KNOWLEDGE_TONES: Readonly<Record<string, Tone>> = { published: "green", notPublished: "gray" };
+
+function knowledgeTone(key: string): Tone {
+  return Object.hasOwn(KNOWLEDGE_TONES, key) ? KNOWLEDGE_TONES[key]! : "gray";
 }
 
 const ARCHIVABLE: ReadonlySet<string> = new Set(["DRAFT", "IN_REVIEW", "APPROVED_ACTIVE"]);
@@ -243,8 +275,8 @@ function DecisionContent({ controller, decision }: { controller: ReferenceDecisi
       }}
     >
       <div role="status" aria-live="polite">{status}</div>
-      <label>
-        {m.decisionNote}{" "}
+      <label className="field">
+        {m.decisionNote}
         <textarea
           value={state.note}
           disabled={state.saving || state.done}
@@ -253,8 +285,8 @@ function DecisionContent({ controller, decision }: { controller: ReferenceDecisi
           onChange={(e) => controller.setNote(e.target.value)}
         />
       </label>
-      {state.noteError !== null && <span id={errorId}>{state.noteError}</span>}
-      <button type="submit" disabled={!state.canSubmit}>
+      {state.noteError !== null && <small id={errorId} className="field-error">{state.noteError}</small>}
+      <button type="submit" className="button primary small" disabled={!state.canSubmit}>
         {decision === "APPROVE" ? m.decisionConfirmApprove : m.decisionConfirmReject}
       </button>
     </form>
@@ -287,9 +319,9 @@ function ArchiveContent({ controller, state: rowState }: { controller: Reference
       }}
     >
       <div role="status" aria-live="polite">{status}</div>
-      {rowState === "APPROVED_ACTIVE" && <p>{m.archiveBasisWarning}</p>}
-      <label>
-        {m.archiveReason}{" "}
+      {rowState === "APPROVED_ACTIVE" && <Notice tone="amber">{m.archiveBasisWarning}</Notice>}
+      <label className="field">
+        {m.archiveReason}
         <textarea
           value={state.reason}
           disabled={state.saving || state.done}
@@ -298,8 +330,8 @@ function ArchiveContent({ controller, state: rowState }: { controller: Reference
           onChange={(e) => controller.setReason(e.target.value)}
         />
       </label>
-      {state.reasonError !== null && <span id={errorId}>{state.reasonError}</span>}
-      <button type="submit" disabled={!state.canSubmit}>
+      {state.reasonError !== null && <small id={errorId} className="field-error">{state.reasonError}</small>}
+      <button type="submit" className="button danger small" disabled={!state.canSubmit}>
         {m.archiveConfirm}
       </button>
     </form>

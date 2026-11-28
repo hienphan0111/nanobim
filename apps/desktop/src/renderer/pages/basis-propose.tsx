@@ -1,6 +1,8 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { desktopMessages } from "../messages.js";
 import { BasisProposeController, type BasisListSink, type BasisProposeApi } from "./basis-propose-controller.js";
+import { Notice } from "../ui/components.js";
+import "./project-settings.css";
 import { projectSettingsMessages as m } from "./project-settings-messages.js";
 
 /** One controller per project; disposed on project change and unmount. */
@@ -50,13 +52,13 @@ function ProposeContent({ controller, blocked }: { controller: BasisProposeContr
       }}
     >
       <h3>{m.basisProposeTitle}</h3>
-      <div role="status" aria-live="polite">{status}</div>
-      <fieldset disabled={state.saving}>
+      <div role="status" aria-live="polite">{status !== "" && <Notice tone="amber">{status}</Notice>}</div>
+      <fieldset className="settings-fieldset" disabled={state.saving}>
         <legend>{m.basisSources}</legend>
         {sources.error !== null && (
           <>
-            <p role="alert">{m.basisSourcesLoadFailed}</p>
-            <button type="button" disabled={sources.loading} onClick={() => void controller.load()}>{m.basisReload}</button>
+            <Notice tone="red">{m.basisSourcesLoadFailed}</Notice>
+            <button type="button" className="button small" disabled={sources.loading} onClick={() => void controller.load()}>{m.basisReload}</button>
           </>
         )}
         {!sources.loading && rows.length === 0 && sources.error === null && <p>{m.basisSourcesEmpty}</p>}
@@ -64,7 +66,7 @@ function ProposeContent({ controller, blocked }: { controller: BasisProposeContr
           const checked = selectedIds.has(s.sourceRevisionId);
           return (
             <div key={s.sourceRevisionId}>
-              <label>
+              <label className="settings-check">
                 <input
                   type="checkbox"
                   checked={checked}
@@ -80,12 +82,12 @@ function ProposeContent({ controller, blocked }: { controller: BasisProposeContr
         {state.atCap && <p>{m.basisCapHint}</p>}
         {sources.loading && <p>{desktopMessages.loading}</p>}
         {sources.nextCursor !== null && !sources.capped && (
-          <button type="button" disabled={sources.loading} onClick={() => void controller.loadMore()}>{m.basisLoadMore}</button>
+          <button type="button" className="button small" disabled={sources.loading} onClick={() => void controller.loadMore()}>{m.basisLoadMore}</button>
         )}
       </fieldset>
-      <p>
-        <label>
-          {m.basisEffectiveDate}{" "}
+      <div>
+        <label className="field">
+          {m.basisEffectiveDate}
           <input
             type="date"
             value={state.effectiveDate}
@@ -95,11 +97,11 @@ function ProposeContent({ controller, blocked }: { controller: BasisProposeContr
             onChange={(e) => controller.setEffectiveDate(e.target.value)}
           />
         </label>
-        {dateError !== undefined && <span id={dateErrorId}>{dateError}</span>}
-      </p>
-      <p>
-        <label>
-          {m.basisAssumptions}{" "}
+        {dateError !== undefined && <Notice tone="red"><span id={dateErrorId}>{dateError}</span></Notice>}
+      </div>
+      <div>
+        <label className="field">
+          {m.basisAssumptions}
           <textarea
             value={state.assumptions}
             disabled={state.saving}
@@ -108,9 +110,9 @@ function ProposeContent({ controller, blocked }: { controller: BasisProposeContr
             onChange={(e) => controller.setAssumptions(e.target.value)}
           />
         </label>
-        {assumptionsError !== undefined && <span id={assumptionsErrorId}>{assumptionsError}</span>}
-      </p>
-      <button type="submit" disabled={!state.canSubmit}>{state.saving ? m.basisProposing : m.basisPropose}</button>
+        {assumptionsError !== undefined && <Notice tone="red"><span id={assumptionsErrorId}>{assumptionsError}</span></Notice>}
+      </div>
+      <button type="submit" className="button primary" disabled={!state.canSubmit}>{state.saving ? m.basisProposing : m.basisPropose}</button>
     </form>
   );
 }

@@ -25,4 +25,16 @@ export const revitConnectionMessages = {
   adapterHash: "Hash add-in đang chạy",
   checkedAt: "Kiểm tra lúc",
   noValue: "—",
+  badge: {
+    READY: "Đã kết nối",
+    NO_REVIT: "Chưa có Revit",
+    RESTART_REVIT_REQUIRED: "Cần khởi động lại Revit",
+    UNSUPPORTED: "Không hỗ trợ",
+    BUSY: "Revit đang bận",
+    CHECKING: "Đang kiểm tra",
+    AGENT_NOT_READY: "Ngoại tuyến",
+    NEEDS_EXPECTED_HASH: "Cần hash add-in",
+    ERROR: "Lỗi kết nối",
+    UNKNOWN: "Không xác định",
+  } as Readonly<Record<string, string>>,
 } as const;

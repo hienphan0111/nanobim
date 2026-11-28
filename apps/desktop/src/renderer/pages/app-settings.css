@@ -1,0 +1,16 @@
+/* App settings sections (provider, appearance, license, devices). Shared classes live in style.css. */
+.app-settings-page > .panel + .panel { margin-top: 18px; }
+.app-settings-page .panel form .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.app-settings-page .panel .note { margin-bottom: 12px; }
+.provider-test-result .badge { margin-bottom: 6px; }
+.provider-test-result p { margin: 4px 0; }
+.appearance-choices { border: 0; padding: 0; margin: 0 0 17px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+.appearance-choices legend { font-size: 11px; font-weight: 600; color: var(--muted); padding: 0; margin-bottom: 7px; }
+.license-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 12px; font-size: 12px; }
+.license-facts dt { color: var(--muted); font-weight: 500; }
+.license-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.license-modules { margin: 6px 0 12px; padding-left: 18px; font-size: 12px; line-height: 1.8; }
+.device-filter { margin-bottom: 12px; }
+.device-filter select { min-height: 32px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 12px; padding: 4px 8px; }
+.device-confirm { align-items: center; flex-wrap: wrap; }
+.device-confirm p { margin: 0; flex: 1 1 100%; }

@@ -1,0 +1,2 @@
+.family-filters { display: flex; gap: 10px; margin-bottom: 14px; }
+.family-types { margin: 0; padding-left: 18px; font-size: 12px; color: var(--ink); }
