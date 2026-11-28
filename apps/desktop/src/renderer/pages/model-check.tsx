@@ -27,6 +27,7 @@ import { FocusController, localFocusSend } from "./focus-controller.js";
 import { SnapshotPublishController } from "./snapshot-publish-controller.js";
 import { snapshotPublishErrorMessage, snapshotPublishMessages as pm, snapshotPublishSuccessLines } from "./snapshot-publish-messages.js";
 import { SnapshotResultView } from "./snapshot-result.js";
+import { captureMessages } from "./capture-messages.js";
 import { Notice, PageHeading, Panel } from "../ui/components.js";
 import "./model-check.css";
 
@@ -410,7 +411,7 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
         </form>
       </Panel>
       {pickedContext !== null && (
-        <Panel label={m.title}>
+        <Panel label={captureMessages.sectionTitle}>
           <CaptureSection
             controller={captureController}
             focusController={focusController}
