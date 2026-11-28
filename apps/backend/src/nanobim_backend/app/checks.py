@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -28,7 +29,12 @@ from nanobim_backend.app.messages import (
     message_for,
 )
 from nanobim_backend.app.model_snapshots import RECEIVING
-from nanobim_backend.app.ports import CheckRunRow, UnitOfWork
+from nanobim_backend.app.ports import (
+    CheckFindingRow,
+    CheckRunRow,
+    CheckRunWithState,
+    UnitOfWork,
+)
 from nanobim_backend.domain.capabilities import MODEL_READ, effective_capabilities
 from nanobim_backend.domain.jobs import JobSpec, RetryClass
 
@@ -150,3 +156,112 @@ def start_check(
         ),
     )
     return job_id
+
+
+def _iso(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def to_public_check_run(item: CheckRunWithState) -> dict[str, Any]:
+    """Project a run joined with its job state to exactly the ``check-run.json`` properties."""
+    run = item.run
+    return {
+        "id": str(run.id),
+        "snapshotId": str(run.snapshot_id),
+        "rulesetVersionId": str(run.ruleset_version_id),
+        "scopeHash": run.scope_hash,
+        "state": item.state,
+        "createdAt": _iso(run.created_at),
+        "createdBy": str(run.created_by),
+        "completedAt": None if run.completed_at is None else _iso(run.completed_at),
+        "coverage": run.coverage,
+        "ruleSummaries": run.rule_summaries,
+        "findingCount": run.finding_count,
+    }
+
+
+def to_public_finding(row: CheckFindingRow, snapshot_id: uuid.UUID) -> dict[str, Any]:
+    """Project a stored model-check finding to ``finding.json`` (no evidence, no issue)."""
+    public: dict[str, Any] = {
+        "id": str(row.id),
+        "runId": str(row.run_id),
+        "ruleVersionId": str(row.rule_version_id),
+        "status": row.status,
+        "severity": row.severity,
+        "snapshotId": str(snapshot_id),
+        "elementUniqueId": row.element_unique_id,
+        "actual": row.actual,
+        "expected": row.expected,
+        "evidenceRevisionIds": [],
+        "issueId": None,
+        "ruleId": row.rule_id,
+        "ruleVersion": row.rule_version,
+        "documentKey": row.document_key,
+        "relatedUniqueIds": row.related_unique_ids,
+    }
+    if row.reason is not None:
+        public["reason"] = row.reason
+    return public
+
+
+def get_check_run(
+    uow: UnitOfWork, tenant_id: uuid.UUID, project_id: uuid.UUID, run_id: uuid.UUID
+) -> CheckRunWithState:
+    with uow:
+        item = uow.check_runs.get_run(tenant_id, project_id, run_id)
+    if item is None:
+        raise AppError(404, NOT_FOUND, "check run not found", False)
+    return item
+
+
+@dataclass(frozen=True)
+class CheckRunPage:
+    items: list[CheckRunWithState]
+    next_position: tuple[datetime, uuid.UUID] | None
+
+
+def list_check_runs(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    snapshot_id: uuid.UUID | None,
+    after: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> CheckRunPage:
+    with uow:
+        rows = uow.check_runs.list_runs(tenant_id, project_id, snapshot_id, after, limit + 1)
+    if len(rows) <= limit:
+        return CheckRunPage(rows, None)
+    page = rows[:limit]
+    return CheckRunPage(page, (page[-1].run.created_at, page[-1].run.id))
+
+
+@dataclass(frozen=True)
+class FindingPage:
+    snapshot_id: uuid.UUID
+    rows: list[CheckFindingRow]
+    next_ordinal: int | None
+
+
+def list_findings(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    after_ordinal: int | None,
+    limit: int,
+    status: str | None,
+    q: str | None,
+) -> FindingPage:
+    with uow:
+        run = uow.check_runs.get_run(tenant_id, project_id, run_id)
+        if run is None:
+            raise AppError(404, NOT_FOUND, "check run not found", False)
+        rows = uow.check_runs.list_findings(
+            tenant_id, project_id, run_id, after_ordinal, limit + 1, status, q
+        )
+    snapshot_id = run.run.snapshot_id
+    if len(rows) <= limit:
+        return FindingPage(snapshot_id, rows, None)
+    page = rows[:limit]
+    return FindingPage(snapshot_id, page, page[-1].ordinal)
