@@ -75,6 +75,8 @@ export const desktopMessages = {
   authFailed: "Thao tác xác thực không thành công.",
   projectCatalog: {
     title: "Quản lý dự án",
+    eyebrow: "PROJECT WORKSPACE",
+    lead: "Tổ chức đội ngũ, theo dõi tiến độ và mở đúng không gian làm việc.",
     search: "Tìm theo tên hoặc mã",
     status: "Trạng thái",
     phase: "Giai đoạn",
