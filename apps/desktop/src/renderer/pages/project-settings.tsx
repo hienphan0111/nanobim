@@ -96,12 +96,15 @@ function ConfigContent({ controller, blocked, canSubmit, api, projectId, userId,
   if (!status && state.saving) status = m.saving;
   if (!status && blocked) status = m.offline;
   if (!status && savedSequence !== null) status = `${m.saved} ${savedSequence}`;
+  let statusTone: "blue" | "amber" | "red" = "blue";
+  if (blocked) statusTone = "amber";
+  if (state.message !== null) statusTone = "red";
   return (
     <>
       <div className="settings-grid">
       <Panel title={m.effectiveTitle}>
         <div role="status" aria-live="polite">
-          {status}
+          {status !== "" && <Notice tone={statusTone}>{status}</Notice>}
           {Object.entries(state.fieldErrors).map(([key, error]) => (
             <p key={key}>{keyLabel(key)}: {error}</p>
           ))}

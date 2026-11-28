@@ -38,13 +38,15 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(over: { selected?: boolean; listError?: boolean } = {}) {
+async function mount(over: { selected?: boolean; listError?: boolean; configError?: boolean; basisState?: string } = {}) {
   const shared = {
-    getConfigVersion: vi.fn().mockResolvedValue({ ok: true, statusCode: 200, result: config, etag: 'W/"e1"' }),
+    getConfigVersion: over.configError
+      ? vi.fn().mockRejectedValue(new Error("x"))
+      : vi.fn().mockResolvedValue({ ok: true, statusCode: 200, result: config, etag: 'W/"e1"' }),
     publishProjectConfig: vi.fn(),
     listBasisVersions: over.listError
       ? vi.fn().mockRejectedValue(new Error("x"))
-      : vi.fn().mockResolvedValue({ result: { items: [basis], nextCursor: null } }),
+      : vi.fn().mockResolvedValue({ result: { items: [{ ...basis, state: over.basisState ?? basis.state }], nextCursor: null } }),
     listReferences: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }),
   };
   const project = new CurrentProjectStore();
@@ -71,8 +73,8 @@ describe("ProjectSettingsPage markup", () => {
     expect(container.querySelector(".empty-state")).not.toBeNull();
   });
 
-  it("renders config and basis as data tables with badges and field labels", async () => {
-    await mount();
+  it.each(["APPROVED", "APPROVED_ACTIVE"])("renders config and %s basis as data tables with badges and field labels", async (basisState) => {
+    await mount({ basisState });
     expect(container.querySelector(".app-heading h1")?.textContent).toBe(m.title);
     expect(container.querySelectorAll("table.data-table")).toHaveLength(2);
     expect(container.querySelector(".badge.green")).not.toBeNull();
@@ -85,5 +87,10 @@ describe("ProjectSettingsPage markup", () => {
   it("shows a load error as a red alert note", async () => {
     await mount({ listError: true });
     expect(container.querySelector(".note.red[role=alert]")).not.toBeNull();
+  });
+
+  it("shows a configuration load error as a red alert note", async () => {
+    await mount({ configError: true });
+    expect(container.querySelector(".note.red[role=alert]")?.textContent).toBe(m.loadFailed);
   });
 });
