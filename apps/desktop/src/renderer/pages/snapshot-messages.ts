@@ -17,7 +17,9 @@ export type SnapshotErrorKind =
 const stale = "Model đã thay đổi trong lúc đọc. Chạy lại snapshot.";
 
 export const snapshotMessages = {
+  eyebrow: "MODEL REVIEW",
   title: "Kiểm tra mô hình",
+  lead: "Chọn mô hình, trao đổi với trợ lý và review các phát hiện theo dự án.",
   signedOut: "Đăng nhập để kiểm tra mô hình.",
   noProject: "Chọn một dự án trước.",
   projectCatalogLink: "Mở danh sách dự án",
