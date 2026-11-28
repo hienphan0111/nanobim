@@ -49,7 +49,8 @@
         "number",
         "boolean",
         "null"
-      ]
+      ],
+      "description": "null when reason is PARAMETER_ABSENT."
     },
     "expected": {
       "type": [
@@ -57,7 +58,8 @@
         "number",
         "boolean",
         "null"
-      ]
+      ],
+      "description": "Scalar. Model rules: REQUIRED, UNIQUE, ENUM: a, b, c or PATTERN: <pattern>."
     },
     "evidenceRevisionIds": {
       "type": "array",
@@ -72,6 +74,41 @@
         "null"
       ],
       "format": "uuid"
+    },
+    "ruleId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "ruleVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "RULE_INVALID",
+        "FIELD_NOT_IN_SNAPSHOT",
+        "TIMEOUT",
+        "CONDITION_FALSE",
+        "PARAMETER_ABSENT",
+        "EMPTY_VALUE",
+        "UNSUPPORTED_VALUE_TYPE",
+        "VALUE_TOO_LONG",
+        "PARTIAL_SCOPE"
+      ],
+      "description": "Row reason, equal to the check-core row reasons (packages/check-core/src/rules/evaluate.ts)."
+    },
+    "documentKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "relatedUniqueIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 20
     }
   },
   "required": [
@@ -85,5 +122,6 @@
     "evidenceRevisionIds",
     "issueId"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "description": "A check finding. Model-check findings (runId = check job id) have evidenceRevisionIds [], issueId null, snapshotId set and no sourceRevisionId. expected stays scalar: model rules use the display strings REQUIRED, UNIQUE, ENUM: a, b, c and PATTERN: <pattern>. actual is null when reason is PARAMETER_ABSENT. ruleId, ruleVersion, reason, documentKey and relatedUniqueIds are optional (absent on older findings)."
 }

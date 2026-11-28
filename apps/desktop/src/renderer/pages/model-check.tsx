@@ -17,6 +17,8 @@ import {
 } from "./snapshot-form.js";
 import { load, save } from "./snapshot-last-used.js";
 import { snapshotErrorMessage, snapshotMessages as m } from "./snapshot-messages.js";
+import { checkRunSectionMessages as csm } from "./check-run-messages.js";
+import { CheckRunSection } from "./check-run-section.js";
 import { ModelRulesSection } from "./model-rules-section.js";
 import { CaptureSection } from "./capture-section.js";
 import { IssueFromCaptureController, type IssueFromCaptureApi } from "./issue-from-capture-controller.js";
@@ -426,6 +428,19 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             {publishState.kind === "FAILED" && <p role="alert">{snapshotPublishErrorMessage(publishState.code)}</p>}
           </div>
         )}
+        {(bootstrap.enabledMethods.includes("shared.startCheck") || bootstrap.enabledMethods.includes("shared.listCheckRuns")) && (
+          <CheckRunSection
+            api={api}
+            projectId={projectId}
+            timezone={timezone}
+            snapshot={publishState.kind === "PUBLISHED" ? { id: publishState.snapshot.id, scope: publishState.snapshot.scope } : null}
+            startEnabled={bootstrap.enabledMethods.includes("shared.startCheck")}
+            resumeEnabled={bootstrap.enabledMethods.includes("shared.listCheckRuns")}
+            rulesetEnabled={bootstrap.enabledMethods.includes("shared.listRulesetVersions")}
+            modelKey={pickedKey}
+          />
+        )}
+        <h3>{csm.localLabel}</h3>
         <ModelRulesSection view={view} fields={ranFields} running={running} />
       </section>
     </>

@@ -9,6 +9,7 @@ from nanobim_backend.api.cache import CachePolicyMiddleware
 from nanobim_backend.api.errors import install_error_handling
 from nanobim_backend.api.routes.audit import router as audit_router
 from nanobim_backend.api.routes.basis import router as basis_router
+from nanobim_backend.api.routes.checks import router as checks_router
 from nanobim_backend.api.routes.devices import router as devices_router
 from nanobim_backend.api.routes.documents import router as documents_router
 from nanobim_backend.api.routes.events import router as events_router
@@ -82,6 +83,7 @@ def create_app(
     app.include_router(viewpoints_router)
     app.include_router(model_snapshots_router)
     app.include_router(settings_router)
+    app.include_router(checks_router)
     app.include_router(uploads_router)
     app.include_router(sources_router)
     app.include_router(documents_router)

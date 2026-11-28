@@ -6,11 +6,11 @@ import uuid
 from types import MappingProxyType
 
 from nanobim_backend.app.ports import UnitOfWork
-from nanobim_backend.domain.capabilities import MEMBER_WRITE, capabilities_for_roles
+from nanobim_backend.domain.capabilities import MEMBER_WRITE, MODEL_READ, capabilities_for_roles
 
 # job_kind -> capability the requester must still hold. Closed by default: a kind that is not
 # listed is denied. Each handler issue adds its own entry.
-JOB_CAPABILITIES = MappingProxyType({"source.scan": MEMBER_WRITE})
+JOB_CAPABILITIES = MappingProxyType({"source.scan": MEMBER_WRITE, "check.run": MODEL_READ})
 
 
 class CapabilityAuthorization:

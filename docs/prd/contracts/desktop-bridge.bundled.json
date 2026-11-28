@@ -5190,7 +5190,8 @@
                     "number",
                     "boolean",
                     "null"
-                  ]
+                  ],
+                  "description": "null when reason is PARAMETER_ABSENT."
                 },
                 "expected": {
                   "type": [
@@ -5198,7 +5199,8 @@
                     "number",
                     "boolean",
                     "null"
-                  ]
+                  ],
+                  "description": "Scalar. Model rules: REQUIRED, UNIQUE, ENUM: a, b, c or PATTERN: <pattern>."
                 },
                 "evidenceRevisionIds": {
                   "type": "array",
@@ -5213,6 +5215,41 @@
                     "null"
                   ],
                   "format": "uuid"
+                },
+                "ruleId": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                },
+                "ruleVersion": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "RULE_INVALID",
+                    "FIELD_NOT_IN_SNAPSHOT",
+                    "TIMEOUT",
+                    "CONDITION_FALSE",
+                    "PARAMETER_ABSENT",
+                    "EMPTY_VALUE",
+                    "UNSUPPORTED_VALUE_TYPE",
+                    "VALUE_TOO_LONG",
+                    "PARTIAL_SCOPE"
+                  ],
+                  "description": "Row reason, equal to the check-core row reasons (packages/check-core/src/rules/evaluate.ts)."
+                },
+                "documentKey": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "relatedUniqueIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 20
                 }
               },
               "required": [
@@ -5226,7 +5263,8 @@
                 "evidenceRevisionIds",
                 "issueId"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "description": "A check finding. Model-check findings (runId = check job id) have evidenceRevisionIds [], issueId null, snapshotId set and no sourceRevisionId. expected stays scalar: model rules use the display strings REQUIRED, UNIQUE, ENUM: a, b, c and PATTERN: <pattern>. actual is null when reason is PARAMETER_ABSENT. ruleId, ruleVersion, reason, documentKey and relatedUniqueIds are optional (absent on older findings)."
             }
           },
           "nextCursor": {
@@ -14182,6 +14220,519 @@
           "createdAt",
           "completedAt",
           "createdBy"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getCheckRun",
+      "target": "shared",
+      "operationId": "getCheckRun",
+      "route": "GET /projects/{projectId}/checks/{runId}",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "runId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "runId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "description": "A server check run over one model snapshot. runId is the jobId of the check job returned by startCheck (202), so a client that holds a job id can call getCheckRun with it; there is no separate run id. state is the job state (reused by $ref); a run is read-only and its findings are read with listFindings (runId). coverage, ruleSummaries and findingCount are null until the run has produced results (QUEUED/RUNNING/CANCEL_REQUESTED, and FAILED/CANCELLED without results); a PARTIAL run reports non-null coverage, and unsupported/failed elements or notEvaluatedRows are not pass. ruleSummaries follow the ruleset order.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Run id; equals the jobId of the check job."
+          },
+          "snapshotId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rulesetVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopeHash": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "SUCCEEDED",
+              "PARTIAL",
+              "FAILED",
+              "CANCEL_REQUESTED",
+              "CANCELLED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "coverage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "elements": {
+                    "type": "object",
+                    "properties": {
+                      "expected": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "read": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "unsupported": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "failed": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "expected",
+                      "read",
+                      "unsupported",
+                      "failed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "rules": {
+                    "type": "object",
+                    "properties": {
+                      "rules": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "evaluatedRows": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "notEvaluatedRows": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "rules",
+                      "evaluatedRows",
+                      "notEvaluatedRows"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "elements",
+                  "rules"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "ruleSummaries": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ruleVersionId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "ruleId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": [
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                      ]
+                    },
+                    "pass": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "fail": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "notApplicable": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "notEvaluated": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "ruleVersionId",
+                    "ruleId",
+                    "title",
+                    "severity",
+                    "pass",
+                    "fail",
+                    "notApplicable",
+                    "notEvaluated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          },
+          "findingCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "snapshotId",
+          "rulesetVersionId",
+          "scopeHash",
+          "state",
+          "createdAt",
+          "createdBy",
+          "completedAt",
+          "coverage",
+          "ruleSummaries",
+          "findingCount"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listCheckRuns",
+      "target": "shared",
+      "operationId": "listCheckRuns",
+      "route": "GET /projects/{projectId}/checks",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 20
+              },
+              "snapshotId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "description": "Page of listCheckRuns: newest first, keyset (createdAt desc, id desc) with an opaque cursor, nextCursor null on the last page; no total count.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A server check run over one model snapshot. runId is the jobId of the check job returned by startCheck (202), so a client that holds a job id can call getCheckRun with it; there is no separate run id. state is the job state (reused by $ref); a run is read-only and its findings are read with listFindings (runId). coverage, ruleSummaries and findingCount are null until the run has produced results (QUEUED/RUNNING/CANCEL_REQUESTED, and FAILED/CANCELLED without results); a PARTIAL run reports non-null coverage, and unsupported/failed elements or notEvaluatedRows are not pass. ruleSummaries follow the ruleset order.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Run id; equals the jobId of the check job."
+                },
+                "snapshotId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "rulesetVersionId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "scopeHash": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "QUEUED",
+                    "RUNNING",
+                    "SUCCEEDED",
+                    "PARTIAL",
+                    "FAILED",
+                    "CANCEL_REQUESTED",
+                    "CANCELLED"
+                  ]
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "createdBy": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "completedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "coverage": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "elements": {
+                          "type": "object",
+                          "properties": {
+                            "expected": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "read": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "unsupported": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "failed": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "expected",
+                            "read",
+                            "unsupported",
+                            "failed"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "rules": {
+                          "type": "object",
+                          "properties": {
+                            "rules": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "evaluatedRows": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "notEvaluatedRows": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "rules",
+                            "evaluatedRows",
+                            "notEvaluatedRows"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "elements",
+                        "rules"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ruleSummaries": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ruleVersionId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "ruleId": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "LOW",
+                              "MEDIUM",
+                              "HIGH",
+                              "CRITICAL"
+                            ]
+                          },
+                          "pass": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "fail": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "notApplicable": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "notEvaluated": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "ruleVersionId",
+                          "ruleId",
+                          "title",
+                          "severity",
+                          "pass",
+                          "fail",
+                          "notApplicable",
+                          "notEvaluated"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  ]
+                },
+                "findingCount": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "snapshotId",
+                "rulesetVersionId",
+                "scopeHash",
+                "state",
+                "createdAt",
+                "createdBy",
+                "completedAt",
+                "coverage",
+                "ruleSummaries",
+                "findingCount"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ],
         "additionalProperties": false
       },

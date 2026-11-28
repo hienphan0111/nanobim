@@ -1,0 +1,46 @@
+{
+  "id": "00000000-0000-4000-8000-000000000014",
+  "snapshotId": "00000000-0000-4000-8000-000000000021",
+  "rulesetVersionId": "00000000-0000-4000-8000-0000000005a0",
+  "scopeHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "state": "PARTIAL",
+  "createdAt": "2026-11-28T08:00:00Z",
+  "createdBy": "00000000-0000-4000-8000-000000000041",
+  "completedAt": "2026-11-28T08:00:12Z",
+  "coverage": {
+    "elements": {
+      "expected": 120,
+      "read": 100,
+      "unsupported": 15,
+      "failed": 5
+    },
+    "rules": {
+      "rules": 2,
+      "evaluatedRows": 200,
+      "notEvaluatedRows": 40
+    }
+  },
+  "ruleSummaries": [
+    {
+      "ruleVersionId": "00000000-0000-4000-8000-0000000005a1",
+      "ruleId": "mark-bat-buoc",
+      "title": "Mark không được để trống",
+      "severity": "HIGH",
+      "pass": 90,
+      "fail": 10,
+      "notApplicable": 0,
+      "notEvaluated": 20
+    },
+    {
+      "ruleVersionId": "00000000-0000-4000-8000-0000000005a2",
+      "ruleId": "mark-khong-trung",
+      "title": "Mark không được trùng",
+      "severity": "HIGH",
+      "pass": 98,
+      "fail": 2,
+      "notApplicable": 0,
+      "notEvaluated": 20
+    }
+  ],
+  "findingCount": 52
+}

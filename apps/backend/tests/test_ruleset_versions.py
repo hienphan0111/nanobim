@@ -195,3 +195,13 @@ def test_migration_roundtrip_seeds_exactly_one_baseline(pg_server: str) -> None:
             ]
     finally:
         engine.dispose()
+
+
+def test_repository_get(db_engine: Engine) -> None:
+    from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
+
+    with SqlUnitOfWork(db_engine) as uow:
+        row = uow.ruleset_versions.get(uuid.UUID(BASELINE["id"]))
+        assert row is not None
+        assert (row.ruleset_id, row.version) == ("co-ban", 1)
+        assert uow.ruleset_versions.get(uuid.uuid4()) is None

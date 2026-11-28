@@ -72,6 +72,7 @@ BASIS_STATE_INVALID = "BASIS_STATE_INVALID"
 BASIS_REVISION_MISMATCH = "BASIS_REVISION_MISMATCH"
 BASIS_SOURCE_NOT_ACTIVE = "BASIS_SOURCE_NOT_ACTIVE"
 SNAPSHOT_STALE = "SNAPSHOT_STALE"
+CHECK_SNAPSHOT_STALE = "CHECK_SNAPSHOT_STALE"
 
 # Stable field-error codes; every validation failure maps to exactly one of these.
 FIELD_CODES = (
@@ -164,6 +165,7 @@ MESSAGES = MappingProxyType(
         BASIS_REVISION_MISMATCH: "Phiên bản cơ sở đã thay đổi; hãy tải lại và thử lại.",
         BASIS_SOURCE_NOT_ACTIVE: "Có nguồn của phiên bản cơ sở không còn hiệu lực.",
         SNAPSHOT_STALE: "Bản chụp mô hình không còn nhận trang hoặc chưa đủ dữ liệu để hoàn tất.",
+        CHECK_SNAPSHOT_STALE: "Bản chụp mô hình chưa nhận đủ dữ liệu nên chưa thể kiểm tra.",
         "required": "Trường này là bắt buộc.",
         "type": "Kiểu dữ liệu không đúng.",
         "format": "Định dạng không hợp lệ.",

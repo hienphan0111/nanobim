@@ -339,6 +339,8 @@ describe("app dispatcher auth flow", () => {
     }
     expect(FORWARDED_METHODS).toContain("shared.getModelSnapshot");
     expect(FORWARDED_METHODS).toContain("shared.listRulesetVersions");
+    expect(FORWARDED_METHODS).toContain("shared.getCheckRun");
+    expect(FORWARDED_METHODS).toContain("shared.listCheckRuns");
 
     const noAgent = setup({ extra: { local: { agentState: () => "OFFLINE", channel: () => undefined } } });
     await noAgent.send("auth.signIn", {}, 1);
@@ -423,6 +425,8 @@ describe("app dispatcher auth flow", () => {
     "shared.listBasisVersions": { payload: { path: { projectId: U1 }, query: { cursor: "abc", limit: 5 } }, path: `/projects/${U1}/basis-versions?cursor=abc&limit=5` },
     "shared.getProject": { payload: { path: { projectId: U1 } }, path: `/projects/${U1}` },
     "shared.listMembers": { payload: { path: { projectId: U1 }, query: { limit: 5, cursor: "abc" } }, path: `/projects/${U1}/members?limit=5&cursor=abc` },
+    "shared.getCheckRun": { payload: { path: { projectId: U1, runId: U2 } }, path: `/projects/${U1}/checks/${U2}` },
+    "shared.listCheckRuns": { payload: { path: { projectId: U1 }, query: { snapshotId: U2, cursor: "abc", limit: 5 } }, path: `/projects/${U1}/checks?snapshotId=${U2}&cursor=abc&limit=5` },
   };
 
   it.each(Object.entries(NEW_READS))("signed in: %s issues one GET to its route", async (method, { payload, path }) => {
@@ -446,6 +450,37 @@ describe("app dispatcher auth flow", () => {
     for (const method of Object.keys(NEW_READS)) {
       expect(boot).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining([method]) } });
     }
+  });
+
+  it.each([
+    ["shared.getCheckRun", { projectId: U1, runId: U2 }, "check-run.json"],
+    ["shared.listCheckRuns", { projectId: U1 }, "check-run-list.json"],
+  ] as const)("%s validates results and rejects extra renderer params before fetching", async (method, path, example) => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    const badPayloads = [
+      { path, extra: true },
+      { path: { ...path, extra: true } },
+      { path, query: { extra: true } },
+      { path, header: { "Idempotency-Key": U2 } },
+    ];
+    for (const [i, payload] of badPayloads.entries()) {
+      expect(await t.send(method, payload, i + 2)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    }
+    expect(t.backendFetch).not.toHaveBeenCalled();
+
+    const result = JSON.parse(readFileSync(new URL(`../../../../docs/prd/contracts/examples/${example}`, import.meta.url), "utf8"));
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(result), { status: 200 }));
+    expect(await t.send(method, { path }, 6)).toMatchObject({ ok: true, statusCode: 200, result });
+    const [url, init] = t.backendFetch.mock.calls[0]!;
+    expect(init.headers["Idempotency-Key"]).toBeUndefined();
+    // Omitted filters and pagination must stay omitted on the wire.
+    expect(new URL(url).search).toBe("");
+
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ...result, extra: true }), { status: 200 }));
+    expect(await t.send(method, { path }, 7)).toMatchObject({ ok: false, statusCode: 500, error: { code: "INTERNAL" } });
   });
 
   it("shared.listQtoRows rejects limit 0 and 101 before any fetch and passes nextCursor through", async () => {

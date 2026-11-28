@@ -11,6 +11,7 @@ from nanobim_backend.app.jobs import JOB_ACCEPTED_TOPIC, accept_job
 from nanobim_backend.app.ports import (
     AuditRepository,
     BasisRepository,
+    CheckRunRepository,
     DeviceRepository,
     DiagnosticsRepository,
     DocumentsRepository,
@@ -188,6 +189,10 @@ class FakeUnitOfWork:
 
     @property
     def model_snapshots(self) -> ModelSnapshotRepository:
+        raise NotImplementedError
+
+    @property
+    def check_runs(self) -> CheckRunRepository:
         raise NotImplementedError
 
     @property

@@ -57,6 +57,16 @@ uv run uvicorn --factory nanobim_backend.api.main:create_app_from_env
 
 FastAPI's generated `/docs` and `/openapi.json` are disabled; the contract is `docs/prd/contracts`.
 
+## Starting checks
+
+`POST /v2/projects/{projectId}/checks` requires `model.read` and an `Idempotency-Key`.
+It accepts a stored COMPLETE or PARTIAL model snapshot and returns a QUEUED job with HTTP 202;
+acceptance does not mean the check succeeded. RECEIVING snapshots and archived projects are refused.
+
+A VIEWER can start a check through `model.read`, but cancelling a job requires `member.write`.
+This permission asymmetry is an accepted decision for check runs: a viewer must ask a member with
+`member.write` to cancel. Worker execution is delivered separately from the acceptance route.
+
 ## Migrations
 
 With the required configuration set, run `uv run python -m nanobim_backend.infra.migrate upgrade`

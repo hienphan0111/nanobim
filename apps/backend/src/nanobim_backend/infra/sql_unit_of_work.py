@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from nanobim_backend.app.ports import CredentialCipher, OpenWorkCheck
 from nanobim_backend.infra.audit_repo import SqlAuditRepository
 from nanobim_backend.infra.basis_repo import SqlBasisRepository
+from nanobim_backend.infra.check_runs_repo import SqlCheckRunRepository
 from nanobim_backend.infra.devices_repo import SqlDevicesRepository
 from nanobim_backend.infra.documents_repo import SqlDocumentsRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
@@ -149,6 +150,10 @@ class SqlUnitOfWork:
     @property
     def model_snapshots(self) -> SqlModelSnapshotRepository:
         return SqlModelSnapshotRepository(self.session)
+
+    @property
+    def check_runs(self) -> SqlCheckRunRepository:
+        return SqlCheckRunRepository(self.session)
 
     @property
     def ruleset_versions(self) -> SqlRulesetVersionRepository:
