@@ -6,6 +6,9 @@ import type { CurrentProjectStore } from "../current-project.js";
 import type { PreferencesStore } from "../preferences-store.js";
 import type { OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
+import { PageHeading } from "../ui/components.js";
+import { appSettingsMessages as m } from "./app-settings-messages.js";
+import "./app-settings.css";
 import { ProjectCatalogPage } from "./project-catalog.js";
 import { IssueListPage } from "./issue-list.js";
 import { FamilyCatalogPage } from "./family-catalog.js";
@@ -34,7 +37,8 @@ function AppSettingsPage({ api, bootstrap, preferences, offlineDecision, refresh
   const tenantScopeId = bootstrap.settingsScopeIds?.tenant;
   const userScopeId = bootstrap.settingsScopeIds?.user;
   return (
-    <>
+    <div className="app-settings-page">
+      <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
       {bootstrap.authState === "SIGNED_IN" && tenantScopeId && (
         <ProviderSettingsSection key={tenantScopeId} api={api} scopeId={tenantScopeId} offlineDecision={offlineDecision} preferences={preferences} />
       )}
@@ -49,7 +53,7 @@ function AppSettingsPage({ api, bootstrap, preferences, offlineDecision, refresh
       )}
       <LicenseStatusSection api={api} bootstrap={bootstrap} preferences={preferences} onLoaded={refreshBootstrap} />
       <DeviceListPage api={api} offlineDecision={offlineDecision} />
-    </>
+    </div>
   );
 }
 

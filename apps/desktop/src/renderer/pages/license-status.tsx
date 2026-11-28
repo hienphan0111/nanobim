@@ -1,4 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Badge, Notice, Panel, type Tone } from "../ui/components.js";
+import "./app-settings.css";
 import { formatInZone } from "../format-time.js";
 import type { PreferencesStore } from "../preferences-store.js";
 import { desktopMessages } from "../messages.js";
@@ -11,6 +13,9 @@ const stateLabel: Record<EntitlementSummary["state"], string> = {
   EXPIRED: t.stateExpired,
   NO_SEAT: t.stateNoSeat,
 };
+
+// License state -> badge tone: valid green, grace amber, expired/no seat red.
+const stateTones: Readonly<Record<string, Tone>> = { ACTIVE: "green", GRACE: "amber", EXPIRED: "red", NO_SEAT: "red" };
 
 const GETTER = "shared.getEntitlements";
 
@@ -46,15 +51,24 @@ function LicenseStatusContent({ controller, preferences }: { controller: License
   const { status, entitlements, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const { timezoneDisplay: timeZone } = useSyncExternalStore(preferences.subscribe, preferences.getState, preferences.getState);
   return (
-    <section aria-labelledby="license-status-title">
-      <h2 id="license-status-title">{t.title}</h2>
+    <Panel
+      title={t.title}
+      titleId="license-status-title"
+      actions={
+        <button type="button" className="button small" disabled={status === "loading"} onClick={() => void controller.load()}>
+          {t.reload}
+        </button>
+      }
+    >
       {status === "loading" && <p>{desktopMessages.loading}</p>}
-      {error !== null && <p role="alert">{t.failed}</p>}
+      {error !== null && <Notice tone="red">{t.failed}</Notice>}
       {entitlements !== null && (
         <>
-          <dl>
+          <dl className="license-facts">
             <dt>{t.state}</dt>
-            <dd>{stateLabel[entitlements.state]}</dd>
+            <dd>
+              <Badge tone={stateTones[entitlements.state] ?? "gray"}>{stateLabel[entitlements.state] ?? entitlements.state}</Badge>
+            </dd>
             <dt>{t.exp}</dt>
             <dd>{formatInZone(entitlements.exp, timeZone)}</dd>
             <dt>{t.checkedAt}</dt>
@@ -63,7 +77,7 @@ function LicenseStatusContent({ controller, preferences }: { controller: License
             <dd>{timeZone}</dd>
           </dl>
           <h3>{t.modules}</h3>
-          <ul>
+          <ul className="license-modules">
             {entitlements.modules.map((m) => (
               <li key={m.moduleId}>
                 <code>{m.moduleId}</code>: {m.enabled ? t.moduleEnabled : t.moduleDisabled}
@@ -76,12 +90,13 @@ function LicenseStatusContent({ controller, preferences }: { controller: License
               </li>
             ))}
           </ul>
-          {entitlements.interim === true && <p role="note">{t.interim}</p>}
+          {entitlements.interim === true && (
+            <p role="note" className="note amber">
+              {t.interim}
+            </p>
+          )}
         </>
       )}
-      <button type="button" disabled={status === "loading"} onClick={() => void controller.load()}>
-        {t.reload}
-      </button>
-    </section>
+    </Panel>
   );
 }

@@ -62,15 +62,23 @@ async function mount(api: ReturnType<typeof makeApi>, offlineDecision?: OfflineD
 const btn = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text)!;
 function label(text: string): HTMLInputElement | HTMLSelectElement {
   const l = [...container.querySelectorAll("label")].find((x) => x.textContent === text);
-  const el = l && (l.htmlFor ? container.querySelector(`#${l.htmlFor}`) : l.querySelector("input"));
+  const legend = [...container.querySelectorAll("legend")].find((x) => x.textContent === text);
+  let el = legend?.parentElement?.querySelector("input:checked");
+  if (l) el = l.htmlFor ? container.querySelector(`#${l.htmlFor}`) : l.querySelector("input");
   if (!el) throw new Error(`No control labelled ${text}`);
   return el as HTMLInputElement;
 }
 const click = async (el: HTMLElement) => {
   await act(async () => el.click());
 };
-const choose = async (el: HTMLSelectElement, value: string) => {
+const choose = async (el: HTMLInputElement | HTMLSelectElement, value: string) => {
   await act(async () => {
+    if (el instanceof HTMLInputElement && el.type === "radio") {
+      const radio = [...container.querySelectorAll<HTMLInputElement>(`input[name="${el.name}"]`)].find((input) => input.value === value);
+      if (!radio) throw new Error(`No radio option ${value}`);
+      radio.click();
+      return;
+    }
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(el, value);
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
@@ -116,7 +124,7 @@ describe("AppearanceSettingsSection", () => {
     await mount(api);
     expect(btn("Lưu").disabled).toBe(true);
     expect(btn("Hoàn tác").disabled).toBe(true);
-    await choose(label("Chủ đề") as HTMLSelectElement, "dark");
+    await choose(label("Chủ đề"), "dark");
     expect(btn("Lưu").disabled).toBe(false);
     expect(btn("Hoàn tác").disabled).toBe(false);
     await click(btn("Lưu"));
@@ -128,7 +136,7 @@ describe("AppearanceSettingsSection", () => {
     const api = makeApi();
     const decision = vi.fn(() => ({ allowed: false })) as unknown as OfflineDecision;
     await mount(api, decision);
-    await choose(label("Chủ đề") as HTMLSelectElement, "dark");
+    await choose(label("Chủ đề"), "dark");
     expect(btn("Lưu").disabled).toBe(true);
     expect(container.textContent).toContain("Đang ngoại tuyến, không thể lưu thay đổi.");
     expect(decision).toHaveBeenCalledWith("ISSUE_MUTATION");
@@ -147,7 +155,7 @@ describe("AppearanceSettingsSection", () => {
       save: fail(422, "VALIDATION_FAILED", { fieldErrors: [{ path: "/values/1/value", code: "invalidEnum" }] }),
     });
     await mount(api);
-    await choose(label("Chủ đề") as HTMLSelectElement, "dark");
+    await choose(label("Chủ đề"), "dark");
     await click(btn("Lưu"));
     const theme = label("Chủ đề");
     expect(theme.getAttribute("aria-invalid")).toBe("true");
@@ -172,7 +180,7 @@ describe("AppearanceSettingsSection", () => {
   it("shows the reloaded notice in role=status after a 409", async () => {
     const api = makeApi({ save: fail(409, "CONFLICT") });
     await mount(api);
-    await choose(label("Chủ đề") as HTMLSelectElement, "dark");
+    await choose(label("Chủ đề"), "dark");
     await click(btn("Lưu"));
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Cài đặt đã thay đổi, đã tải lại");
   });
