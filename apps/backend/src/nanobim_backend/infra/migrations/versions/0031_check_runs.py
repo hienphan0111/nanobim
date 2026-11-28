@@ -57,6 +57,12 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["ruleset_version_id"], ["ruleset_versions.id"], name="fk_check_runs_ruleset_version"
         ),
+        # DATA-11: same composite creator FK as model_snapshots (0029).
+        sa.ForeignKeyConstraint(
+            ["tenant_id", "created_by"],
+            ["users.tenant_id", "users.id"],
+            name="fk_check_runs_creator",
+        ),
     )
     op.create_index(
         "ix_check_runs_created",
@@ -71,6 +77,8 @@ def upgrade() -> None:
     op.create_index(
         "ix_check_runs_snapshot", "check_runs", ["tenant_id", "project_id", "snapshot_id"]
     )
+    # check_findings has no id column pointing outside its run: tenant/project/run_id are the
+    # composite FK to check_runs, and rule_version_id is a rule identity snapshot, not a reference.
     op.create_table(
         "check_findings",
         _uuid("tenant_id"),

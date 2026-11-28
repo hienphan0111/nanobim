@@ -20,7 +20,7 @@ from nanobim_backend.infra.migrate import MIGRATIONS_DIR
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.conftest import _execute_autocommit
 from tests.test_model_snapshots_repo import Ctx as SnapCtx
-from tests.test_scopes_repo import _project
+from tests.test_scopes_repo import _project, _tenant, _user
 
 BASELINE = uuid.UUID("00000000-0000-4000-8000-0000000005a0")
 NOW = datetime(2026, 11, 28, tzinfo=UTC)
@@ -168,6 +168,23 @@ def test_snapshot_of_another_project_rejected(db_engine: Engine) -> None:
         w.put_run(w.run_row(snap.id, ruleset_version_id=uuid.uuid4()))
     with pytest.raises(IntegrityError, match="ck_check_runs_finding_count"):
         w.put_run(w.run_row(snap.id, finding_count=-1))
+
+
+def test_creator_of_another_tenant_rejected(db_engine: Engine) -> None:
+    w = Ctx(db_engine)
+    snap = w.snap()
+    w.put(snap)
+    foreign = _user(db_engine, _tenant(db_engine))
+    with pytest.raises(IntegrityError, match="fk_check_runs_creator"):
+        w.put_run(w.run_row(snap.id, created_by=foreign))
+
+
+def test_nonexistent_creator_rejected(db_engine: Engine) -> None:
+    w = Ctx(db_engine)
+    snap = w.snap()
+    w.put(snap)
+    with pytest.raises(IntegrityError, match="fk_check_runs_creator"):
+        w.put_run(w.run_row(snap.id, created_by=uuid.uuid4()))
 
 
 def test_finding_constraints(db_engine: Engine) -> None:
