@@ -67,7 +67,7 @@ function LicenseStatusContent({ controller, preferences }: { controller: License
           <dl className="license-facts">
             <dt>{t.state}</dt>
             <dd>
-              <Badge tone={stateTones[entitlements.state] ?? "gray"}>{stateLabel[entitlements.state]}</Badge>
+              <Badge tone={stateTones[entitlements.state] ?? "gray"}>{stateLabel[entitlements.state] ?? entitlements.state}</Badge>
             </dd>
             <dt>{t.exp}</dt>
             <dd>{formatInZone(entitlements.exp, timeZone)}</dd>

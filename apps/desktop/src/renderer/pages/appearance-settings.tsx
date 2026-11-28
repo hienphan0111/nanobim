@@ -81,7 +81,10 @@ function AppearanceContent({
   };
   const describe = (f: AppearanceField, extra?: string) => {
     const ids = [fieldErrors[f] !== undefined ? errorId(f) : undefined, extra].filter(Boolean).join(" ");
-    return { "aria-invalid": fieldErrors[f] !== undefined ? (true as const) : undefined, "aria-describedby": ids || undefined };
+    return {
+      "aria-invalid": fieldErrors[f] !== undefined ? (true as const) : undefined,
+      "aria-describedby": ids || undefined,
+    };
   };
   const showOffline = blocked || offlineHit;
   const messageText = s.message === null ? null : t[s.message];
@@ -90,7 +93,11 @@ function AppearanceContent({
       {s.status === "loading" && <p>{t.loading}</p>}
       {s.error !== null && <Notice tone="red">{formError(s.error, ready)}</Notice>}
       {messageText !== null && <Notice>{messageText}</Notice>}
-      {showOffline && <p id="appearance-save-offline" className="note amber">{t.offline}</p>}
+      {showOffline && (
+        <p id="appearance-save-offline" className="note amber">
+          {t.offline}
+        </p>
+      )}
       {s.status === "error" && (
         <button type="button" className="button" onClick={() => void controller.load()}>
           {t.reload}
@@ -109,7 +116,7 @@ function AppearanceContent({
             void controller.save();
           }}
         >
-          <fieldset className="appearance-density" disabled={s.saving}>
+          <fieldset className="appearance-choices" disabled={s.saving}>
             <legend>{t.density}</legend>
             {DENSITIES.map(([value, text]) => (
               <label key={value} className="check-label">
@@ -126,71 +133,71 @@ function AppearanceContent({
             ))}
             {fieldError("density")}
           </fieldset>
-          <div className="form-grid">
-          <div className="field">
-            <label htmlFor="appearance-theme">{t.theme}</label>
-            <select
-              id="appearance-theme"
-              value={draft.theme}
-              disabled={s.saving}
-              onChange={(e) => controller.edit({ theme: e.target.value as (typeof THEMES)[number][0] })}
-              {...describe("theme")}
-            >
-              {THEMES.map(([value, text]) => (
-                <option key={value} value={value}>
-                  {text}
-                </option>
-              ))}
-            </select>
+          <fieldset className="appearance-choices" disabled={s.saving}>
+            <legend>{t.theme}</legend>
+            {THEMES.map(([value, text]) => (
+              <label key={value} className="check-label">
+                <input
+                  type="radio"
+                  name="appearance-theme"
+                  value={value}
+                  checked={draft.theme === value}
+                  onChange={() => controller.edit({ theme: value })}
+                  {...describe("theme")}
+                />
+                {text}
+              </label>
+            ))}
             {fieldError("theme")}
-          </div>
-          <div className="field">
-            <label htmlFor="appearance-timezoneDisplay">{t.timezoneDisplay}</label>
-            <select
-              id="appearance-timezoneDisplay"
-              value={draft.timezoneDisplay}
-              disabled={s.saving}
-              onChange={(e) => controller.edit({ timezoneDisplay: e.target.value })}
-              {...describe("timezoneDisplay")}
-            >
-              {zones.map((z) => (
-                <option key={z} value={z}>
-                  {z}
+          </fieldset>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="appearance-timezoneDisplay">{t.timezoneDisplay}</label>
+              <select
+                id="appearance-timezoneDisplay"
+                value={draft.timezoneDisplay}
+                disabled={s.saving}
+                onChange={(e) => controller.edit({ timezoneDisplay: e.target.value })}
+                {...describe("timezoneDisplay")}
+              >
+                {zones.map((z) => (
+                  <option key={z} value={z}>
+                    {z}
+                  </option>
+                ))}
+              </select>
+              {fieldError("timezoneDisplay")}
+            </div>
+            <div className="field">
+              <label htmlFor="appearance-language">{t.language}</label>
+              <select
+                id="appearance-language"
+                value={draft.language}
+                disabled={s.saving}
+                onChange={(e) => controller.edit({ language: e.target.value as "vi" | "en" })}
+                {...describe("language")}
+              >
+                <option value="vi">{t.languageVi}</option>
+                <option value="en" disabled aria-describedby="appearance-language-en-reason">
+                  {t.languageEn}
                 </option>
-              ))}
-            </select>
-            {fieldError("timezoneDisplay")}
-          </div>
-          <div className="field">
-            <label htmlFor="appearance-language">{t.language}</label>
-            <select
-              id="appearance-language"
-              value={draft.language}
-              disabled={s.saving}
-              onChange={(e) => controller.edit({ language: e.target.value as "vi" | "en" })}
-              {...describe("language")}
-            >
-              <option value="vi">{t.languageVi}</option>
-              <option value="en" disabled aria-describedby="appearance-language-en-reason">
-                {t.languageEn}
-              </option>
-            </select>
-            <small id="appearance-language-en-reason">{t.languageEnUnavailable}</small>
-            {fieldError("language")}
-          </div>
+              </select>
+              <small id="appearance-language-en-reason">{t.languageEnUnavailable}</small>
+              {fieldError("language")}
+            </div>
           </div>
           <div className="button-row">
-          <button
-            type="submit"
-            className="button primary"
-            disabled={!s.canSave || s.saving || blocked}
-            aria-describedby={showOffline ? "appearance-save-offline" : undefined}
-          >
-            {s.saving ? t.saving : t.save}
-          </button>
-          <button type="button" className="button ghost" disabled={!s.canRevert} onClick={() => controller.revert()}>
-            {t.revert}
-          </button>
+            <button
+              type="submit"
+              className="button primary"
+              disabled={!s.canSave || s.saving || blocked}
+              aria-describedby={showOffline ? "appearance-save-offline" : undefined}
+            >
+              {s.saving ? t.saving : t.save}
+            </button>
+            <button type="button" className="button ghost" disabled={!s.canRevert} onClick={() => controller.revert()}>
+              {t.revert}
+            </button>
           </div>
         </form>
       )}
