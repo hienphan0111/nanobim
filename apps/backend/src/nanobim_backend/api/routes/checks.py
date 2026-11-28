@@ -15,7 +15,6 @@ from fastapi.responses import JSONResponse
 from nanobim_backend.api.authorization import require_project_capability
 from nanobim_backend.api.errors import request_correlation_id
 from nanobim_backend.api.idempotency import idempotency_key
-from nanobim_backend.api.paging import PageParams, decode_page_cursor
 from nanobim_backend.api.routes.jobs import job_location
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.checks import (
@@ -31,13 +30,14 @@ from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, ru
 from nanobim_backend.app.jobs import to_public_job
 from nanobim_backend.app.messages import CURSOR_INVALID, NOT_FOUND, VALIDATION_FAILED
 from nanobim_backend.domain.capabilities import MODEL_READ
-from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
+from nanobim_backend.domain.cursor import CursorBinding, CursorInvalid, decode_cursor, encode_cursor
 
 router = APIRouter(prefix="/v2")
 
 _READ_ARCHIVED = require_project_capability(MODEL_READ, allow_archived=True)
 _FINDING_STATUSES = ("FAIL", "NOT_EVALUATED")
 _LIMIT_MESSAGE = "limit must be an integer between 1 and 100"
+_MAX_QUERY_LENGTH = 200
 
 
 def _invalid_query(name: str, code: str, message: str) -> AppError:
@@ -63,7 +63,24 @@ def _filter_hash(*parts: str | None) -> str:
 
 
 def _bad_cursor() -> AppError:
-    return AppError(422, CURSOR_INVALID, "cursor is invalid", False)
+    return AppError(
+        422,
+        CURSOR_INVALID,
+        "cursor is invalid",
+        False,
+        (FieldError("/query/cursor", "invalid", "cursor is invalid"),),
+    )
+
+
+def _decode_cursor(
+    secret: str | bytes, cursor: str | None, binding: CursorBinding
+) -> tuple[str, ...] | None:
+    if cursor is None:
+        return None
+    try:
+        return decode_cursor(secret, cursor, binding)
+    except CursorInvalid:
+        raise _bad_cursor() from None
 
 
 def _run_id(raw: str) -> uuid.UUID:
@@ -97,7 +114,7 @@ def list_check_runs_route(
         None,
     )
     secret = request.app.state.settings.cursor_secret
-    position = decode_page_cursor(secret, PageParams(size, cursor), binding)
+    position = _decode_cursor(secret, cursor, binding)
     after: tuple[datetime, uuid.UUID] | None = None
     if position is not None:
         try:
@@ -146,6 +163,8 @@ def list_findings_route(
         raise _invalid_query("discipline", "unsupported", "discipline is not supported")
     if status is not None and status not in _FINDING_STATUSES:
         raise _invalid_query("status", "enum", "status must be FAIL or NOT_EVALUATED")
+    if q is not None and len(q) > _MAX_QUERY_LENGTH:
+        raise _invalid_query("q", "maxLength", "q must be at most 200 characters")
     run_id = _run_id(runId)
     binding = CursorBinding(
         "listFindings",
@@ -156,7 +175,7 @@ def list_findings_route(
         None,
     )
     secret = request.app.state.settings.cursor_secret
-    position = decode_page_cursor(secret, PageParams(size, cursor), binding)
+    position = _decode_cursor(secret, cursor, binding)
     after: int | None = None
     if position is not None:
         try:

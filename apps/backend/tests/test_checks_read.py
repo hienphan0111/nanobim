@@ -15,6 +15,7 @@ from nanobim_backend.app.ports import CheckFindingRow, JsonValue
 from nanobim_backend.domain import capabilities as caps
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.test_authorization import member, project, token, user
+from tests.test_check_runs_repo import Ctx
 from tests.test_checks_start import World, start
 from tests.test_model_snapshots_create import client as client
 from tests.test_model_snapshots_create import conforms
@@ -154,6 +155,7 @@ def test_list_runs_pages_newest_first_with_filter(client: TestClient, db_engine:
         get(client, w, "", limit=1, cursor=first + "x"),
     ):
         assert bad.status_code == 422 and bad.json()["code"] == "CURSOR_INVALID"
+        assert [f["path"] for f in bad.json()["fieldErrors"]] == ["/query/cursor"]
     assert get(client, w, "", limit=1, cursor=first).status_code == 200
 
 
@@ -180,6 +182,7 @@ def test_list_findings_paging_filters_and_shape(client: TestClient, db_engine: E
         if cursor is None:
             break
     assert [len(p) for p in pages] == [5, 5, 2]
+    assert [ordinal for page in pages for ordinal in page] == list(range(1, 13))
     item = get(client, w, path, limit=1).json()["items"][0]
     assert item["evidenceRevisionIds"] == [] and item["issueId"] is None
     assert item["snapshotId"] == snap["id"] and "sourceRevisionId" not in item
@@ -196,10 +199,13 @@ def test_list_findings_paging_filters_and_shape(client: TestClient, db_engine: E
         get(client, w, path, limit=1, status="FAIL", cursor=cur[:-2] + "AA"),
     ):
         assert bad.status_code == 422 and bad.json()["code"] == "CURSOR_INVALID"
+        assert [f["path"] for f in bad.json()["fieldErrors"]] == ["/query/cursor"]
     other = new_run(client, w, snap)
     add_findings(w, other, 12)
     crossed = get(client, w, f"/{other}/findings", limit=1, status="FAIL", cursor=cur)
     assert crossed.status_code == 422 and crossed.json()["code"] == "CURSOR_INVALID"
+    assert [f["path"] for f in crossed.json()["fieldErrors"]] == ["/query/cursor"]
+    assert get(client, w, path, q="x" * 200).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -209,6 +215,7 @@ def test_list_findings_paging_filters_and_shape(client: TestClient, db_engine: E
         ({"status": "PASS"}, "/query/status"),
         ({"limit": "0"}, "/query/limit"),
         ({"limit": "101"}, "/query/limit"),
+        ({"q": "x" * 201}, "/query/q"),
     ],
 )
 def test_findings_bad_query(
@@ -253,3 +260,19 @@ def test_scope_authorization_and_archive(
         conn.execute(text("UPDATE projects SET archived_at = now() WHERE id = :p"), {"p": w.pid})
     for p in ("", f"/{run}", f"/{run}/findings"):
         assert get(client, w, p).status_code == 200
+
+
+def test_foreign_tenant_runs_and_findings_are_hidden(client: TestClient, db_engine: Engine) -> None:
+    w = World(db_engine)
+    own_run = new_run(client, w, w.snapshot(client))
+    foreign = Ctx(db_engine)
+    run, _ = foreign.setup()
+    foreign.put_findings(foreign.finding(run, 1))
+    for path in (f"/{run.id}", f"/{run.id}/findings"):
+        resp = get(client, w, path)
+        assert resp.status_code == 404 and resp.json()["code"] == "NOT_FOUND"
+    for path in ("", f"/{run.id}", f"/{run.id}/findings"):
+        resp = client.get(f"/v2/projects/{foreign.project}/checks{path}", headers=token(w.sub))
+        assert resp.status_code == 404 and resp.json()["code"] == "NOT_FOUND"
+    assert [item["id"] for item in get(client, w, "").json()["items"]] == [own_run]
+    assert get(client, w, "", snapshotId=str(run.snapshot_id)).json()["items"] == []
