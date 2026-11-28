@@ -6,8 +6,9 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import fields as dc_fields
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import Row, bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
@@ -51,7 +52,7 @@ def _run(r: object) -> CheckRunRow:
     return CheckRunRow(**{n: getattr(r, n) for n in _RUN_NAMES})
 
 
-def _with_state(r: object) -> CheckRunWithState:
+def _with_state(r: Row[Any]) -> CheckRunWithState:
     return CheckRunWithState(run=_run(r), state=r.job_state)
 
 
