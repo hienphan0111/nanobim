@@ -30,6 +30,8 @@ export const FINDINGS_PAGE_SIZE = 100;
 export interface CheckRunState {
   /** A startCheck request is in flight. */
   starting: boolean;
+  /** resume() is listing runs; start() is ignored until it knows whether one is in flight. */
+  loadingRuns: boolean;
   runId: string | null;
   jobState: JobState | null;
   display: JobDisplay | null;
@@ -51,6 +53,7 @@ export interface CheckRunState {
 
 const INITIAL: CheckRunState = {
   starting: false,
+  loadingRuns: false,
   runId: null,
   jobState: null,
   display: null,
@@ -115,10 +118,10 @@ export class CheckRunController {
     this.listeners.clear();
   }
 
-  /** Starts a model check. Ignored while a start is in flight or the shown run is non-terminal. */
+  /** Starts a model check. Ignored while a start or resume is in flight or the shown run is non-terminal. */
   async start(snapshot: CheckSnapshot, rulesetVersionId: string): Promise<void> {
     const s = this.state;
-    if (s.starting || (s.jobState !== null && isNonTerminal(s.jobState))) return;
+    if (s.starting || s.loadingRuns || (s.jobState !== null && isNonTerminal(s.jobState))) return;
     const generation = this.begin();
     this.set({ ...INITIAL, runs: s.runs, starting: true });
     try {
@@ -152,7 +155,7 @@ export class CheckRunController {
   async resume(snapshotId?: string): Promise<void> {
     if (this.state.starting) return;
     const generation = this.begin();
-    this.set({ ...INITIAL, runs: this.state.runs });
+    this.set({ ...INITIAL, runs: this.state.runs, loadingRuns: true });
     try {
       let items: CheckRun[] = [];
       if (snapshotId !== undefined) items = await this.listRuns(snapshotId);
@@ -169,7 +172,8 @@ export class CheckRunController {
 
   /** Shows an earlier run and its findings, polling it when it is still in flight. */
   async select(runId: string): Promise<void> {
-    if (runId === this.state.runId && this.state.run !== null) return;
+    // Selecting during a start would drop its reply and let a second start through.
+    if (this.state.starting || (runId === this.state.runId && this.state.run !== null)) return;
     const generation = this.begin();
     const known = this.state.runs.find((r) => r.id === runId);
     this.set({ ...INITIAL, runs: this.state.runs, runId });
@@ -319,7 +323,11 @@ export class CheckRunController {
     }
     if (generation !== this.generation) return;
     this.polling = false;
-    if (fatal !== null) return this.set(this.derive({ ...this.state, error: fatal, canCancel: false }));
+    if (fatal !== null) {
+      // Polling has stopped, so the etag can no longer be refreshed: no cancel without one.
+      this.etag = null;
+      return this.set(this.derive({ ...this.state, error: fatal }));
+    }
     this.syncJob(generation);
     if (!tracker.shouldPoll()) return void this.finish(generation);
     this.pollTimer = setTimeout(() => void this.poll(generation), this.delayMs);

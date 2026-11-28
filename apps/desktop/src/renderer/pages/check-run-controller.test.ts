@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckRunController, type CheckRun, type CheckRunApi, type CheckSnapshot } from "./check-run-controller";
 
@@ -213,5 +214,50 @@ describe("CheckRunController", () => {
     await s.c.start(snapshot, "rv");
     expect(s.c.getState().error).not.toContain("WEIRD");
     expect(s.c.getState().error).not.toBeNull();
+  });
+
+  it("ignores start while resume is still listing runs", async () => {
+    const s = setup();
+    let release!: (v: never) => void;
+    s.shared.listCheckRuns.mockImplementationOnce(() => new Promise((r) => { release = r as never; }));
+    const p = s.c.resume();
+    expect(s.c.getState().loadingRuns).toBe(true);
+    await s.c.start(snapshot, "rv");
+    release(ok({ items: [run("RUNNING")], nextCursor: null }));
+    await p;
+    expect(s.shared.startCheck).not.toHaveBeenCalled();
+    expect(s.c.getState().loadingRuns).toBe(false);
+    expect(s.c.getState().runId).toBe(J);
+  });
+
+  it("ignores select while a start is in flight", async () => {
+    const s = setup();
+    let release!: (v: never) => void;
+    s.shared.startCheck.mockImplementationOnce(() => new Promise((r) => { release = r as never; }));
+    const p = s.c.start(snapshot, "rv");
+    await s.c.select(J2);
+    release(ok(job("QUEUED")));
+    await p;
+    expect(s.shared.getCheckRun).not.toHaveBeenCalled();
+    expect(s.c.getState().runId).toBe(J);
+  });
+
+  it("stops offering cancel when polling ends on a fatal getJob error", async () => {
+    const s = setup();
+    await s.c.start(snapshot, "rv");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.c.getState().canCancel).toBe(true);
+    s.shared.getJob.mockResolvedValueOnce(err(404, "NOT_FOUND"));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(s.c.getState().error).toBe("Không tìm thấy lần kiểm tra này.");
+    expect(s.c.getState().canCancel).toBe(false);
+  });
+});
+
+describe("check-run browser safety", () => {
+  it.each(["./check-run-controller.ts", "./check-run-messages.ts"])("%s has no node: import or idempotency header", (file) => {
+    const src = readFileSync(new URL(file, import.meta.url), "utf8");
+    expect(src).not.toMatch(/(?:from\s*|require\(\s*|import\(\s*|import\s*)["']node:/);
+    expect(src).not.toContain("Idempotency-Key");
   });
 });
