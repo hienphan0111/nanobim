@@ -48,6 +48,7 @@
     "shared.executeChange": "executeChange",
     "shared.exportQto": "exportQto",
     "shared.finalizeUpload": "finalizeUpload",
+    "shared.getCheckRun": "getCheckRun",
     "shared.getConfigVersion": "getConfigVersion",
     "shared.getDocument": "getDocument",
     "shared.getDocumentPages": "getDocumentPages",
@@ -63,6 +64,7 @@
     "shared.getSourceDownload": "getSourceDownload",
     "shared.getViewpoint": "getViewpoint",
     "shared.listBasisVersions": "listBasisVersions",
+    "shared.listCheckRuns": "listCheckRuns",
     "shared.listDevices": "listDevices",
     "shared.listDocuments": "listDocuments",
     "shared.listFamilies": "listFamilies",
@@ -120,6 +122,7 @@
     "finalizeUpload": "SCHEMA_BASELINE",
     "focusViewpoint": "SCHEMA_BASELINE",
     "getChange": "DESIGN_CATALOG_ONLY",
+    "getCheckRun": "SCHEMA_BASELINE",
     "getConfigVersion": "SCHEMA_BASELINE",
     "getDocument": "SCHEMA_BASELINE",
     "getDocumentPages": "SCHEMA_BASELINE",
@@ -138,6 +141,7 @@
     "getViewpointImage": "SCHEMA_BASELINE",
     "ingestSource": "DESIGN_CATALOG_ONLY",
     "listBasisVersions": "SCHEMA_BASELINE",
+    "listCheckRuns": "SCHEMA_BASELINE",
     "listDevices": "SCHEMA_BASELINE",
     "listDocuments": "SCHEMA_BASELINE",
     "listFamilies": "SCHEMA_BASELINE",
@@ -19423,6 +19427,599 @@
         }
       }
     },
+    "getCheckRun": {
+      "method": "GET",
+      "path": "/projects/{projectId}/checks/{runId}",
+      "request": {
+        "body": null,
+        "parameters": {
+          "projectId:path": {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "runId:path": {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/check-run.json",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "completedAt": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "coverage": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "elements": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "expected": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "failed": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "read": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unsupported": {
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "expected",
+                              "read",
+                              "unsupported",
+                              "failed"
+                            ],
+                            "type": "object"
+                          },
+                          "rules": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "evaluatedRows": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "notEvaluatedRows": {
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "rules": {
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "rules",
+                              "evaluatedRows",
+                              "notEvaluatedRows"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "elements",
+                          "rules"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "createdBy": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "findingCount": {
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "ruleSummaries": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "fail": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "notApplicable": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "notEvaluated": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "pass": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "ruleId": {
+                              "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                              "type": "string"
+                            },
+                            "ruleVersionId": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "severity": {
+                              "enum": [
+                                "LOW",
+                                "MEDIUM",
+                                "HIGH",
+                                "CRITICAL"
+                              ],
+                              "type": "string"
+                            },
+                            "title": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "ruleVersionId",
+                            "ruleId",
+                            "title",
+                            "severity",
+                            "pass",
+                            "fail",
+                            "notApplicable",
+                            "notEvaluated"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    ]
+                  },
+                  "rulesetVersionId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "scopeHash": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "snapshotId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "state": {
+                    "$ref": "job.json#/properties/state",
+                    "enum": [
+                      "QUEUED",
+                      "RUNNING",
+                      "SUCCEEDED",
+                      "PARTIAL",
+                      "FAILED",
+                      "CANCEL_REQUESTED",
+                      "CANCELLED"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "snapshotId",
+                  "rulesetVersionId",
+                  "scopeHash",
+                  "state",
+                  "createdAt",
+                  "createdBy",
+                  "completedAt",
+                  "coverage",
+                  "ruleSummaries",
+                  "findingCount"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "429": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "getConfigVersion": {
       "method": "GET",
       "path": "/projects/{projectId}/config-versions/current",
@@ -30199,6 +30796,638 @@
         }
       }
     },
+    "listCheckRuns": {
+      "method": "GET",
+      "path": "/projects/{projectId}/checks",
+      "request": {
+        "body": null,
+        "parameters": {
+          "cursor:query": {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          "limit:query": {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "projectId:path": {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "snapshotId:query": {
+            "in": "query",
+            "name": "snapshotId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/check-run-list.json",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "items": {
+                    "items": {
+                      "$ref": "check-run.json",
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "additionalProperties": false,
+                      "properties": {
+                        "completedAt": {
+                          "format": "date-time",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "coverage": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "elements": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expected": {
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "failed": {
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "read": {
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unsupported": {
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "expected",
+                                    "read",
+                                    "unsupported",
+                                    "failed"
+                                  ],
+                                  "type": "object"
+                                },
+                                "rules": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "evaluatedRows": {
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "notEvaluatedRows": {
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "rules": {
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "rules",
+                                    "evaluatedRows",
+                                    "notEvaluatedRows"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "elements",
+                                "rules"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "createdBy": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "findingCount": {
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "ruleSummaries": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "fail": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "notApplicable": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "notEvaluated": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "pass": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "ruleId": {
+                                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                                    "type": "string"
+                                  },
+                                  "ruleVersionId": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "severity": {
+                                    "enum": [
+                                      "LOW",
+                                      "MEDIUM",
+                                      "HIGH",
+                                      "CRITICAL"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "ruleVersionId",
+                                  "ruleId",
+                                  "title",
+                                  "severity",
+                                  "pass",
+                                  "fail",
+                                  "notApplicable",
+                                  "notEvaluated"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          ]
+                        },
+                        "rulesetVersionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "scopeHash": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "snapshotId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "state": {
+                          "$ref": "job.json#/properties/state",
+                          "enum": [
+                            "QUEUED",
+                            "RUNNING",
+                            "SUCCEEDED",
+                            "PARTIAL",
+                            "FAILED",
+                            "CANCEL_REQUESTED",
+                            "CANCELLED"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "snapshotId",
+                        "rulesetVersionId",
+                        "scopeHash",
+                        "state",
+                        "createdAt",
+                        "createdBy",
+                        "completedAt",
+                        "coverage",
+                        "ruleSummaries",
+                        "findingCount"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "nextCursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "items",
+                  "nextCursor"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "429": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "listDevices": {
       "method": "GET",
       "path": "/devices",
@@ -32551,6 +33780,11 @@
                             "null"
                           ]
                         },
+                        "documentKey": {
+                          "maxLength": 512,
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "elementUniqueId": {
                           "type": "string"
                         },
@@ -32579,6 +33813,35 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "reason": {
+                          "enum": [
+                            "RULE_INVALID",
+                            "FIELD_NOT_IN_SNAPSHOT",
+                            "TIMEOUT",
+                            "CONDITION_FALSE",
+                            "PARAMETER_ABSENT",
+                            "EMPTY_VALUE",
+                            "UNSUPPORTED_VALUE_TYPE",
+                            "VALUE_TOO_LONG",
+                            "PARTIAL_SCOPE"
+                          ],
+                          "type": "string"
+                        },
+                        "relatedUniqueIds": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "maxItems": 20,
+                          "type": "array"
+                        },
+                        "ruleId": {
+                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                          "type": "string"
+                        },
+                        "ruleVersion": {
+                          "minimum": 1,
+                          "type": "integer"
                         },
                         "ruleVersionId": {
                           "format": "uuid",

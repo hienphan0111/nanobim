@@ -90,6 +90,8 @@ export type BridgeMethod =
   | "shared.getModelSnapshot"
   | "shared.listRulesetVersions"
   | "desktop.publishSnapshot"
+  | "shared.getCheckRun"
+  | "shared.listCheckRuns"
 ;
 
 export interface BridgeRegistryEntry {
@@ -190,6 +192,8 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "shared.getModelSnapshot": { target: "shared", operationId: "getModelSnapshot", route: "GET /projects/{projectId}/model-snapshots/{snapshotId}", phase: "P3", successStatus: 200, mutation: false },
   "shared.listRulesetVersions": { target: "shared", operationId: "listRulesetVersions", route: "GET /projects/{projectId}/ruleset-versions", phase: "P3", successStatus: 200, mutation: false },
   "desktop.publishSnapshot": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
+  "shared.getCheckRun": { target: "shared", operationId: "getCheckRun", route: "GET /projects/{projectId}/checks/{runId}", phase: "P3", successStatus: 200, mutation: false },
+  "shared.listCheckRuns": { target: "shared", operationId: "listCheckRuns", route: "GET /projects/{projectId}/checks", phase: "P3", successStatus: 200, mutation: false },
 };
 
 const BRIDGE_METHODS: ReadonlySet<string> = new Set(Object.keys(BRIDGE_REGISTRY));
@@ -287,6 +291,8 @@ interface BridgePayloads {
   "shared.getModelSnapshot": Payload85;
   "shared.listRulesetVersions": Payload86;
   "desktop.publishSnapshot": Payload87;
+  "shared.getCheckRun": Payload88;
+  "shared.listCheckRuns": Payload89;
 }
 
 interface BridgeResults {
@@ -378,6 +384,8 @@ interface BridgeResults {
   "shared.getModelSnapshot": Result85;
   "shared.listRulesetVersions": Result86;
   "desktop.publishSnapshot": Result87;
+  "shared.getCheckRun": Result88;
+  "shared.listCheckRuns": Result89;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -1413,6 +1421,9 @@ export interface Payload35 {
   };
 }
 export interface Result35 {
+  /**
+   * Items: A check finding. Model-check findings (runId = check job id) have evidenceRevisionIds [], issueId null, snapshotId set and no sourceRevisionId. expected stays scalar: model rules use the display strings REQUIRED, UNIQUE, ENUM: a, b, c and PATTERN: <pattern>. actual is null when reason is PARAMETER_ABSENT. ruleId, ruleVersion, reason, documentKey and relatedUniqueIds are optional (absent on older findings).
+   */
   items: {
     id: string;
     runId: string;
@@ -1422,10 +1433,168 @@ export interface Result35 {
     sourceRevisionId?: string;
     snapshotId?: string;
     elementUniqueId?: string;
+    /**
+     * null when reason is PARAMETER_ABSENT.
+     */
     actual: string | number | boolean | null;
+    /**
+     * Scalar. Model rules: REQUIRED, UNIQUE, ENUM: a, b, c or PATTERN: <pattern>.
+     */
     expected: string | number | boolean | null;
     evidenceRevisionIds: string[];
     issueId: string | null;
+    ruleId?: string;
+    ruleVersion?: number;
+    /**
+     * Row reason, equal to the check-core row reasons (packages/check-core/src/rules/evaluate.ts).
+     */
+    reason?:
+      | "RULE_INVALID"
+      | "FIELD_NOT_IN_SNAPSHOT"
+      | "TIMEOUT"
+      | "CONDITION_FALSE"
+      | "PARAMETER_ABSENT"
+      | "EMPTY_VALUE"
+      | "UNSUPPORTED_VALUE_TYPE"
+      | "VALUE_TOO_LONG"
+      | "PARTIAL_SCOPE";
+    documentKey?: string;
+    /**
+     * @maxItems 20
+     */
+    relatedUniqueIds?:
+      | []
+      | [string]
+      | [string, string]
+      | [string, string, string]
+      | [string, string, string, string]
+      | [string, string, string, string, string]
+      | [string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ]
+      | [
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string,
+          string
+        ];
   }[];
   nextCursor: string | null;
   snapshotToken?: string;
@@ -4369,4 +4538,110 @@ export interface Result87 {
   createdAt: string;
   completedAt: string | null;
   createdBy: string;
+}
+export interface Payload88 {
+  path: {
+    projectId: string;
+    runId: string;
+  };
+}
+/**
+ * A server check run over one model snapshot. runId is the jobId of the check job returned by startCheck (202), so a client that holds a job id can call getCheckRun with it; there is no separate run id. state is the job state (reused by $ref); a run is read-only and its findings are read with listFindings (runId). coverage, ruleSummaries and findingCount are null until the run has produced results (QUEUED/RUNNING/CANCEL_REQUESTED, and FAILED/CANCELLED without results); a PARTIAL run reports non-null coverage, and unsupported/failed elements or notEvaluatedRows are not pass. ruleSummaries follow the ruleset order.
+ */
+export interface Result88 {
+  /**
+   * Run id; equals the jobId of the check job.
+   */
+  id: string;
+  snapshotId: string;
+  rulesetVersionId: string;
+  scopeHash: string;
+  state: "QUEUED" | "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCEL_REQUESTED" | "CANCELLED";
+  createdAt: string;
+  createdBy: string;
+  completedAt: string | null;
+  coverage: null | {
+    elements: {
+      expected: number;
+      read: number;
+      unsupported: number;
+      failed: number;
+    };
+    rules: {
+      rules: number;
+      evaluatedRows: number;
+      notEvaluatedRows: number;
+    };
+  };
+  ruleSummaries:
+    | null
+    | {
+        ruleVersionId: string;
+        ruleId: string;
+        title: string;
+        severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+        pass: number;
+        fail: number;
+        notApplicable: number;
+        notEvaluated: number;
+      }[];
+  findingCount: number | null;
+}
+export interface Payload89 {
+  path: {
+    projectId: string;
+  };
+  query?: {
+    cursor?: string;
+    limit?: number;
+    snapshotId?: string;
+  };
+}
+/**
+ * Page of listCheckRuns: newest first, keyset (createdAt desc, id desc) with an opaque cursor, nextCursor null on the last page; no total count.
+ */
+export interface Result89 {
+  /**
+   * Items: A server check run over one model snapshot. runId is the jobId of the check job returned by startCheck (202), so a client that holds a job id can call getCheckRun with it; there is no separate run id. state is the job state (reused by $ref); a run is read-only and its findings are read with listFindings (runId). coverage, ruleSummaries and findingCount are null until the run has produced results (QUEUED/RUNNING/CANCEL_REQUESTED, and FAILED/CANCELLED without results); a PARTIAL run reports non-null coverage, and unsupported/failed elements or notEvaluatedRows are not pass. ruleSummaries follow the ruleset order.
+   */
+  items: {
+    /**
+     * Run id; equals the jobId of the check job.
+     */
+    id: string;
+    snapshotId: string;
+    rulesetVersionId: string;
+    scopeHash: string;
+    state: "QUEUED" | "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCEL_REQUESTED" | "CANCELLED";
+    createdAt: string;
+    createdBy: string;
+    completedAt: string | null;
+    coverage: null | {
+      elements: {
+        expected: number;
+        read: number;
+        unsupported: number;
+        failed: number;
+      };
+      rules: {
+        rules: number;
+        evaluatedRows: number;
+        notEvaluatedRows: number;
+      };
+    };
+    ruleSummaries:
+      | null
+      | {
+          ruleVersionId: string;
+          ruleId: string;
+          title: string;
+          severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+          pass: number;
+          fail: number;
+          notApplicable: number;
+          notEvaluated: number;
+        }[];
+    findingCount: number | null;
+  }[];
+  nextCursor: string | null;
 }

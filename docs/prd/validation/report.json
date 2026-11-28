@@ -7,7 +7,7 @@
     "tasks": 404,
     "testDesigns": 247,
     "priorityApis": 67,
-    "schemas": 124,
+    "schemas": 126,
     "desktopMethods": 88
   },
   "checks": [
@@ -102,12 +102,12 @@
       "detail": "[]"
     },
     {
-      "name": "all67 P1-P3 APIs complete",
+      "name": "all69 P1-P3 APIs complete",
       "passed": true,
       "detail": "[]"
     },
     {
-      "name": "catalog89 unique operations",
+      "name": "catalog91 unique operations",
       "passed": true,
       "detail": ""
     },
@@ -122,7 +122,7 @@
       "detail": ""
     },
     {
-      "name": "124 Draft2020-12 schemas and153 examples (5 expected-invalid rejected)",
+      "name": "126 Draft2020-12 schemas and156 examples (5 expected-invalid rejected)",
       "passed": true,
       "detail": "[]"
     },
@@ -167,7 +167,7 @@
       "detail": ""
     },
     {
-      "name": "88 unique bridge methods,74 API bindings,13 native,1 bridge-only local",
+      "name": "90 unique bridge methods,76 API bindings,13 native,1 bridge-only local",
       "passed": true,
       "detail": ""
     },

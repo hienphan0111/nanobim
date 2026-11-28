@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Page of listCheckRuns: newest first, keyset (createdAt desc, id desc) with an opaque cursor, nextCursor null on the last page; no total count.",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "check-run.json"
+      }
+    },
+    "nextCursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "items",
+    "nextCursor"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "A server check run over one model snapshot. runId is the jobId of the check job returned by startCheck (202), so a client that holds a job id can call getCheckRun with it; there is no separate run id. state is the job state (reused by $ref); a run is read-only and its findings are read with listFindings (runId). coverage, ruleSummaries and findingCount are null until the run has produced results (QUEUED/RUNNING/CANCEL_REQUESTED, and FAILED/CANCELLED without results); a PARTIAL run reports non-null coverage, and unsupported/failed elements or notEvaluatedRows are not pass. ruleSummaries follow the ruleset order.",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Run id; equals the jobId of the check job."
+    },
+    "snapshotId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "rulesetVersionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "scopeHash": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "state": {
+      "$ref": "job.json#/properties/state"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "createdBy": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "completedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "coverage": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "elements": {
+              "type": "object",
+              "properties": {
+                "expected": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "read": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unsupported": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "expected",
+                "read",
+                "unsupported",
+                "failed"
+              ],
+              "additionalProperties": false
+            },
+            "rules": {
+              "type": "object",
+              "properties": {
+                "rules": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "evaluatedRows": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "notEvaluatedRows": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "rules",
+                "evaluatedRows",
+                "notEvaluatedRows"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "elements",
+            "rules"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ruleSummaries": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ruleVersionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ruleId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "LOW",
+                  "MEDIUM",
+                  "HIGH",
+                  "CRITICAL"
+                ]
+              },
+              "pass": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "fail": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "notApplicable": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "notEvaluated": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "ruleVersionId",
+              "ruleId",
+              "title",
+              "severity",
+              "pass",
+              "fail",
+              "notApplicable",
+              "notEvaluated"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "findingCount": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    }
+  },
+  "required": [
+    "id",
+    "snapshotId",
+    "rulesetVersionId",
+    "scopeHash",
+    "state",
+    "createdAt",
+    "createdBy",
+    "completedAt",
+    "coverage",
+    "ruleSummaries",
+    "findingCount"
+  ],
+  "additionalProperties": false
+}
