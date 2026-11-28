@@ -1,0 +1,24 @@
+/* Issue inspector, thread and forms; shared classes come from style.css. */
+.issue-inspector { display: grid; gap: 17px; }
+.issue-inspector .issue-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.issue-inspector .issue-meta dt { font-size: 10px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.issue-inspector .issue-meta dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.issue-inspector .issue-meta-wide { grid-column: 1 / -1; }
+.issue-inspector .issue-image img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 7px; }
+.issue-inspector .issue-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.issue-inspector .issue-section { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.issue-inspector .issue-section h3 { font-size: 13px; margin: 0; }
+.issue-inspector .issue-section .field { margin-bottom: 0; }
+.issue-inspector .muted { color: var(--muted); font-size: 11px; }
+
+.issue-inspector .thread { display: grid; gap: 17px; }
+.issue-inspector .thread-item { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 11px; }
+.issue-inspector .thread-dot { width: 7px; height: 7px; background: var(--line-strong); border-radius: 50%; margin-top: 6px; }
+.issue-inspector .thread-meta { display: flex; justify-content: space-between; gap: 10px; font-size: 10px; color: var(--muted); margin-bottom: 6px; }
+.issue-inspector .thread-meta strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.issue-inspector .thread-item p { margin: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+
+.issue-create-form { padding: 17px; margin-bottom: 18px; display: grid; gap: 12px; }
+.issue-create-form h2 { margin: 0; font-size: 15px; }
+.issue-create-form .field { margin: 0; }
+.issue-create-form .field.wide, .issue-create-form .note { grid-column: 1 / -1; }

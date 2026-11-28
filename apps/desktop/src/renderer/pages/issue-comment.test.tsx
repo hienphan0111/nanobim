@@ -28,7 +28,7 @@ describe("IssueCommentForm markup", () => {
 
   it("disables submit when canSubmit is false", async () => {
     const html = renderToStaticMarkup(<IssueCommentForm controller={await posted()} canSubmit={false} />);
-    expect(html).toMatch(/<button type="submit" disabled/);
+    expect(html).toMatch(/<button type="submit" class="button primary" disabled/);
   });
 
   it("shows the conflict message and a Reload button on 409", async () => {
@@ -39,7 +39,7 @@ describe("IssueCommentForm markup", () => {
     await c.submit();
     const html = renderToStaticMarkup(<IssueCommentForm controller={c} canSubmit />);
     expect(html).toContain(m.conflict);
-    expect(html).toContain(`<button type="button">${m.reload}</button>`);
+    expect(html).toContain(`<button type="button" class="button small">${m.reload}</button>`);
     expect(html).toContain("keep me</textarea>");
   });
 });

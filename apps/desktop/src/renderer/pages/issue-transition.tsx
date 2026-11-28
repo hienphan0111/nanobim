@@ -4,6 +4,7 @@ import {
   type IssueTransitionController,
   type TransitionAction,
 } from "./issue-transition-controller.js";
+import { Notice } from "../ui/components.js";
 import { issueTransitionMessages as m } from "./issue-transition-messages.js";
 
 export function IssueTransitionForm({
@@ -22,14 +23,15 @@ export function IssueTransitionForm({
     Object.keys(s.fieldErrors).some((p) => p === path || p.endsWith(`/${path}`) || p === `/${path}`);
   return (
     <form
+      className="issue-section"
       aria-label={m.title}
       onSubmit={(e) => {
         e.preventDefault();
         void controller.submit();
       }}
     >
-      <h4>{m.title}</h4>
-      <label>
+      <h3>{m.title}</h3>
+      <label className="field">
         {m.action}
         <select
           value={s.action}
@@ -41,14 +43,14 @@ export function IssueTransitionForm({
           ))}
         </select>
       </label>
-      <label>
+      <label className="field">
         {m.note}
         <textarea value={s.note} disabled={s.submitting} onChange={(e) => controller.edit({ note: e.target.value })} />
       </label>
-      {fieldError("note") && <p role="alert">{m.note}: {m.fieldInvalid}</p>}
+      {fieldError("note") && <Notice tone="red">{m.note}: {m.fieldInvalid}</Notice>}
       {s.action === "REASSIGN" && (
         <>
-          <label>
+          <label className="field">
             {m.newAssigneeId}
             <input
               type="text"
@@ -57,21 +59,21 @@ export function IssueTransitionForm({
               onChange={(e) => controller.edit({ newAssigneeId: e.target.value })}
             />
           </label>
-          {fieldError("newAssigneeId") && <p role="alert">{m.newAssigneeId}: {m.fieldInvalid}</p>}
+          {fieldError("newAssigneeId") && <Notice tone="red">{m.newAssigneeId}: {m.fieldInvalid}</Notice>}
         </>
       )}
-      {blocked && <p role="status">{m.offline}</p>}
-      <button type="submit" disabled={s.submitting || !canSubmit || blocked}>
+      {blocked && <Notice tone="amber">{m.offline}</Notice>}
+      <button type="submit" className="button primary" disabled={s.submitting || !canSubmit || blocked}>
         {s.submitting ? m.submitting : m.submit}
       </button>
       {s.failure !== null && (
-        <p role="alert">
+        <Notice tone="red">
           {s.failure.messageKey === "requestFailed" ? m.requestFailed : m.errors[s.failure.messageKey]}
           {s.failure.code !== null && ` (${s.failure.code})`}
-        </p>
+        </Notice>
       )}
       {s.failure?.conflict === true && (
-        <button type="button" onClick={() => void controller.reload()}>{m.reload}</button>
+        <button type="button" className="button small" onClick={() => void controller.reload()}>{m.reload}</button>
       )}
     </form>
   );

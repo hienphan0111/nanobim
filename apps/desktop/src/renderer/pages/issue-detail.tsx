@@ -1,7 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
-import { formatCreatedAt, statusIcon, statusLabel } from "./issue-list.js";
+import { formatCreatedAt, statusIcon, statusLabel, statusTone } from "./issue-list.js";
+import { Badge, Notice, Panel } from "../ui/components.js";
+import { Icon } from "../ui/icons.js";
+import "./issue-detail.css";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
 import { IssueTransitionController, type IssueTransitionApi } from "./issue-transition-controller.js";
 import { IssueTransitionForm } from "./issue-transition.js";
@@ -52,7 +55,7 @@ export function IssueDetailPanel({
       detail.dispose();
     };
   }, [api, projectId, issueId, canSubmit]);
-  if (controllers === null) return <p>{desktopMessages.loading}</p>;
+  if (controllers === null) return <p className="muted">{desktopMessages.loading}</p>;
   return (
     <DetailContent
       api={api}
@@ -92,59 +95,81 @@ function DetailContent({
   const { status, issue, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const viewpointId = status === "ready" ? issue?.viewpointId : undefined;
   return (
-    <aside aria-label={m.title}>
-      <h3>{m.title}</h3>
-      <button type="button" onClick={onClose}>{m.close}</button>
-      {status === "loading" && <p>{desktopMessages.loading}</p>}
-      {status === "error" && (
-        <>
-          <p role="alert">{m.loadFailed} ({error})</p>
-          <button type="button" onClick={() => void controller.reload()}>{m.reload}</button>
-        </>
-      )}
-      {status === "ready" && issue !== null && (
-        <>
-          <dl>
-            <dt>{m.colTitle}</dt>
-            <dd>{issue.title}</dd>
-            <dt>{m.colStatus}</dt>
-            <dd>
-              <span aria-hidden="true">{statusIcon(issue.status)} </span>
-              {statusLabel(issue.status)}
-            </dd>
-            <dt>{m.colAssignee}</dt>
-            <dd>{issue.assigneeId}</dd>
-            <dt>{m.colSource}</dt>
-            <dd>{issue.source.kind}</dd>
-            <dt>{m.colCreatedAt}</dt>
-            <dd>{formatCreatedAt(issue.createdAt, timezone)}</dd>
-            <dt>{m.colRevision}</dt>
-            <dd>{String(issue.revision)}</dd>
-          </dl>
-          {viewpointId !== undefined && (
-            <IssueImage key={`${issue.projectId}/${viewpointId}`} api={api} projectId={issue.projectId} viewpointId={viewpointId} />
-          )}
-          {viewpointId !== undefined && focusApi !== undefined && issue.source.kind === "MODEL" && (
-            <IssueFocus
-              key={`${issue.projectId}/${issue.id}`}
-              focusApi={focusApi}
-              projectId={issue.projectId}
-              viewpointId={viewpointId}
-              bindingId={issue.source.bindingId}
-              // The maintainer's decision: the first context of the binding, in agent order.
-              context={issue.source.bindingId === undefined ? undefined : contexts.find((c) => c.bindingId === issue.source.bindingId)}
-            />
-          )}
-          {controller.ifMatch() === undefined && <p>{m.editingUnavailable}</p>}
-        </>
-      )}
-      {issue !== null && status !== "error" && (
-        <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
-      )}
-      {issue !== null && status !== "error" && (
-        <IssueCommentForm controller={comment} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
-      )}
-    </aside>
+    <Panel
+      label={m.title}
+      title={m.title}
+      actions={
+        <button type="button" className="icon-button" aria-label={m.close} onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      }
+    >
+      <div className="issue-inspector">
+        {status === "loading" && <p className="muted">{desktopMessages.loading}</p>}
+        {status === "error" && (
+          <Notice tone="red">
+            {m.loadFailed} ({error}){" "}
+            <button type="button" className="button small" onClick={() => void controller.reload()}>{m.reload}</button>
+          </Notice>
+        )}
+        {status === "ready" && issue !== null && (
+          <>
+            <dl className="issue-meta">
+              <div className="issue-meta-wide">
+                <dt>{m.colTitle}</dt>
+                <dd><strong>{issue.title}</strong></dd>
+              </div>
+              <div>
+                <dt>{m.colStatus}</dt>
+                <dd>
+                  <Badge tone={statusTone(issue.status)}>
+                    <span aria-hidden="true">{statusIcon(issue.status)} </span>
+                    {statusLabel(issue.status)}
+                  </Badge>
+                </dd>
+              </div>
+              <div>
+                <dt>{m.colAssignee}</dt>
+                <dd>{issue.assigneeId}</dd>
+              </div>
+              <div>
+                <dt>{m.colSource}</dt>
+                <dd>{issue.source.kind}</dd>
+              </div>
+              <div>
+                <dt>{m.colCreatedAt}</dt>
+                <dd>{formatCreatedAt(issue.createdAt, timezone)}</dd>
+              </div>
+              <div>
+                <dt>{m.colRevision}</dt>
+                <dd>{String(issue.revision)}</dd>
+              </div>
+            </dl>
+            {viewpointId !== undefined && (
+              <IssueImage key={`${issue.projectId}/${viewpointId}`} api={api} projectId={issue.projectId} viewpointId={viewpointId} />
+            )}
+            {viewpointId !== undefined && focusApi !== undefined && issue.source.kind === "MODEL" && (
+              <IssueFocus
+                key={`${issue.projectId}/${issue.id}`}
+                focusApi={focusApi}
+                projectId={issue.projectId}
+                viewpointId={viewpointId}
+                bindingId={issue.source.bindingId}
+                // The maintainer's decision: the first context of the binding, in agent order.
+                context={issue.source.bindingId === undefined ? undefined : contexts.find((c) => c.bindingId === issue.source.bindingId)}
+              />
+            )}
+            {controller.ifMatch() === undefined && <p className="muted">{m.editingUnavailable}</p>}
+          </>
+        )}
+        {issue !== null && status !== "error" && (
+          <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
+        )}
+        {issue !== null && status !== "error" && (
+          <IssueCommentForm controller={comment} timezone={timezone} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
+        )}
+      </div>
+    </Panel>
   );
 }
 
@@ -156,12 +181,12 @@ function IssueImage({ api, projectId, viewpointId }: { api: IssueImageApi; proje
   }, [controller, projectId, viewpointId]);
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   return (
-    <section>
+    <section className="issue-image">
       {state.kind === "ready" && <img src={state.url} alt={m.imageAlt} />}
       {state.kind === "notReady" && (
-        <button type="button" onClick={() => void controller.reload()}>{m.imageReload}</button>
+        <button type="button" className="button small" onClick={() => void controller.reload()}>{m.imageReload}</button>
       )}
-      <p role="status">{statusText(state)}</p>
+      <p role="status" className="muted">{statusText(state)}</p>
     </section>
   );
 }
@@ -197,9 +222,10 @@ function IssueFocus({ focusApi, projectId, viewpointId, bindingId, context }: {
   const focus = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const busy = focus.kind === "busy";
   return (
-    <div>
+    <div className="issue-actions">
       <button
         type="button"
+        className="button small"
         aria-label={m.focusLabel}
         disabled={busy}
         onClick={() => {
