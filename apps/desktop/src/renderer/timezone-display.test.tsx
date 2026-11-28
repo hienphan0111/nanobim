@@ -50,6 +50,7 @@ it.each([
   ["history", "2026-10-25 23:00:00", "2026-10-26 01:00:00"],
   ["issues", "25/10/2026", "26/10/2026"],
 ])("keeps %s in the project timezone when the display preference differs and changes", async (route, expected, tokyo) => {
+  const listSelector = route === "history" ? ".thread" : "tbody";
   const preferences = new PreferencesStore();
   preferences.set({ ...preferences.getState(), timezoneDisplay: "Asia/Tokyo" });
   const project = new CurrentProjectStore();
@@ -75,11 +76,11 @@ it.each([
     events: fakeEvents(), project, preferences,
   };
   await act(async () => root.render(<PageOutlet route={route} {...props} />));
-  expect(container.querySelector(".thread")?.textContent).toContain(expected);
-  expect(container.querySelector(".thread")?.textContent).not.toContain(tokyo);
+  expect(container.querySelector(listSelector)?.textContent).toContain(expected);
+  expect(container.querySelector(listSelector)?.textContent).not.toContain(tokyo);
   await act(async () => {
     preferences.set({ ...preferences.getState(), timezoneDisplay: "UTC" });
     root.render(<PageOutlet route={route} {...props} />);
   });
-  expect(container.querySelector(".thread")?.textContent).toContain(expected);
+  expect(container.querySelector(listSelector)?.textContent).toContain(expected);
 });
