@@ -30,6 +30,9 @@ describe("build output", () => {
       const code = readFileSync(file, "utf8");
       expect(code, file).not.toMatch(NODE_SPECIFIER);
       expect(code, file).not.toMatch(/require\(["'](?:fs|path|crypto|os|child_process)["']\)/);
+      // Vite swaps node: imports for empty stubs, so the specifier vanishes but a top-level call such as
+      // `fileURLToPath(import.meta.url)` in @mach-bim/contracts' Node entry still throws and blanks the page.
+      expect(code, file).not.toMatch(/\b(?:fileURLToPath|readdirSync|readFileSync|createHash)\b/);
     }
   });
 });

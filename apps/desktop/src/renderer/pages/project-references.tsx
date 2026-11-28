@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useState, useSyncExternalStore } from "react";
-import { knowledgeBadge } from "@mach-bim/document-core";
+import { knowledgeBadge } from "@mach-bim/document-core/src/reference-approval.js";
 import { desktopMessages } from "../messages.js";
 import {
   ProjectReferencesController,
