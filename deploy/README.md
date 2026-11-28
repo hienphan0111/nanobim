@@ -31,7 +31,9 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env down -v     # stop 
 ```
 
 Ports are bound to `127.0.0.1`: API 8000, Keycloak 8443 (HTTPS only, HTTP disabled), RustFS 9000, PostgreSQL 5432.
-The `worker` entry point is a placeholder until the job runner lands, so it exits until then.
+If 5432 or 9000 is already taken on the machine (another project's stack), set `POSTGRES_HOST_PORT` /
+`RUSTFS_HOST_PORT` in `deploy/.env` (for example `15432` / `19000`) and use the same RustFS port in
+`NANOBIM_S3_PUBLIC_ENDPOINT` (`http://localhost:19000`). Containers still talk to each other on 5432/9000.
 
 ## Image tags
 
