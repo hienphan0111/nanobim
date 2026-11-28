@@ -1,0 +1,5 @@
+.history-search { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; max-width: 420px; }
+.history-bottom { justify-content: center; }
+.history-facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+.history-facts dt { font-weight: 500; }
+.history-facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }

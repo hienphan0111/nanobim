@@ -75,11 +75,11 @@ it.each([
     events: fakeEvents(), project, preferences,
   };
   await act(async () => root.render(<PageOutlet route={route} {...props} />));
-  expect(container.querySelector("tbody")?.textContent).toContain(expected);
-  expect(container.querySelector("tbody")?.textContent).not.toContain(tokyo);
+  expect(container.querySelector(".thread")?.textContent).toContain(expected);
+  expect(container.querySelector(".thread")?.textContent).not.toContain(tokyo);
   await act(async () => {
     preferences.set({ ...preferences.getState(), timezoneDisplay: "UTC" });
     root.render(<PageOutlet route={route} {...props} />);
   });
-  expect(container.querySelector("tbody")?.textContent).toContain(expected);
+  expect(container.querySelector(".thread")?.textContent).toContain(expected);
 });
