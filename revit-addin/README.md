@@ -160,8 +160,42 @@ Sau khi snapshot (và kiểm tra theo quy tắc nếu cần) xong, bạn có th�
    - agent chỉ giữ snapshot 15 phút sau khi đọc xong; quá hạn sẽ hiện "Snapshot đã hết hạn trên máy, hãy đọc lại."
      (hãy chạy snapshot lại);
    - bấm hai lần chỉ tạo một snapshot trên server.
-4. **Lưu ý:** snapshot trên server là bất biến (không sửa được). Việc chạy kiểm tra trên server và xem kết quả
-   sẽ có ở bản sau (f82).
+4. **Lưu ý:** snapshot trên server là bất biến (không sửa được). Để chạy kiểm tra trên server, xem phần
+   "Kiểm tra trên server" ngay dưới đây.
+
+### Kiểm tra trên server
+
+Sau khi lưu snapshot lên server, trang "Kiểm tra model" có phần **"Kiểm tra trên server"** (tách biệt với
+"Kiểm tra cục bộ (trên máy này)"). Các bước:
+
+1. **Lưu snapshot:** bấm "Lưu snapshot lên server". Nếu chưa lưu, phần này hiện
+   "Lưu snapshot lên server trước khi kiểm tra trên server."
+2. **Bắt đầu:** bấm **"Kiểm tra trên server"**; nút hiện "Đang bắt đầu…" trong lúc gửi. Phần này hiện
+   "Bộ quy tắc: {tên} (phiên bản {n})". Snapshot quá cũ sẽ báo "Snapshot đã cũ. Đọc lại model rồi kiểm tra lại."
+3. **Theo dõi tiến độ:** trạng thái đổi theo "Đang chờ kiểm tra" → "Đang kiểm tra" → "Đã kiểm tra xong", cùng
+   "Tiến độ: {n}%". Kết quả gồm bảng "Tóm tắt theo quy tắc" và "Kết quả chi tiết" (lọc bằng "Lọc trạng thái",
+   "Tải thêm" để xem tiếp). Chọn các lần chạy trước ở "Lần kiểm tra".
+4. **Hủy:** bấm **"Hủy"** khi đang chờ hoặc đang kiểm tra; trạng thái chuyển "Đang hủy" rồi "Đã hủy".
+
+Lưu ý:
+
+- **PARTIAL:** "Kết quả chưa đầy đủ — đây không phải lần quét hoàn chỉnh". Lần kiểm tra không quét hết model;
+  phần tử chưa được đọc không được coi là "đã giải quyết" (không phải là đạt). Các dòng đó là "Chưa đánh giá".
+  Lần "Đã hủy" và "Kiểm tra thất bại" cũng không phải lần quét hoàn chỉnh.
+- **Lưu trên server:** kết quả được lưu trên server và còn nguyên khi khởi động lại ứng dụng. Lần kiểm tra đang
+  chạy sẽ được tiếp tục sau khi mở lại và không bao giờ bắt đầu hai lần.
+- **Quyền:** người xem (`model.read`) có thể bắt đầu kiểm tra nhưng không thể hủy; hủy cần quyền `member.write`
+  (báo "Bạn không có quyền hủy").
+- **Kết quả cục bộ:** kết quả "Kiểm tra theo quy tắc" chạy trên máy vẫn tách biệt và không được lưu.
+
+#### Danh sách kiểm tra thủ công trên Revit thật (chủ trì: REV)
+
+- [ ] Chạy snapshot, bấm "Lưu snapshot lên server" và thấy "Đã lưu snapshot lên server".
+- [ ] Bấm "Kiểm tra trên server"; tiến độ và kết quả hiện đúng.
+- [ ] Giữa lúc đang chạy, đóng và mở lại ứng dụng: lần chạy được tiếp tục, tiến độ không bị mất.
+- [ ] Xác nhận chỉ có một lần chạy (không có lần thứ hai trong "Lần kiểm tra").
+- [ ] Với tài khoản người xem: bắt đầu được, "Hủy" báo "Bạn không có quyền hủy".
+- [ ] Với snapshot `PARTIAL`: thấy "Kết quả chưa đầy đủ — đây không phải lần quét hoàn chỉnh".
 
 ## Chụp view trên Revit thật
 
