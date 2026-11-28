@@ -5,6 +5,8 @@ import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-regi
 import type { BridgeResponse } from "@mach-bim/desktop-preload";
 import { createMockBridge } from "./mock-bridge.js";
 import type { MockBridgeOptions } from "./mock-bridge.js";
+import { evaluateRuleset } from "@mach-bim/check-core";
+import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
 import { MOCK_USER_ID } from "./fixtures.js";
 import { CaptureController } from "../src/renderer/pages/capture-controller.js";
 import { ISSUE_SEVERITIES, ISSUE_STATUSES, createFixtures } from "./fixtures.js";
@@ -1939,5 +1941,201 @@ describe("mock bridge snapshot publish", () => {
     const frame = await bridge.shared.listRulesetVersions({ path: { projectId: "00000000-0000-4000-8000-0000000000aa" } });
     expectValid(frame);
     expect(frame).toMatchObject({ ok: true, result: { items: [baseline], nextCursor: null } });
+  });
+});
+
+describe("mock bridge check runs", () => {
+  const baselineId = "00000000-0000-4000-8000-0000000005a0";
+  const context = { bindingId: "00000000-0000-4000-8000-000000000101", sessionId: "00000000-0000-4000-8000-000000000101", documentKey: "doc-key-0001", epoch: 1, revitBuild: "20250101_1515(x64)" };
+  const mark: [string, ...string[]] = ["builtin:ALL_MODEL_MARK"];
+
+  async function published(bridge: ReturnType<typeof make>, refs: string[] = ["a-1", "a-2", "a-3"], fields: [string, ...string[]] = mark) {
+    const list = await bridge.shared.listProjects({ query: { limit: 1 } });
+    if (!list.ok) throw new Error("no projects");
+    const projectId = list.result.items[0]!.id;
+    const scope = { kind: "EXPLICIT_IDS" as const, elementRefs: refs, includeLinks: false, scopeHash: "0".repeat(64) };
+    const started = await bridge.local.startSnapshot({ path: { projectId }, body: { expectedContext: context, scope, fields } });
+    if (!started.ok) throw new Error("start failed");
+    const pub = await bridge.desktop.publishSnapshot({ projectId, snapshotId: started.result.snapshotId, expectedContext: context, scope, fields });
+    if (!pub.ok) throw new Error("publish failed");
+    return { projectId, snapshotId: pub.result.id };
+  }
+  const start = (bridge: ReturnType<typeof make>, projectId: string, snapshotId: string, rulesetVersionId = baselineId, intentId?: string) =>
+    bridge.shared.startCheck(
+      {
+        path: { projectId },
+        body: { kind: "MODEL", snapshotId, scope: { kind: "ALL_MODEL", elementRefs: [], includeLinks: false, scopeHash: "0".repeat(64) }, rulesetVersionId },
+      },
+      intentId === undefined ? undefined : { intentId },
+    );
+  async function run(bridge: ReturnType<typeof make>, projectId: string, snapshotId: string) {
+    const frame = await start(bridge, projectId, snapshotId);
+    expectValid(frame);
+    if (!frame.ok) throw new Error("startCheck failed");
+    return frame.result.jobId;
+  }
+  async function pollUntilTerminal(bridge: ReturnType<typeof make>, projectId: string, jobId: string) {
+    for (let n = 1; n <= 20; n++) {
+      const job = await bridge.shared.getJob({ path: { projectId, jobId } });
+      expectValid(job);
+      if (!job.ok) throw new Error("getJob failed");
+      if (!["QUEUED", "RUNNING", "CANCEL_REQUESTED"].includes(job.result.state)) return { polls: n, job: job.result };
+    }
+    throw new Error("never terminal");
+  }
+  async function allFindings(bridge: ReturnType<typeof make>, projectId: string, runId: string, limit: number, status?: string) {
+    const items = [];
+    let cursor: string | undefined;
+    do {
+      const frame = await bridge.shared.listFindings({ path: { projectId, runId }, query: { limit, ...(cursor ? { cursor } : {}), ...(status ? { status } : {}) } });
+      expectValid(frame);
+      if (!frame.ok) throw new Error("listFindings failed");
+      items.push(...frame.result.items);
+      cursor = frame.result.nextCursor ?? undefined;
+    } while (cursor);
+    return items;
+  }
+
+  it("advertises the four methods", async () => {
+    const boot = await make().desktop.bootstrap({});
+    if (!boot.ok) throw new Error("bootstrap");
+    expect(boot.result.enabledMethods).toEqual(expect.arrayContaining(["shared.startCheck", "shared.getCheckRun", "shared.listCheckRuns", "shared.listFindings"]));
+  });
+
+  it("rejects an unpublished snapshot and an unknown ruleset with 422 field errors", async () => {
+    const bridge = make();
+    const { projectId, snapshotId } = await published(bridge);
+    const unpublished = await start(bridge, projectId, "00000000-0000-4000-8000-0000000000ff");
+    expectValid(unpublished);
+    expect(unpublished).toMatchObject({ ok: false, statusCode: 422, error: { fieldErrors: [{ path: "/body/snapshotId" }] } });
+    const ruleset = await start(bridge, projectId, snapshotId, "00000000-0000-4000-8000-0000000000fe");
+    expectValid(ruleset);
+    expect(ruleset).toMatchObject({ ok: false, statusCode: 422, error: { fieldErrors: [{ path: "/body/rulesetVersionId" }] } });
+  });
+
+  it("reaches SUCCEEDED-or-PARTIAL after N polls and serves a valid run", async () => {
+    const bridge = make({ scanPolls: 2 });
+    const { projectId, snapshotId } = await published(bridge);
+    const started = await start(bridge, projectId, snapshotId);
+    expect(started).toMatchObject({ ok: true, statusCode: 202, result: { state: "QUEUED" } });
+    if (!started.ok) throw new Error("start");
+    const runId = started.result.jobId;
+    const queued = await bridge.shared.getCheckRun({ path: { projectId, runId } });
+    expectValid(queued);
+    expect(queued).toMatchObject({ ok: true, result: { id: runId, state: "RUNNING", coverage: null, ruleSummaries: null, findingCount: null } });
+    const { polls, job } = await pollUntilTerminal(bridge, projectId, runId);
+    expect(polls).toBe(2);
+    expect(job.state).toBe("SUCCEEDED");
+    const frame = await bridge.shared.getCheckRun({ path: { projectId, runId } });
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: true, result: { state: "SUCCEEDED", snapshotId, findingCount: 3 } });
+    expect(await bridge.shared.getCheckRun({ path: { projectId: "00000000-0000-4000-8000-0000000000aa", runId } })).toMatchObject({ ok: false, statusCode: 404 });
+  });
+
+  it("is idempotent for a repeated intent", async () => {
+    const bridge = make();
+    const { projectId, snapshotId } = await published(bridge);
+    const first = await start(bridge, projectId, snapshotId, baselineId, "intent-1");
+    const body = { path: { projectId }, body: { kind: "MODEL" as const, snapshotId, scope: { kind: "ALL_MODEL" as const, elementRefs: [], includeLinks: false, scopeHash: "0".repeat(64) }, rulesetVersionId: baselineId } };
+    const a = await bridge.shared.startCheck(body, { intentId: "intent-2" });
+    const b = await bridge.shared.startCheck(body, { intentId: "intent-2" });
+    expect(a.ok && b.ok && a.result.jobId === b.result.jobId).toBe(true);
+    expect(first.ok && a.ok && first.result.jobId !== a.result.jobId).toBe(true);
+  });
+
+  it("returns exactly the evaluator FAIL/NOT_EVALUATED rows with the server's expected strings", async () => {
+    const bridge = make({ scanPolls: 0 });
+    const { projectId, snapshotId } = await published(bridge, ["a-1", "a-1", "a-2"]);
+    const runId = await run(bridge, projectId, snapshotId);
+    await pollUntilTerminal(bridge, projectId, runId);
+    const findings = await allFindings(bridge, projectId, runId, 100);
+    const expected = evaluateRuleset(
+      BASELINE_RULESET,
+      { snapshotState: "COMPLETE", fields: mark, elements: ["a-1", "a-1", "a-2"].map((id) => ({ uniqueId: id, documentKey: context.documentKey, parameters: [{ parameterIdentity: mark[0], value: `mock ${id}` }] })) },
+      { now: () => 0 },
+    ).rows.filter((r) => r.status === "FAIL" || r.status === "NOT_EVALUATED");
+    expect(findings.map((f) => [f.ruleId, f.elementUniqueId, f.status])).toEqual(expected.map((r) => [r.ruleId, r.uniqueId, r.status]));
+    expect(findings.length).toBeGreaterThan(0);
+    expect(findings.some((f) => f.expected === "UNIQUE")).toBe(true);
+    expect(findings.find((f) => f.ruleId === "mark-dinh-dang")).toMatchObject({ expected: "PATTERN: [A-Z]{1,4}-\\d{1,4}", actual: "mock a-1", evidenceRevisionIds: [], issueId: null, snapshotId, runId });
+    expect(new Set(findings.map((f) => f.id)).size).toBe(findings.length);
+  });
+
+  it("pages findings exactly once, filters by status and rejects discipline", async () => {
+    const bridge = make({ scanPolls: 0 });
+    const { projectId, snapshotId } = await published(bridge, ["a-1", "a-1", "a-2", "a-3"]);
+    const runId = await run(bridge, projectId, snapshotId);
+    await pollUntilTerminal(bridge, projectId, runId);
+    const all = await allFindings(bridge, projectId, runId, 100);
+    const paged = await allFindings(bridge, projectId, runId, 2);
+    expect(paged.map((f) => f.id)).toEqual(all.map((f) => f.id));
+    expect(await allFindings(bridge, projectId, runId, 100, "FAIL")).toHaveLength(all.length);
+    expect(await allFindings(bridge, projectId, runId, 100, "NOT_EVALUATED")).toHaveLength(0);
+    const bad = await bridge.shared.listFindings({ path: { projectId, runId }, query: { discipline: "ARCH" } });
+    expectValid(bad);
+    expect(bad).toMatchObject({ ok: false, statusCode: 422, error: { fieldErrors: [{ path: "/query/discipline" }] } });
+    const badCursor = await bridge.shared.listFindings({ path: { projectId, runId }, query: { cursor: "nope" } });
+    expect(badCursor).toMatchObject({ ok: false, statusCode: 422 });
+  });
+
+  it("ends PARTIAL when rows are NOT_EVALUATED", async () => {
+    const bridge = make({ scanPolls: 0 });
+    const { projectId, snapshotId } = await published(bridge, ["a-1"], ["builtin:OTHER"]);
+    const runId = await run(bridge, projectId, snapshotId);
+    const { job } = await pollUntilTerminal(bridge, projectId, runId);
+    expect(job.state).toBe("PARTIAL");
+    const frame = await bridge.shared.getCheckRun({ path: { projectId, runId } });
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: true, result: { state: "PARTIAL", findingCount: 3 } });
+    const findings = await allFindings(bridge, projectId, runId, 100, "NOT_EVALUATED");
+    expect(findings).toHaveLength(3);
+    expect(findings.every((f) => f.actual === null || f.reason !== "PARAMETER_ABSENT")).toBe(true);
+  });
+
+  it("ends FAILED with null results when checkFails says so", async () => {
+    const bridge = make({ scanPolls: 1, checkFails: () => true });
+    const { projectId, snapshotId } = await published(bridge);
+    const runId = await run(bridge, projectId, snapshotId);
+    const { job } = await pollUntilTerminal(bridge, projectId, runId);
+    expect(job).toMatchObject({ state: "FAILED", error: { code: "JOB_RETRY_EXHAUSTED" } });
+    const frame = await bridge.shared.getCheckRun({ path: { projectId, runId } });
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: true, result: { state: "FAILED", coverage: null, ruleSummaries: null, findingCount: null } });
+    expect(await allFindings(bridge, projectId, runId, 100)).toEqual([]);
+  });
+
+  it("cancels a running check into CANCELLED with no findings", async () => {
+    const bridge = make({ scanPolls: 5 });
+    const { projectId, snapshotId } = await published(bridge);
+    const runId = await run(bridge, projectId, snapshotId);
+    const job = await bridge.shared.getJob({ path: { projectId, jobId: runId } });
+    if (!job.ok) throw new Error("getJob");
+    const cancelled = await bridge.shared.cancelJob({ path: { projectId, jobId: runId }, header: { "If-Match": job.etag ?? "" }, body: { reason: "test" } });
+    expectValid(cancelled);
+    expect(cancelled).toMatchObject({ ok: true, statusCode: 202, result: { state: "CANCELLED" } });
+    const frame = await bridge.shared.getCheckRun({ path: { projectId, runId } });
+    expectValid(frame);
+    expect(frame).toMatchObject({ ok: true, result: { state: "CANCELLED", findingCount: null } });
+    expect(await allFindings(bridge, projectId, runId, 100)).toEqual([]);
+  });
+
+  it("lists runs newest first with a keyset cursor and a snapshot filter", async () => {
+    const bridge = make({ scanPolls: 0 });
+    const a = await published(bridge);
+    const b = await published(bridge, ["b-1"]);
+    const ids = [await run(bridge, a.projectId, a.snapshotId), await run(bridge, a.projectId, a.snapshotId), await run(bridge, a.projectId, b.snapshotId)];
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const frame = await bridge.shared.listCheckRuns({ path: { projectId: a.projectId }, query: { limit: 2, ...(cursor ? { cursor } : {}) } });
+      expectValid(frame);
+      if (!frame.ok) throw new Error("listCheckRuns");
+      seen.push(...frame.result.items.map((r) => r.id));
+      cursor = frame.result.nextCursor ?? undefined;
+    } while (cursor);
+    expect(seen).toEqual([...ids].reverse());
+    const filtered = await bridge.shared.listCheckRuns({ path: { projectId: a.projectId }, query: { snapshotId: b.snapshotId } });
+    expect(filtered.ok && filtered.result.items.map((r) => r.id)).toEqual([ids[2]]);
+    expect(await bridge.shared.listCheckRuns({ path: { projectId: a.projectId }, query: { cursor: "nope" } })).toMatchObject({ ok: false, statusCode: 422 });
   });
 });
