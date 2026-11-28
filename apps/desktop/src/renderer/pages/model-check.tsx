@@ -27,6 +27,9 @@ import { FocusController, localFocusSend } from "./focus-controller.js";
 import { SnapshotPublishController } from "./snapshot-publish-controller.js";
 import { snapshotPublishErrorMessage, snapshotPublishMessages as pm, snapshotPublishSuccessLines } from "./snapshot-publish-messages.js";
 import { SnapshotResultView } from "./snapshot-result.js";
+import { captureMessages } from "./capture-messages.js";
+import { Notice, PageHeading, Panel } from "../ui/components.js";
+import "./model-check.css";
 
 type OpenDocument = BridgeResult<"local.listOpenDocuments">["items"][number];
 
@@ -116,19 +119,21 @@ export function ModelCheckPage({ api, bootstrap, project, refreshBootstrap, deps
   const current = useSyncExternalStore(project.subscribe, project.getState, project.getState);
   if (bootstrap.authState !== "SIGNED_IN") {
     return (
-      <section>
-        <h2>{m.title}</h2>
-        <p>{m.signedOut}</p>
-      </section>
+      <div className="model-check-page">
+        <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
+        <Notice tone="amber">{m.signedOut}</Notice>
+      </div>
     );
   }
   if (current === null) {
     return (
-      <section>
-        <h2>{m.title}</h2>
-        <p>{m.noProject}</p>
-        <a href="#/project-management">{m.projectCatalogLink}</a>
-      </section>
+      <div className="model-check-page">
+        <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
+        <Panel label={m.title}>
+          <p>{m.noProject}</p>
+          <a className="link-button" href="#/project-management">{m.projectCatalogLink}</a>
+        </Panel>
+      </div>
     );
   }
   const { localHandshake, localContext } = api.local;
@@ -316,32 +321,33 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
   const revitApi = { localHandshake: api.local.localHandshake, localContext: api.local.localContext };
 
   return (
-    <>
-      {localEnabled ? (
-        <RevitConnectionSection
-          api={revitApi}
-          bootstrap={{ agentState: bootstrap.agentState ?? "OFFLINE", agentBuildHash: bootstrap.agentBuildHash ?? null }}
-          projectId={projectId}
-          timezone={timezone}
-          refreshBootstrap={refreshBootstrap}
-          onContexts={onContexts}
-        />
-      ) : (
-        <RevitConnectionSignedOut />
-      )}
-      <section aria-labelledby="model-check-title">
-        <h2 id="model-check-title">{m.title}</h2>
+    <div className="model-check-page">
+      <PageHeading eyebrow={m.eyebrow} title={m.title} lead={m.lead} />
+      <Panel label={m.modelLabel}>
+        {localEnabled ? (
+          <RevitConnectionSection
+            api={revitApi}
+            bootstrap={{ agentState: bootstrap.agentState ?? "OFFLINE", agentBuildHash: bootstrap.agentBuildHash ?? null }}
+            projectId={projectId}
+            timezone={timezone}
+            refreshBootstrap={refreshBootstrap}
+            onContexts={onContexts}
+          />
+        ) : (
+          <RevitConnectionSignedOut />
+        )}
         {options.length === 0 ? (
           <div>
             <p>{m.noModels}</p>
-            {listFailed && <p role="alert">{snapshotErrorMessage("UNKNOWN")}</p>}
-            <a href="#/project">{m.modelsPageLink}</a>
+            {listFailed && <Notice tone="red">{snapshotErrorMessage("UNKNOWN")}</Notice>}
+            <a className="link-button" href="#/project">{m.modelsPageLink}</a>
           </div>
         ) : (
-          <div>
+          <div className="field">
             <label htmlFor="model-check-model">{m.modelLabel}</label>
             <select
               id="model-check-model"
+              className="filter"
               value={picked?.id ?? ""}
               onChange={(e) => {
                 const o = options.find((x) => x.id === e.target.value);
@@ -361,47 +367,51 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             run();
           }}
         >
-          <fieldset aria-describedby={showHint ? "model-check-hint" : undefined}>
+          <fieldset className="model-check-scope" aria-describedby={showHint ? "model-check-hint" : undefined}>
             <legend>{m.scopeLegend}</legend>
             {KIND_LABELS.map(([value, label]) => (
-              <label key={value}>
+              <label key={value} className="check-label">
                 <input type="radio" name="model-check-scope" value={value} checked={kind === value} onChange={() => setKind(value)} />
                 {label}
               </label>
             ))}
           </fieldset>
-          {showHint && <p id="model-check-hint">{m.notActiveHint}</p>}
-          {kind === "EXPLICIT_IDS" && (
-            <div>
-              <label htmlFor="model-check-ids">{m.uniqueIdsLabel}</label>
+          {showHint && <p id="model-check-hint" className="model-check-hint">{m.notActiveHint}</p>}
+          <div className="form-grid">
+            {kind === "EXPLICIT_IDS" && (
+              <label className="field" htmlFor="model-check-ids">
+                <span>{m.uniqueIdsLabel}</span>
+                <textarea
+                  id="model-check-ids"
+                  value={idsText}
+                  onChange={(e) => setIdsText(e.target.value)}
+                  aria-invalid={idsMsg !== null}
+                  aria-describedby={idsMsg !== null ? "model-check-ids-error" : undefined}
+                  spellCheck={false}
+                />
+                {idsMsg !== null && <small id="model-check-ids-error">{idsMsg}</small>}
+              </label>
+            )}
+            <label className="field" htmlFor="model-check-fields">
+              <span>{m.fieldsLabel}</span>
               <textarea
-                id="model-check-ids"
-                value={idsText}
-                onChange={(e) => setIdsText(e.target.value)}
-                aria-invalid={idsMsg !== null}
-                aria-describedby={idsMsg !== null ? "model-check-ids-error" : undefined}
+                id="model-check-fields"
+                value={fieldsText}
+                onChange={(e) => setFieldsText(e.target.value)}
+                aria-invalid={fieldsMsg !== null}
+                aria-describedby={fieldsMsg !== null ? "model-check-fields-error" : undefined}
                 spellCheck={false}
               />
-              {idsMsg !== null && <p id="model-check-ids-error">{idsMsg}</p>}
-            </div>
-          )}
-          <div>
-            <label htmlFor="model-check-fields">{m.fieldsLabel}</label>
-            <textarea
-              id="model-check-fields"
-              value={fieldsText}
-              onChange={(e) => setFieldsText(e.target.value)}
-              aria-invalid={fieldsMsg !== null}
-              aria-describedby={fieldsMsg !== null ? "model-check-fields-error" : undefined}
-              spellCheck={false}
-            />
-            {fieldsMsg !== null && <p id="model-check-fields-error">{fieldsMsg}</p>}
+              {fieldsMsg !== null && <small id="model-check-fields-error">{fieldsMsg}</small>}
+            </label>
           </div>
-          <button type="submit" disabled={!valid || picked === null || controller === null || running}>
+          <button type="submit" className="button primary" disabled={!valid || picked === null || controller === null || running}>
             {running ? m.running : m.run}
           </button>
         </form>
-        {pickedContext !== null && (
+      </Panel>
+      {pickedContext !== null && (
+        <Panel label={captureMessages.sectionTitle}>
           <CaptureSection
             controller={captureController}
             focusController={focusController}
@@ -414,21 +424,25 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             userId={userId}
             modelName={pickedDoc?.displayName}
           />
-        )}
-        <SnapshotResultView view={view} fields={ranFields} />
+        </Panel>
+      )}
+      <Panel title={m.tableCaption}>
+        <SnapshotResultView view={view} fields={ranFields} published={publishState.kind === "PUBLISHED"} />
         {canPublish && (
-          <div>
-            <button type="button" disabled={publishState.kind === "PUBLISHING"} onClick={publish}>
+          <div className="model-check-publish">
+            <button type="button" className="button" disabled={publishState.kind === "PUBLISHING"} onClick={publish}>
               {publishState.kind === "PUBLISHING" ? pm.publishing : pm.button}
             </button>
             {publishState.kind === "PUBLISHED" &&
-              snapshotPublishSuccessLines(publishState.snapshot.elementCount, publishState.snapshot.state).map((line) => (
-                <p key={line} role="status">{line}</p>
+              snapshotPublishSuccessLines(publishState.snapshot.elementCount, publishState.snapshot.state).map((line, i) => (
+                <Notice key={line} tone={i === 0 ? "blue" : "amber"}>{line}</Notice>
               ))}
-            {publishState.kind === "FAILED" && <p role="alert">{snapshotPublishErrorMessage(publishState.code)}</p>}
+            {publishState.kind === "FAILED" && <Notice tone="red">{snapshotPublishErrorMessage(publishState.code)}</Notice>}
           </div>
         )}
-        {(bootstrap.enabledMethods.includes("shared.startCheck") || bootstrap.enabledMethods.includes("shared.listCheckRuns")) && (
+      </Panel>
+      {(bootstrap.enabledMethods.includes("shared.startCheck") || bootstrap.enabledMethods.includes("shared.listCheckRuns")) && (
+        <Panel label={csm.title}>
           <CheckRunSection
             api={api}
             projectId={projectId}
@@ -439,10 +453,11 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             rulesetEnabled={bootstrap.enabledMethods.includes("shared.listRulesetVersions")}
             modelKey={pickedKey}
           />
-        )}
-        <h3>{csm.localLabel}</h3>
+        </Panel>
+      )}
+      <Panel title={csm.localLabel}>
         <ModelRulesSection view={view} fields={ranFields} running={running} />
-      </section>
-    </>
+      </Panel>
+    </div>
   );
 }

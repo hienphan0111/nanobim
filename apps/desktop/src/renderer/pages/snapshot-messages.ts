@@ -17,7 +17,9 @@ export type SnapshotErrorKind =
 const stale = "Model đã thay đổi trong lúc đọc. Chạy lại snapshot.";
 
 export const snapshotMessages = {
+  eyebrow: "MODEL REVIEW",
   title: "Kiểm tra mô hình",
+  lead: "Chọn mô hình, trao đổi với trợ lý và review các phát hiện theo dự án.",
   signedOut: "Đăng nhập để kiểm tra mô hình.",
   noProject: "Chọn một dự án trước.",
   projectCatalogLink: "Mở danh sách dự án",
@@ -46,6 +48,7 @@ export const snapshotMessages = {
   starting: "Đang bắt đầu snapshot…",
   preparing: "Đang chuẩn bị…",
 
+  localSnapshot: "Snapshot cục bộ, chưa được lưu lên server.",
   complete: (read: number) => `Đã đọc đủ ${read} phần tử.`,
   partial: (read: number, expected: number, failed: number) =>
     `Chỉ đọc được ${read}/${expected} phần tử (${failed} lỗi). Kết quả chưa đầy đủ.`,

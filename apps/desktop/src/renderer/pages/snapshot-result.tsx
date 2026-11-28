@@ -1,6 +1,7 @@
 // shortcut: no export/persist; snapshot upload and evidence come with model-check rules (P3).
 import { useState } from "react";
 import { snapshotErrorMessage, snapshotMessages as m } from "./snapshot-messages.js";
+import { Notice } from "../ui/components.js";
 import type { SnapshotElement, SnapshotView } from "./snapshot-controller.js";
 
 export const SNAPSHOT_PAGE_SIZE = 100;
@@ -44,6 +45,13 @@ function banner(view: DoneView): string {
   }
 }
 
+const BANNER_TONE: Record<DoneView["state"], "blue" | "amber" | "red"> = {
+  COMPLETE: "blue",
+  PARTIAL: "amber",
+  STALE: "amber",
+  FAILED: "red",
+};
+
 function DoneBody({ view, fields }: { view: DoneView; fields: readonly string[] }) {
   const [paging, setPaging] = useState({ view, page: 1 });
   const page = paging.view === view ? paging.page : 1;
@@ -53,10 +61,11 @@ function DoneBody({ view, fields }: { view: DoneView; fields: readonly string[] 
   const rows = view.elements.slice((page - 1) * SNAPSHOT_PAGE_SIZE, page * SNAPSHOT_PAGE_SIZE);
   return (
     <>
-      <p>{m.metadata(view.epochStart, view.epochEnd, view.coverage)}</p>
+      <p className="snapshot-meta">{m.metadata(view.epochStart, view.epochEnd, view.coverage)}</p>
       {showTable && (
         <>
-          <table>
+          <div className="table-scroll">
+          <table className="data-table">
             <caption>{m.tableCaption}</caption>
             <thead>
               <tr>
@@ -79,10 +88,11 @@ function DoneBody({ view, fields }: { view: DoneView; fields: readonly string[] 
               ))}
             </tbody>
           </table>
-          <div>
-            <button type="button" disabled={page <= 1} onClick={() => go(page - 1)}>{m.prev}</button>
+          </div>
+          <div className="table-bottom">
+            <button type="button" className="button small" disabled={page <= 1} onClick={() => go(page - 1)}>{m.prev}</button>
             <span>{m.page(page, total)}</span>
-            <button type="button" disabled={page >= total} onClick={() => go(page + 1)}>{m.next}</button>
+            <button type="button" className="button small" disabled={page >= total} onClick={() => go(page + 1)}>{m.next}</button>
           </div>
         </>
       )}
@@ -90,31 +100,39 @@ function DoneBody({ view, fields }: { view: DoneView; fields: readonly string[] 
   );
 }
 
-/** Text announced politely; stable while READING so count updates are not re-announced. */
-function announcement(view: SnapshotView): string {
+function Announcement({ view }: { view: SnapshotView }) {
   switch (view.kind) {
     case "IDLE":
-      return "";
+      return null;
     case "STARTING":
-      return m.starting;
+      return <Notice tone="blue">{m.starting}</Notice>;
     case "READING":
-      return m.running;
+      return <Notice tone="blue">{m.running}</Notice>;
     case "DONE":
-      return banner(view);
+      return <Notice tone={BANNER_TONE[view.state]}>{banner(view)}</Notice>;
     case "ERROR":
-      return snapshotErrorMessage(view.errorKind);
+      return <Notice tone="red">{snapshotErrorMessage(view.errorKind)}</Notice>;
   }
 }
 
-export function SnapshotResultView({ view, fields }: { view: SnapshotView; fields: readonly string[] }) {
+export function SnapshotResultView({ view, fields, published = false }: {
+  view: SnapshotView;
+  fields: readonly string[];
+  published?: boolean;
+}) {
   const progress = view.kind === "STARTING" || view.kind === "READING";
   const read = view.kind === "READING" ? view.read : 0;
   const expected = view.kind === "READING" ? view.expected : 0;
   return (
-    <section>
-      <div aria-live="polite" role="status" data-state={view.kind === "DONE" ? view.state : view.kind}>{announcement(view)}</div>
+    <section className="snapshot-result">
+      {!published && view.kind === "DONE" && (view.state === "COMPLETE" || view.state === "PARTIAL") && (
+        <Notice tone="blue">{m.localSnapshot}</Notice>
+      )}
+      <div aria-live="polite" role="status" data-state={view.kind === "DONE" ? view.state : view.kind}>
+        <Announcement view={view} />
+      </div>
       {progress && (
-        <div>
+        <div className="snapshot-progress">
           <div role="progressbar" aria-label={m.running} aria-valuemin={0} aria-valuenow={read} aria-valuemax={expected} />
           <p>{expected === 0 ? m.preparing : m.reading(read, expected)}</p>
         </div>
