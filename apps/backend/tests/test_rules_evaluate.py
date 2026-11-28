@@ -153,3 +153,53 @@ def test_checkpoint_exception_propagates() -> None:
     els = [_el(f"e{i}", "x") for i in range(600)]
     with pytest.raises(Abort):
         evaluate_ruleset(_rs("REQUIRED"), "COMPLETE", ["builtin:A"], None, els, cp)
+
+
+class _Sentinel:
+    """Unused parameter payload; a weakref reveals whether the evaluator retained it."""
+
+
+def test_projection_keeps_only_referenced_fields_and_checkpoints_while_consuming() -> None:
+    import gc
+    import weakref
+
+    refs: list[weakref.ref[_Sentinel]] = []
+    consumed = 0
+    first_checkpoint_at: list[int] = []
+
+    def gen() -> Any:
+        nonlocal consumed
+        for i in range(10_000):
+            junk = _Sentinel()
+            refs.append(weakref.ref(junk))
+            consumed += 1
+            yield {
+                "uniqueId": f"e{i}",
+                "documentKey": "d",
+                "parameters": [
+                    {"parameterIdentity": "builtin:A", "value": "x"},
+                    *({"parameterIdentity": f"builtin:U{k}", "value": junk} for k in range(5)),
+                ],
+            }
+
+    def cp() -> None:
+        if not first_checkpoint_at:
+            first_checkpoint_at.append(consumed)
+
+    res = evaluate_ruleset(_rs("REQUIRED"), "COMPLETE", ["builtin:A"], None, gen(), cp)
+    assert len(res.rows) == 10_000
+    assert first_checkpoint_at == [500]
+    gc.collect()
+    assert all(r() is None for r in refs)
+
+
+def test_unique_group_of_10000_is_bounded() -> None:
+    import time
+
+    els = [_el(f"e{i}", "x") for i in range(10_000)]
+    t = time.perf_counter()
+    res = evaluate_ruleset(_rs("UNIQUE"), "COMPLETE", ["builtin:A"], None, els)
+    assert time.perf_counter() - t < 1.0
+    assert all(len(r["related_unique_ids"]) == 20 for r in res.rows)
+    assert res.rows[0]["related_unique_ids"] == [f"e{i}" for i in range(1, 21)]
+    assert res.rows[100]["related_unique_ids"] == [f"e{i}" for i in range(20)]

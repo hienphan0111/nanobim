@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from nanobim_backend.domain.rules.evaluate import ABSENT
+from nanobim_backend.domain.rules.evaluate import ABSENT, Expected, Row, evaluate_ruleset
 from nanobim_backend.domain.rules.findings import map_findings
 
 RUN = uuid.UUID("00000000-0000-4000-8000-000000000001")
@@ -13,9 +13,13 @@ RVID = {("r", 1): "00000000-0000-4000-8000-0000000000a1"}
 
 
 def row(
-    status: str, uid: str = "e", expected: Any = None, actual: Any = "v", **kw: Any
-) -> dict[str, Any]:
-    return {
+    status: Any,
+    uid: str = "e",
+    expected: Expected | None = None,
+    actual: Any = "v",
+    reason: str | None = None,
+) -> Row:
+    out: Row = {
         "rule_id": "r",
         "rule_version": 1,
         "unique_id": uid,
@@ -24,8 +28,10 @@ def row(
         "severity": "HIGH",
         "actual": actual,
         "expected": expected or {"kind": "REQUIRED"},
-        **kw,
     }
+    if reason:
+        out["reason"] = reason
+    return out
 
 
 def test_only_fail_and_not_evaluated_stored_with_row_ordinals() -> None:
@@ -41,7 +47,7 @@ def test_only_fail_and_not_evaluated_stored_with_row_ordinals() -> None:
 
 
 def test_expected_strings() -> None:
-    def exp(e: dict[str, Any]) -> str:
+    def exp(e: Expected) -> str:
         return str(map_findings([row("FAIL", expected=e)], RUN, RVID)[0]["expected"])
 
     assert exp({"kind": "REQUIRED"}) == "REQUIRED"
@@ -56,3 +62,25 @@ def test_actual_none_when_absent_and_ids_deterministic() -> None:
     assert a["actual"] is None
     assert a["id"] == b["id"] == uuid.uuid5(RUN, f"{RVID['r', 1]}:d:e")
     assert map_findings([row("FAIL", actual=3)], RUN, RVID)[0]["actual"] == 3
+
+
+def test_evaluator_rule_invalid_row_maps_without_raising() -> None:
+    ruleset = {
+        "rules": [
+            {
+                "ruleId": "r",
+                "version": 1,
+                "title": "t",
+                "message": "m",
+                "severity": "LOW",
+                "check": {"kind": "ENUM", "field": "builtin:A", "allowed": ["a", 1]},
+            }
+        ]
+    }
+    el = {"uniqueId": "e", "documentKey": "d", "parameters": []}
+    res = evaluate_ruleset(ruleset, "COMPLETE", ["builtin:A"], None, [el])
+    assert res.rows[0]["reason"] == "RULE_INVALID"
+    out = map_findings(res.rows, RUN, RVID)
+    assert out[0]["status"] == "NOT_EVALUATED"
+    assert out[0]["expected"] == "ENUM: a, 1"
+    assert out[0]["actual"] is None

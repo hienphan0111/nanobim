@@ -4,17 +4,16 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Literal, TypedDict
 
-from nanobim_backend.domain.rules.evaluate import ABSENT
-
-STORED_STATUSES = frozenset({"FAIL", "NOT_EVALUATED"})
+from nanobim_backend.domain.rules.evaluate import Absent, Actual, Expected, Row, Scalar
 
 
-def expected_display(expected: Mapping[str, Any]) -> str:
+def expected_display(expected: Expected) -> str:
+    """Display string; tolerant of RULE_INVALID rows (non-string ENUM members, missing keys)."""
     kind = expected["kind"]
     if kind == "ENUM":
-        return "ENUM: " + ", ".join(expected.get("allowed", ()))
+        return "ENUM: " + ", ".join(str(a) for a in expected.get("allowed", ()))
     if kind == "PATTERN":
         return f"PATTERN: {expected.get('pattern', '')}"
     return str(kind)
@@ -26,38 +25,58 @@ def finding_id(
     return uuid.uuid5(run_id, f"{rule_version_id}:{document_key}:{unique_id}")
 
 
-def _scalar(actual: object) -> str | int | float | bool | None:
-    if actual is ABSENT or isinstance(actual, (dict, list)):
-        return None
-    return actual  # type: ignore[return-value]
+def _scalar(actual: Actual) -> Scalar:
+    return None if isinstance(actual, Absent) else actual
+
+
+class Finding(TypedDict):
+    id: uuid.UUID
+    run_id: uuid.UUID
+    rule_version_id: str
+    rule_id: str
+    rule_version: int
+    status: Literal["FAIL", "NOT_EVALUATED"]
+    severity: str
+    element_unique_id: str
+    document_key: str
+    actual: Scalar
+    expected: str
+    reason: str | None
+    related_unique_ids: list[str]
+    ordinal: int
 
 
 def map_findings(
-    rows: Iterable[Mapping[str, Any]],
+    rows: Iterable[Row],
     run_id: uuid.UUID,
     rule_version_ids: Mapping[tuple[str, int], str],
-) -> list[dict[str, Any]]:
+) -> list[Finding]:
     """Map rows to findings; ``ordinal`` is the engine row index (PASS/NA rows keep the gap)."""
-    out: list[dict[str, Any]] = []
+    out: list[Finding] = []
     for ordinal, row in enumerate(rows):
-        if row["status"] not in STORED_STATUSES:
+        status = row["status"]
+        if status != "FAIL" and status != "NOT_EVALUATED":
             continue
-        rvid = rule_version_ids[(row["rule_id"], row["rule_version"])]
+        rule_id = str(row["rule_id"])
+        rule_version = int(str(row["rule_version"]))
+        document_key = str(row["document_key"])
+        unique_id = str(row["unique_id"])
+        rvid = rule_version_ids[(rule_id, rule_version)]
         out.append(
             {
-                "id": finding_id(run_id, rvid, row["document_key"], row["unique_id"]),
+                "id": finding_id(run_id, rvid, document_key, unique_id),
                 "run_id": run_id,
                 "rule_version_id": rvid,
-                "rule_id": row["rule_id"],
-                "rule_version": row["rule_version"],
-                "status": row["status"],
-                "severity": row["severity"],
-                "element_unique_id": row["unique_id"],
-                "document_key": row["document_key"],
+                "rule_id": rule_id,
+                "rule_version": rule_version,
+                "status": status,
+                "severity": str(row["severity"]),
+                "element_unique_id": unique_id,
+                "document_key": document_key,
                 "actual": _scalar(row["actual"]),
                 "expected": expected_display(row["expected"]),
                 "reason": row.get("reason"),
-                "related_unique_ids": list(row.get("related_unique_ids") or []),
+                "related_unique_ids": list(row.get("related_unique_ids", ())),
                 "ordinal": ordinal,
             }
         )
