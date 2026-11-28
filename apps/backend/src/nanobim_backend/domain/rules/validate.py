@@ -6,7 +6,7 @@ Field and rule-id formats are checked by hand: nothing under ``domain/rules`` ma
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 from nanobim_backend.domain.rules.pattern import PatternMatcher, compile_pattern
 from nanobim_backend.domain.rules.types import FINDING_SEVERITIES
@@ -80,7 +80,11 @@ def _is_rule_id(v: object) -> bool:
 def _is_version(v: object) -> bool:
     if isinstance(v, bool) or not isinstance(v, int | float):
         return False
-    return float(v).is_integer() and v >= 1
+    try:
+        return float(v).is_integer() and v >= 1
+    except OverflowError:
+        # JSON integers outside the finite JS Number range are invalid versions in check-core.
+        return False
 
 
 def _is_text(v: object) -> bool:
@@ -93,7 +97,7 @@ def _values_ok(v: object) -> bool:
     return all(isinstance(x, str) for x in v)
 
 
-def _rec(v: object) -> dict[str, Any]:
+def _rec(v: object) -> dict[str, object]:
     return v if isinstance(v, dict) else {}
 
 
@@ -128,7 +132,7 @@ def validate_rule_with_pattern(
     if not (isinstance(severity, str) and severity in FINDING_SEVERITIES):
         add("severity", "SEVERITY_INVALID")
 
-    if "when" in r and r["when"] is not None:
+    if "when" in r:
         when = r["when"]
         if not isinstance(when, list) or len(when) > MAX_WHEN:
             add("when", "WHEN_TOO_MANY")

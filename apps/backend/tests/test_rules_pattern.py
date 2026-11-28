@@ -78,12 +78,21 @@ def test_state_cap_boundary() -> None:
     assert compile_pattern("a{0,100}" * 10) is None
 
 
-def test_non_string_and_deep_nesting_rejected_not_raised() -> None:
+def test_non_string_and_overlength_patterns_are_rejected() -> None:
     assert compile_pattern(None) is None
     assert compile_pattern(5) is None
-    deep = "(" * 99 + "a" + ")" * 99
-    assert is_safe_pattern(deep) in (True, False)  # must not raise
     assert not is_safe_pattern("(" * 100 + ")" * 100 + "(")
+
+
+def test_deep_nesting_within_length_limit_matches_like_typescript() -> None:
+    matcher = compile_pattern("(" * 99 + "a" + ")" * 99)
+    assert matcher is not None
+    assert matcher.test("a")
+    assert not matcher.test("")
+    empty = compile_pattern("(" * 100 + ")" * 100)
+    assert empty is not None
+    assert empty.test("")
+    assert not empty.test("a")
 
 
 def test_pathological_patterns_run_in_linear_time() -> None:

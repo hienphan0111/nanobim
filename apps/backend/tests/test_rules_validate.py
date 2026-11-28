@@ -48,6 +48,12 @@ def test_when_bounds() -> None:
     assert codes(rset(rules=[rule(when=w(6))])) == ["rules[0].when:WHEN_TOO_MANY"]
 
 
+def test_when_may_be_omitted_or_empty_but_not_null() -> None:
+    assert codes(rset(rules=[rule()])) == []
+    assert codes(rset(rules=[rule(when=[])])) == []
+    assert codes(rset(rules=[rule(when=None)])) == ["rules[0].when:WHEN_TOO_MANY"]
+
+
 def test_in_values_bounds() -> None:
     def w(v: list[str]) -> dict[str, Any]:
         return rset(rules=[rule(when=[{"field": "builtin:A", "op": "IN", "values": v}])])
@@ -92,6 +98,17 @@ def test_version() -> None:
     assert codes(rset(version=True)) == ["version:VERSION_INVALID"]
     assert codes(rset(rules=[rule(version=0)])) == ["rules[0].version:VERSION_INVALID"]
     assert codes(rset(rules=[rule(version=1.5)])) == ["rules[0].version:VERSION_INVALID"]
+
+
+def test_version_rejects_nonfinite_and_overflowing_numbers_without_raising() -> None:
+    # JSON can contain integers that overflow ECMAScript's finite Number range.
+    huge = json.loads("1" + "0" * 400)
+    for version in (huge, -huge, float("inf"), float("-inf"), float("nan")):
+        assert codes(rset(version=version)) == ["version:VERSION_INVALID"]
+        assert codes(rset(rules=[rule(version=version)])) == ["rules[0].version:VERSION_INVALID"]
+    for version in (1.0, 10**100):
+        assert codes(rset(version=version)) == []
+        assert codes(rset(rules=[rule(version=version)])) == []
 
 
 def test_text_and_severity() -> None:
