@@ -483,7 +483,7 @@ export function IssueTable({
             <th scope="col">{m.colStatus}</th>
             <th scope="col" className="issue-priority">{m.colSeverity}</th>
             <th scope="col" className="issue-due">{m.colDueDate}</th>
-            <th scope="col">{m.colAssignee}</th>
+            <th scope="col" className="issue-assignee">{m.colAssignee}</th>
             <th scope="col">{m.colSource}</th>
             <th scope="col">{m.colCreatedAt}</th>
           </tr>
@@ -510,7 +510,7 @@ export function IssueTable({
               <td className={isOverdue({ status: i.status, dueDate: i.dueDate }, now, timezone) ? "issue-due overdue" : "issue-due"}>
                 {i.dueDate ? formatDueDate(i.dueDate) : m.noValue}
               </td>
-              <td>{i.assigneeId}</td>
+              <td className="issue-assignee" title={i.assigneeId}>{i.assigneeId}</td>
               <td>{i.source.kind}</td>
               <td>{formatCreatedAt(i.createdAt, timezone)}</td>
             </tr>

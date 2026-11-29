@@ -7,3 +7,6 @@
 .issue-list-page .table-bottom { justify-content: center; }
 .issue-list-page .issue-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
 .issue-list-page .issue-table td.overdue { color: var(--red); font-weight: 600; }
+/* Assignee is a raw id until the contract carries a display name; keep it from squeezing the title column. */
+.issue-list-page .issue-table .issue-assignee { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue-list-page .issue-table td:first-child { min-width: 160px; }
