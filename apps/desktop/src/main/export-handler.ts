@@ -116,7 +116,7 @@ export async function readSmallJson(response: Response): Promise<unknown> {
 
 type Streamed = { kind: "ok"; sha256: string } | { kind: "too-large" };
 
-async function streamToTemp(body: ReadableStream<Uint8Array>, temp: ExportTempFile, maxBytes: number): Promise<Streamed> {
+export async function streamToTemp(body: ReadableStream<Uint8Array>, temp: ExportTempFile, maxBytes: number): Promise<Streamed> {
   const hash = createHash("sha256");
   const reader = body.getReader();
   let total = 0;
