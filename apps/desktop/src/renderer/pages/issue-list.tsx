@@ -20,6 +20,7 @@ import { issueCreateMessages } from "./issue-create-messages.js";
 import type { IssueDetailApi } from "./issue-detail-controller.js";
 import type { IssueTransitionApi } from "./issue-transition-controller.js";
 import type { IssueCommentApi } from "./issue-comment-controller.js";
+import type { IssueEditApi } from "./issue-edit-controller.js";
 import {
   fieldErrorMessage,
   IssueListController,
@@ -32,7 +33,7 @@ const m = desktopMessages.issueList;
 const LIVE_EVENT_TYPES = ["issue.created", "issue.assigned", "issue.transitioned"] as const;
 
 /** The list page also opens the detail panel, so it needs both reads. */
-export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & {
+export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueEditApi & IssueImageApi & {
   local?: Partial<RevitConnectionApi>;
   desktop?: Partial<ServerFocusApi>;
 };
@@ -91,7 +92,7 @@ export function formatCreatedAt(iso: string, timeZone: string): string {
   }
 }
 
-const SEVERITY_TONES: Readonly<Record<string, Tone>> = { LOW: "gray", MEDIUM: "blue", HIGH: "amber", CRITICAL: "red" };
+export const SEVERITY_TONES: Readonly<Record<string, Tone>> = { LOW: "gray", MEDIUM: "blue", HIGH: "amber", CRITICAL: "red" };
 
 /** Severity label; unknown server codes render raw. */
 export function severityLabel(severity: string): string {

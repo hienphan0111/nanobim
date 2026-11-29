@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 async function mount(listIssues: IssueListPageApi["shared"]["listIssues"], withProject: boolean) {
-  const api = { shared: { listIssues, getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+  const api = { shared: { listIssues, getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
   const project = new CurrentProjectStore();
   if (withProject) project.select({ projectId: P, code: "P", name: "P", timezone: "UTC" });
   await act(async () => {
