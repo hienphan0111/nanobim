@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -117,6 +118,13 @@ def test_full_lifecycle(client: TestClient, db_engine: Engine) -> None:
         conforms(client, resp)
         revision += 1
         assert resp.json()["status"] == status and resp.json()["revision"] == revision
+        issue = resp.json()
+        assert issue["description"] == "Near column C3"
+        assert issue["severity"] == "HIGH"
+        assert issue["dueDate"] is None
+        assert issue["createdBy"] == str(w.reviewer)
+        stored = w.rows("SELECT updated_at FROM issues WHERE id = :i")[0].updated_at
+        assert datetime.fromisoformat(issue["updatedAt"]) == stored
         assert resp.headers["ETag"] != before
     events = w.rows(
         "SELECT aggregate_revision, payload FROM events WHERE aggregate_id = :i "

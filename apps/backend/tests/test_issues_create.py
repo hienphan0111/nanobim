@@ -106,6 +106,11 @@ def test_reviewer_creates_issue_with_events_notification_and_audit(
     issue = resp.json()
     assert issue["status"] == "OPEN" and issue["revision"] == 1
     assert issue["assigneeId"] == str(assignee)
+    assert issue["description"] == "Near column C3"
+    assert issue["severity"] == "HIGH"
+    assert issue["dueDate"] == "2020-01-01"
+    assert issue["createdBy"] == str(uid)
+    assert issue["updatedAt"] == issue["createdAt"]
     with db_engine.begin() as conn:
         events = conn.execute(
             text(

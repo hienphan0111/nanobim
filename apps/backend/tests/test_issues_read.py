@@ -362,6 +362,7 @@ def test_public_issue_includes_detail_fields(client: TestClient, db_engine: Engi
     assert body["updatedAt"]
     listed = client.get(url(pid), headers=token(sub))
     conforms(client, "listIssues", listed)
+    assert listed.json()["items"] == [body]
     bare = seed(db_engine, t, pid, uid)
     item = next(
         i for i in client.get(url(pid), headers=token(sub)).json()["items"] if i["id"] == str(bare)
