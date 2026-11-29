@@ -26,6 +26,7 @@ from nanobim_backend.app.issues import (
     create_issue,
     filter_hash,
     get_issue,
+    get_issue_counts,
     list_issues,
     to_public_comment,
     to_public_issue,
@@ -150,6 +151,25 @@ def list_issues_route(
         created_at, issue_id = page.next_position
         next_cursor = encode_cursor(secret, binding, (created_at.isoformat(), str(issue_id)))
     return {"items": [to_public_issue(r) for r in page.rows], "nextCursor": next_cursor}
+
+
+@router.get("/projects/{projectId}/issue-counts", operation_id="getIssueCounts")
+def get_issue_counts_route(
+    request: Request,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+) -> dict[str, object]:
+    clock = getattr(request.app.state, "clock", None)
+    now = datetime.now(UTC) if clock is None else clock()
+    return get_issue_counts(
+        request.app.state.uow_factory(),
+        scope.tenant_id,
+        scope.project_id,
+        now,
+        scope.user_id,
+        ISSUE_VERIFY in scope.capabilities,
+    )
 
 
 @router.get("/projects/{projectId}/issues/{issueId}", operation_id="getIssue")

@@ -9,8 +9,14 @@ from datetime import date, datetime
 from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow
-from nanobim_backend.infra.issue_predicates import build_where
+from nanobim_backend.app.ports import IssueCommentRow, IssueCounts, IssueFilters, IssueRow
+from nanobim_backend.infra.issue_predicates import (
+    assigned_to_me,
+    awaiting_my_review,
+    build_where,
+    is_open,
+    overdue,
+)
 
 _COLUMNS = (
     "i.id, i.project_id, i.revision, i.status, i.title, i.description, i.severity, "
@@ -207,3 +213,32 @@ class SqlIssueRepository:
             params["after_at"], params["after_id"] = after
         rows = self._session.execute(text(sql + _ORDER), params).mappings()
         return [IssueRow(**r) for r in rows]
+
+    def counts(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
+    ) -> IssueCounts:
+        open_sql, _ = is_open()
+        mine_sql, _ = assigned_to_me(caller_id)
+        review_sql, _ = awaiting_my_review(caller_id, can_verify)
+        overdue_sql, _ = overdue(True, now)
+        sql = (
+            f"SELECT count(*) FILTER (WHERE {open_sql}) AS open, "
+            f"count(*) FILTER (WHERE {mine_sql} AND {open_sql}) AS assigned_to_me, "
+            f"count(*) FILTER (WHERE {review_sql}) AS awaiting_my_review, "
+            f"count(*) FILTER (WHERE {overdue_sql}) AS overdue "
+            "FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project"
+        )
+        row = (
+            self._session.execute(
+                text(sql),
+                {"tenant": tenant_id, "project": project_id, "now": now, "caller": caller_id},
+            )
+            .mappings()
+            .one()
+        )
+        return IssueCounts(**row)

@@ -25,7 +25,13 @@ from nanobim_backend.app.messages import (
     VALIDATION_FAILED,
 )
 from nanobim_backend.app.notifications import notify
-from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow, UnitOfWork
+from nanobim_backend.app.ports import (
+    IssueCommentRow,
+    IssueCounts,
+    IssueFilters,
+    IssueRow,
+    UnitOfWork,
+)
 from nanobim_backend.domain.capabilities import (
     ISSUE_MANAGE,
     MEMBER_WRITE,
@@ -177,6 +183,25 @@ def list_issues(
         return IssuePage(rows, None)
     page = rows[:limit]
     return IssuePage(page, (page[-1].created_at, page[-1].id))
+
+
+def get_issue_counts(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    now: datetime,
+    caller_id: uuid.UUID,
+    can_verify: bool,
+) -> dict[str, object]:
+    with uow:
+        counts: IssueCounts = uow.issues.counts(tenant_id, project_id, now, caller_id, can_verify)
+    return {
+        "open": counts.open,
+        "assignedToMe": counts.assigned_to_me,
+        "awaitingMyReview": counts.awaiting_my_review,
+        "overdue": counts.overdue,
+        "asOf": _iso(now),
+    }
 
 
 def get_issue(

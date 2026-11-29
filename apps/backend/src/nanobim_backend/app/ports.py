@@ -1733,6 +1733,14 @@ class IssueCommentRow:
     created_at: datetime
 
 
+@dataclass(frozen=True)
+class IssueCounts:
+    open: int
+    assigned_to_me: int
+    awaiting_my_review: int
+    overdue: int
+
+
 class IssueRepository(Protocol):
     def get(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
@@ -1755,6 +1763,17 @@ class IssueRepository(Protocol):
 
         ``now`` is the instant "today" is derived from, in the project's timezone.
         """
+        ...
+
+    def counts(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
+    ) -> IssueCounts:
+        """The four metric-card counts from one statement over the shared predicates."""
         ...
 
     def lock_for_update(
