@@ -75,3 +75,20 @@ describe("issue bridge methods", () => {
     expect(ok("desktop-command", { ...cmd, payload: { ...cmd.payload, body: {} } })).toBe(false);
   });
 });
+
+describe("packaged expected-invalid examples", () => {
+  it("are registered in examples/index.json and rejected by their schema", () => {
+    const index = read("index.json") as unknown as { schema: string; example: string; expect?: string }[];
+    const cases: [string, string][] = [
+      ["issue-update", "issue-update-empty-invalid.json"],
+      ["issue-update", "issue-update-assignee-invalid.json"],
+      ["issue-counts", "issue-counts-negative-invalid.json"],
+    ];
+    for (const [schema, file] of cases) {
+      const entry = index.find((e) => e.example === file);
+      expect(entry?.schema).toBe(`../schemas/${schema}.json`);
+      expect(entry?.expect).toBe("invalid");
+      expect(ok(schema, read(file))).toBe(false);
+    }
+  });
+});

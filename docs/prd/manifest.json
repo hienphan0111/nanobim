@@ -23,7 +23,7 @@
     "deferredWebTasks": 7,
     "optionalExtensionTasks": 13,
     "schemas": 128,
-    "examples": 164
+    "examples": 167
   },
   "contractCounts": {
     "total": 94,
@@ -33,7 +33,7 @@
     "sharedOperations": 70,
     "localOperations": 9,
     "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs94, definitions79 across two profiles",
-    "examples": 164,
+    "examples": 167,
     "desktopBridgeMethods": 93,
     "desktopNativeMethods": 14,
     "desktopApiBindings": 78
@@ -58,13 +58,13 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 265348,
-      "sha256": "c7b8091d356ccbbc9c74fdc5414715be67ea878a39c66427a8f08b3cc9a116f1"
+      "bytes": 266035,
+      "sha256": "0a7061fae6691a54de84b35e1e59ca42c81b8994b24525d1797ed39695ef66fb"
     },
     {
       "path": "contracts/counts.json",
       "bytes": 350,
-      "sha256": "02a03746be155f328d0381823cb6ca6cf413f8a365b20174819b044834037224"
+      "sha256": "a7179ae52eb1c6ee14202c65071c042ec554793eef625f8fc1da5199c61829b7"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
@@ -598,8 +598,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 27068,
-      "sha256": "fce2a969c3d7fedc72fbc3bea61dcf0c86a116cc1447c8837e85ac08dfeea101"
+      "bytes": 27650,
+      "sha256": "83f4adf2596950023bd66b75819662efd2449ed06ea03383de14f9a9c3a0dd72"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -1854,12 +1854,12 @@
     {
       "path": "validation/report.json",
       "bytes": 5069,
-      "sha256": "f96fb7399f531f6217b88c3c720a51fa156a6eade04d3e02ed4a05143875f679"
+      "sha256": "73617b2de3261f2e1b68ab46e543601141d0249727610e1a0b75dd9cfa7784a5"
     },
     {
       "path": "validation/report.md",
       "bytes": 2327,
-      "sha256": "fb9ac6cf13830edc742f1819b327011eb2c4c1b66a26af634ebbe1e6e234f2cc"
+      "sha256": "b25267e31339248d7a3ee9deb73d82669f2a22ea5c0add1d4291a67de37d8d1e"
     },
     {
       "path": "validation/requirements.txt",
@@ -1894,7 +1894,7 @@
     {
       "path": "validation/validate_package.py",
       "bytes": 20848,
-      "sha256": "00ea74d013a2602fb4aa8757644217625c331118ae59b528202a4009e436db72"
+      "sha256": "5945a82ff10f51b2d38724b36dcae9cd326bd2d56434c52e924cb2f86bc8db1a"
     },
     {
       "path": "contracts/examples/check-run-list.json",
@@ -2080,6 +2080,21 @@
       "path": "contracts/schemas/issue-update.json",
       "bytes": 575,
       "sha256": "225fdaa594c384ff38ee33bb8c9c7f161bc6a0ca4a602ad2830bbf336b2a3f06"
+    },
+    {
+      "path": "contracts/examples/issue-counts-negative-invalid.json",
+      "bytes": 113,
+      "sha256": "4f7459481fe5660b6252bf6294952f5ee3fa25f9572a5f9dbba12897bc420c35"
+    },
+    {
+      "path": "contracts/examples/issue-update-assignee-invalid.json",
+      "bytes": 96,
+      "sha256": "029b578984b228fc516340dce6e5eb19309b46f8e0d7dfb89d70af7829fe2ee1"
+    },
+    {
+      "path": "contracts/examples/issue-update-empty-invalid.json",
+      "bytes": 3,
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
     }
   ]
 }
