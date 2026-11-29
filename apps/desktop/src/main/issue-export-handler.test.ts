@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { BRIDGE_VERSION } from "@mach-bim/bridge-core";
 import type { BridgeCommand } from "@mach-bim/bridge-core";
+import { EXPORT_DEADLINE_MARGIN_MS } from "./export-handler.js";
 import type { ExportFs } from "./export-handler.js";
 import { createIssueExportHandler, exportFilename } from "./issue-export-handler.js";
 
@@ -31,6 +32,7 @@ const csv = (chunks: Uint8Array[], headers: Record<string, string> = {}, status 
   );
 
 function setup(opts: { response?: () => Response; filePath?: string | null; maxBytes?: number; signedIn?: boolean } = {}) {
+  let abortAll: () => void = () => undefined;
   const written: Uint8Array[] = [];
   const fs: ExportFs = {
     openTemp: vi.fn(async (dir: string) => ({
@@ -53,9 +55,13 @@ function setup(opts: { response?: () => Response; filePath?: string | null; maxB
     backend: { baseUrl: "https://api.example.com", getAccessToken: () => (opts.signedIn === false ? undefined : TOKEN), fetch },
     fs,
     getWindow: () => undefined,
+    subscribeAbort: (abort) => {
+      abortAll = abort;
+      return () => undefined;
+    },
     ...(opts.maxBytes !== undefined ? { maxBytes: opts.maxBytes } : {}),
   });
-  return { handler, fs, fetch, showSaveDialog, written };
+  return { handler, fs, fetch, showSaveDialog, written, abortAll: () => abortAll() };
 }
 
 const errorBody = (code: string, details?: Record<string, unknown>, status = 422) =>
@@ -138,6 +144,29 @@ describe("assets.exportIssues handler", () => {
     expect(await handler(cmd())).toMatchObject({ ok: false, statusCode: 413, error: { code: "IPC_LIMIT_EXCEEDED" } });
     expect(fs.unlink).toHaveBeenCalledWith("/out/.tmp.part");
     expect(fs.rename).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when the bridge deadline passes while the save dialog is open", async () => {
+    const t = setup();
+    t.showSaveDialog.mockImplementationOnce(async () => {
+      await new Promise((r) => setTimeout(r, 150));
+      return { canceled: false, filePath: "/out/issues.csv" };
+    });
+    const outcome = await t.handler({ ...cmd(), timeoutMs: EXPORT_DEADLINE_MARGIN_MS + 50 });
+    expect(outcome).toMatchObject({ ok: false, statusCode: 504, error: { code: "DEADLINE_EXCEEDED" } });
+    expect(t.fs.openTemp).not.toHaveBeenCalled();
+    expect(t.fs.rename).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when signed out while the save dialog is open", async () => {
+    const t = setup();
+    t.showSaveDialog.mockImplementationOnce(async () => {
+      t.abortAll();
+      return { canceled: false, filePath: "/out/issues.csv" };
+    });
+    expect(await t.handler(cmd())).toMatchObject({ ok: false, statusCode: 499, error: { code: "CANCELLED" } });
+    expect(t.fs.openTemp).not.toHaveBeenCalled();
+    expect(t.fs.rename).not.toHaveBeenCalled();
   });
 
   it("rejects a second concurrent export with 409 EXPORT_IN_PROGRESS", async () => {

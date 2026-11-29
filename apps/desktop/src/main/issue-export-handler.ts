@@ -3,7 +3,7 @@ import { effectiveDeadline } from "@mach-bim/bridge-core";
 import type { BridgeCommand, BridgeHandler, HandlerOutcome } from "@mach-bim/bridge-core";
 import { validate } from "@mach-bim/contracts";
 import type { BackendFetch } from "./backend-forwarder.js";
-import { readSmallJson, streamToTemp } from "./export-handler.js";
+import { EXPORT_DEADLINE_MARGIN_MS, readSmallJson, streamToTemp } from "./export-handler.js";
 import type { ExportFs, ExportTempFile } from "./export-handler.js";
 
 /** The CSV is capped well below the asset cap; larger bodies abort the download. */
@@ -44,6 +44,7 @@ const fail = (statusCode: number, code: string, message: string, retryable = fal
 
 const validation = () => fail(400, "VALIDATION_FAILED", "Command failed validation");
 const cancelled = () => fail(499, "CANCELLED", "Export was cancelled");
+const deadlineExceeded = () => fail(504, "DEADLINE_EXCEEDED", "Request deadline exceeded", true);
 
 /** Reduces a `Content-Disposition` filename to a safe basename that ends in `.csv`. */
 export function exportFilename(header: string | null): string {
@@ -135,8 +136,14 @@ export function createIssueExportHandler<W>(options: IssueExportOptions<W>): Bri
     const url = buildUrl(options.backend.baseUrl, options.backend.allowInsecureLoopback === true, projectId, query);
     if (url === undefined) return validation();
 
-    const deadline = effectiveDeadline(command.timeoutMs, false);
-    let timer = setTimeout(() => controller.abort(), deadline);
+    // One budget covers fetch, dialog and download: the dispatcher answers DEADLINE_EXCEEDED once the bridge
+    // deadline passes, so nothing may be written after it and the handler answers just before it.
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, Math.max(0, effectiveDeadline(command.timeoutMs, false) - EXPORT_DEADLINE_MARGIN_MS));
+    const stopped = () => (timedOut ? deadlineExceeded() : cancelled());
     let temp: ExportTempFile | undefined;
     let outcome: HandlerOutcome;
     try {
@@ -149,14 +156,12 @@ export function createIssueExportHandler<W>(options: IssueExportOptions<W>): Bri
       });
       if (controller.signal.aborted) {
         await response.body?.cancel().catch(() => undefined);
-        return cancelled();
+        return stopped();
       }
       if (response.status < 200 || response.status > 299) return await mapBackendError(response);
       const body = response.body;
       if (body === null) return fail(502, "INVALID_RESPONSE", "Backend request failed");
-      clearTimeout(timer);
 
-      // The dialog waits on the user, so it is outside the request deadline.
       const picked = await options.showSaveDialog(options.getWindow(), {
         defaultPath: exportFilename(response.headers.get("content-disposition")),
         filters: [{ name: "CSV", extensions: ["csv"] }],
@@ -166,8 +171,10 @@ export function createIssueExportHandler<W>(options: IssueExportOptions<W>): Bri
         await body.cancel().catch(() => undefined);
         return { ok: true, statusCode: 200, result: { cancelled: true, saved: false } };
       }
-      if (controller.signal.aborted) return cancelled();
-      timer = setTimeout(() => controller.abort(), deadline);
+      if (controller.signal.aborted) {
+        await body.cancel().catch(() => undefined);
+        return stopped();
+      }
 
       temp = await options.fs.openTemp(dirname(target));
       const streamed = await streamToTemp(body, temp, maxBytes);
@@ -175,20 +182,20 @@ export function createIssueExportHandler<W>(options: IssueExportOptions<W>): Bri
         controller.abort();
         outcome = fail(413, "IPC_LIMIT_EXCEEDED", "Export exceeds the size limit");
       } else if (controller.signal.aborted) {
-        outcome = cancelled();
+        outcome = stopped();
       } else {
         await temp.close();
         if (controller.signal.aborted) {
-          outcome = cancelled();
+          outcome = stopped();
         } else {
           await options.fs.rename(temp.path, target);
           return { ok: true, statusCode: 200, result: { cancelled: false, saved: true } };
         }
       }
     } catch {
-      if (controller.signal.aborted && temp === undefined) return cancelled();
+      if (controller.signal.aborted && temp === undefined) return stopped();
       log("Issue export failed");
-      outcome = controller.signal.aborted ? cancelled() : fail(502, "DOWNLOAD_FAILED", "Download failed", true);
+      outcome = controller.signal.aborted ? stopped() : fail(502, "DOWNLOAD_FAILED", "Download failed", true);
     } finally {
       clearTimeout(timer);
     }
