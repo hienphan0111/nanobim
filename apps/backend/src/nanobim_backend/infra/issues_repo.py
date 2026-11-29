@@ -222,10 +222,16 @@ class SqlIssueRepository:
         caller_id: uuid.UUID,
         can_verify: bool,
     ) -> IssueCounts:
-        open_sql, _ = is_open()
-        mine_sql, _ = assigned_to_me(caller_id)
-        review_sql, _ = awaiting_my_review(caller_id, can_verify)
-        overdue_sql, _ = overdue(True, now)
+        predicates = (
+            is_open(),
+            assigned_to_me(caller_id),
+            awaiting_my_review(caller_id, can_verify),
+            overdue(True, now),
+        )
+        (open_sql, _), (mine_sql, _), (review_sql, _), (overdue_sql, _) = predicates
+        params: dict[str, object] = {"tenant": tenant_id, "project": project_id}
+        for _, predicate_params in predicates:
+            params.update(predicate_params)
         sql = (
             f"SELECT count(*) FILTER (WHERE {open_sql}) AS open, "
             f"count(*) FILTER (WHERE {mine_sql} AND {open_sql}) AS assigned_to_me, "
@@ -233,12 +239,5 @@ class SqlIssueRepository:
             f"count(*) FILTER (WHERE {overdue_sql}) AS overdue "
             "FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project"
         )
-        row = (
-            self._session.execute(
-                text(sql),
-                {"tenant": tenant_id, "project": project_id, "now": now, "caller": caller_id},
-            )
-            .mappings()
-            .one()
-        )
+        row = self._session.execute(text(sql), params).mappings().one()
         return IssueCounts(**row)
