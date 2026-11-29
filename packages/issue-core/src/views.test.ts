@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
+import { CONTRACTS_DIR } from "@mach-bim/contracts";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { BridgeCommandPayload } from "@mach-bim/contracts/src/generated/bridge-registry.js";
-import { buildIssueQuery, isOverdue } from "./views.js";
+import { buildIssueQuery, isOverdue, toExportQuery } from "./views.js";
 
 const ctx = { userId: "u1" };
 
@@ -27,9 +32,47 @@ describe("buildIssueQuery", () => {
     });
     expect(buildIssueQuery("MINE", { assigneeId: "u2" }, ctx)).toEqual({ ok: false, code: "VIEW_CONFLICT" });
   });
-  it("CREATED and AWAITING_MY_REVIEW are unsupported", () => {
-    expect(buildIssueQuery("CREATED", {}, ctx)).toEqual({ ok: false, code: "VIEW_NOT_SUPPORTED" });
-    expect(buildIssueQuery("AWAITING_MY_REVIEW", {}, ctx)).toEqual({ ok: false, code: "VIEW_NOT_SUPPORTED" });
+  it("CREATED maps to createdBy and AWAITING_MY_REVIEW to awaitingMyReview", () => {
+    expect(buildIssueQuery("CREATED", { status: "OPEN" }, ctx)).toEqual({
+      ok: true,
+      query: { status: "OPEN", createdBy: "u1" },
+    });
+    expect(buildIssueQuery("AWAITING_MY_REVIEW", { severity: "HIGH" }, ctx)).toEqual({
+      ok: true,
+      query: { severity: "HIGH", awaitingMyReview: true },
+    });
+  });
+  it("CREATED and AWAITING_MY_REVIEW need a userId", () => {
+    for (const view of ["CREATED", "AWAITING_MY_REVIEW"] as const) {
+      expect(buildIssueQuery(view, {}, { userId: "" })).toEqual({ ok: false, code: "VIEW_NOT_SUPPORTED" });
+      expect(buildIssueQuery(view, {}, {})).toEqual({ ok: false, code: "VIEW_NOT_SUPPORTED" });
+    }
+  });
+  it("built queries and the export query validate against the generated contracts", () => {
+    const bridge = JSON.parse(readFileSync(join(CONTRACTS_DIR, "desktop-bridge.bundled.json"), "utf8")) as {
+      entries: { method: string; payloadSchema: object }[];
+    };
+    const ajv = new Ajv2020({ strict: false });
+    addFormats(ajv);
+    const compile = (method: string) => {
+      const entry = bridge.entries.find((e) => e.method === method);
+      if (!entry) throw new Error(`Missing bridge entry: ${method}`);
+      return ajv.compile(entry.payloadSchema);
+    };
+    const PID = "11111111-1111-4111-8111-111111111111";
+    const UID = "22222222-2222-4222-8222-222222222222";
+    const list = compile("shared.listIssues");
+    const exp = compile("assets.exportIssues");
+    for (const view of ["ALL", "MINE", "CREATED", "AWAITING_MY_REVIEW"] as const) {
+      const built = buildIssueQuery(view, { q: "wall", overdue: false }, { userId: UID });
+      if (!built.ok) throw new Error("expected ok");
+      const paged = { ...built.query, cursor: "c1", limit: 25 };
+      expect(list({ path: { projectId: PID }, query: paged })).toBe(true);
+      const exported = toExportQuery(paged);
+      expect(exported).not.toHaveProperty("cursor");
+      expect(exported).not.toHaveProperty("limit");
+      expect(exp({ projectId: PID, query: exported })).toBe(true);
+    }
   });
   it("trims q, drops blank q, rejects > 200 chars", () => {
     expect(buildIssueQuery("ALL", { q: "  wall  " }, ctx)).toEqual({ ok: true, query: { q: "wall" } });

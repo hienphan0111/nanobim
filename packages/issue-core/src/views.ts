@@ -9,8 +9,11 @@ export type IssueFilters = Readonly<Pick<
   "q" | "status" | "discipline" | "assigneeId" | "severity" | "overdue" | "sourceRevisionId"
 >>;
 
+/** Full `listIssues` query, including the view-derived `createdBy` / `awaitingMyReview` and paging. */
+type ListIssuesQuery = NonNullable<BridgeCommandPayload<"shared.listIssues">["query"]>;
+
 /** Parameters accepted by the `listIssues` contract. */
-export type ListIssuesParams = IssueFilters;
+export type ListIssuesParams = IssueFilters & Readonly<Pick<ListIssuesQuery, "createdBy" | "awaitingMyReview">>;
 
 export const MAX_SEARCH_LENGTH = 200;
 
@@ -26,9 +29,10 @@ export type IssueQueryResult =
 export function buildIssueQuery(
   view: IssueView,
   filters: IssueFilters,
-  ctx: { readonly userId: string },
+  ctx: { readonly userId?: string | null },
 ): IssueQueryResult {
-  if (view === "CREATED" || view === "AWAITING_MY_REVIEW") {
+  const userId = ctx.userId;
+  if ((view === "CREATED" || view === "AWAITING_MY_REVIEW") && !userId) {
     return { ok: false, code: "VIEW_NOT_SUPPORTED" };
   }
   const query: { -readonly [K in keyof ListIssuesParams]: ListIssuesParams[K] } = {};
@@ -43,14 +47,25 @@ export function buildIssueQuery(
   if (filters.overdue !== undefined) query.overdue = filters.overdue;
   if (filters.sourceRevisionId !== undefined) query.sourceRevisionId = filters.sourceRevisionId;
   if (view === "MINE") {
-    if (filters.assigneeId !== undefined && filters.assigneeId !== ctx.userId) {
+    if (filters.assigneeId !== undefined && filters.assigneeId !== userId) {
       return { ok: false, code: "VIEW_CONFLICT" };
     }
-    query.assigneeId = ctx.userId;
+    query.assigneeId = userId ?? "";
   } else if (filters.assigneeId !== undefined) {
     query.assigneeId = filters.assigneeId;
   }
+  if (view === "CREATED" && userId) query.createdBy = userId;
+  if (view === "AWAITING_MY_REVIEW") query.awaitingMyReview = true;
   return { ok: true, query };
+}
+
+/** Query accepted by `assets.exportIssues`: the list query without paging. */
+export type ExportIssuesQuery = BridgeCommandPayload<"assets.exportIssues">["query"];
+
+/** Strips `cursor`/`limit` so a list query can be passed to `assets.exportIssues`. */
+export function toExportQuery(query: ListIssuesQuery): ExportIssuesQuery {
+  const { cursor: _cursor, limit: _limit, ...rest } = query;
+  return rest;
 }
 
 export interface OverdueIssue {
