@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
@@ -16,6 +16,7 @@ from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.events import append_event
 from nanobim_backend.app.messages import (
     FORBIDDEN,
+    ISSUE_CLOSED,
     ISSUE_SOURCE_UNAVAILABLE,
     ISSUE_TRANSITION_INVALID,
     NOT_FOUND,
@@ -479,3 +480,75 @@ def add_issue_comment(
         correlation_id=correlation_id,
     )
     return comment, issue
+
+
+def update_issue(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    issue_id: uuid.UUID,
+    if_match: str,
+    body: Any,
+    correlation_id: uuid.UUID | str,
+    now: datetime,
+    validate: Callable[[Any], list[FieldError]],
+) -> IssueRow:
+    """Edit title/description/severity/dueDate; call inside the caller's ``with uow:``.
+
+    Order: caller and archive state under the project lock, issue lock (404), ``If-Match``
+    (409 stale), ``issue.manage`` (403), CLOSED (409), body validation (422), then a no-op
+    check (returns the stored row untouched) and finally the update with its audit. Status,
+    assignee and events are never touched. The audit ``reason`` lists field names only.
+    ``validate`` returns the schema errors for the body (paths relative to the body).
+    """
+    capabilities = _lock_caller(uow, scope)
+    row = uow.issues.lock_for_update(scope.tenant_id, scope.project_id, issue_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "issue not found", False)
+    if not matches(if_match, make_etag("issue", str(row.id), row.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": row.revision},
+        )
+    if ISSUE_MANAGE not in capabilities:
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    if row.status == "CLOSED":
+        raise AppError(409, ISSUE_CLOSED, "issue is closed", False)
+    candidate = body
+    if isinstance(body, dict) and isinstance(body.get("title"), str):
+        candidate = {**body, "title": body["title"].strip()}
+    errors = validate(candidate)
+    if errors:
+        raise AppError(
+            422,
+            VALIDATION_FAILED,
+            "invalid request body",
+            False,
+            tuple(FieldError(f"/body{e.path}", e.code, e.message) for e in errors),
+        )
+    stored: dict[str, object] = {
+        "title": row.title,
+        "description": row.description,
+        "severity": row.severity,
+        "dueDate": row.due_date,
+    }
+    changes: dict[str, object] = {}
+    for name, raw in candidate.items():
+        value = date.fromisoformat(raw) if name == "dueDate" and raw is not None else raw
+        if value != stored[name]:
+            changes[name] = value
+    if not changes:
+        return row
+    new_row = uow.issues.apply_update(scope.tenant_id, scope.project_id, issue_id, changes, now)
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="updateIssue",
+        entity_id=new_row.id,
+        entity_revision=new_row.revision,
+        correlation_id=correlation_id,
+        reason="fields: " + ", ".join(sorted(changes)),
+    )
+    return new_row

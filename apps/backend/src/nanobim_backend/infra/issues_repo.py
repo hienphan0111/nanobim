@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 
 from sqlalchemy import TextClause, text
@@ -31,6 +31,12 @@ _TRANSITION = text(
     "revision = revision + 1, updated_at = now() WHERE tenant_id = :tenant AND "
     "project_id = :project AND id = :id RETURNING " + _COLUMNS.replace("i.", "")
 )
+_UPDATE_COLUMNS = {
+    "title": "title",
+    "description": "description",
+    "severity": "severity",
+    "dueDate": "due_date",
+}
 _SHARE = text(f"{_BY_ID.text} FOR SHARE")
 _INSERT_COMMENT = text(
     "INSERT INTO issue_comments (id, tenant_id, project_id, issue_id, author_id, text, "
@@ -132,6 +138,30 @@ class SqlIssueRepository:
             },
         ).mappings()
         return IssueRow(**row.one())
+
+    def apply_update(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        changes: Mapping[str, object],
+        now: datetime,
+    ) -> IssueRow:
+        # Column names come from the fixed ``_UPDATE_COLUMNS`` map, never from the caller.
+        assignments = "".join(f"{_UPDATE_COLUMNS[name]} = :v_{name}, " for name in changes)
+        statement = text(
+            f"UPDATE issues SET {assignments}revision = revision + 1, updated_at = :now "
+            "WHERE tenant_id = :tenant AND project_id = :project AND id = :id RETURNING "
+            + _COLUMNS.replace("i.", "")
+        )
+        params: dict[str, object] = {
+            "tenant": tenant_id,
+            "project": project_id,
+            "id": issue_id,
+            "now": now,
+        }
+        params.update({f"v_{name}": value for name, value in changes.items()})
+        return IssueRow(**self._session.execute(statement, params).mappings().one())
 
     def insert(
         self,

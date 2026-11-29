@@ -29,6 +29,7 @@ from nanobim_backend.app.issues import (
     to_public_comment,
     to_public_issue,
     transition_issue,
+    update_issue,
 )
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
 from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE, PROJECT_READ
@@ -279,6 +280,61 @@ async def add_issue_comment_route(
             str(scope.tenant_id),
             str(scope.user_id),
             "addIssueComment",
+            {"projectId": str(scope.project_id), "issueId": str(issue_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.patch("/projects/{projectId}/issues/{issueId}", operation_id="updateIssue")
+async def update_issue_route(
+    issueId: str,
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(PROJECT_READ))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    issue_id = _uuid(issueId, "/path/issueId")
+    if issue_id is None:
+        raise AssertionError("path parameter is always present")
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation("updateIssue").request_schema
+    if schema is None:
+        raise AssertionError("updateIssue has no request schema")
+    clock = getattr(request.app.state, "clock", None)
+    now: datetime = datetime.now(UTC) if clock is None else clock()
+    correlation_id = request_correlation_id(request)
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        row = update_issue(
+            uow,
+            scope,
+            issue_id,
+            if_match,
+            body,
+            correlation_id,
+            now,
+            lambda candidate: registry.validate(schema, candidate),
+        )
+        return StoredResponse(
+            200, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+        )
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            "updateIssue",
             {"projectId": str(scope.project_id), "issueId": str(issue_id)},
         ),
         key,

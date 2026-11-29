@@ -36,6 +36,7 @@ UPLOAD_PURPOSE_UNSUPPORTED = "UPLOAD_PURPOSE_UNSUPPORTED"
 UPLOAD_TOO_LARGE = "UPLOAD_TOO_LARGE"
 UPLOAD_TYPE_NOT_ALLOWED = "UPLOAD_TYPE_NOT_ALLOWED"
 ISSUE_TRANSITION_INVALID = "ISSUE_TRANSITION_INVALID"
+ISSUE_CLOSED = "ISSUE_CLOSED"
 SOURCE_NOT_READY = "SOURCE_NOT_READY"
 UPLOAD_EXPIRED = "UPLOAD_EXPIRED"
 UPLOAD_ALREADY_FINALIZED = "UPLOAD_ALREADY_FINALIZED"
@@ -127,6 +128,7 @@ MESSAGES = MappingProxyType(
         ISSUE_TRANSITION_INVALID: (
             "Không thể thực hiện thao tác này ở trạng thái hiện tại của issue."
         ),
+        ISSUE_CLOSED: "Issue đã đóng; mở lại trước khi sửa.",
         SOURCE_NOT_READY: "Tài liệu chưa sẵn sàng để tải xuống.",
         UPLOAD_EXPIRED: "Phiên tải lên đã hết hạn. Hãy tạo yêu cầu tải lên mới.",
         UPLOAD_ALREADY_FINALIZED: "Phiên tải lên này đã được hoàn tất.",
