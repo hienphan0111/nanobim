@@ -283,17 +283,17 @@ function IssueListContent({
         lead={m.lead}
         actions={
           <div className="button-row">
-          <button
-            type="button"
-            className="button"
-            disabled={exportState.status === "exporting" || fieldError !== null}
-            onClick={() => void controller.exportCsv()}
-          >
-            <Icon name="download" />{m.exportCsv}
-          </button>
-          <button type="button" className="button primary" disabled={creating} onClick={() => setCreating(true)}>
-            <Icon name="plus" />{issueCreateMessages.open}
-          </button>
+            <button
+              type="button"
+              className="button"
+              disabled={exportState.status === "exporting" || fieldError !== null}
+              onClick={() => void controller.exportCsv()}
+            >
+              <Icon name="download" />{m.exportCsv}
+            </button>
+            <button type="button" className="button primary" disabled={creating} onClick={() => setCreating(true)}>
+              <Icon name="plus" />{issueCreateMessages.open}
+            </button>
           </div>
         }
       />

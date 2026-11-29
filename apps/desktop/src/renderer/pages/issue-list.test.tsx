@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
 import { formatCreatedAt, IssueListPage, IssueTable } from "./issue-list.js";
 import type { IssueItem } from "./issue-list-controller.js";
+import { Notice } from "../ui/components.js";
+import { Icon } from "../ui/icons.js";
 
 const base: IssueItem = {
   id: "i1",
@@ -61,5 +63,12 @@ describe("issue list markup", () => {
     expect(html).toContain("Thấp");
     expect(html).toContain('<td class="issue-due overdue">02/01/2000</td>');
     expect(html).toContain('<td class="issue-due">—</td>');
+  });
+
+  it("the green notice is a status with a success icon, not a warning", () => {
+    const html = renderToStaticMarkup(<Notice tone="green">ok</Notice>);
+    expect(html).toContain('class="note green" role="status"');
+    expect(html).toContain(renderToStaticMarkup(<Icon name="check-circle" />));
+    expect(html).not.toContain(renderToStaticMarkup(<Icon name="alert" />));
   });
 });
