@@ -25,9 +25,7 @@ export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
 /** Issue row as served plus the hidden fields the server filters on. */
 export interface MockIssueRecord {
   issue: MockIssue;
-  severity: (typeof ISSUE_SEVERITIES)[number];
   discipline: string;
-  overdue: boolean;
 }
 
 export interface MockProjectRecord {
@@ -185,6 +183,7 @@ export function createFixtures(seed = 143): Fixtures {
       const status = pick(ISSUE_STATUSES);
       const mine = rand() < 0.3;
       const kind = pick(["MODEL", "DOCUMENT", "GENERAL"] as const);
+      const dueRoll = rand();
       issues.push({
         issue: {
           id: uuid(0x3000 + i, k),
@@ -195,10 +194,14 @@ export function createFixtures(seed = 143): Fixtures {
           assigneeId: mine ? MOCK_USER_ID : uuid(0x2000, Math.floor(rand() * 7)),
           source: kind === "DOCUMENT" ? { kind, documentRevisionId: uuid(0x4000, i, k), pageIndex: 1 + (k % 12) } : { kind },
           createdAt: iso(-(k * 360 + i)),
+          description: `Mô tả vấn đề mẫu ${i + 1}-${k + 1}`,
+          severity: pick(ISSUE_SEVERITIES),
+          // Past dates are overdue unless CLOSED; the 2099 ones never are; the rest have no deadline.
+          dueDate: dueRoll < 0.25 ? "2026-01-15" : dueRoll < 0.6 ? "2099-12-31" : null,
+          createdBy: rand() < 0.4 ? MOCK_USER_ID : uuid(0x2000, Math.floor(rand() * 7)),
+          updatedAt: iso(-(k * 360 + i) + 30),
         },
-        severity: pick(ISSUE_SEVERITIES),
         discipline: pick(DISCIPLINES),
-        overdue: status !== "CLOSED" && rand() < 0.25,
       });
     }
     issuesByProject.set(id, issues);

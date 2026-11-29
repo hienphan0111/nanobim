@@ -85,7 +85,7 @@ describe("mock bridge frames", () => {
     for (const records of fixtures.issuesByProject.values()) {
       for (const r of records) {
         statuses.add(r.issue.status);
-        severities.add(r.severity);
+        severities.add(r.issue.severity!);
       }
     }
     expect([...statuses].sort()).toEqual([...ISSUE_STATUSES].sort());
@@ -2234,5 +2234,116 @@ describe("mock bridge settings", () => {
     frames.push(await save(bridge, ids.tenant, tenant.etag!, { scope: "TENANT", values: [{ key: "provider.kind", value: "OPENAI_COMPATIBLE" }], credentialRefs: tenant.result.credentialRefs }));
     expect(JSON.stringify(frames)).not.toContain(SENTINEL);
     expect(JSON.stringify(frames)).not.toMatch(/sk-|apiKey/i);
+  });
+});
+
+describe("issue edit, counts and export", () => {
+  const fixtures = createFixtures();
+  const [projectId] = [...fixtures.issuesByProject.entries()].find(([, v]) => v.length > 30)!;
+  const valid = (name: string, frame: unknown) => expect(validate(name, frame)).toEqual({ ok: true });
+  const update = (bridge: ReturnType<typeof make>, issueId: string, ifMatch: string, body: Record<string, unknown>) =>
+    bridge.shared.updateIssue({
+      path: { projectId, issueId },
+      header: { "If-Match": ifMatch },
+      body: body as never,
+    });
+  const issueWith = (bridge: ReturnType<typeof make>, pred: (s: string) => boolean) =>
+    bridge.shared.listIssues({ path: { projectId }, query: { limit: 100 } }).then((f) => (f.ok ? f.result.items.find((i) => pred(i.status)) : undefined)!);
+
+  it("serves extended issues that validate", async () => {
+    const bridge = make({ fixtures: createFixtures() });
+    const list = await bridge.shared.listIssues({ path: { projectId }, query: { limit: 100 } });
+    expectValid(list);
+    const items = list.ok ? list.result.items : [];
+    expect(items.some((i) => i.dueDate === null)).toBe(true);
+    expect(items.some((i) => i.createdBy === MOCK_USER_ID)).toBe(true);
+    expect(items.some((i) => i.createdBy !== MOCK_USER_ID)).toBe(true);
+  });
+
+  it("rejects a comma status and a discipline filter with 422", async () => {
+    const bridge = make({ fixtures: createFixtures() });
+    const comma = await bridge.shared.listIssues({ path: { projectId }, query: { status: "OPEN,CLOSED" } });
+    expect(comma).toMatchObject({ ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED" } });
+    const disc = await bridge.shared.listIssues({ path: { projectId }, query: { discipline: "ARCH" } });
+    expect(disc).toMatchObject({ ok: false, statusCode: 422, error: { code: "VALIDATION_FAILED", fieldErrors: [{ path: "/query/discipline" }] } });
+  });
+
+  it("filters by createdBy and awaitingMyReview", async () => {
+    const bridge = make({ fixtures: createFixtures() });
+    const by = await bridge.shared.listIssues({ path: { projectId }, query: { createdBy: MOCK_USER_ID, limit: 100 } });
+    expect(by.ok && by.result.items.length).toBeGreaterThan(0);
+    expect(by.ok && by.result.items.every((i) => i.createdBy === MOCK_USER_ID)).toBe(true);
+    const review = await bridge.shared.listIssues({ path: { projectId }, query: { awaitingMyReview: true, limit: 100 } });
+    expect(review.ok && review.result.items.length).toBeGreaterThan(0);
+    expect(review.ok && review.result.items.every((i) => i.status === "RESOLVED_PENDING_CHECK" && i.assigneeId !== MOCK_USER_ID)).toBe(true);
+  });
+
+  it("counts equal the matching list lengths", async () => {
+    const bridge = make({ fixtures: createFixtures() });
+    const counts = await bridge.shared.getIssueCounts({ path: { projectId } });
+    expectValid(counts);
+    valid("issue-counts", counts.ok ? counts.result : null);
+    const len = async (query: Record<string, string | boolean>) => {
+      let n = 0;
+      let cursor: string | undefined;
+      do {
+        const f = await bridge.shared.listIssues({ path: { projectId }, query: { ...query, limit: 100, ...(cursor ? { cursor } : {}) } });
+        if (!f.ok) throw new Error("list failed");
+        n += f.result.items.filter((i) => query["open"] === undefined || i.status !== "CLOSED").length;
+        cursor = f.result.nextCursor ?? undefined;
+      } while (cursor);
+      return n;
+    };
+    if (!counts.ok) throw new Error("counts failed");
+    expect(counts.result.overdue).toBeGreaterThan(0);
+    expect(counts.result.overdue).toBe(await len({ overdue: true }));
+    expect(counts.result.awaitingMyReview).toBe(await len({ awaitingMyReview: true }));
+    expect(counts.result.assignedToMe).toBe(await len({ assigneeId: MOCK_USER_ID, open: "1" }));
+    const open = (await Promise.all(ISSUE_STATUSES.filter((s) => s !== "CLOSED").map((s) => len({ status: s })))).reduce((a, b) => a + b, 0);
+    expect(counts.result.open).toBe(open);
+  });
+
+  it("updates an issue, bumping the revision once", async () => {
+    const bridge = make({ fixtures: createFixtures() });
+    const target = await issueWith(bridge, (s) => s !== "CLOSED");
+    const baseRevision = target.revision; // the list serves the live record, so read it before the edit
+    const got = await bridge.shared.getIssue({ path: { projectId, issueId: target.id } });
+    if (!got.ok || !got.etag) throw new Error("getIssue failed");
+    const done = await update(bridge, target.id, got.etag, { title: "Đổi tên", dueDate: null });
+    expectValid(done);
+    expect(done).toMatchObject({ ok: true, result: { title: "Đổi tên", dueDate: null, revision: baseRevision + 1 } });
+    const again = await update(bridge, target.id, done.ok && done.etag ? done.etag : "", { title: "Đổi tên" });
+    expect(again).toMatchObject({ ok: true, result: { revision: baseRevision + 1 } });
+    expect(again.ok && again.etag).toBe(done.ok && done.etag);
+    const later = await bridge.shared.getIssue({ path: { projectId, issueId: target.id } });
+    expect(later).toMatchObject({ ok: true, result: { title: "Đổi tên", dueDate: null } });
+    const stale = await update(bridge, target.id, got.etag, { title: "X" });
+    expect(stale).toMatchObject({ ok: false, statusCode: 409, error: { code: "PRECONDITION_FAILED_STALE" } });
+  });
+
+  it("refuses edits on CLOSED issues and bad bodies", async () => {
+    const bridge = make({ fixtures: createFixtures() });
+    const closed = await issueWith(bridge, (s) => s === "CLOSED");
+    const c = await bridge.shared.getIssue({ path: { projectId, issueId: closed.id } });
+    if (!c.ok || !c.etag) throw new Error("getIssue failed");
+    expect(await update(bridge, closed.id, c.etag, { title: "X" })).toMatchObject({ ok: false, statusCode: 409, error: { code: "ISSUE_CLOSED" } });
+    const open = await issueWith(bridge, (s) => s !== "CLOSED");
+    const o = await bridge.shared.getIssue({ path: { projectId, issueId: open.id } });
+    if (!o.ok || !o.etag) throw new Error("getIssue failed");
+    expect(await update(bridge, open.id, o.etag, {})).toMatchObject({ ok: false, statusCode: 422 });
+    expect(await update(bridge, open.id, o.etag, { status: "CLOSED" })).toMatchObject({ ok: false, statusCode: 422 });
+  });
+
+  it("exports issues and can simulate a too-large export", async () => {
+    const ok = await make({ fixtures: createFixtures() }).assets.exportIssues({ projectId, query: {} });
+    expect(ok).toMatchObject({ ok: true, result: { cancelled: false, saved: true } });
+    expectValid(ok);
+    const big = await make({ fixtures: createFixtures(), exportTooLarge: () => true }).assets.exportIssues({ projectId, query: {} });
+    expect(big).toMatchObject({ ok: false, statusCode: 422, error: { code: "EXPORT_TOO_LARGE", details: { limit: 5000 } } });
+  });
+
+  it("enables the new methods", async () => {
+    const boot = await make().desktop.bootstrap({});
+    expect(boot.ok && boot.result.enabledMethods).toEqual(expect.arrayContaining(["shared.updateIssue", "shared.getIssueCounts", "assets.exportIssues"]));
   });
 });

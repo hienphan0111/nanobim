@@ -7,6 +7,8 @@ import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, Eve
 import rulesetBaseline from "../../../docs/prd/contracts/examples/ruleset-version.baseline.json";
 import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
 import { CONFIG_DEFAULTS, createFixtures, PDF_DOCUMENT_KINDS, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
+import { ISSUE_SEVERITIES } from "./fixtures.js";
+import { countIssues, matchesIssueQuery, validateIssueQuery } from "./issue-queries.js";
 import type { Fixtures, MockMemberRecord, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
@@ -36,6 +38,8 @@ export interface MockBridgeOptions {
   rejectUploads?: () => boolean;
   /** When it returns true at finalize, that upload's scan job ends FAILED (JOB_RETRY_EXHAUSTED) and its source REJECTED after `scanPolls` polls. */
   scanFails?: () => boolean;
+  /** When it returns true, assets.exportIssues fails with 422 EXPORT_TOO_LARGE (details.limit 5000). */
+  exportTooLarge?: () => boolean;
   /** When it returns true at startCheck, that check job ends FAILED (null results) after `scanPolls` polls. */
   checkFails?: () => boolean;
   /** When it returns a code, desktop.publishSnapshot fails with it (SNAPSHOT_STALE is 409, VALIDATION_FAILED 422). */
@@ -276,6 +280,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.ackNotification",
             "shared.getIssue",
             "shared.transitionIssue",
+            "shared.updateIssue",
+            "shared.getIssueCounts",
+            "assets.exportIssues",
             "shared.addIssueComment",
             "shared.createIssue",
             "shared.readAudit",
@@ -398,16 +405,89 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const query: Query = payload.query ?? {};
     const records = issuesByProject.get(payload.path.projectId);
     if (!records) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
-    const rows = records
-      .filter((r) => matchesText(query["q"], r.issue.title))
-      .filter((r) => !query["status"] || String(query["status"]).split(",").includes(r.issue.status))
-      .filter((r) => !query["discipline"] || r.discipline === query["discipline"])
-      .filter((r) => !query["assigneeId"] || r.issue.assigneeId === query["assigneeId"])
-      .filter((r) => !query["severity"] || r.severity === query["severity"])
-      .filter((r) => query["overdue"] === undefined || r.overdue === query["overdue"])
-      .map((r) => r.issue);
+    const invalid = validateIssueQuery(query);
+    if (invalid.length > 0) return invalidIssueQuery(method, invalid);
+    const now = new Date();
+    const zone = projectZone(payload.path.projectId);
+    const rows = records.filter((r) => matchesIssueQuery(r, query, now, zone)).map((r) => r.issue);
     const result = page(rows, query);
     return result ? ok(method, result) : invalidCursor(method);
+  };
+
+  const projectZone = (projectId: string): string => projects.find((r) => r.project.id === projectId)?.project.timezone ?? "UTC";
+
+  const invalidIssueQuery = <M extends BridgeMethod>(method: M, errors: { path: string; message: string }[]) =>
+    fail(method, 422, "VALIDATION_FAILED", "The issue query is invalid (mock).", false, undefined, errors.map((e) => ({ ...e, code: "invalid" })));
+
+  const UPDATE_FIELDS = ["title", "description", "severity", "dueDate"] as const;
+
+  const updateIssue = async (payload: Payload<"updateIssue">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.updateIssue">> => {
+    const method = "shared.updateIssue";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { projectId, issueId } = payload.path;
+    return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
+      const record = findIssue(projectId, issueId);
+      if (!record) return fail(method, 404, "NOT_FOUND", "Unknown issue (mock).");
+      const rejected = checkIfMatch(method, payload.header, record);
+      if (rejected) return rejected;
+      if (record.issue.status === "CLOSED") return fail(method, 409, "ISSUE_CLOSED", "A closed issue cannot be edited (mock).");
+      const body: Record<string, unknown> = payload.body;
+      const errors: { path: string; code: string; message: string }[] = [];
+      const bad = (field: string, message: string) => errors.push({ path: `/body/${field}`, code: "invalid", message });
+      const keys = Object.keys(body);
+      if (keys.length === 0) errors.push({ path: "/body", code: "invalid", message: "at least one field is required" });
+      for (const key of keys) {
+        const value = body[key];
+        if (!(UPDATE_FIELDS as readonly string[]).includes(key)) bad(key, "unknown field");
+        else if (key === "title" && (typeof value !== "string" || value.length < 1 || value.length > 200)) bad(key, "title must be 1-200 characters");
+        else if (key === "description" && (typeof value !== "string" || value.length > 10000)) bad(key, "description must be at most 10000 characters");
+        else if (key === "severity" && !(ISSUE_SEVERITIES as readonly unknown[]).includes(value)) bad(key, "unknown severity");
+        else if (key === "dueDate" && value !== null && !(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)))) bad(key, "dueDate must be a date or null");
+      }
+      if (errors.length > 0) return fail(method, 422, "VALIDATION_FAILED", "The issue body is invalid (mock).", false, undefined, errors);
+      const { title, description, severity, dueDate } = payload.body;
+      const next = {
+        title: title ?? record.issue.title,
+        description: description ?? record.issue.description,
+        severity: severity ?? record.issue.severity,
+        dueDate: dueDate === undefined ? record.issue.dueDate : dueDate,
+      };
+      const changed =
+        next.title !== record.issue.title ||
+        next.description !== record.issue.description ||
+        next.severity !== record.issue.severity ||
+        next.dueDate !== record.issue.dueDate;
+      if (changed) {
+        Object.assign(record.issue, next, { revision: record.issue.revision + 1, updatedAt: new Date().toISOString() });
+      }
+      return ok(method, { ...record.issue }, { etag: etagOf(record.issue) });
+    });
+  };
+
+  const getIssueCounts = async (payload: Payload<"getIssueCounts">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getIssueCounts">> => {
+    const method = "shared.getIssueCounts";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const records = issuesByProject.get(payload.path.projectId);
+    if (!records) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    return ok(method, countIssues(records, new Date(), projectZone(payload.path.projectId)));
+  };
+
+  const exportIssues = async (payload: Parameters<BridgeApi["assets"]["exportIssues"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.exportIssues">> => {
+    const method = "assets.exportIssues";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    if (!issuesByProject.has(payload.projectId)) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+    const invalid = validateIssueQuery(payload.query ?? {});
+    if (invalid.length > 0) return invalidIssueQuery(method, invalid);
+    if (options.exportTooLarge?.() === true) {
+      return fail(method, 422, "EXPORT_TOO_LARGE", "Too many issues to export (mock).", false, { limit: 5000 });
+    }
+    return ok(method, { cancelled: false, saved: true });
   };
 
   const getNotifications = async (payload: Payload<"getNotifications">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getNotifications">> => {
@@ -462,7 +542,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const sent = header?.["If-Match"];
     if (sent === undefined || sent === "") return fail(method, 428, "PRECONDITION_REQUIRED", "If-Match is required (mock).");
     if (sent !== etagOf(record.issue)) {
-      return fail(method, 409, "PRECONDITION_FAILED", "The issue changed; reload it (mock).", false, { currentRevision: record.issue.revision });
+      return fail(method, 409, "PRECONDITION_FAILED_STALE", "The issue changed; reload it (mock).", false, { currentRevision: record.issue.revision });
     }
     return null;
   };
@@ -573,9 +653,14 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         source: requested.kind === "MODEL" ? { kind: "MODEL" as const, bindingId: requested.bindingId } : { kind: "GENERAL" as const },
         ...(viewpointId !== undefined ? { viewpointId } : {}),
         createdAt: new Date().toISOString(),
+        description: payload.body.description,
+        severity: payload.body.severity,
+        dueDate: payload.body.dueDate ?? null,
+        createdBy: MOCK_USER_ID,
+        updatedAt: new Date().toISOString(),
       };
       // Newest first, matching the seeded order (createdAt descending).
-      records.unshift({ issue, severity: payload.body.severity, discipline: "ARCH", overdue: false });
+      records.unshift({ issue, discipline: "ARCH" });
       return ok(method, { ...issue }, { statusCode: 201, etag: etagOf(issue) });
     });
   };
@@ -2253,6 +2338,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       ackNotification,
       getIssue,
       transitionIssue,
+      updateIssue,
+      getIssueCounts,
       addIssueComment,
       createIssue,
       readAudit,
@@ -2296,7 +2383,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       saveSettings,
     },
     local: { ...fallback.local, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage: localGetViewpointImage },
-    assets: { ...fallback.assets, export: exportAsset, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage },
+    assets: { ...fallback.assets, export: exportAsset, exportIssues, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage },
     events,
   } satisfies Window["machBim"];
 }
