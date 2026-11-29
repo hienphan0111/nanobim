@@ -9,12 +9,12 @@ import type { BridgeCommandPayload, BridgeResult } from "./generated/bridge-regi
 describe("bridge registry", () => {
   const entries = Object.values(BRIDGE_REGISTRY);
 
-  it("has 90 entries split shared=67, local=10, desktop=13", () => {
-    expect(entries).toHaveLength(90);
+  it("has 93 entries split shared=69, local=10, desktop=14", () => {
+    expect(entries).toHaveLength(93);
     const count = (t: string) => entries.filter((e) => e.target === t).length;
-    expect(count("shared")).toBe(67);
+    expect(count("shared")).toBe(69);
     expect(count("local")).toBe(10);
-    expect(count("desktop")).toBe(13);
+    expect(count("desktop")).toBe(14);
   });
 
   it("derives mutation from Idempotency-Key header or non-GET verb", () => {

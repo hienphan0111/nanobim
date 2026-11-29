@@ -6,9 +6,9 @@
     "requirements": 110,
     "tasks": 404,
     "testDesigns": 247,
-    "priorityApis": 69,
-    "schemas": 126,
-    "desktopMethods": 90
+    "priorityApis": 72,
+    "schemas": 128,
+    "desktopMethods": 93
   },
   "checks": [
     {
@@ -102,12 +102,12 @@
       "detail": "[]"
     },
     {
-      "name": "all69 P1-P3 APIs complete",
+      "name": "all72 P1-P3 APIs complete",
       "passed": true,
       "detail": "[]"
     },
     {
-      "name": "catalog91 unique operations",
+      "name": "catalog94 unique operations",
       "passed": true,
       "detail": ""
     },
@@ -122,7 +122,7 @@
       "detail": ""
     },
     {
-      "name": "126 Draft2020-12 schemas and157 examples (6 expected-invalid rejected)",
+      "name": "128 Draft2020-12 schemas and164 examples (6 expected-invalid rejected)",
       "passed": true,
       "detail": "[]"
     },
@@ -167,7 +167,7 @@
       "detail": ""
     },
     {
-      "name": "90 unique bridge methods,76 API bindings,13 native,1 bridge-only local",
+      "name": "93 unique bridge methods,78 API bindings,14 native,1 bridge-only local",
       "passed": true,
       "detail": ""
     },

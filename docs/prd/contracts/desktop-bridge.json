@@ -125,6 +125,13 @@
               "sourceRevisionId": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "createdBy": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "awaitingMyReview": {
+                "type": "boolean"
               }
             },
             "required": [],
@@ -239,6 +246,102 @@
       },
       "resultSchema": {
         "$ref": "issue.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.updateIssue",
+      "target": "shared",
+      "operationId": "updateIssue",
+      "route": "PATCH /projects/{projectId}/issues/{issueId}",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "issueId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "issueId"
+            ],
+            "additionalProperties": false
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "Idempotency-Key": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "If-Match": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "Idempotency-Key",
+              "If-Match"
+            ],
+            "additionalProperties": false
+          },
+          "body": {
+            "$ref": "issue-update.json"
+          }
+        },
+        "required": [
+          "path",
+          "header",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getIssueCounts",
+      "target": "shared",
+      "operationId": "getIssueCounts",
+      "route": "GET /projects/{projectId}/issue-counts",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue-counts.json"
       },
       "successStatus": 200
     },
@@ -3717,6 +3820,89 @@
       "successStatus": 200
     },
     {
+      "method": "assets.exportIssues",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "q": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string"
+              },
+              "discipline": {
+                "type": "string"
+              },
+              "assigneeId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "LOW",
+                  "MEDIUM",
+                  "HIGH",
+                  "CRITICAL"
+                ]
+              },
+              "overdue": {
+                "type": "boolean"
+              },
+              "sourceRevisionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "createdBy": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "awaitingMyReview": {
+                "type": "boolean"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "projectId",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancelled",
+          "saved"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
       "method": "links.openExternal",
       "target": "desktop",
       "operationId": null,
@@ -4542,6 +4728,7 @@
     "`assets.upload` result never contains a URL; the PUT target must be `https`, or `http` only on `localhost`/`127.0.0.1`.",
     "assets.uploadViewpointImage takes the LOCAL capture id and assets.getViewpointImage takes the SERVER viewpoint id. Both may return NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED and the forwarded backend codes; results never contain a presigned URL.",
     "desktop.focusServerViewpoint takes the SERVER viewpoint id; main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target.",
-    "desktop.publishSnapshot takes the AGENT snapshot id; main reads the pages from the agent and writes them with shared.createModelSnapshot, shared.putModelSnapshotPage and shared.completeModelSnapshot, which are main-only (not forwarded from the renderer). contentSha256 is computed by the server, never by the client."
+    "desktop.publishSnapshot takes the AGENT snapshot id; main reads the pages from the agent and writes them with shared.createModelSnapshot, shared.putModelSnapshotPage and shared.completeModelSnapshot, which are main-only (not forwarded from the renderer). contentSha256 is computed by the server, never by the client.",
+    "assets.exportIssues takes the same filters as shared.listIssues minus cursor/limit; main fetches GET /projects/{projectId}/issues/export, writes the CSV (UTF-8 BOM, CRLF) to a path chosen in the save dialog and returns only {cancelled, saved}; the renderer never receives the bytes. EXPORT_TOO_LARGE (422, details.limit 5000) and VALIDATION_FAILED are forwarded from the backend. shared.updateIssue may also return ISSUE_CLOSED (409)."
   ]
 }
