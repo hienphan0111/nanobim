@@ -24,6 +24,7 @@ from nanobim_backend.app.issues import (
     add_issue_comment,
     build_filters,
     create_issue,
+    export_issues,
     filter_hash,
     get_issue,
     list_issues,
@@ -33,6 +34,7 @@ from nanobim_backend.app.issues import (
     update_issue,
 )
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
+from nanobim_backend.app.ports import IssueFilters
 from nanobim_backend.domain.capabilities import (
     ISSUE_MANAGE,
     ISSUE_VERIFY,
@@ -79,6 +81,40 @@ def _after(position: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
         raise AppError(422, CURSOR_INVALID, "cursor is invalid", False) from None
 
 
+def _parse_filters(
+    q: str | None,
+    status: str | None,
+    discipline: str | None,
+    assigneeId: str | None,
+    severity: str | None,
+    overdue: str | None,
+    createdBy: str | None,
+    awaitingMyReview: str | None,
+    sourceRevisionId: str | None,
+) -> IssueFilters:
+    if q is not None and len(q) > MAX_QUERY_LENGTH:
+        raise _bad("/query/q", "maxLength", "q must be at most 200 characters")
+    if severity is not None and severity not in SEVERITIES:
+        raise _bad("/query/severity", "enum", "severity must be LOW, MEDIUM, HIGH or CRITICAL")
+    if overdue is not None and overdue not in _BOOLEANS:
+        raise _bad("/query/overdue", "type", "overdue must be true or false")
+    if awaitingMyReview is not None and awaitingMyReview not in _BOOLEANS:
+        raise _unprocessable(
+            "/query/awaitingMyReview", "type", "awaitingMyReview must be true or false"
+        )
+    return build_filters(
+        q,
+        status,
+        discipline,
+        _uuid(assigneeId, "/query/assigneeId"),
+        severity,
+        _uuid(sourceRevisionId, "/query/sourceRevisionId"),
+        None if overdue is None else _BOOLEANS[overdue],
+        _uuid(createdBy, "/query/createdBy", _unprocessable),
+        awaitingMyReview is not None and _BOOLEANS[awaitingMyReview],
+    )
+
+
 @router.get("/projects/{projectId}/issues", operation_id="listIssues")
 def list_issues_route(
     request: Request,
@@ -97,26 +133,16 @@ def list_issues_route(
     awaitingMyReview: str | None = None,
     sourceRevisionId: str | None = None,
 ) -> dict[str, object]:
-    if q is not None and len(q) > MAX_QUERY_LENGTH:
-        raise _bad("/query/q", "maxLength", "q must be at most 200 characters")
-    if severity is not None and severity not in SEVERITIES:
-        raise _bad("/query/severity", "enum", "severity must be LOW, MEDIUM, HIGH or CRITICAL")
-    if overdue is not None and overdue not in _BOOLEANS:
-        raise _bad("/query/overdue", "type", "overdue must be true or false")
-    if awaitingMyReview is not None and awaitingMyReview not in _BOOLEANS:
-        raise _unprocessable(
-            "/query/awaitingMyReview", "type", "awaitingMyReview must be true or false"
-        )
-    filters = build_filters(
+    filters = _parse_filters(
         q,
         status,
         discipline,
-        _uuid(assigneeId, "/query/assigneeId"),
+        assigneeId,
         severity,
-        _uuid(sourceRevisionId, "/query/sourceRevisionId"),
-        None if overdue is None else _BOOLEANS[overdue],
-        _uuid(createdBy, "/query/createdBy", _unprocessable),
-        awaitingMyReview is not None and _BOOLEANS[awaitingMyReview],
+        overdue,
+        createdBy,
+        awaitingMyReview,
+        sourceRevisionId,
     )
     binding = CursorBinding(
         "listIssues",
@@ -150,6 +176,57 @@ def list_issues_route(
         created_at, issue_id = page.next_position
         next_cursor = encode_cursor(secret, binding, (created_at.isoformat(), str(issue_id)))
     return {"items": [to_public_issue(r) for r in page.rows], "nextCursor": next_cursor}
+
+
+@router.get("/projects/{projectId}/issues/export", operation_id="exportIssues")
+def export_issues_route(
+    request: Request,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+    q: str | None = None,
+    status: str | None = None,
+    discipline: str | None = None,
+    assigneeId: str | None = None,
+    severity: str | None = None,
+    overdue: str | None = None,
+    createdBy: str | None = None,
+    awaitingMyReview: str | None = None,
+    sourceRevisionId: str | None = None,
+) -> Response:
+    errors = tuple(
+        FieldError(f"/query/{name}", "additionalProperties", f"{name} is not accepted")
+        for name in ("cursor", "limit")
+        if name in request.query_params
+    )
+    if errors:
+        raise AppError(422, VALIDATION_FAILED, "unsupported query parameter", False, errors)
+    filters = _parse_filters(
+        q,
+        status,
+        discipline,
+        assigneeId,
+        severity,
+        overdue,
+        createdBy,
+        awaitingMyReview,
+        sourceRevisionId,
+    )
+    clock = getattr(request.app.state, "clock", None)
+    now = datetime.now(UTC) if clock is None else clock()
+    result = export_issues(
+        request.app.state.uow_factory(),
+        scope,
+        filters,
+        now,
+        ISSUE_VERIFY in scope.capabilities,
+        request_correlation_id(request),
+    )
+    return Response(
+        result.body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{result.filename}"'},
+    )
 
 
 @router.get("/projects/{projectId}/issues/{issueId}", operation_id="getIssue")

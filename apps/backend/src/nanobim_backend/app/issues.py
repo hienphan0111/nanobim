@@ -9,12 +9,15 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.events import append_event
+from nanobim_backend.app.issue_csv import export_filename, render_issues_csv
 from nanobim_backend.app.messages import (
+    EXPORT_TOO_LARGE,
     FORBIDDEN,
     ISSUE_CLOSED,
     ISSUE_SOURCE_UNAVAILABLE,
@@ -177,6 +180,62 @@ def list_issues(
         return IssuePage(rows, None)
     page = rows[:limit]
     return IssuePage(page, (page[-1].created_at, page[-1].id))
+
+
+EXPORT_LIMIT = 5000
+
+
+@dataclass(frozen=True)
+class IssueExport:
+    body: bytes
+    filename: str
+
+
+def export_issues(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    filters: IssueFilters,
+    now: datetime,
+    can_verify: bool,
+    correlation_id: uuid.UUID | str,
+) -> IssueExport:
+    """CSV of every matching issue; over ``EXPORT_LIMIT`` rows is 422 before any byte is built.
+
+    Writes an audit row (row count only) in the same transaction, even though the call is a GET.
+    """
+    with uow:
+        project = uow.projects.get(scope.tenant_id, scope.project_id)
+        if project is None:
+            raise AppError(404, NOT_FOUND, "project not found", False)
+        rows = uow.issues.export(
+            scope.tenant_id,
+            scope.project_id,
+            filters,
+            EXPORT_LIMIT + 1,
+            now,
+            scope.user_id,
+            can_verify,
+        )
+        if len(rows) > EXPORT_LIMIT:
+            raise AppError(
+                422,
+                EXPORT_TOO_LARGE,
+                "too many issues to export",
+                False,
+                details={"limit": EXPORT_LIMIT},
+            )
+        tz = ZoneInfo(project.timezone)
+        record_audit(
+            uow,
+            scope_or_ids=scope,
+            action="exportIssues",
+            entity_id=scope.project_id,
+            entity_revision=project.revision,
+            correlation_id=correlation_id,
+            reason=f"rows: {len(rows)}",
+        )
+    local_now = now.astimezone(tz)
+    return IssueExport(render_issues_csv(rows, tz), export_filename(project.code, local_now))
 
 
 def get_issue(

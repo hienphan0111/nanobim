@@ -9,8 +9,8 @@ from datetime import date, datetime
 from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow
-from nanobim_backend.infra.issue_predicates import build_where
+from nanobim_backend.app.ports import IssueCommentRow, IssueExportRow, IssueFilters, IssueRow
+from nanobim_backend.infra.issue_predicates import IS_OVERDUE, build_where
 
 _COLUMNS = (
     "i.id, i.project_id, i.revision, i.status, i.title, i.description, i.severity, "
@@ -44,6 +44,11 @@ _INSERT_COMMENT = text(
     "attachment_revision_ids) VALUES (:id, :tenant, :project, :issue, :author, :text, "
     ":attachments) "
     "RETURNING id, issue_id, author_id, text, attachment_revision_ids, created_at"
+)
+_EXPORT = (
+    f"SELECT {_COLUMNS}, coalesce(u.display_name, '') AS assignee_name, {IS_OVERDUE} AS overdue "
+    "FROM issues i LEFT JOIN users u ON u.tenant_id = i.tenant_id AND u.id = i.assignee_id "
+    "WHERE i.tenant_id = :tenant AND i.project_id = :project"
 )
 _ORDER = " ORDER BY i.created_at DESC, i.id DESC LIMIT :limit"
 
@@ -207,3 +212,25 @@ class SqlIssueRepository:
             params["after_at"], params["after_id"] = after
         rows = self._session.execute(text(sql + _ORDER), params).mappings()
         return [IssueRow(**r) for r in rows]
+
+    def export(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: IssueFilters,
+        limit: int,
+        now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
+    ) -> Sequence[IssueExportRow]:
+        where, params = build_where(filters, now, caller_id, can_verify)
+        params.update({"tenant": tenant_id, "project": project_id, "limit": limit, "now": now})
+        rows = self._session.execute(text(_EXPORT + where + _ORDER), params).mappings()
+        return [
+            IssueExportRow(
+                IssueRow(**{k: v for k, v in r.items() if k not in ("assignee_name", "overdue")}),
+                r["assignee_name"],
+                bool(r["overdue"]),
+            )
+            for r in rows
+        ]
