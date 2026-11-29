@@ -77,18 +77,25 @@ describe("issue detail edit", () => {
     expect(btn(m.open)).toBeDefined();
   });
 
-  it("sends only severity, refreshes counts, and one click on save sends one request", async () => {
+  it("sends only severity, blocks double submit, and adopts the returned DTO and ETag", async () => {
     let resolve!: (v: unknown) => void;
     const updateIssue = vi.fn().mockReturnValue(new Promise((r) => { resolve = r; }));
-    const { onIssueChanged } = await mount(base, updateIssue);
+    const { onIssueChanged, getIssue } = await mount(base, updateIssue);
     await act(async () => btn(m.open)!.click());
     await select(editForm()!.querySelector("select")!, "LOW");
     await submit();
     await submit();
     expect(updateIssue).toHaveBeenCalledTimes(1);
     expect(updateIssue.mock.calls[0]![0]).toMatchObject({ header: { "If-Match": '"2"' }, body: { severity: "LOW" } });
-    await act(async () => resolve({ ok: true, result: { ...base, severity: "LOW", revision: 3 } }));
+    expect(editForm()!.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(true);
+    await act(async () => resolve({ ok: true, result: { ...base, severity: "LOW", revision: 3 }, etag: 'W/"updated"' }));
     expect(onIssueChanged).toHaveBeenCalledTimes(1);
+    expect(getIssue).toHaveBeenCalledTimes(1);
+    expect(container.querySelectorAll(".issue-meta dd")[2]!.textContent).toBe("Thấp");
+    await act(async () => btn(m.open)!.click());
+    await select(editForm()!.querySelector("select")!, "CRITICAL");
+    await submit();
+    expect(updateIssue.mock.calls[1]![0]).toMatchObject({ header: { "If-Match": 'W/"updated"' }, body: { severity: "CRITICAL" } });
   });
 
   it("unchanged form makes no call", async () => {

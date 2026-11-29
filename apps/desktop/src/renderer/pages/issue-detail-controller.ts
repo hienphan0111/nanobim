@@ -8,7 +8,7 @@ export type IssueDetailApi = { shared: Pick<BridgeApi["shared"], "getIssue"> };
 export interface IssueDetailState {
   status: "idle" | "loading" | "ready" | "error";
   issue: IssueDto | null;
-  /** Opaque ETag of the last successful read, byte for byte; null when the frame had none. */
+  /** Opaque ETag of the last successful response, byte for byte; null when the frame had none. */
   etag: string | null;
   error: string | null;
 }
@@ -41,10 +41,13 @@ export class IssueDetailController {
     return this.etags.ifMatchFor(this.resource());
   }
 
-  /** Shows a mutation's returned issue right away; the ETag still comes from the following reload. */
-  applyIssue(issue: IssueDto): void {
+  /** Adopts a mutation response atomically; without its ETag, writes wait for a reload. */
+  applyIssue(issue: IssueDto, etag?: string): void {
     if (this.disposed || issue.id !== this.issueId || issue.projectId !== this.projectId) return;
-    this.set({ ...this.state, issue });
+    this.epoch++;
+    this.etags = createEtagStore();
+    if (etag !== undefined) this.etags.rememberEtag({ resource: this.resource(), headers: { etag } });
+    this.set({ status: "ready", issue, etag: etag ?? null, error: null });
   }
 
   load(): Promise<void> {

@@ -10,7 +10,7 @@ export type EditSeverity = (typeof EDIT_SEVERITIES)[number];
 /** The slice of the detail controller an edit needs. */
 export interface EditDetail {
   ifMatch(): { "If-Match": string } | undefined;
-  applyIssue(issue: IssueDto): void;
+  applyIssue(issue: IssueDto, etag?: string): void;
   reload(): Promise<void>;
 }
 
@@ -71,6 +71,9 @@ export class IssueEditController {
   private state: IssueEditState = { open: false, values: valuesFrom(null), fieldErrors: {}, submitting: false, message: null };
   private readonly listeners = new Set<() => void>();
   private disposed = false;
+  private initialValues = valuesFrom(null);
+  private initialEtag: string | undefined;
+  private intentId: string | null = null;
 
   constructor(
     private readonly api: IssueEditApi,
@@ -95,16 +98,22 @@ export class IssueEditController {
   openForm(): void {
     const issue = this.getIssue();
     if (this.disposed || this.state.submitting || issue === null || issue.status === "CLOSED") return;
-    this.set({ open: true, values: valuesFrom(issue), fieldErrors: {}, submitting: false, message: null });
+    this.initialEtag = this.detail.ifMatch()?.["If-Match"];
+    if (this.initialEtag === undefined) return;
+    this.initialValues = valuesFrom(issue);
+    this.intentId = null;
+    this.set({ open: true, values: this.initialValues, fieldErrors: {}, submitting: false, message: null });
   }
 
   cancel(): void {
     if (this.disposed || this.state.submitting) return;
+    this.intentId = null;
     this.set({ ...this.state, open: false, fieldErrors: {}, message: null });
   }
 
   edit(patch: Partial<IssueEditValues>): void {
     if (this.disposed || this.state.submitting) return;
+    this.intentId = null;
     this.set({ ...this.state, values: { ...this.state.values, ...patch }, fieldErrors: {}, message: null });
   }
 
@@ -120,19 +129,30 @@ export class IssueEditController {
     const { values } = this.state;
     const body: UpdateBody = {};
     const title = values.title.trim();
-    if (title !== issue.title) body.title = title;
-    if (values.description !== (issue.description ?? "")) body.description = values.description;
-    if (values.severity !== issue.severity) body.severity = values.severity;
+    if (title !== this.initialValues.title) body.title = title;
+    if (values.description !== this.initialValues.description) body.description = values.description;
+    if (values.severity !== this.initialValues.severity) body.severity = values.severity;
     const due = values.dueDate === "" ? null : values.dueDate;
-    if (due !== (issue.dueDate ?? null)) body.dueDate = due;
+    if (values.dueDate !== this.initialValues.dueDate) body.dueDate = due;
     if (Object.keys(body).length === 0) {
       this.set({ ...this.state, open: false, fieldErrors: {}, message: null });
       return;
     }
     const header = this.detail.ifMatch();
     if (header === undefined) return;
+    // A comment or transition can reload this detail while the edit form remains open.
+    // Never pair the old draft with a newer ETag and silently overwrite concurrent edits.
+    if (header["If-Match"] !== this.initialEtag) {
+      this.intentId = null;
+      this.set({ ...this.state, open: false, fieldErrors: {}, message: m.stale });
+      await this.detail.reload();
+      return;
+    }
+    this.intentId ??= this.newIntentId();
     this.set({ ...this.state, submitting: true, fieldErrors: {}, message: null });
     let updated: IssueDto | null = null;
+    let updatedEtag: string | undefined;
+    let intentEnded = true;
     let message: string | null = null;
     const fields: Record<string, string> = {};
     let reload = false;
@@ -140,12 +160,13 @@ export class IssueEditController {
       const frame = await this.api.shared.updateIssue(
         {
           path: { projectId: this.projectId, issueId: this.issueId },
-          header: header as Parameters<IssueEditApi["shared"]["updateIssue"]>[0]["header"],
+          header,
           body,
         },
-        { intentId: this.newIntentId() },
+        { intentId: this.intentId },
       );
       if ("error" in frame) {
+        intentEnded = frame.statusCode < 500;
         const { code, message: serverMessage } = frame.error;
         if (frame.statusCode === 403) message = m.forbidden;
         else if (frame.statusCode === 409 && code === "ISSUE_CLOSED") {
@@ -163,16 +184,19 @@ export class IssueEditController {
         } else message = m.failed;
       } else {
         updated = frame.result;
+        updatedEtag = frame.etag;
       }
     } catch {
       message = m.failed;
+      intentEnded = false;
     }
     if (this.disposed) return;
+    if (intentEnded) this.intentId = null;
     if (updated !== null) {
       this.set({ ...this.state, open: false, submitting: false, fieldErrors: {}, message: null });
-      this.detail.applyIssue(updated);
+      this.detail.applyIssue(updated, updatedEtag);
       this.onUpdated();
-      await this.detail.reload();
+      if (updatedEtag === undefined) await this.detail.reload();
       return;
     }
     if (reload) {

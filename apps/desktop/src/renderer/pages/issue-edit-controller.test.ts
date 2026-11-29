@@ -21,7 +21,8 @@ function make(issue: IssueDto = dto(), etag: string | null = 'W/"e1"', canSubmit
     applyIssue: vi.fn(),
     reload: vi.fn(async () => {}),
   } satisfies EditDetail;
-  const c = new IssueEditController({ shared: { updateIssue } }, detail, () => issue, P, I, () => "intent-1", canSubmit, onUpdated);
+  const newIntentId = vi.fn().mockReturnValueOnce("intent-1").mockReturnValue("intent-2");
+  const c = new IssueEditController({ shared: { updateIssue } }, detail, () => issue, P, I, newIntentId, canSubmit, onUpdated);
   c.openForm();
   return { c, updateIssue, detail, onUpdated };
 }
@@ -54,9 +55,9 @@ describe("IssueEditController", () => {
       { path: { projectId: P, issueId: I }, header: { "If-Match": 'W/"e1"' }, body: { severity: "HIGH" } },
       { intentId: "intent-1" },
     );
-    expect(detail.applyIssue).toHaveBeenCalledWith(next);
+    expect(detail.applyIssue).toHaveBeenCalledWith(next, '"5"');
     expect(onUpdated).toHaveBeenCalledTimes(1);
-    expect(detail.reload).toHaveBeenCalledTimes(1);
+    expect(detail.reload).not.toHaveBeenCalled();
     expect(c.getState().open).toBe(false);
   });
 
@@ -137,5 +138,46 @@ describe("IssueEditController", () => {
     c.edit({ severity: "HIGH" });
     await c.submit();
     expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it("does not add a default severity to an unchanged legacy issue", async () => {
+    const { c, updateIssue } = make(dto({ severity: undefined }));
+    await c.submit();
+    expect(updateIssue).not.toHaveBeenCalled();
+    expect(c.getState().open).toBe(false);
+  });
+
+  it("discards a draft if another form has refreshed the detail's ETag", async () => {
+    const issue = dto();
+    const { c, updateIssue, detail } = make(issue);
+    c.edit({ severity: "HIGH" });
+    issue.title = "Changed by another user";
+    detail.ifMatch.mockReturnValue({ "If-Match": '"new"' });
+    await c.submit();
+    expect(updateIssue).not.toHaveBeenCalled();
+    expect(detail.reload).toHaveBeenCalledTimes(1);
+    expect(c.getState()).toMatchObject({ open: false, message: m.stale });
+  });
+
+  it.each(["lost reply", "5xx"])("keeps the intent for an unchanged retry after %s", async (failure) => {
+    const { c, updateIssue } = make();
+    if (failure === "lost reply") updateIssue.mockRejectedValueOnce(new Error("timeout"));
+    else updateIssue.mockResolvedValueOnce(err(503, "UNAVAILABLE"));
+    updateIssue.mockResolvedValue({ ok: true, result: dto(), etag: '"5"' });
+    c.edit({ severity: "HIGH" });
+    await c.submit();
+    await c.submit();
+    expect(updateIssue.mock.calls[0]![1]).toEqual({ intentId: "intent-1" });
+    expect(updateIssue.mock.calls[1]![1]).toEqual({ intentId: "intent-1" });
+  });
+
+  it("ends a failed intent when the payload changes", async () => {
+    const { c, updateIssue } = make();
+    updateIssue.mockRejectedValue(new Error("timeout"));
+    c.edit({ severity: "HIGH" });
+    await c.submit();
+    c.edit({ severity: "CRITICAL" });
+    await c.submit();
+    expect(updateIssue.mock.calls[1]![1]).toEqual({ intentId: "intent-2" });
   });
 });
