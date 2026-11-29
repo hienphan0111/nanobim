@@ -4,8 +4,6 @@ import type { MockIssueRecord } from "./fixtures.js";
 
 export type IssueQuery = Record<string, string | number | boolean | undefined>;
 
-export const ISSUE_DISCIPLINES: readonly string[] = ["ARCH", "STRUCT", "MEP", "CIVIL"];
-
 export interface IssueQueryError {
   path: string;
   message: string;
@@ -18,11 +16,16 @@ export function validateIssueQuery(query: IssueQuery): IssueQueryError[] {
   if (status !== undefined && status !== "" && !(ISSUE_STATUSES as readonly string[]).includes(String(status))) {
     errors.push({ path: "/query/status", message: "status must be a single issue status" });
   }
-  if (query["discipline"] !== undefined) {
+  // Like the backend, an empty discipline is treated as absent.
+  if (query["discipline"] !== undefined && query["discipline"] !== "") {
     errors.push({ path: "/query/discipline", message: "discipline is not a supported filter" });
   }
   return errors;
 }
+
+/** True for a real calendar date `YYYY-MM-DD` (rejects e.g. 2026-02-30, which `Date.parse` rolls over). */
+export const isCalendarDate = (value: unknown): value is string =>
+  typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 
 /** The mock user holds `issue.verify`. */
 export const isAwaitingMyReview = (r: MockIssueRecord): boolean =>

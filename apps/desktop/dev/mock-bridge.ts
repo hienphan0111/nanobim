@@ -8,7 +8,7 @@ import rulesetBaseline from "../../../docs/prd/contracts/examples/ruleset-versio
 import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
 import { CONFIG_DEFAULTS, createFixtures, PDF_DOCUMENT_KINDS, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
 import { ISSUE_SEVERITIES } from "./fixtures.js";
-import { countIssues, matchesIssueQuery, validateIssueQuery } from "./issue-queries.js";
+import { countIssues, isCalendarDate, matchesIssueQuery, validateIssueQuery } from "./issue-queries.js";
 import type { Fixtures, MockMemberRecord, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
@@ -420,6 +420,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     fail(method, 422, "VALIDATION_FAILED", "The issue query is invalid (mock).", false, undefined, errors.map((e) => ({ ...e, code: "invalid" })));
 
   const UPDATE_FIELDS = ["title", "description", "severity", "dueDate"] as const;
+  /** The backend's CSV export row cap, echoed in EXPORT_TOO_LARGE details. */
+  const EXPORT_ROW_LIMIT = 5000;
 
   const updateIssue = async (payload: Payload<"updateIssue">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.updateIssue">> => {
     const method = "shared.updateIssue";
@@ -444,7 +446,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         else if (key === "title" && (typeof value !== "string" || value.length < 1 || value.length > 200)) bad(key, "title must be 1-200 characters");
         else if (key === "description" && (typeof value !== "string" || value.length > 10000)) bad(key, "description must be at most 10000 characters");
         else if (key === "severity" && !(ISSUE_SEVERITIES as readonly unknown[]).includes(value)) bad(key, "unknown severity");
-        else if (key === "dueDate" && value !== null && !(typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)))) bad(key, "dueDate must be a date or null");
+        else if (key === "dueDate" && value !== null && !isCalendarDate(value)) bad(key, "dueDate must be a date or null");
       }
       if (errors.length > 0) return fail(method, 422, "VALIDATION_FAILED", "The issue body is invalid (mock).", false, undefined, errors);
       const { title, description, severity, dueDate } = payload.body;
@@ -485,7 +487,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const invalid = validateIssueQuery(payload.query ?? {});
     if (invalid.length > 0) return invalidIssueQuery(method, invalid);
     if (options.exportTooLarge?.() === true) {
-      return fail(method, 422, "EXPORT_TOO_LARGE", "Too many issues to export (mock).", false, { limit: 5000 });
+      return fail(method, 422, "EXPORT_TOO_LARGE", "Too many issues to export (mock).", false, { limit: EXPORT_ROW_LIMIT });
     }
     return ok(method, { cancelled: false, saved: true });
   };

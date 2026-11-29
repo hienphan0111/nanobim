@@ -2289,7 +2289,7 @@ describe("issue edit, counts and export", () => {
       do {
         const f = await bridge.shared.listIssues({ path: { projectId }, query: { ...query, limit: 100, ...(cursor ? { cursor } : {}) } });
         if (!f.ok) throw new Error("list failed");
-        n += f.result.items.filter((i) => query["open"] === undefined || i.status !== "CLOSED").length;
+        n += f.result.items.length;
         cursor = f.result.nextCursor ?? undefined;
       } while (cursor);
       return n;
@@ -2298,9 +2298,10 @@ describe("issue edit, counts and export", () => {
     expect(counts.result.overdue).toBeGreaterThan(0);
     expect(counts.result.overdue).toBe(await len({ overdue: true }));
     expect(counts.result.awaitingMyReview).toBe(await len({ awaitingMyReview: true }));
-    expect(counts.result.assignedToMe).toBe(await len({ assigneeId: MOCK_USER_ID, open: "1" }));
-    const open = (await Promise.all(ISSUE_STATUSES.filter((s) => s !== "CLOSED").map((s) => len({ status: s })))).reduce((a, b) => a + b, 0);
-    expect(counts.result.open).toBe(open);
+    const sumOverOpenStatuses = async (query: Record<string, string>) =>
+      (await Promise.all(ISSUE_STATUSES.filter((s) => s !== "CLOSED").map((s) => len({ ...query, status: s })))).reduce((a, b) => a + b, 0);
+    expect(counts.result.assignedToMe).toBe(await sumOverOpenStatuses({ assigneeId: MOCK_USER_ID }));
+    expect(counts.result.open).toBe(await sumOverOpenStatuses({}));
   });
 
   it("updates an issue, bumping the revision once", async () => {
@@ -2332,6 +2333,7 @@ describe("issue edit, counts and export", () => {
     if (!o.ok || !o.etag) throw new Error("getIssue failed");
     expect(await update(bridge, open.id, o.etag, {})).toMatchObject({ ok: false, statusCode: 422 });
     expect(await update(bridge, open.id, o.etag, { status: "CLOSED" })).toMatchObject({ ok: false, statusCode: 422 });
+    expect(await update(bridge, open.id, o.etag, { dueDate: "2026-02-30" })).toMatchObject({ ok: false, statusCode: 422, error: { fieldErrors: [{ path: "/body/dueDate" }] } });
   });
 
   it("exports issues and can simulate a too-large export", async () => {
