@@ -29,6 +29,7 @@ import { createSnapshotPublishHandler } from "./snapshot-publish-handler.js";
 import type { SnapshotPublishHandlerOptions } from "./snapshot-publish-handler.js";
 import { createAssetsExportHandler } from "./export-handler.js";
 import type { AssetsExportOptions } from "./export-handler.js";
+import { createIssueExportHandler } from "./issue-export-handler.js";
 import { createViewpointUploadHandler } from "./viewpoint-upload-handler.js";
 import type { ViewpointUploadOptions } from "./viewpoint-upload-handler.js";
 import { createAssetsUploadHandler } from "./upload-handler.js";
@@ -84,12 +85,14 @@ export const FORWARDED_METHODS = [
   "shared.listRulesetVersions",
   "shared.getCheckRun",
   "shared.listCheckRuns",
+  "shared.getIssueCounts",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
 export const FORWARDED_MUTATIONS = [
   "shared.createIssue",
   "shared.transitionIssue",
+  "shared.updateIssue",
   "shared.addIssueComment",
   "shared.ackNotification",
   "shared.cancelJob",
@@ -231,6 +234,22 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
         })
       : undefined;
+  const issueExportHandler =
+    forwarding && deps.exporter
+      ? createIssueExportHandler({
+          showSaveDialog: deps.exporter.showSaveDialog,
+          fs: deps.exporter.fs,
+          getWindow: deps.exporter.getWindow,
+          ...(deps.exporter.log !== undefined ? { log: deps.exporter.log } : {}),
+          ...(deps.exporter.subscribeAbort !== undefined ? { subscribeAbort: deps.exporter.subscribeAbort } : {}),
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+        })
+      : undefined;
   const uploadHandler =
     forwarding && deps.uploader
       ? createAssetsUploadHandler({
@@ -311,6 +330,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     if (forwarding && deps.events && authState === "SIGNED_IN") methods.push("shared.getEvents");
     if (deps.local && authState === "SIGNED_IN") methods.push(...LOCAL_METHODS);
     if (exportHandler && authState === "SIGNED_IN") methods.push("assets.export");
+    if (issueExportHandler && authState === "SIGNED_IN") methods.push("assets.exportIssues");
     if (uploadHandler && authState === "SIGNED_IN") methods.push("assets.upload");
     if (viewpointUploadHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("assets.uploadViewpointImage");
     if (viewpointImageHandler && authState === "SIGNED_IN") methods.push("assets.getViewpointImage");
@@ -464,6 +484,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       ...(localForwarder ? Object.fromEntries(LOCAL_METHODS.map((m) => [m, localForwarder])) : {}),
       ...(forwarding && deps.events ? { "shared.getEvents": createGetEventsHandler(deps.events) } : {}),
       ...(exportHandler ? { "assets.export": exportHandler } : {}),
+      ...(issueExportHandler ? { "assets.exportIssues": issueExportHandler } : {}),
       ...(uploadHandler ? { "assets.upload": uploadHandler } : {}),
       ...(viewpointUploadHandler ? { "assets.uploadViewpointImage": viewpointUploadHandler } : {}),
       ...(viewpointImageHandler ? { "assets.getViewpointImage": viewpointImageHandler } : {}),

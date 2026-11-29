@@ -427,6 +427,7 @@ describe("app dispatcher auth flow", () => {
     "shared.listMembers": { payload: { path: { projectId: U1 }, query: { limit: 5, cursor: "abc" } }, path: `/projects/${U1}/members?limit=5&cursor=abc` },
     "shared.getCheckRun": { payload: { path: { projectId: U1, runId: U2 } }, path: `/projects/${U1}/checks/${U2}` },
     "shared.listCheckRuns": { payload: { path: { projectId: U1 }, query: { snapshotId: U2, cursor: "abc", limit: 5 } }, path: `/projects/${U1}/checks?snapshotId=${U2}&cursor=abc&limit=5` },
+    "shared.getIssueCounts": { payload: { path: { projectId: U1 } }, path: `/projects/${U1}/issue-counts` },
   };
 
   it.each(Object.entries(NEW_READS))("signed in: %s issues one GET to its route", async (method, { payload, path }) => {
@@ -455,6 +456,7 @@ describe("app dispatcher auth flow", () => {
   it.each([
     ["shared.getCheckRun", { projectId: U1, runId: U2 }, "check-run.json"],
     ["shared.listCheckRuns", { projectId: U1 }, "check-run-list.json"],
+    ["shared.getIssueCounts", { projectId: U1 }, "issue-counts.json"],
   ] as const)("%s validates results and rejects extra renderer params before fetching", async (method, path, example) => {
     const t = setup();
     await t.send("auth.signIn", {}, 1);
@@ -779,6 +781,10 @@ describe("forwarded mutations", () => {
     "shared.transitionIssue": {
       httpMethod: "POST", route: `/projects/${P}/issues/${J}/transitions`, status: 200, result: "issue",
       payload: { path: { projectId: P, issueId: J }, header: ifMatch, body: example("issue-transition") },
+    },
+    "shared.updateIssue": {
+      httpMethod: "PATCH", route: `/projects/${P}/issues/${J}`, status: 200, result: "issue",
+      payload: { path: { projectId: P, issueId: J }, header: ifMatch, body: example("issue-update") },
     },
     "shared.addIssueComment": {
       httpMethod: "POST", route: `/projects/${P}/issues/${J}/comments`, status: 201, result: "issue-comment",
