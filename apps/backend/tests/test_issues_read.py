@@ -340,3 +340,103 @@ def test_get_and_list_return_viewpoint_only_when_set(client: TestClient, db_engi
     by_id = {i["id"]: i for i in listed.json()["items"]}
     assert by_id[str(with_vp)]["viewpointId"] == str(vid)
     assert "viewpointId" not in by_id[str(without)]
+
+
+def test_public_issue_includes_detail_fields(client: TestClient, db_engine: Engine) -> None:
+    t, pid, uid, sub = setup(db_engine)
+    iid = seed(
+        db_engine,
+        t,
+        pid,
+        uid,
+        description="why",
+        severity="HIGH",
+        due_date=date(2026, 12, 1),
+        created_by=uid,
+    )
+    got = client.get(url(pid, iid), headers=token(sub))
+    conforms(client, "getIssue", got)
+    body = got.json()
+    assert (body["description"], body["severity"], body["dueDate"]) == ("why", "HIGH", "2026-12-01")
+    assert body["createdBy"] == str(uid)
+    assert body["updatedAt"]
+    listed = client.get(url(pid), headers=token(sub))
+    conforms(client, "listIssues", listed)
+    bare = seed(db_engine, t, pid, uid)
+    item = next(
+        i for i in client.get(url(pid), headers=token(sub)).json()["items"] if i["id"] == str(bare)
+    )
+    assert item["dueDate"] is None
+    assert item["createdBy"] is None
+
+
+def test_created_by_filter_pages_each_once(client: TestClient, db_engine: Engine) -> None:
+    t, pid, uid, sub = setup(db_engine)
+    other, _ = user(db_engine, t)
+    mine = [seed(db_engine, t, pid, uid, created_by=uid) for _ in range(3)]
+    seed(db_engine, t, pid, uid, created_by=other)
+    seed(db_engine, t, pid, uid)
+    seen: list[str] = []
+    cursor = None
+    for _ in range(3):
+        params = {"limit": "1", "createdBy": str(uid), **({"cursor": cursor} if cursor else {})}
+        body = client.get(url(pid), params=params, headers=token(sub)).json()
+        seen += [i["id"] for i in body["items"]]
+        cursor = body["nextCursor"]
+    assert cursor is None
+    assert sorted(seen) == sorted(str(i) for i in mine)
+
+
+def test_awaiting_my_review(client: TestClient, db_engine: Engine) -> None:
+    t = tenant(db_engine)
+    rid, rsub = user(db_engine, t)
+    vid, vsub = user(db_engine, t)
+    pid = project(db_engine, t)
+    member(db_engine, t, pid, rid, "REVIEWER")
+    member(db_engine, t, pid, vid, "VIEWER")
+    pending = seed(db_engine, t, pid, vid, status="RESOLVED_PENDING_CHECK")
+    seed(db_engine, t, pid, rid, status="RESOLVED_PENDING_CHECK")
+    seed(db_engine, t, pid, vid, status="IN_PROGRESS")
+    reviewer = client.get(url(pid), params={"awaitingMyReview": "true"}, headers=token(rsub))
+    assert ids(reviewer) == {str(pending)}
+    viewer = client.get(url(pid), params={"awaitingMyReview": "true"}, headers=token(vsub))
+    assert viewer.status_code == 200
+    assert viewer.json()["items"] == []
+    off = client.get(url(pid), params={"awaitingMyReview": "false"}, headers=token(rsub))
+    assert len(ids(off)) == 3
+
+
+def test_new_filters_validate_and_bind_cursor(client: TestClient, db_engine: Engine) -> None:
+    t, pid, uid, sub = setup(db_engine)
+    other, _ = user(db_engine, t)
+    for params, path in [
+        ({"createdBy": "x"}, "/query/createdBy"),
+        ({"awaitingMyReview": "yes"}, "/query/awaitingMyReview"),
+    ]:
+        resp = client.get(url(pid), params=params, headers=token(sub))
+        assert resp.status_code == 422, params
+        assert resp.json()["fieldErrors"][0]["path"] == path
+    for _ in range(3):
+        seed(db_engine, t, pid, uid, created_by=uid)
+    first = client.get(
+        url(pid), params={"limit": "1", "createdBy": str(uid)}, headers=token(sub)
+    ).json()
+    for changed in [{"createdBy": str(other)}, {"createdBy": str(uid), "awaitingMyReview": "true"}]:
+        resp = client.get(
+            url(pid),
+            params={"limit": "1", "cursor": first["nextCursor"], **changed},
+            headers=token(sub),
+        )
+        assert resp.json()["code"] == "CURSOR_INVALID"
+    # false and absent share a cursor.
+    ok = client.get(
+        url(pid),
+        params={
+            "limit": "1",
+            "cursor": first["nextCursor"],
+            "createdBy": str(uid),
+            "awaitingMyReview": "false",
+        },
+        headers=token(sub),
+    )
+    assert ok.status_code == 200

@@ -67,8 +67,13 @@ def to_public_issue(row: IssueRow) -> dict[str, object]:
         "status": row.status,
         "title": row.title,
         "assigneeId": str(row.assignee_id),
+        "description": row.description,
+        "severity": row.severity,
+        "dueDate": None if row.due_date is None else row.due_date.isoformat(),
+        "createdBy": None if row.created_by is None else str(row.created_by),
         "source": source,
         "createdAt": _iso(row.created_at),
+        "updatedAt": _iso(row.updated_at),
     }
     if row.viewpoint_id is not None:
         public["viewpointId"] = str(row.viewpoint_id)
@@ -109,6 +114,8 @@ def build_filters(
     severity: str | None,
     source_revision_id: uuid.UUID | None,
     overdue: bool | None,
+    created_by: uuid.UUID | None = None,
+    awaiting_my_review: bool = False,
 ) -> IssueFilters:
     """Validate list filters; a ``status`` outside the enum or any ``discipline`` is 422."""
     if discipline:
@@ -116,7 +123,14 @@ def build_filters(
     if status and status not in ISSUE_STATUSES:
         raise _invalid("/query/status", "enum", "status is not an issue status")
     return IssueFilters(
-        q or None, status or None, assignee_id, severity, source_revision_id, overdue
+        q or None,
+        status or None,
+        assignee_id,
+        severity,
+        source_revision_id,
+        overdue,
+        created_by,
+        awaiting_my_review,
     )
 
 
@@ -129,6 +143,8 @@ def filter_hash(filters: IssueFilters) -> str:
             filters.severity,
             None if filters.source_revision_id is None else str(filters.source_revision_id),
             filters.overdue,
+            None if filters.created_by is None else str(filters.created_by),
+            filters.awaiting_my_review,
         ],
         separators=(",", ":"),
     )
@@ -149,9 +165,13 @@ def list_issues(
     after: tuple[datetime, uuid.UUID] | None,
     limit: int,
     now: datetime,
+    caller_id: uuid.UUID,
+    can_verify: bool,
 ) -> IssuePage:
     with uow:
-        rows = uow.issues.list(tenant_id, project_id, filters, after, limit + 1, now)
+        rows = uow.issues.list(
+            tenant_id, project_id, filters, after, limit + 1, now, caller_id, can_verify
+        )
     if len(rows) <= limit:
         return IssuePage(rows, None)
     page = rows[:limit]

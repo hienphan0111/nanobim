@@ -10,6 +10,7 @@ from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
 from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow
+from nanobim_backend.infra.issue_predicates import build_where
 
 _COLUMNS = (
     "i.id, i.project_id, i.revision, i.status, i.title, i.description, i.severity, "
@@ -39,17 +40,6 @@ _INSERT_COMMENT = text(
     "RETURNING id, issue_id, author_id, text, attachment_revision_ids, created_at"
 )
 _ORDER = " ORDER BY i.created_at DESC, i.id DESC LIMIT :limit"
-# "Today" in the project's timezone; same rule as packages/issue-core isOverdue.
-_IS_OVERDUE = (
-    "(i.due_date IS NOT NULL AND i.status <> 'CLOSED' AND i.due_date < "
-    "(CAST(:now AS timestamptz) AT TIME ZONE "
-    "(SELECT p.timezone FROM projects p WHERE p.tenant_id = i.tenant_id AND p.id = i.project_id)"
-    ")::date)"
-)
-
-
-def _escape_like(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class SqlIssueRepository:
@@ -176,27 +166,12 @@ class SqlIssueRepository:
         after: tuple[datetime, uuid.UUID] | None,
         limit: int,
         now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
     ) -> list[IssueRow]:
-        sql = _GET
-        params: dict[str, object] = {"tenant": tenant_id, "project": project_id, "limit": limit}
-        if filters.q:
-            sql += " AND i.title ILIKE :q ESCAPE '\\'"
-            params["q"] = f"%{_escape_like(filters.q)}%"
-        if filters.status:
-            sql += " AND i.status = :status"
-            params["status"] = filters.status
-        if filters.assignee_id is not None:
-            sql += " AND i.assignee_id = :assignee"
-            params["assignee"] = filters.assignee_id
-        if filters.severity:
-            sql += " AND i.severity = :severity"
-            params["severity"] = filters.severity
-        if filters.source_revision_id is not None:
-            sql += " AND i.source_document_revision_id = :revision"
-            params["revision"] = filters.source_revision_id
-        if filters.overdue is not None:
-            sql += f" AND {'' if filters.overdue else 'NOT '}{_IS_OVERDUE}"
-            params["now"] = now
+        where, params = build_where(filters, now, caller_id, can_verify)
+        sql = _GET + where
+        params.update({"tenant": tenant_id, "project": project_id, "limit": limit})
         if after is not None:
             sql += " AND (i.created_at, i.id) < (:after_at, :after_id)"
             params["after_at"], params["after_id"] = after
