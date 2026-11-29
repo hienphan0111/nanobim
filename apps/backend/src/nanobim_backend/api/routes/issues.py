@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -32,7 +33,12 @@ from nanobim_backend.app.issues import (
     update_issue,
 )
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
-from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE, PROJECT_READ
+from nanobim_backend.domain.capabilities import (
+    ISSUE_MANAGE,
+    ISSUE_VERIFY,
+    MEMBER_WRITE,
+    PROJECT_READ,
+)
 from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
 from nanobim_backend.domain.etag import make_etag
 
@@ -46,7 +52,13 @@ def _bad(path: str, code: str, message: str) -> AppError:
     return AppError(400, VALIDATION_FAILED, message, False, (FieldError(path, code, message),))
 
 
-def _uuid(raw: str | None, path: str) -> uuid.UUID | None:
+def _unprocessable(path: str, code: str, message: str) -> AppError:
+    return AppError(422, VALIDATION_FAILED, message, False, (FieldError(path, code, message),))
+
+
+def _uuid(
+    raw: str | None, path: str, error: Callable[[str, str, str], AppError] = _bad
+) -> uuid.UUID | None:
     if raw is None:
         return None
     try:
@@ -55,7 +67,7 @@ def _uuid(raw: str | None, path: str) -> uuid.UUID | None:
             raise ValueError(raw)
         return parsed
     except ValueError:
-        raise _bad(path, "format", "invalid uuid") from None
+        raise error(path, "format", "invalid uuid") from None
 
 
 def _after(position: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
@@ -81,6 +93,8 @@ def list_issues_route(
     assigneeId: str | None = None,
     severity: str | None = None,
     overdue: str | None = None,
+    createdBy: str | None = None,
+    awaitingMyReview: str | None = None,
     sourceRevisionId: str | None = None,
 ) -> dict[str, object]:
     if q is not None and len(q) > MAX_QUERY_LENGTH:
@@ -89,6 +103,10 @@ def list_issues_route(
         raise _bad("/query/severity", "enum", "severity must be LOW, MEDIUM, HIGH or CRITICAL")
     if overdue is not None and overdue not in _BOOLEANS:
         raise _bad("/query/overdue", "type", "overdue must be true or false")
+    if awaitingMyReview is not None and awaitingMyReview not in _BOOLEANS:
+        raise _unprocessable(
+            "/query/awaitingMyReview", "type", "awaitingMyReview must be true or false"
+        )
     filters = build_filters(
         q,
         status,
@@ -97,6 +115,8 @@ def list_issues_route(
         severity,
         _uuid(sourceRevisionId, "/query/sourceRevisionId"),
         None if overdue is None else _BOOLEANS[overdue],
+        _uuid(createdBy, "/query/createdBy", _unprocessable),
+        awaitingMyReview is not None and _BOOLEANS[awaitingMyReview],
     )
     binding = CursorBinding(
         "listIssues",
@@ -119,6 +139,8 @@ def list_issues_route(
         after,
         params.limit,
         now,
+        scope.user_id,
+        ISSUE_VERIFY in scope.capabilities,
     )
     # Advisory only: clients must not use it as a precondition.
     revision = max((r.revision for r in page.rows), default=0)

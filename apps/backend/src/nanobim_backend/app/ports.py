@@ -1692,6 +1692,8 @@ class IssueFilters:
     severity: str | None = None
     source_revision_id: uuid.UUID | None = None
     overdue: bool | None = None
+    created_by: uuid.UUID | None = None
+    awaiting_my_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -1746,6 +1748,8 @@ class IssueRepository(Protocol):
         after: tuple[datetime, uuid.UUID] | None,
         limit: int,
         now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
     ) -> list[IssueRow]:
         """Newest first (``created_at DESC, id DESC``) after the keyset position.
 
