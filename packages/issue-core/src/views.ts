@@ -47,10 +47,11 @@ export function buildIssueQuery(
   if (filters.overdue !== undefined) query.overdue = filters.overdue;
   if (filters.sourceRevisionId !== undefined) query.sourceRevisionId = filters.sourceRevisionId;
   if (view === "MINE") {
+    if (!userId) return { ok: false, code: "VIEW_NOT_SUPPORTED" };
     if (filters.assigneeId !== undefined && filters.assigneeId !== userId) {
       return { ok: false, code: "VIEW_CONFLICT" };
     }
-    query.assigneeId = userId ?? "";
+    query.assigneeId = userId;
   } else if (filters.assigneeId !== undefined) {
     query.assigneeId = filters.assigneeId;
   }

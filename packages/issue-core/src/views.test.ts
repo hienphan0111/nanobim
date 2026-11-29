@@ -32,6 +32,13 @@ describe("buildIssueQuery", () => {
     });
     expect(buildIssueQuery("MINE", { assigneeId: "u2" }, ctx)).toEqual({ ok: false, code: "VIEW_CONFLICT" });
   });
+  it("MINE rejects a missing userId instead of building an invalid assignee query", () => {
+    for (const context of [{}, { userId: "" }, { userId: null }]) {
+      expect(buildIssueQuery("MINE", {}, context)).toEqual({ ok: false, code: "VIEW_NOT_SUPPORTED" });
+      expect(buildIssueQuery("MINE", { assigneeId: "u2" }, context)).toEqual({ ok: false, code: "VIEW_NOT_SUPPORTED" });
+      expect(buildIssueQuery("ALL", {}, context)).toEqual({ ok: true, query: {} });
+    }
+  });
   it("CREATED maps to createdBy and AWAITING_MY_REVIEW to awaitingMyReview", () => {
     expect(buildIssueQuery("CREATED", { status: "OPEN" }, ctx)).toEqual({
       ok: true,
@@ -46,6 +53,7 @@ describe("buildIssueQuery", () => {
     for (const view of ["CREATED", "AWAITING_MY_REVIEW"] as const) {
       expect(buildIssueQuery(view, {}, { userId: "" })).toEqual({ ok: false, code: "VIEW_NOT_SUPPORTED" });
       expect(buildIssueQuery(view, {}, {})).toEqual({ ok: false, code: "VIEW_NOT_SUPPORTED" });
+      expect(buildIssueQuery(view, {}, { userId: null })).toEqual({ ok: false, code: "VIEW_NOT_SUPPORTED" });
     }
   });
   it("built queries and the export query validate against the generated contracts", () => {
@@ -71,6 +79,7 @@ describe("buildIssueQuery", () => {
       const exported = toExportQuery(paged);
       expect(exported).not.toHaveProperty("cursor");
       expect(exported).not.toHaveProperty("limit");
+      expect(exported).toEqual(built.query);
       expect(exp({ projectId: PID, query: exported })).toBe(true);
     }
   });
