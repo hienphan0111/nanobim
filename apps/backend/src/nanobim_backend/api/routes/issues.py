@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -54,7 +55,9 @@ def _unprocessable(path: str, code: str, message: str) -> AppError:
     return AppError(422, VALIDATION_FAILED, message, False, (FieldError(path, code, message),))
 
 
-def _uuid(raw: str | None, path: str) -> uuid.UUID | None:
+def _uuid(
+    raw: str | None, path: str, error: Callable[[str, str, str], AppError] = _bad
+) -> uuid.UUID | None:
     if raw is None:
         return None
     try:
@@ -63,16 +66,7 @@ def _uuid(raw: str | None, path: str) -> uuid.UUID | None:
             raise ValueError(raw)
         return parsed
     except ValueError:
-        raise _bad(path, "format", "invalid uuid") from None
-
-
-def _created_by(raw: str | None) -> uuid.UUID | None:
-    if raw is None:
-        return None
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        raise _unprocessable("/query/createdBy", "format", "invalid uuid") from None
+        raise error(path, "format", "invalid uuid") from None
 
 
 def _after(position: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
@@ -120,7 +114,7 @@ def list_issues_route(
         severity,
         _uuid(sourceRevisionId, "/query/sourceRevisionId"),
         None if overdue is None else _BOOLEANS[overdue],
-        _created_by(createdBy),
+        _uuid(createdBy, "/query/createdBy", _unprocessable),
         awaitingMyReview is not None and _BOOLEANS[awaitingMyReview],
     )
     binding = CursorBinding(

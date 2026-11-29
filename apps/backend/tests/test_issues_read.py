@@ -411,6 +411,7 @@ def test_new_filters_validate_and_bind_cursor(client: TestClient, db_engine: Eng
     other, _ = user(db_engine, t)
     for params, path in [
         ({"createdBy": "x"}, "/query/createdBy"),
+        ({"createdBy": "{" + str(uid) + "}"}, "/query/createdBy"),
         ({"awaitingMyReview": "yes"}, "/query/awaitingMyReview"),
     ]:
         resp = client.get(url(pid), params=params, headers=token(sub))
