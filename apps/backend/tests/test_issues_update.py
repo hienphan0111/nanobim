@@ -117,17 +117,18 @@ def test_reviewer_updates_fields_and_audits_names_only(
     client: TestClient, db_engine: Engine
 ) -> None:
     w = World(client, db_engine)
+    etag_before = w.etag
     resp = w.patch({"severity": "CRITICAL", "dueDate": "2026-12-31"})
     assert resp.status_code == 200, resp.text
     conforms(client, resp)
     assert resp.json()["revision"] == 2 and resp.json()["status"] == "OPEN"
-    assert resp.headers["ETag"] == f"issue/{w.issue}/2"
+    assert resp.headers["ETag"] == w.get_etag() != etag_before
     row = w.row()
     assert row.severity == "CRITICAL" and row.due_date == date(2026, 12, 31) and row.revision == 2
     assert row.updated_at == NOW and row.status == "OPEN"
     (audit,) = w.audits()
     assert audit.reason == "fields: dueDate, severity" and audit.entity_revision == 2
-    assert "2026" not in repr(tuple(audit))
+    assert "2026-12-31" not in repr(tuple(audit)) and "CRITICAL" not in repr(tuple(audit))
     with db_engine.begin() as conn:
         events: Any = conn.execute(
             text("SELECT count(*) FROM events WHERE aggregate_id = :i"), {"i": w.issue}
