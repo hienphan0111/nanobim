@@ -37,6 +37,7 @@ UPLOAD_TOO_LARGE = "UPLOAD_TOO_LARGE"
 UPLOAD_TYPE_NOT_ALLOWED = "UPLOAD_TYPE_NOT_ALLOWED"
 ISSUE_TRANSITION_INVALID = "ISSUE_TRANSITION_INVALID"
 ISSUE_CLOSED = "ISSUE_CLOSED"
+EXPORT_TOO_LARGE = "EXPORT_TOO_LARGE"
 SOURCE_NOT_READY = "SOURCE_NOT_READY"
 UPLOAD_EXPIRED = "UPLOAD_EXPIRED"
 UPLOAD_ALREADY_FINALIZED = "UPLOAD_ALREADY_FINALIZED"
@@ -119,6 +120,7 @@ MESSAGES = MappingProxyType(
         ),
         LAST_PROJECT_MANAGER: "Dự án phải còn ít nhất một quản lý dự án đang hoạt động.",
         PROJECT_CODE_CONFLICT: "Mã dự án đã tồn tại trong tổ chức.",
+        EXPORT_TOO_LARGE: "Có quá nhiều issue để xuất (tối đa 5000). Hãy thu hẹp bộ lọc.",
         ISSUE_SOURCE_UNAVAILABLE: "Nguồn vấn đề này chưa được hỗ trợ. Hãy chọn nguồn chung.",
         VIEWPOINT_IMAGE_INVALID: "Ảnh chụp không hợp lệ cho điểm nhìn này.",
         VIEWPOINT_BINDING_INVALID: "Mô hình của điểm nhìn không thuộc dự án này.",

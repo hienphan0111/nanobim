@@ -1722,6 +1722,15 @@ class IssueRow:
 
 
 @dataclass(frozen=True)
+class IssueExportRow:
+    """An issue joined with its assignee's display name and the shared overdue predicate."""
+
+    issue: IssueRow
+    assignee_name: str
+    overdue: bool
+
+
+@dataclass(frozen=True)
 class IssueCommentRow:
     """One ``issue_comments`` row."""
 
@@ -1774,6 +1783,19 @@ class IssueRepository(Protocol):
         can_verify: bool,
     ) -> IssueCounts:
         """The four metric-card counts from one statement over the shared predicates."""
+        ...
+
+    def export(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: IssueFilters,
+        limit: int,
+        now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
+    ) -> Sequence[IssueExportRow]:
+        """Same filters and order as ``list`` (newest first), first ``limit`` rows."""
         ...
 
     def lock_for_update(
