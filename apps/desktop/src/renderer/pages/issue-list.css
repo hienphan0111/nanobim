@@ -5,3 +5,5 @@
 .issue-list-page .note { margin: 12px 17px; }
 .issue-list-page .issue-table .link-button { font-size: 12px; font-weight: 600; }
 .issue-list-page .table-bottom { justify-content: center; }
+.issue-list-page .issue-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.issue-list-page .issue-table td.overdue { color: var(--red); font-weight: 600; }

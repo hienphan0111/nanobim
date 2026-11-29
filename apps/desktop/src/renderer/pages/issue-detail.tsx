@@ -25,6 +25,7 @@ export function IssueDetailPanel({
   offlineDecision,
   focusApi,
   contexts = [],
+  onIssueChanged,
 }: {
   api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi;
   projectId: string;
@@ -36,6 +37,8 @@ export function IssueDetailPanel({
   focusApi?: ServerFocusApi;
   /** Latest Revit contexts from the connection section, in the order the agent returned them. */
   contexts?: readonly RevitContext[];
+  /** Called after a transition succeeded, so the list can refresh its counts. */
+  onIssueChanged?: () => void;
 }) {
   const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
   const [controllers, setControllers] = useState<{
@@ -45,7 +48,7 @@ export function IssueDetailPanel({
   } | null>(null);
   useEffect(() => {
     const detail = new IssueDetailController(api, projectId, issueId);
-    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit);
+    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit, onIssueChanged);
     const comment = new IssueCommentController(api, detail, projectId, issueId, undefined, canSubmit);
     setControllers({ detail, transition, comment });
     void detail.load();
@@ -54,7 +57,7 @@ export function IssueDetailPanel({
       transition.dispose();
       detail.dispose();
     };
-  }, [api, projectId, issueId, canSubmit]);
+  }, [api, projectId, issueId, canSubmit, onIssueChanged]);
   if (controllers === null) return <p className="muted">{desktopMessages.loading}</p>;
   return (
     <DetailContent

@@ -305,5 +305,83 @@ describe("issue list Revit mount", () => {
     expect(s.focusServerViewpoint).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Mở model của issue này trong Revit rồi thử lại.");
   });
-});
 
+  describe("counts, tabs and export", () => {
+    const counts = { open: 7, assignedToMe: 5, awaitingMyReview: 2, overdue: 1, asOf: "2026-11-29T00:00:00Z" };
+    function setupAll(userId: string | null = U) {
+      const listIssues = vi.fn().mockResolvedValue(ok([]));
+      const getIssueCounts = vi.fn();
+      const exportIssues = vi.fn();
+      const api = {
+        shared: { listIssues, getIssueCounts, getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), addIssueComment: vi.fn() },
+        assets: { getViewpointImage: vi.fn(), exportIssues },
+      };
+      const project = new CurrentProjectStore();
+      select(project, P);
+      const mount = () => act(async () => {
+        root.render(<IssueListPage api={api} events={fakeEvents()} bootstrap={{ userId }} project={project} />);
+      });
+      return { listIssues, getIssueCounts, exportIssues, mount };
+    }
+
+    it("renders the four numbers after one counts call", async () => {
+      const { getIssueCounts, mount } = setupAll();
+      getIssueCounts.mockResolvedValue({ result: counts });
+      await mount();
+      expect(getIssueCounts).toHaveBeenCalledTimes(1);
+      const values = [...container.querySelectorAll(".metric-value")].map((n) => n.textContent);
+      expect(values).toEqual(["7", "5", "2", "1"]);
+    });
+
+    it("shows dashes and exactly one red notice when counts fail", async () => {
+      const { getIssueCounts, mount } = setupAll();
+      getIssueCounts.mockResolvedValue({ statusCode: 500, error: { code: "INTERNAL" } });
+      await mount();
+      const values = [...container.querySelectorAll(".metric-value")].map((n) => n.textContent);
+      expect(values).toEqual(["—", "—", "—", "—"]);
+      expect(container.querySelectorAll(".note.red")).toHaveLength(1);
+    });
+
+    it("sends createdBy and awaitingMyReview from the tabs; both are disabled without a userId", async () => {
+      const { listIssues, getIssueCounts, mount } = setupAll();
+      getIssueCounts.mockResolvedValue({ result: counts });
+      await mount();
+      await act(async () => button("Tôi tạo").click());
+      expect(listIssues.mock.lastCall?.[0].query).toEqual({ createdBy: U, limit: 50 });
+      await act(async () => button("Chờ tôi review").click());
+      expect(listIssues.mock.lastCall?.[0].query).toEqual({ awaitingMyReview: true, limit: 50 });
+    });
+
+    it("disables the user-bound tabs with a tooltip when there is no userId", async () => {
+      const { getIssueCounts, mount } = setupAll(null);
+      getIssueCounts.mockResolvedValue({ result: counts });
+      await mount();
+      for (const label of ["Việc của tôi", "Tôi tạo", "Chờ tôi review"]) {
+        expect(button(label).disabled).toBe(true);
+        expect(button(label).title).toBe("Chưa hỗ trợ");
+      }
+    });
+
+    it("export: saved shows a green notice, cancel shows none, too-large shows the exact message", async () => {
+      const { getIssueCounts, exportIssues, mount } = setupAll();
+      getIssueCounts.mockResolvedValue({ result: counts });
+      await mount();
+      let resolve!: (v: unknown) => void;
+      exportIssues.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+      await act(async () => button("Xuất CSV").click());
+      expect(button("Xuất CSV").disabled).toBe(true);
+      await act(async () => resolve({ result: { cancelled: false, saved: true } }));
+      expect(container.querySelector(".note.green")?.textContent).toContain("Đã lưu file CSV.");
+      expect(exportIssues).toHaveBeenCalledWith({ projectId: P, query: {} });
+      exportIssues.mockResolvedValueOnce({ result: { cancelled: true, saved: false } });
+      await act(async () => button("Xuất CSV").click());
+      expect(container.querySelector(".note.green")).toBeNull();
+      expect(container.querySelector(".note.red")).toBeNull();
+      exportIssues.mockResolvedValueOnce({ statusCode: 422, error: { code: "EXPORT_TOO_LARGE" } });
+      await act(async () => button("Xuất CSV").click());
+      expect(container.querySelector(".note.red")?.textContent).toContain(
+        "Danh sách quá lớn để xuất (tối đa 5 000 dòng). Hãy lọc bớt.",
+      );
+    });
+  });
+});

@@ -44,4 +44,22 @@ describe("issue list markup", () => {
     const html = renderToStaticMarkup(<IssueTable items={[base]} timezone="Asia/Ho_Chi_Minh" />);
     expect(html).toContain("19/10/2026");
   });
+
+  it("renders severity badge, due date, overdue class and a dash for a null due date", () => {
+    const html = renderToStaticMarkup(
+      <IssueTable
+        items={[
+          { ...base, id: "a", severity: "HIGH", dueDate: "2000-01-02" },
+          { ...base, id: "b", severity: "LOW", dueDate: null },
+        ]}
+        timezone="Asia/Ho_Chi_Minh"
+      />,
+    );
+    expect(html).toContain("Mức độ");
+    expect(html).toContain("Hạn xử lý");
+    expect(html).toContain("Cao");
+    expect(html).toContain("Thấp");
+    expect(html).toContain('<td class="issue-due overdue">02/01/2000</td>');
+    expect(html).toContain('<td class="issue-due">—</td>');
+  });
 });

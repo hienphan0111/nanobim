@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import type { IssueView } from "@mach-bim/issue-core";
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { isOverdue, type IssueView } from "@mach-bim/issue-core";
 import { ProjectEventsController } from "../project-events.js";
 import { isInvalidCursorError } from "../keyset-list.js";
 import type { OfflineDecision } from "../network-status.js";
 import "./issue-list.css";
 import { Icon } from "../ui/icons.js";
-import { Badge, EmptyState, Notice, PageHeading, type Tone } from "../ui/components.js";
+import { Badge, EmptyState, MetricCard, Notice, PageHeading, type Tone } from "../ui/components.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
@@ -89,6 +89,19 @@ export function formatCreatedAt(iso: string, timeZone: string): string {
   } catch {
     return iso;
   }
+}
+
+const SEVERITY_TONES: Readonly<Record<string, Tone>> = { LOW: "gray", MEDIUM: "blue", HIGH: "amber", CRITICAL: "red" };
+
+/** Severity label; unknown server codes render raw. */
+export function severityLabel(severity: string): string {
+  return Object.hasOwn(m.severities, severity) ? m.severities[severity]! : severity;
+}
+
+/** Date-only deadline as dd/mm/yyyy (no timezone shift); anything else renders raw. */
+export function formatDueDate(due: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(due);
+  return match === null ? due : `${match[3]}/${match[2]}/${match[1]}`;
 }
 
 export function IssueListPage({ api, events, bootstrap, project, offlineDecision, refreshBootstrap }: {
@@ -243,7 +256,10 @@ function IssueListContent({
     if (id !== null) setOpenId(id);
   }, []);
   const [creating, setCreating] = useState(false);
-  const { list, filters, view, fieldError } = state;
+  const { list, filters, view, fieldError, counts, exportState } = state;
+  const refreshCounts = useCallback(() => void controller.refreshCounts(), [controller]);
+  const metric = (value: number | undefined) => (value === undefined ? m.noValue : String(value));
+  const shown = counts.status === "ready" ? counts.counts : undefined;
 
   const tab = (id: IssueView, label: string, enabled: boolean) => (
     <button
@@ -252,7 +268,7 @@ function IssueListContent({
       className={view === id ? "tab active" : "tab"}
       aria-pressed={view === id}
       disabled={!enabled}
-      title={!enabled && id !== "MINE" ? m.notSupported : undefined}
+      title={!enabled ? m.notSupported : undefined}
       onClick={() => void controller.setView(id)}
     >
       {label}
@@ -266,11 +282,34 @@ function IssueListContent({
         title={m.title}
         lead={m.lead}
         actions={
+          <div className="button-row">
+          <button
+            type="button"
+            className="button"
+            disabled={exportState.status === "exporting" || fieldError !== null}
+            onClick={() => void controller.exportCsv()}
+          >
+            <Icon name="download" />{m.exportCsv}
+          </button>
           <button type="button" className="button primary" disabled={creating} onClick={() => setCreating(true)}>
             <Icon name="plus" />{issueCreateMessages.open}
           </button>
+          </div>
         }
       />
+      {exportState.status === "saved" && <Notice tone="green">{m.exportSaved}</Notice>}
+      {exportState.status === "error" && (
+        <Notice tone="red">
+          {exportState.error === "EXPORT_TOO_LARGE" ? m.exportTooLarge : `${m.exportFailed} (${exportState.error})`}
+        </Notice>
+      )}
+      <div className="issue-metrics">
+        <MetricCard label={m.metricOpen} value={metric(shown?.open)} caption={m.metricCaption} icon="list" />
+        <MetricCard label={m.metricMine} value={metric(shown?.assignedToMe)} caption={m.metricCaption} icon="list" />
+        <MetricCard label={m.metricAwaiting} value={metric(shown?.awaitingMyReview)} caption={m.metricCaption} icon="list" />
+        <MetricCard label={m.metricOverdue} value={metric(shown?.overdue)} caption={m.metricCaption} icon="clock" />
+      </div>
+      {counts.status === "error" && <Notice tone="red">{m.countsFailed} ({counts.error})</Notice>}
       {creating && (
         <IssueCreateForm
           api={api}
@@ -279,6 +318,7 @@ function IssueListContent({
           onCreated={() => {
             setCreating(false);
             void controller.reload();
+            refreshCounts();
           }}
           onCancel={() => setCreating(false)}
           offlineDecision={offlineDecision}
@@ -298,8 +338,8 @@ function IssueListContent({
         <div className="tabs-compact" role="group" aria-label={m.views}>
           {tab("ALL", m.viewAll, true)}
           {tab("MINE", m.viewMine, controller.canSelect("MINE"))}
-          {tab("CREATED", m.viewCreated, false)}
-          {tab("AWAITING_MY_REVIEW", m.viewAwaitingReview, false)}
+          {tab("CREATED", m.viewCreated, controller.canSelect("CREATED"))}
+          {tab("AWAITING_MY_REVIEW", m.viewAwaitingReview, controller.canSelect("AWAITING_MY_REVIEW"))}
         </div>
         <form
           onSubmit={(e) => {
@@ -402,6 +442,7 @@ function IssueListContent({
           focusApi={focusApi}
           contexts={contexts}
           onClose={() => setOpenId(null)}
+          onIssueChanged={refreshCounts}
         />
       )}
       </div>
@@ -431,6 +472,7 @@ export function IssueTable({
   timezone: string;
   onOpen?: (issueId: string) => void;
 }) {
+  const now = new Date();
   return (
     <div className="table-scroll">
       <table className="data-table issue-table">
@@ -438,6 +480,8 @@ export function IssueTable({
           <tr>
             <th scope="col">{m.colTitle}</th>
             <th scope="col">{m.colStatus}</th>
+            <th scope="col" className="issue-priority">{m.colSeverity}</th>
+            <th scope="col" className="issue-due">{m.colDueDate}</th>
             <th scope="col">{m.colAssignee}</th>
             <th scope="col">{m.colSource}</th>
             <th scope="col">{m.colCreatedAt}</th>
@@ -458,6 +502,12 @@ export function IssueTable({
                   <span aria-hidden="true">{statusIcon(i.status)} </span>
                   {statusLabel(i.status)}
                 </Badge>
+              </td>
+              <td className="issue-priority">
+                {i.severity === undefined ? m.noValue : <Badge tone={SEVERITY_TONES[i.severity] ?? "gray"}>{severityLabel(i.severity)}</Badge>}
+              </td>
+              <td className={isOverdue({ status: i.status, dueDate: i.dueDate }, now, timezone) ? "issue-due overdue" : "issue-due"}>
+                {i.dueDate ? formatDueDate(i.dueDate) : m.noValue}
               </td>
               <td>{i.assigneeId}</td>
               <td>{i.source.kind}</td>

@@ -164,6 +164,7 @@ svg.icon{width:18px;height:18px;flex:none;vertical-align:middle;stroke:currentCo
 .note .icon{width:15px;height:15px;margin-top:2px}
 .note.amber{background:var(--amber-soft);border-color:var(--amber-line);color:var(--amber)}
 .note.blue{background:var(--blue-soft);border-color:var(--blue-soft);color:var(--muted)}
+.note.green{background:var(--green-soft);border-color:var(--green-soft);color:var(--success)}
 .note.red{background:var(--red-soft);border-color:var(--red-line);color:var(--red)}
 .note strong{font-weight:600}
 dialog{border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);color:var(--ink);box-shadow:0 25px 100px rgb(16 43 88 / 0.19);padding:0;max-width:calc(100vw - 28px);width:520px;max-height:90vh;overflow:auto}

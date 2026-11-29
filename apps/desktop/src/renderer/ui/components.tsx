@@ -82,7 +82,7 @@ export function EmptyState({ title, children, icon = "info" }: { title: string; 
   );
 }
 
-export function Notice({ tone = "blue", children }: { tone?: "blue" | "amber" | "red"; children: ReactNode }) {
+export function Notice({ tone = "blue", children }: { tone?: "blue" | "amber" | "red" | "green"; children: ReactNode }) {
   return (
     <div className={`note ${tone}`} role={tone === "red" ? "alert" : "status"}>
       <Icon name={tone === "blue" ? "info" : "alert"} />

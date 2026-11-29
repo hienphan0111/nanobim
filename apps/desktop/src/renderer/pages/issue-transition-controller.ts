@@ -53,6 +53,8 @@ export class IssueTransitionController {
     private readonly newIntentId: () => string = () => globalThis.crypto.randomUUID(),
     /** Offline gate: false makes submit() a no-op that sends nothing. */
     private readonly canSubmit: () => boolean = () => true,
+    /** Called once a transition was accepted by the server (the list refreshes its counts). */
+    private readonly onTransitioned: () => void = () => {},
   ) {}
 
   getState = (): IssueTransitionState => this.state;
@@ -122,6 +124,7 @@ export class IssueTransitionController {
     this.set({ ...this.state, submitting: false, failure });
     if (issue !== null) {
       this.detail.applyIssue(issue);
+      this.onTransitioned();
       await this.detail.reload();
     }
   }
