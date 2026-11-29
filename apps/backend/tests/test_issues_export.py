@@ -16,7 +16,7 @@ from sqlalchemy import Engine, text
 from nanobim_backend.api.main import create_app
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
-from tests.test_authorization import ISSUER, NOW, Keys, member, project, token
+from tests.test_authorization import ISSUER, NOW, Keys, member, project, token, user
 from tests.test_issues_read import seed, setup
 
 
@@ -84,14 +84,17 @@ def test_matches_paged_list_headers_and_audit(client: TestClient, db_engine: Eng
     assert audits(db_engine, pid)[0][0] == "rows: 3"
 
 
-def test_unassigned_name_title_quoting_and_guard(client: TestClient, db_engine: Engine) -> None:
+def test_assignee_name_title_quoting_and_guard(client: TestClient, db_engine: Engine) -> None:
     t, pid, uid, sub = setup(db_engine)
-    seed(db_engine, t, pid, uid, title='He said "hi", ok')
+    other, _ = user(db_engine, t)
+    with db_engine.begin() as conn:
+        conn.execute(text("UPDATE users SET display_name = 'Ada' WHERE id = :u"), {"u": other})
+    seed(db_engine, t, pid, other, title='He said "hi", ok')
     seed(db_engine, t, pid, uid, title="=HYPERLINK(1)", created_at=datetime(2020, 1, 1, tzinfo=UTC))
     data = rows(export(client, pid, sub))
     assert data[0][:2] == ["id", "title"]
     assert [r[1] for r in data[1:]] == ['He said "hi", ok', "'=HYPERLINK(1)"]
-    assert data[1][5] != "" or data[1][4] == str(uid)
+    assert data[1][4:6] == [str(other), "Ada"]
 
 
 def test_timezone_offset_and_overdue_match_list(client: TestClient, db_engine: Engine) -> None:
