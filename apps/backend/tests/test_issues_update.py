@@ -108,6 +108,14 @@ class World:
         self.etag = self.get_etag()
 
 
+def outbox_rows(engine: Engine, project_id: uuid.UUID) -> int:
+    with engine.begin() as conn:
+        n: int = conn.execute(
+            text("SELECT count(*) FROM outbox WHERE project_id = :p"), {"p": project_id}
+        ).scalar_one()
+    return n
+
+
 def conforms(client: TestClient, resp: httpx.Response) -> None:
     assert isinstance(client.app, FastAPI)
     assert_route_matches_contract(client.app, "updateIssue", resp)
@@ -118,6 +126,7 @@ def test_reviewer_updates_fields_and_audits_names_only(
 ) -> None:
     w = World(client, db_engine)
     etag_before = w.etag
+    outbox_before = outbox_rows(db_engine, w.project)
     resp = w.patch({"severity": "CRITICAL", "dueDate": "2026-12-31"})
     assert resp.status_code == 200, resp.text
     conforms(client, resp)
@@ -133,11 +142,12 @@ def test_reviewer_updates_fields_and_audits_names_only(
         events: Any = conn.execute(
             text("SELECT count(*) FROM events WHERE aggregate_id = :i"), {"i": w.issue}
         ).scalar_one()
-        outbox: Any = conn.execute(
+        new_revision_events: Any = conn.execute(
             text("SELECT count(*) FROM events WHERE aggregate_id = :i AND aggregate_revision = 2"),
             {"i": w.issue},
         ).scalar_one()
-    assert events == 2 and outbox == 0
+    assert events == 2 and new_revision_events == 0
+    assert outbox_rows(db_engine, w.project) == outbox_before
 
 
 def test_title_trimmed_description_cleared_and_due_date_cleared(
