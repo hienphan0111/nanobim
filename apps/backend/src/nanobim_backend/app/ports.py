@@ -1772,6 +1772,19 @@ class IssueRepository(Protocol):
         ``updated_at``; return the stored row. The row must already be locked."""
         ...
 
+    def apply_update(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        changes: Mapping[str, object],
+        now: datetime,
+    ) -> IssueRow:
+        """Set the changed ``title``/``description``/``severity``/``dueDate`` keys (``dueDate``
+        a ``date`` or None), bump ``revision``, set ``updated_at = now``; return the stored
+        row. The row must already be locked."""
+        ...
+
     def insert(
         self,
         issue_id: uuid.UUID,
