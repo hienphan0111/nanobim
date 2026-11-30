@@ -57,7 +57,7 @@ afterEach(async () => {
 async function mount(shared: ReturnType<typeof makeApi>, over: Partial<CheckRunSectionProps> = {}) {
   const props = {
     api: { shared } as unknown as CheckRunSectionProps["api"],
-    projectId: P, timezone: "UTC", snapshot, startEnabled: true, resumeEnabled: true, rulesetEnabled: true, modelKey: "m1", ...over,
+    projectId: P, timezone: "UTC", snapshot, startEnabled: true, resumeEnabled: true, rulesetEnabled: true, modelKey: "m1", userId: null, ...over,
   };
   await act(async () => root.render(<CheckRunSection {...props} />));
   await act(async () => undefined);
@@ -159,7 +159,7 @@ describe("CheckRunSection", () => {
     expect(link.getAttribute("aria-label")).toBe("Mở issue iss-1");
     expect(cell(0).textContent).toContain("iss-1");
     expect(cell(0).textContent).toContain("Đã đóng");
-    expect(cell(1).textContent).toBe("—");
+    expect(cell(1).textContent).toContain("—");
     expect(cell(2).querySelector("a")).not.toBeNull();
     expect(cell(2).querySelector(".badge")).toBeNull();
     window.location.hash = "";

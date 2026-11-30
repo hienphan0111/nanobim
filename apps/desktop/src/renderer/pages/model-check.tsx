@@ -447,11 +447,12 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             api={api}
             projectId={projectId}
             timezone={timezone}
-            snapshot={publishState.kind === "PUBLISHED" ? { id: publishState.snapshot.id, scope: publishState.snapshot.scope } : null}
+            snapshot={publishState.kind === "PUBLISHED" ? { id: publishState.snapshot.id, scope: publishState.snapshot.scope, bindingId: publishState.snapshot.bindingId } : null}
             startEnabled={bootstrap.enabledMethods.includes("shared.startCheck")}
             resumeEnabled={bootstrap.enabledMethods.includes("shared.listCheckRuns")}
             rulesetEnabled={bootstrap.enabledMethods.includes("shared.listRulesetVersions")}
             modelKey={pickedKey}
+            userId={userId}
           />
         </Panel>
       )}
