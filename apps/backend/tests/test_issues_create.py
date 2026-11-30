@@ -517,6 +517,32 @@ def test_database_rejects_source_binding_of_another_project_tenant_or_nonexisten
             _insert_issue_with_binding(db_engine, m.w.tenant, m.pid, m.assignee, bad)
 
 
+def test_issue_insert_stores_optional_finding_fingerprint(db_engine: Engine) -> None:
+    m = Model(db_engine)
+    fingerprint = "ab" * 32
+    with SqlUnitOfWork(db_engine) as uow:
+        stored = [
+            uow.issues.insert(
+                uuid.uuid4(),
+                m.w.tenant,
+                m.pid,
+                title="t",
+                description="",
+                severity="LOW",
+                assignee_id=m.assignee,
+                created_by=m.w.uid,
+                due_date=None,
+                source_kind="GENERAL",
+                finding_fingerprint=fp,
+            )
+            for fp in (None, fingerprint)
+        ]
+    assert [row.finding_fingerprint for row in stored] == [None, fingerprint]
+    with SqlUnitOfWork(db_engine) as uow:
+        again = uow.issues.get(m.w.tenant, m.pid, stored[1].id)
+    assert again is not None and again.finding_fingerprint == fingerprint
+
+
 def test_migration_0028_roundtrip(pg_server: str) -> None:
     _execute_autocommit(pg_server, "CREATE DATABASE issues_0028_roundtrip")
     config = Config()
@@ -540,4 +566,4 @@ def test_migration_0028_roundtrip(pg_server: str) -> None:
             assert conn.execute(probe).scalar_one() == 2
     finally:
         engine.dispose()
-    assert ScriptDirectory.from_config(config).get_heads() == ["0032"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0033"]
