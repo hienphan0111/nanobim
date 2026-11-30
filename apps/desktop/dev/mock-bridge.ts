@@ -2045,7 +2045,6 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     polls: number;
     progress: number;
     fails: boolean;
-    partialOption: boolean;
     snapshotState: "COMPLETE" | "PARTIAL";
     fields: readonly string[];
     snapshotCoverage: { expected: number; read: number; unsupported: number; failed: number };
@@ -2215,7 +2214,6 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         polls: 0,
         progress: 0,
         fails: options.checkFails?.() === true,
-        partialOption,
         snapshotState: partialOption || stored.resource.state === "PARTIAL" ? "PARTIAL" : "COMPLETE",
         fields: [...stored.resource.fields],
         snapshotCoverage: partialOption ? { expected: elements.length, read: 0, unsupported: 0, failed: elements.length } : { ...stored.resource.coverage },

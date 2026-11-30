@@ -2425,7 +2425,7 @@ describe("mock bridge finding-linked issues", () => {
   });
 
   it("rejects unverifiable links with 422 on the offending field", async () => {
-    const { bridge, projectId, snapshotId, scan, body } = await setup();
+    const { bridge, snapshotId, scan, body } = await setup();
     const { findings } = await scan();
     const fail422 = async (request: Parameters<typeof bridge.shared.createIssue>[0], path: string) => {
       const frame = await bridge.shared.createIssue(request);
@@ -2435,9 +2435,10 @@ describe("mock bridge finding-linked issues", () => {
     };
     await fail422(body("00000000-0000-4000-8000-0000000000ff"), "/body/findingId");
     await fail422(body(findings.find((f) => f.status === "FAIL")!.id, { source: { kind: "MODEL", bindingId: context.bindingId, snapshotId: "00000000-0000-4000-8000-0000000000fe" } }), "/body/source/snapshotId");
+    await fail422(body(findings.find((f) => f.status === "FAIL")!.id, { source: { kind: "MODEL", bindingId: "00000000-0000-4000-8000-0000000000fc", snapshotId } }), "/body/source/bindingId");
+    await fail422(body(findings.find((f) => f.status === "FAIL")!.id, { source: { kind: "GENERAL" } }), "/body/source/kind");
     await fail422(body(undefined, { duplicateReason: "x" }), "/body/duplicateReason");
     await fail422(body(undefined, { viewpointId: "00000000-0000-4000-8000-0000000000fd" }), "/body/source/snapshotId");
-    expect(projectId).toBeDefined();
   });
 
   it("shows the issue on the same element in a rescan, newest non-CLOSED first", async () => {
