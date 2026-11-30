@@ -16,6 +16,7 @@ from nanobim_backend.app.jobs import accept_job_in_uow
 from nanobim_backend.app.leases import claim_next
 from nanobim_backend.app.ports import ModelSnapshotPageRow
 from nanobim_backend.domain.rules.evaluate import EvaluateResult, SnapshotState, evaluate_ruleset
+from nanobim_backend.domain.rules.findings import finding_fingerprint
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.model_snapshots_repo import SqlModelSnapshotRepository
 from nanobim_backend.infra.ruleset_versions_repo import SqlRulesetVersionRepository
@@ -54,6 +55,7 @@ class Setup:
         pages: list[list[dict[str, Any]]],
         state: str = "COMPLETE",
         fields: list[str] | None = None,
+        binding_id: uuid.UUID | None = None,
     ) -> uuid.UUID:
         """A sealed snapshot with ``pages`` and a queued check job; returns the run id."""
         w = self.ctx
@@ -63,6 +65,7 @@ class Setup:
             completed_at=NOW,
             fields=[MARK] if fields is None else fields,
             coverage={"expected": 3, "read": 3, "unsupported": 0, "failed": 0},
+            binding_id=binding_id or w.binding_row.id,
             page_count=len(pages),
             element_count=sum(len(p) for p in pages),
         )
@@ -104,6 +107,13 @@ class Setup:
             "WHERE run_id = :i ORDER BY ordinal",
             i=run_id,
         )
+
+    def fingerprints(self, run_id: uuid.UUID) -> dict[str, str]:
+        rows = self.q(
+            "SELECT element_unique_id, fingerprint FROM check_findings WHERE run_id = :i",
+            i=run_id,
+        )
+        return {r[0]: r[1] for r in rows}
 
     def results(self, run_id: uuid.UUID) -> Any:
         return self.q(
@@ -295,3 +305,34 @@ def test_viewer_with_model_read_is_claimed(s: Setup, db_engine: Engine) -> None:
     member(db_engine, s.ctx.tenant, s.ctx.project, s.ctx.user, "VIEWER")
     assert s.run_once(CapabilityAuthorization())
     assert s.job_state(run) == "SUCCEEDED"
+
+
+def test_fingerprints_match_across_snapshots_of_one_binding_not_across_bindings(s: Setup) -> None:
+    other = s.ctx.row("K2")
+    s.ctx.store(other)
+    first = s.make([[el("e1", ""), el("e2", "")]])
+    second = s.make([[el("e1", ""), el("e2", "")]])
+    elsewhere = s.make([[el("e1", ""), el("e2", "")]], binding_id=other.id)
+    # ``Ctx.run_row`` also queues a payload-less stray job per run; drain until all three ran.
+    for _ in range(6):
+        s.run_once()
+    assert {s.job_state(r) for r in (first, second, elsewhere)} == {"SUCCEEDED"}
+    a, b, c = (s.fingerprints(r) for r in (first, second, elsewhere))
+    assert a and set(a) == {"e1", "e2"}
+    assert a == b
+    for uid in a:
+        assert len(a[uid]) == 64
+        assert c[uid] != a[uid]
+    assert a["e1"] != a["e2"]
+    binding = s.ctx.binding_row.id
+    expected = finding_fingerprint(
+        s.q(
+            "SELECT rule_id FROM check_findings WHERE run_id = :i AND element_unique_id = 'e1'",
+            i=first,
+        )[0][0],
+        1,
+        binding,
+        "K1",
+        "e1",
+    )
+    assert a["e1"] == expected

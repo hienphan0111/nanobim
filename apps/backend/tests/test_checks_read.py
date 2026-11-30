@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
+from nanobim_backend.app.checks import to_public_finding
 from nanobim_backend.app.ports import CheckFindingRow, JsonValue
 from nanobim_backend.domain import capabilities as caps
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
@@ -78,6 +79,7 @@ def add_findings(w: World, run_id: str, n: int) -> None:
             expected="REQUIRED",
             reason="PARAMETER_ABSENT" if i % 3 == 0 else None,
             related_unique_ids=[],
+            fingerprint="f" * 64,
         )
         for i in range(1, n + 1)
     ]
@@ -276,3 +278,28 @@ def test_foreign_tenant_runs_and_findings_are_hidden(client: TestClient, db_engi
         assert resp.status_code == 404 and resp.json()["code"] == "NOT_FOUND"
     assert [item["id"] for item in get(client, w, "").json()["items"]] == [own_run]
     assert get(client, w, "", snapshotId=str(run.snapshot_id)).json()["items"] == []
+
+
+def test_public_finding_never_exposes_fingerprint() -> None:
+    row = CheckFindingRow(
+        tenant_id=uuid.uuid4(),
+        project_id=uuid.uuid4(),
+        run_id=uuid.uuid4(),
+        ordinal=1,
+        id=uuid.uuid4(),
+        rule_version_id=uuid.uuid4(),
+        rule_id="r",
+        rule_version=1,
+        status="FAIL",
+        severity="HIGH",
+        element_unique_id="e",
+        document_key="K1",
+        actual=None,
+        expected="REQUIRED",
+        reason=None,
+        related_unique_ids=[],
+        fingerprint="f" * 64,
+    )
+    public = to_public_finding(row, uuid.uuid4())
+    assert not any("fingerprint" in k.lower() for k in public)
+    assert "f" * 64 not in str(public)

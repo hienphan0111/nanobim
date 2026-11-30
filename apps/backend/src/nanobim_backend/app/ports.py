@@ -1289,6 +1289,7 @@ class CheckFindingRow:
     expected: str
     reason: str | None
     related_unique_ids: JsonValue
+    fingerprint: str  # server-internal; never exposed in a DTO
 
 
 class CheckRunRepository(Protocol):
@@ -1719,6 +1720,7 @@ class IssueRow:
     finding_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
+    finding_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)

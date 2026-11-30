@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from typing import Any
 
+import pytest
+
 from nanobim_backend.domain.rules.evaluate import ABSENT, Expected, Row, evaluate_ruleset
-from nanobim_backend.domain.rules.findings import map_findings
+from nanobim_backend.domain.rules.findings import finding_fingerprint, map_findings
 
 RUN = uuid.UUID("00000000-0000-4000-8000-000000000001")
 RVID = {("r", 1): "00000000-0000-4000-8000-0000000000a1"}
@@ -84,3 +87,47 @@ def test_evaluator_rule_invalid_row_maps_without_raising() -> None:
     assert out[0]["status"] == "NOT_EVALUATED"
     assert out[0]["expected"] == "ENUM: a, 1"
     assert out[0]["actual"] is None
+
+
+BINDING = uuid.UUID("00000000-0000-4000-8000-0000000000b1")
+PINNED = hashlib.sha256(f"mark-bat-buoc\x1f2\x1f{BINDING}\x1fK1\x1fel-1".encode()).hexdigest()
+
+
+def test_fingerprint_pinned_value_and_shape() -> None:
+    got = finding_fingerprint("mark-bat-buoc", 2, BINDING, "K1", "el-1")
+    assert got == PINNED
+    assert got == "33ca4f1b1122184b158a5b970c6edb21e6c271e23c4b64b76998c5d23b81eb39"
+
+
+def test_fingerprint_changes_with_each_input() -> None:
+    base = ("r", 1, BINDING, "K1", "e")
+    seen = {finding_fingerprint(*base)}
+    variants = [
+        ("r2", 1, BINDING, "K1", "e"),
+        ("r", 2, BINDING, "K1", "e"),
+        ("r", 1, uuid.UUID(int=7), "K1", "e"),
+        ("r", 1, BINDING, "K2", "e"),
+        ("r", 1, BINDING, "K1", "e2"),
+    ]
+    for v in variants:
+        seen.add(finding_fingerprint(*v))
+    assert len(seen) == 6
+
+
+def test_fingerprint_none_document_key_is_empty_string() -> None:
+    assert finding_fingerprint("r", 1, BINDING, None, "e") == finding_fingerprint(
+        "r", 1, BINDING, "", "e"
+    )
+
+
+def test_fingerprint_rejects_separator_so_boundaries_cannot_collide() -> None:
+    # "a\x1fb","c" would otherwise equal "a","b\x1fc"; Revit unique ids never hold \x1f.
+    with pytest.raises(ValueError):
+        finding_fingerprint("a\x1fb", 1, BINDING, "K", "c")
+    with pytest.raises(ValueError):
+        finding_fingerprint("a", 1, BINDING, "b\x1fc", "c")
+    with pytest.raises(ValueError):
+        finding_fingerprint("a", 1, BINDING, "K", "x\x1fy")
+    assert finding_fingerprint("ab", 1, BINDING, "", "c") != finding_fingerprint(
+        "a", 1, BINDING, "b", "c"
+    )

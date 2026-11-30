@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Iterable, Mapping
 from typing import Literal, TypedDict
@@ -23,6 +24,32 @@ def finding_id(
     run_id: uuid.UUID, rule_version_id: str, document_key: str, unique_id: str
 ) -> uuid.UUID:
     return uuid.uuid5(run_id, f"{rule_version_id}:{document_key}:{unique_id}")
+
+
+_SEP = "\x1f"
+
+
+def finding_fingerprint(
+    rule_id: str,
+    rule_version: int,
+    binding_id: uuid.UUID,
+    document_key: str | None,
+    element_unique_id: str,
+) -> str:
+    """Lowercase sha256 hex of the five fields joined by the ASCII unit separator.
+
+    The source is the binding (not the snapshot), so rescans of new snapshots match, and a new
+    rule version yields a new fingerprint. The separator (U+001F) cannot occur in Revit unique
+    ids, document keys or rule ids; a string field containing it is rejected so field
+    boundaries stay unambiguous. Migration 0033 backfills with the same expression.
+    """
+    fields = (rule_id, document_key or "", element_unique_id)
+    if any(_SEP in f for f in fields):
+        raise ValueError("fingerprint fields must not contain the unit separator")
+    joined = _SEP.join(
+        (rule_id, str(rule_version), str(binding_id), document_key or "", element_unique_id)
+    )
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()
 
 
 def _scalar(actual: Actual) -> Scalar:

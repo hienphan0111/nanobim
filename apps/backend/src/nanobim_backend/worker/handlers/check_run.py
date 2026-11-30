@@ -20,7 +20,7 @@ from nanobim_backend.app.ports import CheckFindingRow, JsonValue
 from nanobim_backend.domain.jobs import JobState
 from nanobim_backend.domain.leases import LeaseLost
 from nanobim_backend.domain.rules.evaluate import SnapshotState, evaluate_ruleset
-from nanobim_backend.domain.rules.findings import map_findings
+from nanobim_backend.domain.rules.findings import finding_fingerprint, map_findings
 from nanobim_backend.worker.runner import Handler, JobContext, UnitOfWorkFactory
 
 AUDIT_COMPLETED = "check_run.completed"
@@ -60,6 +60,7 @@ def make_check_run_handler(uow_factory: UnitOfWorkFactory) -> Handler:
                 "COMPLETE" if snapshot.state == SNAPSHOT_COMPLETE else "PARTIAL"
             )
             fields = [str(f) for f in snapshot.fields] if isinstance(snapshot.fields, list) else []
+            binding_id = snapshot.binding_id
             snapshot_coverage = snapshot.coverage if isinstance(snapshot.coverage, dict) else {}
 
             def elements() -> Iterator[Mapping[str, object]]:
@@ -103,6 +104,13 @@ def make_check_run_handler(uow_factory: UnitOfWorkFactory) -> Handler:
                 expected=f["expected"],
                 reason=f["reason"],
                 related_unique_ids=list(f["related_unique_ids"]),
+                fingerprint=finding_fingerprint(
+                    f["rule_id"],
+                    f["rule_version"],
+                    binding_id,
+                    f["document_key"],
+                    f["element_unique_id"],
+                ),
             )
             for f in findings
         ]
