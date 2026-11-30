@@ -1292,7 +1292,22 @@ class CheckFindingRow:
     fingerprint: str  # server-internal; never exposed in a DTO
 
 
+@dataclass(frozen=True)
+class FindingContext:
+    """A finding with its run's snapshot and that snapshot's binding."""
+
+    finding: CheckFindingRow
+    snapshot_id: uuid.UUID
+    binding_id: uuid.UUID
+
+
 class CheckRunRepository(Protocol):
+    def get_finding_by_id(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, finding_id: uuid.UUID
+    ) -> FindingContext | None:
+        """The finding in this tenant and project with its run snapshot and binding."""
+        ...
+
     def insert_run(self, row: CheckRunRow) -> None: ...
 
     def get_run(
@@ -1753,6 +1768,12 @@ class IssueCounts:
 
 
 class IssueRepository(Protocol):
+    def find_open_by_fingerprint(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, fingerprint: str
+    ) -> IssueRow | None:
+        """The newest non-CLOSED issue (``created_at``, then ``id`` DESC) with this fingerprint."""
+        ...
+
     def get(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
     ) -> IssueRow | None:
@@ -1848,6 +1869,8 @@ class IssueRepository(Protocol):
         source_binding_id: uuid.UUID | None = None,
         viewpoint_id: uuid.UUID | None = None,
         finding_fingerprint: str | None = None,
+        finding_id: uuid.UUID | None = None,
+        source_snapshot_id: uuid.UUID | None = None,
     ) -> IssueRow:
         """Insert an ``OPEN`` revision-1 issue and return the stored row."""
         ...

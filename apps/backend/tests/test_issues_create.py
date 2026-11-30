@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,7 +21,8 @@ from nanobim_backend.api.main import create_app
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.issues import create_issue
-from nanobim_backend.app.ports import ViewpointRow
+from nanobim_backend.app.jobs import accept_job
+from nanobim_backend.app.ports import CheckFindingRow, CheckRunRow, ModelSnapshotRow, ViewpointRow
 from nanobim_backend.domain.capabilities import ISSUE_MANAGE
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.db import make_engine
@@ -29,6 +31,7 @@ from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.conftest import _execute_autocommit
 from tests.contract_harness import assert_route_matches_contract
 from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant, token, user
+from tests.test_check_runs_repo import SPEC as CHECK_SPEC
 from tests.test_viewpoints_create import World
 
 
@@ -567,3 +570,250 @@ def test_migration_0028_roundtrip(pg_server: str) -> None:
     finally:
         engine.dispose()
     assert ScriptDirectory.from_config(config).get_heads() == ["0033"]
+
+
+# ---- findingId (#582) ----
+
+
+def make_finding(
+    m: Model,
+    *,
+    status: str = "FAIL",
+    fingerprint: str = "c" * 64,
+    snapshot: uuid.UUID | None = None,
+    pid: uuid.UUID | None = None,
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """Store a snapshot (unless given), a check run on it and one finding; (finding, snapshot)."""
+    pid = pid or m.pid
+    binding = m.binding if pid == m.pid else m.w.binding(pid=pid)
+    if snapshot is None:
+        snapshot = uuid.uuid4()
+        snap = ModelSnapshotRow(
+            id=snapshot,
+            tenant_id=m.w.tenant,
+            project_id=pid,
+            binding_id=binding,
+            session_id=uuid.uuid4(),
+            document_key="K1",
+            revit_build="24.1",
+            epoch_start=1,
+            epoch_end=1,
+            scope_hash="a" * 64,
+            scope={},
+            fields={},
+            state="COMPLETE",
+            declared_state="COMPLETE",
+            coverage={},
+            element_count=1,
+            page_count=1,
+            content_sha256="a" * 64,
+            created_at=NOW,
+            completed_at=NOW,
+            created_by=m.w.uid,
+        )
+        with SqlUnitOfWork(m.engine) as uow:
+            uow.model_snapshots.insert(snap)
+    job = accept_job(SqlUnitOfWork(m.engine), m.w.tenant, pid, m.w.uid, CHECK_SPEC, uuid.uuid4())
+    run = CheckRunRow(
+        tenant_id=m.w.tenant,
+        project_id=pid,
+        id=job,
+        snapshot_id=snapshot,
+        ruleset_version_id=uuid.UUID("00000000-0000-4000-8000-0000000005a0"),
+        scope_hash="a" * 64,
+        coverage=None,
+        rule_summaries=None,
+        finding_count=None,
+        created_at=NOW,
+        created_by=m.w.uid,
+        completed_at=None,
+    )
+    with SqlUnitOfWork(m.engine) as uow:
+        uow.check_runs.insert_run(run)
+    finding = CheckFindingRow(
+        tenant_id=m.w.tenant,
+        project_id=pid,
+        run_id=job,
+        ordinal=1,
+        id=uuid.uuid4(),
+        rule_version_id=uuid.uuid4(),
+        rule_id="mark-bat-buoc",
+        rule_version=1,
+        status=status,
+        severity="HIGH",
+        element_unique_id="el-1",
+        document_key="K1",
+        actual=None,
+        expected="non-empty",
+        reason=None,
+        related_unique_ids=[],
+        fingerprint=fingerprint,
+    )
+    with SqlUnitOfWork(m.engine) as uow:
+        uow.check_runs.insert_findings_bulk([finding])
+    return finding.id, snapshot
+
+
+def finding_body(m: Model, finding: uuid.UUID, snapshot: uuid.UUID | None, **extra: Any) -> Any:
+    source = {} if snapshot is None else {"snapshotId": str(snapshot)}
+    payload = m.body(None, **source)
+    payload["findingId"] = str(finding)
+    payload.update(extra)
+    return payload
+
+
+def test_finding_issue_stores_link_and_fingerprint(client: TestClient, db_engine: Engine) -> None:
+    m = Model(db_engine)
+    fid, snap = make_finding(m, fingerprint="d" * 64)
+    resp = post(client, m.pid, m.sub, finding_body(m, fid, snap))
+    assert resp.status_code == 201, resp.text
+    conforms(client, "createIssue", resp)
+    issue = resp.json()
+    assert issue["findingId"] == str(fid)
+    assert issue["source"]["snapshotId"] == str(snap)
+    with db_engine.begin() as conn:
+        row = conn.execute(
+            text(
+                "SELECT finding_id, finding_fingerprint, source_snapshot_id FROM issues "
+                "WHERE id = :i"
+            ),
+            {"i": issue["id"]},
+        ).one()
+        reason: Any = conn.execute(
+            text("SELECT reason FROM audit_records WHERE entity_id = :i"), {"i": issue["id"]}
+        ).scalar_one()
+    assert (row.finding_id, row.finding_fingerprint, row.source_snapshot_id) == (
+        fid,
+        "d" * 64,
+        snap,
+    )
+    assert f"findingId={fid}" in reason
+    got = client.get(f"/v2/projects/{m.pid}/issues/{issue['id']}", headers=token(m.sub))
+    assert got.json()["findingId"] == str(fid)
+    plain = post(client, m.pid, m.sub, body(m.assignee))
+    assert plain.json()["findingId"] is None
+
+
+def test_finding_issue_viewpoint_rules(client: TestClient, db_engine: Engine) -> None:
+    m = Model(db_engine)
+    fid, snap = make_finding(m)
+    bad = finding_body(m, fid, snap, viewpointId=str(m.viewpoint(binding=m.w.binding())))
+    resp = post(client, m.pid, m.sub, bad)
+    assert resp.status_code == 422
+    assert resp.json()["fieldErrors"][0]["path"] == "/body/viewpointId"
+    good = finding_body(m, fid, snap, viewpointId=str(m.viewpoint()))
+    assert post(client, m.pid, m.sub, good).status_code == 201
+
+
+@pytest.mark.parametrize("case", ["not_evaluated", "other_project", "unknown"])
+def test_unusable_findings_are_422(client: TestClient, db_engine: Engine, case: str) -> None:
+    m = Model(db_engine)
+    snap: uuid.UUID | None = None
+    if case == "not_evaluated":
+        fid, snap = make_finding(m, status="NOT_EVALUATED")
+    elif case == "other_project":
+        fid, snap = make_finding(m, pid=m.other_project())
+    else:
+        fid = uuid.uuid4()
+    resp = post(client, m.pid, m.sub, finding_body(m, fid, snap))
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["fieldErrors"][0]["path"] == "/body/findingId"
+    assert totals(db_engine, m.pid)[0] == 0
+
+
+def test_finding_source_mismatches_are_422(client: TestClient, db_engine: Engine) -> None:
+    m = Model(db_engine)
+    fid, snap = make_finding(m)
+    cases = [
+        (finding_body(m, fid, uuid.uuid4()), "/body/source/snapshotId"),
+        (finding_body(m, fid, snap), "/body/source/bindingId"),
+        (finding_body(m, fid, snap), "/body/source/kind"),
+    ]
+    cases[1][0]["source"]["bindingId"] = str(m.w.binding())
+    cases[2][0]["source"] = {"kind": "GENERAL"}
+    for payload, path in cases:
+        resp = post(client, m.pid, m.sub, payload)
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["fieldErrors"][0]["path"] == path
+    resp = post(client, m.pid, m.sub, m.body(m.viewpoint(), snapshotId=str(snap)))
+    assert resp.status_code == 422 and resp.json()["code"] == "ISSUE_SOURCE_UNAVAILABLE"
+    assert resp.json()["fieldErrors"][0]["path"] == "/body/source/snapshotId"
+    resp = post(client, m.pid, m.sub, body(m.assignee, duplicateReason="because"))
+    assert resp.status_code == 422
+    assert resp.json()["fieldErrors"][0]["path"] == "/body/duplicateReason"
+    assert totals(db_engine, m.pid)[0] == 0
+
+
+def test_duplicate_finding_is_409_unless_reason_or_closed(
+    client: TestClient, db_engine: Engine
+) -> None:
+    m = Model(db_engine)
+    first_fid, first_snap = make_finding(m)
+    first = post(client, m.pid, m.sub, finding_body(m, first_fid, first_snap))
+    assert first.status_code == 201
+    later_fid, later_snap = make_finding(m)  # a later run, same fingerprint
+    payload = finding_body(m, later_fid, later_snap)
+    dup = post(client, m.pid, m.sub, payload)
+    assert dup.status_code == 409, dup.text
+    assert dup.json()["code"] == "FINDING_ALREADY_LINKED"
+    assert dup.json()["details"] == {"issueId": first.json()["id"]}
+    conforms(client, "createIssue", dup)
+    assert totals(db_engine, m.pid)[0] == 1
+    second = post(client, m.pid, m.sub, {**payload, "duplicateReason": "split by floor"})
+    assert second.status_code == 201, second.text
+    with db_engine.begin() as conn:
+        reason: Any = conn.execute(
+            text("SELECT reason FROM audit_records WHERE entity_id = :i"),
+            {"i": second.json()["id"]},
+        ).scalar_one()
+        conn.execute(
+            text("UPDATE issues SET status = 'CLOSED' WHERE project_id = :p"), {"p": m.pid}
+        )
+    assert "duplicateReason=split by floor" in reason
+    assert f"duplicateOf={first.json()['id']}" in reason
+    assert post(client, m.pid, m.sub, payload).status_code == 201
+
+
+def test_replay_of_finding_create_returns_first_result(
+    client: TestClient, db_engine: Engine
+) -> None:
+    m = Model(db_engine)
+    fid, snap = make_finding(m)
+    payload = finding_body(m, fid, snap)
+    key = str(uuid.uuid4())
+    first = post(client, m.pid, m.sub, payload, key=key)
+    again = post(client, m.pid, m.sub, payload, key=key)
+    assert first.status_code == again.status_code == 201
+    assert again.json() == first.json()
+    assert totals(db_engine, m.pid)[0] == 1
+
+
+def test_finding_issue_requires_issue_manage_before_lookup(db_engine: Engine) -> None:
+    m = Model(db_engine)
+    fid, snap = make_finding(m, status="NOT_EVALUATED")
+    engineer, _ = user(db_engine, m.w.tenant)
+    member(db_engine, m.w.tenant, m.pid, engineer, "ENGINEER")
+    scope = ProjectScope(m.w.tenant, m.pid, engineer, frozenset())
+    with SqlUnitOfWork(db_engine) as uow, pytest.raises(AppError) as err:
+        create_issue(uow, scope, finding_body(m, fid, snap), uuid.uuid4())
+    assert err.value.status == 403
+
+
+def test_concurrent_finding_creates_yield_one_201_and_one_409(db_engine: Engine) -> None:
+    m = Model(db_engine)
+    fid, snap = make_finding(m)
+    scope = ProjectScope(m.w.tenant, m.pid, m.w.uid, frozenset({ISSUE_MANAGE}))
+    payload = finding_body(m, fid, snap)
+
+    def attempt() -> int:
+        try:
+            with SqlUnitOfWork(db_engine) as uow:
+                create_issue(uow, scope, payload, uuid.uuid4())
+        except AppError as exc:
+            return exc.status
+        return 201
+
+    with ThreadPoolExecutor(2) as pool:
+        results = sorted(f.result() for f in [pool.submit(attempt), pool.submit(attempt)])
+    assert results == [201, 409]
+    assert totals(db_engine, m.pid)[0] == 1

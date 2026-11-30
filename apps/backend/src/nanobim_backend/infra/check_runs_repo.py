@@ -12,7 +12,13 @@ from sqlalchemy import Row, bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import CheckFindingRow, CheckRunRow, CheckRunWithState, JsonValue
+from nanobim_backend.app.ports import (
+    CheckFindingRow,
+    CheckRunRow,
+    CheckRunWithState,
+    FindingContext,
+    JsonValue,
+)
 
 _BATCH = 500
 _RUN_NAMES = [f.name for f in dc_fields(CheckRunRow)]
@@ -133,6 +139,30 @@ class SqlCheckRunRepository:
                 },
             ).first()
             is not None
+        )
+
+    def get_finding_by_id(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, finding_id: uuid.UUID
+    ) -> FindingContext | None:
+        columns = ", ".join(f"f.{n}" for n in _FINDING_NAMES)
+        row = self._session.execute(
+            text(
+                f"SELECT {columns}, r.snapshot_id AS ctx_snapshot_id, "
+                "s.binding_id AS ctx_binding_id FROM check_findings f "
+                "JOIN check_runs r ON r.tenant_id = f.tenant_id AND r.project_id = f.project_id "
+                "AND r.id = f.run_id "
+                "JOIN model_snapshots s ON s.tenant_id = r.tenant_id "
+                "AND s.project_id = r.project_id AND s.id = r.snapshot_id "
+                "WHERE f.tenant_id = :tenant AND f.project_id = :project AND f.id = :id"
+            ),
+            {"tenant": tenant_id, "project": project_id, "id": finding_id},
+        ).first()
+        if row is None:
+            return None
+        return FindingContext(
+            finding=CheckFindingRow(**{n: getattr(row, n) for n in _FINDING_NAMES}),
+            snapshot_id=row.ctx_snapshot_id,
+            binding_id=row.ctx_binding_id,
         )
 
     def list_findings(
