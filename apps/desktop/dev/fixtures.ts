@@ -26,6 +26,8 @@ export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
 export interface MockIssueRecord {
   issue: MockIssue;
   discipline: string;
+  /** Mock-only fingerprint of the finding the issue was created from; never returned. */
+  findingFingerprint?: string;
 }
 
 export interface MockProjectRecord {
@@ -205,6 +207,7 @@ export function createFixtures(seed = 143): Fixtures {
           dueDate: dueDateFor(dueRoll),
           createdBy: rand() < 0.4 ? MOCK_USER_ID : uuid(0x2000, Math.floor(rand() * 7)),
           updatedAt: iso(-(k * 360 + i) + 30),
+          findingId: null,
         },
         discipline: pick(DISCIPLINES),
       });

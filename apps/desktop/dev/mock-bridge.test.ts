@@ -2349,3 +2349,136 @@ describe("issue edit, counts and export", () => {
     expect(boot.ok && boot.result.enabledMethods).toEqual(expect.arrayContaining(["shared.updateIssue", "shared.getIssueCounts", "assets.exportIssues"]));
   });
 });
+
+describe("mock bridge finding-linked issues", () => {
+  const baselineId = "00000000-0000-4000-8000-0000000005a0";
+  const context = { bindingId: "00000000-0000-4000-8000-000000000101", sessionId: "00000000-0000-4000-8000-000000000101", documentKey: "doc-key-0001", epoch: 1, revitBuild: "20250101_1515(x64)" };
+  const mark: [string, ...string[]] = ["builtin:ALL_MODEL_MARK"];
+
+  async function setup(options: MockBridgeOptions = {}) {
+    let partial = false;
+    const bridge = make({ scanPolls: 0, checkPartial: () => partial, ...options });
+    const list = await bridge.shared.listProjects({ query: { limit: 1 } });
+    if (!list.ok) throw new Error("no projects");
+    const projectId = list.result.items[0]!.id;
+    const publish = async (refs: string[]) => {
+      const scope = { kind: "EXPLICIT_IDS" as const, elementRefs: refs, includeLinks: false, scopeHash: "0".repeat(64) };
+      const started = await bridge.local.startSnapshot({ path: { projectId }, body: { expectedContext: context, scope, fields: mark } });
+      if (!started.ok) throw new Error("start failed");
+      const pub = await bridge.desktop.publishSnapshot({ projectId, snapshotId: started.result.snapshotId, expectedContext: context, scope, fields: mark });
+      if (!pub.ok) throw new Error("publish failed");
+      return pub.result.id;
+    };
+    const snapshotId = await publish(["a-1", "a-2"]);
+    const scan = async (isPartial = false, target = snapshotId) => {
+      partial = isPartial;
+      const frame = await bridge.shared.startCheck({
+        path: { projectId },
+        body: { kind: "MODEL", snapshotId: target, scope: { kind: "ALL_MODEL", elementRefs: [], includeLinks: false, scopeHash: "0".repeat(64) }, rulesetVersionId: baselineId },
+      });
+      if (!frame.ok) throw new Error("startCheck failed");
+      const runId = frame.result.jobId;
+      await bridge.shared.getJob({ path: { projectId, jobId: runId } });
+      const findings = await bridge.shared.listFindings({ path: { projectId, runId }, query: { limit: 100 } });
+      expectValid(findings);
+      if (!findings.ok) throw new Error("listFindings failed");
+      return { runId, findings: findings.result.items };
+    };
+    const body = (findingId: string | undefined, extra: Record<string, unknown> = {}) => ({
+      path: { projectId },
+      body: {
+        title: "Từ phát hiện", description: "d", severity: "HIGH", assigneeId: MOCK_USER_ID,
+        source: { kind: "MODEL", bindingId: context.bindingId, snapshotId },
+        ...(findingId === undefined ? {} : { findingId }),
+        ...extra,
+      },
+    }) as Parameters<typeof bridge.shared.createIssue>[0];
+    const status = async (issueId: string) => {
+      const frame = await bridge.shared.getIssueFindingStatus({ path: { projectId, issueId } });
+      expectValid(frame);
+      return frame;
+    };
+    return { bridge, projectId, snapshotId, publish, scan, body, status };
+  }
+
+  it("creates from a FAIL finding, blocks a duplicate, allows it with a reason and after closing", async () => {
+    const { bridge, projectId, scan, body } = await setup();
+    const { findings } = await scan();
+    const finding = findings.find((f) => f.status === "FAIL")!;
+    const first = await bridge.shared.createIssue(body(finding.id));
+    expectValid(first);
+    expect(first).toMatchObject({ ok: true, statusCode: 201, result: { findingId: finding.id } });
+    if (!first.ok) throw new Error("unreachable");
+    const dup = await bridge.shared.createIssue(body(finding.id));
+    expectValid(dup);
+    expect(dup).toMatchObject({ ok: false, statusCode: 409, error: { code: "FINDING_ALREADY_LINKED", details: { issueId: first.result.id } } });
+    const second = await bridge.shared.createIssue(body(finding.id, { duplicateReason: "khác" }));
+    expectValid(second);
+    expect(second.ok).toBe(true);
+    if (!second.ok) throw new Error("unreachable");
+    for (const created of [first, second]) {
+      const closed = await bridge.shared.transitionIssue({ path: { projectId, issueId: created.result.id }, header: { "If-Match": created.etag! }, body: { action: "VERIFY_CLOSE", note: "n", evidenceRevisionIds: [] } }, { intentId: `close-${created.result.id}` });
+      expect(closed.ok).toBe(true);
+    }
+    const again = await bridge.shared.createIssue(body(finding.id));
+    expect(again.ok).toBe(true);
+  });
+
+  it("rejects unverifiable links with 422 on the offending field", async () => {
+    const { bridge, snapshotId, scan, body } = await setup();
+    const { findings } = await scan();
+    const fail422 = async (request: Parameters<typeof bridge.shared.createIssue>[0], path: string) => {
+      const frame = await bridge.shared.createIssue(request);
+      expectValid(frame);
+      expect(frame).toMatchObject({ ok: false, statusCode: 422 });
+      expect(JSON.stringify(frame)).toContain(path);
+    };
+    await fail422(body("00000000-0000-4000-8000-0000000000ff"), "/body/findingId");
+    await fail422(body(findings.find((f) => f.status === "FAIL")!.id, { source: { kind: "MODEL", bindingId: context.bindingId, snapshotId: "00000000-0000-4000-8000-0000000000fe" } }), "/body/source/snapshotId");
+    await fail422(body(findings.find((f) => f.status === "FAIL")!.id, { source: { kind: "MODEL", bindingId: "00000000-0000-4000-8000-0000000000fc", snapshotId } }), "/body/source/bindingId");
+    await fail422(body(findings.find((f) => f.status === "FAIL")!.id, { source: { kind: "GENERAL" } }), "/body/source/kind");
+    await fail422(body(undefined, { duplicateReason: "x" }), "/body/duplicateReason");
+    await fail422(body(undefined, { viewpointId: "00000000-0000-4000-8000-0000000000fd" }), "/body/source/snapshotId");
+  });
+
+  it("shows the issue on the same element in a rescan, newest non-CLOSED first", async () => {
+    const { bridge, scan, body } = await setup();
+    const first = await scan();
+    const finding = first.findings.find((f) => f.status === "FAIL")!;
+    const created = await bridge.shared.createIssue(body(finding.id));
+    if (!created.ok) throw new Error("create failed");
+    const second = await scan();
+    const same = second.findings.find((f) => f.ruleId === finding.ruleId && f.elementUniqueId === finding.elementUniqueId)!;
+    expect(same.id).not.toBe(finding.id);
+    expect(same).toMatchObject({ issueId: created.result.id, issueStatus: "OPEN" });
+  });
+
+  it("reports the finding status over later runs", async () => {
+    const { bridge, scan, body, status } = await setup();
+    const origin = await scan();
+    const finding = origin.findings.find((f) => f.status === "FAIL")!;
+    const created = await bridge.shared.createIssue(body(finding.id));
+    if (!created.ok) throw new Error("create failed");
+    const issueId = created.result.id;
+    expect(await status(issueId)).toMatchObject({ ok: true, result: { issueId, findingId: finding.id, originRunId: origin.runId, ruleId: finding.ruleId, latest: null } });
+    const partial = await scan(true);
+    expect(await status(issueId)).toMatchObject({ result: { latest: { runId: partial.runId, state: "PARTIAL", result: "NOT_EVALUATED" } } });
+    const full = await scan();
+    expect(await status(issueId)).toMatchObject({ result: { latest: { runId: full.runId, state: "SUCCEEDED", result: "STILL_FAILING", findingId: full.findings.find((f) => f.issueId === issueId)!.id } } });
+  });
+
+  it("reports NOT_FOUND when a full run of the binding no longer has the element, and 404 without a finding", async () => {
+    const { bridge, projectId, publish, scan, body, status } = await setup();
+    const origin = await scan();
+    const finding = origin.findings.find((f) => f.status === "FAIL" && f.elementUniqueId === "a-1")!;
+    const created = await bridge.shared.createIssue(body(finding.id));
+    if (!created.ok) throw new Error("create failed");
+    const full = await scan(false, await publish(["a-2"]));
+    expect(await status(created.result.id)).toMatchObject({ ok: true, result: { latest: { runId: full.runId, state: "SUCCEEDED", result: "NOT_FOUND" } } });
+    const general = await bridge.shared.createIssue({ path: { projectId }, body: { title: "t", description: "d", severity: "HIGH", assigneeId: MOCK_USER_ID, source: { kind: "GENERAL" } } });
+    if (!general.ok) throw new Error("create failed");
+    const missing = await bridge.shared.getIssueFindingStatus({ path: { projectId, issueId: general.result.id } });
+    expectValid(missing);
+    expect(missing).toMatchObject({ ok: false, statusCode: 404 });
+  });
+});
