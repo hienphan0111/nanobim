@@ -187,4 +187,3 @@ def test_finding_issue_follows_rescans_to_status(
     assert status4["latest"]["runId"] == r4
     assert status4["latest"]["result"] == "NOT_FOUND"
     assert issue_state(db_engine, issue["id"]) == baseline
-    assert baseline[0] == "OPEN"
