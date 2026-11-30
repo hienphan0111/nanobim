@@ -17,6 +17,7 @@ from nanobim_backend.app.ports import (
     CheckRunRow,
     CheckRunWithState,
     FindingContext,
+    FindingIssueLink,
     JsonValue,
 )
 
@@ -199,3 +200,19 @@ class SqlCheckRunRepository:
             CheckFindingRow(**{n: getattr(r, n) for n in _FINDING_NAMES})
             for r in self._session.execute(text(sql), params).all()
         ]
+
+    def issue_links(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, fingerprints: Sequence[str]
+    ) -> dict[str, FindingIssueLink]:
+        if not fingerprints:
+            return {}
+        rows = self._session.execute(
+            text(
+                "SELECT DISTINCT ON (finding_fingerprint) finding_fingerprint, id, status "
+                "FROM issues WHERE tenant_id = :tenant AND project_id = :project "
+                "AND finding_fingerprint = ANY(:fingerprints) "
+                "ORDER BY finding_fingerprint, (status = 'CLOSED'), created_at DESC, id DESC"
+            ),
+            {"tenant": tenant_id, "project": project_id, "fingerprints": list(set(fingerprints))},
+        ).all()
+        return {r.finding_fingerprint: FindingIssueLink(r.id, r.status) for r in rows}

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -33,6 +33,7 @@ from nanobim_backend.app.ports import (
     CheckFindingRow,
     CheckRunRow,
     CheckRunWithState,
+    FindingIssueLink,
     UnitOfWork,
 )
 from nanobim_backend.domain.capabilities import MODEL_READ, effective_capabilities
@@ -180,8 +181,10 @@ def to_public_check_run(item: CheckRunWithState) -> dict[str, Any]:
     }
 
 
-def to_public_finding(row: CheckFindingRow, snapshot_id: uuid.UUID) -> dict[str, Any]:
-    """Project a stored model-check finding to ``finding.json`` (no evidence, no issue)."""
+def to_public_finding(
+    row: CheckFindingRow, snapshot_id: uuid.UUID, link: FindingIssueLink | None = None
+) -> dict[str, Any]:
+    """Project a stored model-check finding to ``finding.json`` (no evidence)."""
     public: dict[str, Any] = {
         "id": str(row.id),
         "runId": str(row.run_id),
@@ -193,7 +196,8 @@ def to_public_finding(row: CheckFindingRow, snapshot_id: uuid.UUID) -> dict[str,
         "actual": row.actual,
         "expected": row.expected,
         "evidenceRevisionIds": [],
-        "issueId": None,
+        "issueId": None if link is None else str(link.issue_id),
+        "issueStatus": None if link is None else link.status,
         "ruleId": row.rule_id,
         "ruleVersion": row.rule_version,
         "documentKey": row.document_key,
@@ -241,6 +245,7 @@ class FindingPage:
     snapshot_id: uuid.UUID
     rows: list[CheckFindingRow]
     next_ordinal: int | None
+    links: dict[str, FindingIssueLink] = field(default_factory=dict)
 
 
 def list_findings(
@@ -260,8 +265,9 @@ def list_findings(
         rows = uow.check_runs.list_findings(
             tenant_id, project_id, run_id, after_ordinal, limit + 1, status, q
         )
+        page = rows[:limit]
+        links = uow.check_runs.issue_links(tenant_id, project_id, [r.fingerprint for r in page])
     snapshot_id = run.run.snapshot_id
     if len(rows) <= limit:
-        return FindingPage(snapshot_id, rows, None)
-    page = rows[:limit]
-    return FindingPage(snapshot_id, page, page[-1].ordinal)
+        return FindingPage(snapshot_id, rows, None, links)
+    return FindingPage(snapshot_id, page, page[-1].ordinal, links)
