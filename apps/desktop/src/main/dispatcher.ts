@@ -62,6 +62,7 @@ export const FORWARDED_METHODS = [
   "shared.listProjects",
   "shared.listIssues",
   "shared.getIssue",
+  "shared.getIssueFindingStatus",
   "shared.getJob",
   "shared.getNotifications",
   "shared.listDocuments",

@@ -428,6 +428,7 @@ describe("app dispatcher auth flow", () => {
     "shared.getCheckRun": { payload: { path: { projectId: U1, runId: U2 } }, path: `/projects/${U1}/checks/${U2}` },
     "shared.listCheckRuns": { payload: { path: { projectId: U1 }, query: { snapshotId: U2, cursor: "abc", limit: 5 } }, path: `/projects/${U1}/checks?snapshotId=${U2}&cursor=abc&limit=5` },
     "shared.getIssueCounts": { payload: { path: { projectId: U1 } }, path: `/projects/${U1}/issue-counts` },
+    "shared.getIssueFindingStatus": { payload: { path: { projectId: U1, issueId: U2 } }, path: `/projects/${U1}/issues/${U2}/finding-status` },
   };
 
   it.each(Object.entries(NEW_READS))("signed in: %s issues one GET to its route", async (method, { payload, path }) => {
@@ -443,6 +444,31 @@ describe("app dispatcher auth flow", () => {
     expect(url).toBe(`https://api.example/v2${path}`);
     const boot = await t.send("desktop.bootstrap", {}, 3);
     expect(boot).toMatchObject({ result: { enabledMethods: expect.arrayContaining([method]) } });
+  });
+
+  it("shared.getIssueFindingStatus: bearer, no Idempotency-Key, body unchanged, 404 like getIssue, bad uuid no fetch", async () => {
+    const t = setup();
+    await t.send("auth.signIn", {}, 1);
+    t.returnFromBrowser();
+    await tick();
+    t.backendFetch.mockClear();
+    const body = JSON.parse(readFileSync(new URL("../../../../docs/prd/contracts/examples/issue-finding-status.json", import.meta.url), "utf8"));
+    t.backendFetch.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 200 }));
+    expect(await t.send("shared.getIssueFindingStatus", { path: { projectId: U1, issueId: U2 } }, 2)).toMatchObject({ ok: true, result: body });
+    const [, init] = t.backendFetch.mock.calls[0]!;
+    expect(init.headers["Authorization"]).toBe("Bearer AT-secret");
+    expect(init.headers["Idempotency-Key"]).toBeUndefined();
+    t.backendFetch.mockClear();
+    expect(await t.send("shared.getIssueFindingStatus", { path: { projectId: U1, issueId: "nope" } }, 3)).toMatchObject({ ok: false, error: { code: "VALIDATION_FAILED" } });
+    expect(t.backendFetch).not.toHaveBeenCalled();
+    const nf = () => new Response(JSON.stringify({ code: "NOT_FOUND", message: "m", correlationId: ID, retryable: false }), { status: 404 });
+    t.backendFetch.mockResolvedValueOnce(nf());
+    const a = await t.send("shared.getIssue", { path: { projectId: U1, issueId: U2 } }, 4);
+    t.backendFetch.mockResolvedValueOnce(nf());
+    const b = await t.send("shared.getIssueFindingStatus", { path: { projectId: U1, issueId: U2 } }, 5);
+    expect(b).toMatchObject({ ok: false, statusCode: 404 });
+    expect(b).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND", message: "m", correlationId: ID, retryable: false } });
+    expect(a).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND", message: "m", correlationId: ID, retryable: false } });
   });
 
   it("signed out: bootstrap omits the newly forwarded methods", async () => {
