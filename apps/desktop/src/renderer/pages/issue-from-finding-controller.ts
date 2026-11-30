@@ -1,4 +1,4 @@
-import type { BridgeApi } from "@mach-bim/desktop-preload";
+import type { BridgeApi, BridgeResponse } from "@mach-bim/desktop-preload";
 import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import { validateIssueCreate } from "@mach-bim/issue-core";
 import type { CheckFinding, CheckRun } from "./check-run-controller";
@@ -17,8 +17,6 @@ export type IssueFromFindingState =
 export const TITLE_MAX = 200;
 export const REASON_MAX = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-type Frame<T> = { result: T } | { statusCode: number; error: { code: string; details?: unknown; fieldErrors?: { path: string }[] } };
 
 function cutTitle(title: string): string {
   if (title.length <= TITLE_MAX) return title;
@@ -48,6 +46,8 @@ export class IssueFromFindingController {
   private generation = 0;
   private disposed = false;
   private last: IssueCreateValues | null = null;
+  /** Kept while the outcome of a sent body is unknown, so resending that same body replays it. */
+  private intent: { id: string; key: string } | null = null;
   private fieldErrors: Readonly<Record<string, string>> = {};
 
   constructor(
@@ -111,28 +111,32 @@ export class IssueFromFindingController {
 
   private async send(body: ReturnType<IssueFromFindingController["body"]>): Promise<void> {
     const generation = ++this.generation;
+    // Same body => same intentId (API-5): a retry after a lost reply or a 5xx is deduped by the
+    // server. The reason resend has another body, so it gets a new intent and is not a replay.
+    const key = JSON.stringify(body);
+    if (this.intent === null || this.intent.key !== key) this.intent = { id: this.newIntentId(), key };
+    const intentId = this.intent.id;
     this.setState({ kind: "submitting" });
     let next: IssueFromFindingState;
+    // Only a lost reply or a 5xx may be retried under the same intent; any 4xx verdict ends it.
+    let intentEnded = false;
     try {
-      // A fresh intent id per call: the resend must not replay the first request.
-      const frame = (await this.api.shared.createIssue(
-        { path: { projectId: this.projectId }, body },
-        { intentId: this.newIntentId() },
-      )) as Frame<BridgeResult<"shared.createIssue">>;
+      const frame = await this.api.shared.createIssue({ path: { projectId: this.projectId }, body }, { intentId });
+      intentEnded = !("error" in frame) || frame.statusCode < 500;
       next = this.fromFrame(frame);
     } catch {
       next = { kind: "failed", errorKind: "REQUEST_FAILED" };
     }
     if (generation !== this.generation) return;
+    if (intentEnded) this.intent = null;
     this.setState(next);
   }
 
-  private fromFrame(frame: Frame<BridgeResult<"shared.createIssue">>): IssueFromFindingState {
+  private fromFrame(frame: BridgeResponse<"shared.createIssue">): IssueFromFindingState {
     if (!("error" in frame)) return { kind: "done", issue: frame.result };
     const { statusCode, error } = frame;
     if (statusCode === 409 && error.code === "FINDING_ALREADY_LINKED") {
-      const d = error.details;
-      const id = typeof d === "object" && d !== null && "issueId" in d ? d.issueId : undefined;
+      const id = error.details?.["issueId"];
       return typeof id === "string" && UUID.test(id)
         ? { kind: "duplicate", existingIssueId: id }
         : { kind: "failed", errorKind: "REQUEST_FAILED" };

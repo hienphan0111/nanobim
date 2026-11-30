@@ -104,5 +104,20 @@ describe("IssueFromFindingController", () => {
     release(ok({ id: "i1" }));
     await p;
     expect(s.c.getState().kind).toBe("submitting");
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a lost reply under the same intent, but a 4xx verdict ends it", async () => {
+    const s = setup();
+    s.createIssue.mockRejectedValueOnce(new Error("timeout"));
+    await s.c.submit(s.values);
+    expect(s.c.getState()).toEqual({ kind: "failed", errorKind: "REQUEST_FAILED" });
+    s.createIssue.mockResolvedValueOnce(fail(403, { code: "FORBIDDEN" }));
+    await s.c.submit(s.values);
+    await s.c.submit(s.values);
+    const intents = s.createIssue.mock.calls.map((c) => c[1]?.intentId);
+    expect(intents[1]).toBe(intents[0]);
+    expect(intents[2]).not.toBe(intents[1]);
+    expect(s.c.getState().kind).toBe("done");
   });
 });
