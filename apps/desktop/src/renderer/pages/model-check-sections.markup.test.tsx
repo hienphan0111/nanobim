@@ -82,7 +82,7 @@ describe("CheckRunSection markup", () => {
     const props = {
       api: { shared } as unknown as CheckRunSectionProps["api"],
       projectId: "11111111-1111-4111-8111-111111111111", timezone: "UTC", snapshot,
-      startEnabled: true, resumeEnabled: true, rulesetEnabled: true, modelKey: "m",
+      startEnabled: true, resumeEnabled: true, rulesetEnabled: true, modelKey: "m", userId: null,
     };
     await act(async () => root.render(<CheckRunSection {...props} />));
     await act(async () => undefined);

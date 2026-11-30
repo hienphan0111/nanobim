@@ -19,7 +19,7 @@ export type CheckRunApi = {
 };
 export type CheckRun = BridgeResult<"shared.getCheckRun">;
 export type CheckFinding = BridgeResult<"shared.listFindings">["items"][number];
-export type CheckSnapshot = Pick<BridgeResult<"desktop.publishSnapshot">, "id" | "scope">;
+export type CheckSnapshot = Pick<BridgeResult<"desktop.publishSnapshot">, "id" | "scope" | "bindingId">;
 export type StatusFilter = "FAIL" | "NOT_EVALUATED" | "all";
 
 export const POLL_START_MS = 1_000;
@@ -196,6 +196,13 @@ export class CheckRunController {
     const { nextCursor, loadingFindings, runId, run } = this.state;
     if (nextCursor === null || loadingFindings || runId === null || run === null) return;
     await this.loadFindings(this.generation, nextCursor);
+  }
+
+  /** Reloads the first findings page of the shown run (e.g. after an issue was linked). */
+  async reloadFindings(): Promise<void> {
+    if (this.state.run === null) return;
+    // Keeps the shown rows until the fresh page replaces them, so an open panel is not unmounted.
+    await this.loadFindings(this.generation, undefined);
   }
 
   /** Changes the status filter and reloads the first page. */

@@ -56,9 +56,11 @@ export class IssueCreateController {
     private readonly canSubmit: () => boolean = () => true,
     /** Fixed-source mode: receives the validated values instead of posting createIssue. */
     private readonly onSubmit?: (values: IssueCreateValues) => void | Promise<void>,
+    /** Prefill for the form; read once at construction. */
+    initialValues?: Partial<IssueCreateValues>,
   ) {
     this.state = {
-      values: { title: "", description: "", severity: "MEDIUM", assigneeId: userId ?? "", dueDate: "" },
+      values: { title: "", description: "", severity: "MEDIUM", assigneeId: userId ?? "", dueDate: "", ...initialValues },
       fieldErrors: {},
       submitting: false,
       error: null,
