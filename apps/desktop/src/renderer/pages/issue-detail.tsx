@@ -8,6 +8,10 @@ import "./issue-detail.css";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
 import { IssueTransitionController, type IssueTransitionApi } from "./issue-transition-controller.js";
 import { IssueTransitionForm } from "./issue-transition.js";
+import { IssueEditController, type IssueEditApi } from "./issue-edit-controller.js";
+import { IssueEditForm } from "./issue-edit.js";
+import { severityLabel, formatDueDate, SEVERITY_TONES } from "./issue-list.js";
+import { isOverdue } from "@mach-bim/issue-core";
 import { IssueCommentController, type IssueCommentApi } from "./issue-comment-controller.js";
 import { IssueCommentForm } from "./issue-comment.js";
 import { IssueImageController, type IssueImageApi, type IssueImageState } from "./issue-image-controller.js";
@@ -25,8 +29,9 @@ export function IssueDetailPanel({
   offlineDecision,
   focusApi,
   contexts = [],
+  onIssueChanged,
 }: {
-  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi;
+  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi;
   projectId: string;
   issueId: string;
   timezone: string;
@@ -36,25 +41,30 @@ export function IssueDetailPanel({
   focusApi?: ServerFocusApi;
   /** Latest Revit contexts from the connection section, in the order the agent returned them. */
   contexts?: readonly RevitContext[];
+  /** Called after a transition succeeded, so the list can refresh its counts. */
+  onIssueChanged?: () => void;
 }) {
   const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
   const [controllers, setControllers] = useState<{
     detail: IssueDetailController;
     transition: IssueTransitionController;
     comment: IssueCommentController;
+    edit: IssueEditController;
   } | null>(null);
   useEffect(() => {
     const detail = new IssueDetailController(api, projectId, issueId);
-    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit);
+    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit, onIssueChanged);
     const comment = new IssueCommentController(api, detail, projectId, issueId, undefined, canSubmit);
-    setControllers({ detail, transition, comment });
+    const edit = new IssueEditController(api, detail, () => detail.getState().issue, projectId, issueId, undefined, canSubmit, onIssueChanged);
+    setControllers({ detail, transition, comment, edit });
     void detail.load();
     return () => {
+      edit.dispose();
       comment.dispose();
       transition.dispose();
       detail.dispose();
     };
-  }, [api, projectId, issueId, canSubmit]);
+  }, [api, projectId, issueId, canSubmit, onIssueChanged]);
   if (controllers === null) return <p className="muted">{desktopMessages.loading}</p>;
   return (
     <DetailContent
@@ -62,6 +72,7 @@ export function IssueDetailPanel({
       controller={controllers.detail}
       transition={controllers.transition}
       comment={controllers.comment}
+      edit={controllers.edit}
       timezone={timezone}
       blocked={blocked}
       onClose={onClose}
@@ -76,6 +87,7 @@ function DetailContent({
   controller,
   transition,
   comment,
+  edit,
   timezone,
   blocked,
   onClose,
@@ -86,6 +98,7 @@ function DetailContent({
   controller: IssueDetailController;
   transition: IssueTransitionController;
   comment: IssueCommentController;
+  edit: IssueEditController;
   timezone: string;
   blocked: boolean;
   onClose: () => void;
@@ -129,6 +142,20 @@ function DetailContent({
                 </dd>
               </div>
               <div>
+                <dt>{m.colSeverity}</dt>
+                <dd>
+                  {issue.severity === undefined ? m.noValue : (
+                    <Badge tone={SEVERITY_TONES[issue.severity] ?? "gray"}>{severityLabel(issue.severity)}</Badge>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>{m.colDueDate}</dt>
+                <dd className={isOverdue({ status: issue.status, dueDate: issue.dueDate }, new Date(), timezone) ? "issue-due overdue" : "issue-due"}>
+                  {issue.dueDate ? formatDueDate(issue.dueDate) : m.noValue}
+                </dd>
+              </div>
+              <div>
                 <dt>{m.colAssignee}</dt>
                 <dd>{issue.assigneeId}</dd>
               </div>
@@ -143,6 +170,10 @@ function DetailContent({
               <div>
                 <dt>{m.colRevision}</dt>
                 <dd>{String(issue.revision)}</dd>
+              </div>
+              <div className="issue-meta-wide">
+                <dt>{m.colDescription}</dt>
+                <dd className="issue-description">{issue.description ? issue.description : m.noValue}</dd>
               </div>
             </dl>
             {viewpointId !== undefined && (
@@ -161,6 +192,13 @@ function DetailContent({
             )}
             {controller.ifMatch() === undefined && <p className="muted">{m.editingUnavailable}</p>}
           </>
+        )}
+        {issue !== null && status !== "error" && (
+          <IssueEditForm
+            controller={edit}
+            canEdit={status === "ready" && issue.status !== "CLOSED" && controller.ifMatch() !== undefined}
+            blocked={blocked}
+          />
         )}
         {issue !== null && status !== "error" && (
           <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />

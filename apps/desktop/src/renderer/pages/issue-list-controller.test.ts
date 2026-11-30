@@ -50,8 +50,19 @@ describe("IssueListController", () => {
     expect(c.getState().view).toBe("ALL");
   });
 
-  it("unsupported views are not selectable", async () => {
+  it("CREATED sends createdBy and AWAITING_MY_REVIEW sends awaitingMyReview", async () => {
     const { c, listIssues } = setup();
+    listIssues.mockResolvedValue(ok([]));
+    await c.setView("CREATED");
+    expect(listIssues.mock.lastCall![0].query).toEqual({ createdBy: U, limit: 50 });
+    await c.setView("AWAITING_MY_REVIEW");
+    expect(listIssues.mock.lastCall![0].query).toEqual({ awaitingMyReview: true, limit: 50 });
+  });
+
+  it("CREATED and AWAITING_MY_REVIEW are disabled without a userId", async () => {
+    const { c, listIssues } = setup(P, null);
+    expect(c.canSelect("CREATED")).toBe(false);
+    expect(c.canSelect("AWAITING_MY_REVIEW")).toBe(false);
     await c.setView("CREATED");
     expect(listIssues).not.toHaveBeenCalled();
   });
@@ -109,5 +120,66 @@ describe("IssueListController", () => {
     q.listIssues.mockResolvedValueOnce(ok([issue("p-item", P), issue("q-item", Q)]));
     await q.c.load();
     expect(q.c.getState().list.items.map((i) => i.id)).toEqual(["q-item"]);
+  });
+
+  describe("counts and export", () => {
+    const counts = { open: 4, assignedToMe: 2, awaitingMyReview: 1, overdue: 3, asOf: "2026-11-29T00:00:00Z" };
+    function setupAll() {
+      const listIssues = vi.fn().mockResolvedValue(ok([]));
+      const getIssueCounts = vi.fn();
+      const exportIssues = vi.fn();
+      const c = new IssueListController({ shared: { listIssues, getIssueCounts }, assets: { exportIssues } }, P, U);
+      return { c, listIssues, getIssueCounts, exportIssues };
+    }
+
+    it("load fetches counts once; failure leaves no numbers", async () => {
+      const { c, getIssueCounts } = setupAll();
+      getIssueCounts.mockResolvedValueOnce({ statusCode: 500, error: { code: "INTERNAL" } });
+      await c.load();
+      expect(getIssueCounts).toHaveBeenCalledTimes(1);
+      expect(getIssueCounts).toHaveBeenCalledWith({ path: { projectId: P } });
+      expect(c.getState().counts).toEqual({ status: "error", counts: null, error: "INTERNAL" });
+      getIssueCounts.mockResolvedValueOnce({ result: counts });
+      await c.refreshCounts();
+      expect(c.getState().counts).toEqual({ status: "ready", counts, error: null });
+    });
+
+    it("drops an older counts response that arrives after a newer one", async () => {
+      const { c, getIssueCounts } = setupAll();
+      let resolveOld!: (v: unknown) => void;
+      getIssueCounts.mockReturnValueOnce(new Promise((r) => { resolveOld = r; }));
+      getIssueCounts.mockResolvedValueOnce({ result: counts });
+      const old = c.refreshCounts();
+      await c.refreshCounts();
+      resolveOld({ result: { ...counts, open: 99 } });
+      await old;
+      expect(c.getState().counts).toEqual({ status: "ready", counts, error: null });
+    });
+
+    it("exports the current view and filters without cursor or limit", async () => {
+      const { c, exportIssues } = setupAll();
+      exportIssues.mockResolvedValue({ result: { cancelled: false, saved: true } });
+      await c.setView("CREATED");
+      await c.setFilters({ severity: "HIGH" });
+      await c.exportCsv();
+      expect(exportIssues).toHaveBeenCalledWith({ projectId: P, query: { createdBy: U, severity: "HIGH" } });
+      expect(c.getState().exportState.status).toBe("saved");
+    });
+
+    it("cancel returns to idle; errors keep their code; calls do not overlap", async () => {
+      const { c, exportIssues } = setupAll();
+      let resolve!: (v: unknown) => void;
+      exportIssues.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+      const first = c.exportCsv();
+      await c.exportCsv();
+      expect(exportIssues).toHaveBeenCalledTimes(1);
+      expect(c.getState().exportState.status).toBe("exporting");
+      resolve({ result: { cancelled: true, saved: false } });
+      await first;
+      expect(c.getState().exportState).toEqual({ status: "idle", error: null });
+      exportIssues.mockResolvedValueOnce({ statusCode: 422, error: { code: "EXPORT_TOO_LARGE" } });
+      await c.exportCsv();
+      expect(c.getState().exportState).toEqual({ status: "error", error: "EXPORT_TOO_LARGE" });
+    });
   });
 });

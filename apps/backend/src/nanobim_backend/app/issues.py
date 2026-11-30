@@ -5,17 +5,21 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from nanobim_backend.app.audit import record_audit
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.events import append_event
+from nanobim_backend.app.issue_csv import export_filename, render_issues_csv
 from nanobim_backend.app.messages import (
+    EXPORT_TOO_LARGE,
     FORBIDDEN,
+    ISSUE_CLOSED,
     ISSUE_SOURCE_UNAVAILABLE,
     ISSUE_TRANSITION_INVALID,
     NOT_FOUND,
@@ -24,7 +28,13 @@ from nanobim_backend.app.messages import (
     VALIDATION_FAILED,
 )
 from nanobim_backend.app.notifications import notify
-from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow, UnitOfWork
+from nanobim_backend.app.ports import (
+    IssueCommentRow,
+    IssueCounts,
+    IssueFilters,
+    IssueRow,
+    UnitOfWork,
+)
 from nanobim_backend.domain.capabilities import (
     ISSUE_MANAGE,
     MEMBER_WRITE,
@@ -67,8 +77,13 @@ def to_public_issue(row: IssueRow) -> dict[str, object]:
         "status": row.status,
         "title": row.title,
         "assigneeId": str(row.assignee_id),
+        "description": row.description,
+        "severity": row.severity,
+        "dueDate": None if row.due_date is None else row.due_date.isoformat(),
+        "createdBy": None if row.created_by is None else str(row.created_by),
         "source": source,
         "createdAt": _iso(row.created_at),
+        "updatedAt": _iso(row.updated_at),
     }
     if row.viewpoint_id is not None:
         public["viewpointId"] = str(row.viewpoint_id)
@@ -109,6 +124,8 @@ def build_filters(
     severity: str | None,
     source_revision_id: uuid.UUID | None,
     overdue: bool | None,
+    created_by: uuid.UUID | None = None,
+    awaiting_my_review: bool = False,
 ) -> IssueFilters:
     """Validate list filters; a ``status`` outside the enum or any ``discipline`` is 422."""
     if discipline:
@@ -116,7 +133,14 @@ def build_filters(
     if status and status not in ISSUE_STATUSES:
         raise _invalid("/query/status", "enum", "status is not an issue status")
     return IssueFilters(
-        q or None, status or None, assignee_id, severity, source_revision_id, overdue
+        q or None,
+        status or None,
+        assignee_id,
+        severity,
+        source_revision_id,
+        overdue,
+        created_by,
+        awaiting_my_review,
     )
 
 
@@ -129,6 +153,8 @@ def filter_hash(filters: IssueFilters) -> str:
             filters.severity,
             None if filters.source_revision_id is None else str(filters.source_revision_id),
             filters.overdue,
+            None if filters.created_by is None else str(filters.created_by),
+            filters.awaiting_my_review,
         ],
         separators=(",", ":"),
     )
@@ -149,13 +175,92 @@ def list_issues(
     after: tuple[datetime, uuid.UUID] | None,
     limit: int,
     now: datetime,
+    caller_id: uuid.UUID,
+    can_verify: bool,
 ) -> IssuePage:
     with uow:
-        rows = uow.issues.list(tenant_id, project_id, filters, after, limit + 1, now)
+        rows = uow.issues.list(
+            tenant_id, project_id, filters, after, limit + 1, now, caller_id, can_verify
+        )
     if len(rows) <= limit:
         return IssuePage(rows, None)
     page = rows[:limit]
     return IssuePage(page, (page[-1].created_at, page[-1].id))
+
+
+def get_issue_counts(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    now: datetime,
+    caller_id: uuid.UUID,
+    can_verify: bool,
+) -> dict[str, object]:
+    with uow:
+        counts: IssueCounts = uow.issues.counts(tenant_id, project_id, now, caller_id, can_verify)
+    return {
+        "open": counts.open,
+        "assignedToMe": counts.assigned_to_me,
+        "awaitingMyReview": counts.awaiting_my_review,
+        "overdue": counts.overdue,
+        "asOf": _iso(now),
+    }
+
+
+EXPORT_LIMIT = 5000
+
+
+@dataclass(frozen=True)
+class IssueExport:
+    body: bytes
+    filename: str
+
+
+def export_issues(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    filters: IssueFilters,
+    now: datetime,
+    can_verify: bool,
+    correlation_id: uuid.UUID | str,
+) -> IssueExport:
+    """CSV of every matching issue; over ``EXPORT_LIMIT`` rows is 422 before any byte is built.
+
+    Writes an audit row (row count only) in the same transaction, even though the call is a GET.
+    """
+    with uow:
+        project = uow.projects.get(scope.tenant_id, scope.project_id)
+        if project is None:
+            raise AppError(404, NOT_FOUND, "project not found", False)
+        rows = uow.issues.export(
+            scope.tenant_id,
+            scope.project_id,
+            filters,
+            EXPORT_LIMIT + 1,
+            now,
+            scope.user_id,
+            can_verify,
+        )
+        if len(rows) > EXPORT_LIMIT:
+            raise AppError(
+                422,
+                EXPORT_TOO_LARGE,
+                "too many issues to export",
+                False,
+                details={"limit": EXPORT_LIMIT},
+            )
+        tz = ZoneInfo(project.timezone)
+        record_audit(
+            uow,
+            scope_or_ids=scope,
+            action="exportIssues",
+            entity_id=scope.project_id,
+            entity_revision=project.revision,
+            correlation_id=correlation_id,
+            reason=f"rows: {len(rows)}",
+        )
+    local_now = now.astimezone(tz)
+    return IssueExport(render_issues_csv(rows, tz), export_filename(project.code, local_now))
 
 
 def get_issue(
@@ -479,3 +584,75 @@ def add_issue_comment(
         correlation_id=correlation_id,
     )
     return comment, issue
+
+
+def update_issue(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    issue_id: uuid.UUID,
+    if_match: str,
+    body: Any,
+    correlation_id: uuid.UUID | str,
+    now: datetime,
+    validate: Callable[[Any], list[FieldError]],
+) -> IssueRow:
+    """Edit title/description/severity/dueDate; call inside the caller's ``with uow:``.
+
+    Order: caller and archive state under the project lock, issue lock (404), ``If-Match``
+    (409 stale), ``issue.manage`` (403), CLOSED (409), body validation (422), then a no-op
+    check (returns the stored row untouched) and finally the update with its audit. Status,
+    assignee and events are never touched. The audit ``reason`` lists field names only.
+    ``validate`` returns the schema errors for the body (paths relative to the body).
+    """
+    capabilities = _lock_caller(uow, scope)
+    row = uow.issues.lock_for_update(scope.tenant_id, scope.project_id, issue_id)
+    if row is None:
+        raise AppError(404, NOT_FOUND, "issue not found", False)
+    if not matches(if_match, make_etag("issue", str(row.id), row.revision)):
+        raise AppError(
+            409,
+            PRECONDITION_FAILED_STALE,
+            "If-Match does not match current ETag",
+            False,
+            details={"currentRevision": row.revision},
+        )
+    if ISSUE_MANAGE not in capabilities:
+        raise AppError(403, FORBIDDEN, "capability denied", False)
+    if row.status == "CLOSED":
+        raise AppError(409, ISSUE_CLOSED, "issue is closed", False)
+    candidate = body
+    if isinstance(body, dict) and isinstance(body.get("title"), str):
+        candidate = {**body, "title": body["title"].strip()}
+    errors = validate(candidate)
+    if errors:
+        raise AppError(
+            422,
+            VALIDATION_FAILED,
+            "invalid request body",
+            False,
+            tuple(FieldError(f"/body{e.path}", e.code, e.message) for e in errors),
+        )
+    stored: dict[str, object] = {
+        "title": row.title,
+        "description": row.description,
+        "severity": row.severity,
+        "dueDate": row.due_date,
+    }
+    changes: dict[str, object] = {}
+    for name, raw in candidate.items():
+        value = date.fromisoformat(raw) if name == "dueDate" and raw is not None else raw
+        if value != stored[name]:
+            changes[name] = value
+    if not changes:
+        return row
+    new_row = uow.issues.apply_update(scope.tenant_id, scope.project_id, issue_id, changes, now)
+    record_audit(
+        uow,
+        scope_or_ids=scope,
+        action="updateIssue",
+        entity_id=new_row.id,
+        entity_revision=new_row.revision,
+        correlation_id=correlation_id,
+        reason="fields: " + ", ".join(sorted(changes)),
+    )
+    return new_row

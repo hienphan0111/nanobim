@@ -106,6 +106,11 @@ def test_reviewer_creates_issue_with_events_notification_and_audit(
     issue = resp.json()
     assert issue["status"] == "OPEN" and issue["revision"] == 1
     assert issue["assigneeId"] == str(assignee)
+    assert issue["description"] == "Near column C3"
+    assert issue["severity"] == "HIGH"
+    assert issue["dueDate"] == "2020-01-01"
+    assert issue["createdBy"] == str(uid)
+    assert issue["updatedAt"] == issue["createdAt"]
     with db_engine.begin() as conn:
         events = conn.execute(
             text(
@@ -535,4 +540,4 @@ def test_migration_0028_roundtrip(pg_server: str) -> None:
             assert conn.execute(probe).scalar_one() == 2
     finally:
         engine.dispose()
-    assert ScriptDirectory.from_config(config).get_heads() == ["0031"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0032"]

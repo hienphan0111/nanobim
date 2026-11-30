@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
 import { formatCreatedAt, IssueListPage, IssueTable } from "./issue-list.js";
 import type { IssueItem } from "./issue-list-controller.js";
+import { Notice } from "../ui/components.js";
+import { Icon } from "../ui/icons.js";
 
 const base: IssueItem = {
   id: "i1",
@@ -17,7 +19,7 @@ const base: IssueItem = {
 
 describe("issue list markup", () => {
   it("prompts to select a project, links to project-management and makes no call", () => {
-    const api = { shared: { listIssues: vi.fn(), getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+    const api = { shared: { listIssues: vi.fn(), getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
     const html = renderToStaticMarkup(
       <IssueListPage api={api} events={{ subscribe: vi.fn(), resync: vi.fn(), disposeAll: vi.fn() }} bootstrap={{ userId: "u" }} project={new CurrentProjectStore()} />,
     );
@@ -43,5 +45,30 @@ describe("issue list markup", () => {
     expect(formatCreatedAt("2026-10-18T23:30:00Z", "UTC")).toBe("18/10/2026");
     const html = renderToStaticMarkup(<IssueTable items={[base]} timezone="Asia/Ho_Chi_Minh" />);
     expect(html).toContain("19/10/2026");
+  });
+
+  it("renders severity badge, due date, overdue class and a dash for a null due date", () => {
+    const html = renderToStaticMarkup(
+      <IssueTable
+        items={[
+          { ...base, id: "a", severity: "HIGH", dueDate: "2000-01-02" },
+          { ...base, id: "b", severity: "LOW", dueDate: null },
+        ]}
+        timezone="Asia/Ho_Chi_Minh"
+      />,
+    );
+    expect(html).toContain("Mức độ");
+    expect(html).toContain("Hạn xử lý");
+    expect(html).toContain("Cao");
+    expect(html).toContain("Thấp");
+    expect(html).toContain('<td class="issue-due overdue">02/01/2000</td>');
+    expect(html).toContain('<td class="issue-due">—</td>');
+  });
+
+  it("the green notice is a status with a success icon, not a warning", () => {
+    const html = renderToStaticMarkup(<Notice tone="green">ok</Notice>);
+    expect(html).toContain('class="note green" role="status"');
+    expect(html).toContain(renderToStaticMarkup(<Icon name="check-circle" />));
+    expect(html).not.toContain(renderToStaticMarkup(<Icon name="alert" />));
   });
 });

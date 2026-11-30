@@ -1,0 +1,12 @@
+{
+  "bridgeVersion": 1,
+  "rendererSessionId": "00000000-0000-4000-8000-0000000000a1",
+  "requestId": "00000000-0000-4000-8000-0000000000b4",
+  "method": "shared.getIssueCounts",
+  "timeoutMs": 15000,
+  "payload": {
+    "path": {
+      "projectId": "00000000-0000-4000-8000-000000000007"
+    }
+  }
+}

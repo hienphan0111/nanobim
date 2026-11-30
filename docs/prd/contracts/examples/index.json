@@ -789,5 +789,58 @@
     "example": "check-run-invalid.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE",
     "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue.json",
+    "example": "issue-extended.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-update.json",
+    "example": "issue-update.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-counts.json",
+    "example": "issue-counts.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-update-issue.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-export-issues.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-get-issue-counts.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-export-issues.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-update.json",
+    "example": "issue-update-empty-invalid.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-update.json",
+    "example": "issue-update-assignee-invalid.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-counts.json",
+    "example": "issue-counts-negative-invalid.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE",
+    "expect": "invalid"
   }
 ]

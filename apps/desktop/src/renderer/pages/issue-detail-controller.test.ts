@@ -25,6 +25,28 @@ const make = () => {
 };
 
 describe("IssueDetailController", () => {
+  it("adopts the mutation DTO and opaque ETag and drops an older pending read", async () => {
+    const { c, getIssue } = make();
+    const read = deferred();
+    getIssue.mockReturnValue(read.promise);
+    const pending = c.load();
+    const updated = dto({ revision: 4, title: "updated" });
+    c.applyIssue(updated, 'W/"mutation-token"');
+    read.resolve({ result: dto(), etag: '"old"' });
+    await pending;
+    expect(c.getState()).toMatchObject({ status: "ready", issue: updated, etag: 'W/"mutation-token"' });
+    expect(c.ifMatch()).toEqual({ "If-Match": 'W/"mutation-token"' });
+  });
+
+  it("clears the previous ETag when a mutation response has none", async () => {
+    const { c, getIssue } = make();
+    getIssue.mockResolvedValue({ result: dto(), etag: '"old"' });
+    await c.load();
+    c.applyIssue(dto({ revision: 4 }));
+    expect(c.ifMatch()).toBeUndefined();
+    expect(c.getState().etag).toBeNull();
+  });
+
   it("keeps the etag byte for byte and calls getIssue with the ids", async () => {
     const { c, getIssue } = make();
     getIssue.mockResolvedValue({ result: dto(), etag: 'W/"abc"' });

@@ -22,21 +22,21 @@
     "activeTasks": 384,
     "deferredWebTasks": 7,
     "optionalExtensionTasks": 13,
-    "schemas": 126,
-    "examples": 157
+    "schemas": 128,
+    "examples": 167
   },
   "contractCounts": {
-    "total": 91,
-    "priority": 69,
-    "schemaBaseline": 74,
-    "schemas": 126,
-    "sharedOperations": 67,
+    "total": 94,
+    "priority": 72,
+    "schemaBaseline": 77,
+    "schemas": 128,
+    "sharedOperations": 70,
     "localOperations": 9,
-    "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs91, definitions76 across two profiles",
-    "examples": 157,
-    "desktopBridgeMethods": 90,
-    "desktopNativeMethods": 13,
-    "desktopApiBindings": 76
+    "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs94, definitions79 across two profiles",
+    "examples": 167,
+    "desktopBridgeMethods": 93,
+    "desktopNativeMethods": 14,
+    "desktopApiBindings": 78
   },
   "validation": {
     "documentConsistencyChecks": 42,
@@ -58,23 +58,23 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 257329,
-      "sha256": "b1e8f26e5e00517dfc976ecf5a33286cabeb9244713d4b7ca3c363a270fe3704"
+      "bytes": 266035,
+      "sha256": "0a7061fae6691a54de84b35e1e59ca42c81b8994b24525d1797ed39695ef66fb"
     },
     {
       "path": "contracts/counts.json",
       "bytes": 350,
-      "sha256": "74b87e04c1a793aa436417b0316147a32a079f3796c47e8ad3b6ec4e49b6fdae"
+      "sha256": "a7179ae52eb1c6ee14202c65071c042ec554793eef625f8fc1da5199c61829b7"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 419025,
-      "sha256": "2e06d7563b63cf052301061fdf3144307a58e732938ab97ea3a12a7d7ed5504b"
+      "bytes": 431420,
+      "sha256": "01769edd38e152dfc188f9b67848867389cb2f47c4d2f7954998e7fde0626d1d"
     },
     {
       "path": "contracts/desktop-bridge.json",
-      "bytes": 119589,
-      "sha256": "b435e836930af973d0d9a1e8b7135462645bfdbcfc6d11733414d5ea41537049"
+      "bytes": 124700,
+      "sha256": "7d22146136953b66e8c75c4a26f03a4e62faefe1aaf28abedb8b1825e4604bfc"
     },
     {
       "path": "contracts/examples/addin-channel-capture-result-failed.json",
@@ -598,8 +598,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 25922,
-      "sha256": "ff2f246defee44f253d44829357f9fa1156585ae518d95c26347ee82f9286f7d"
+      "bytes": 27650,
+      "sha256": "83f4adf2596950023bd66b75819662efd2449ed06ea03383de14f9a9c3a0dd72"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -863,8 +863,8 @@
     },
     {
       "path": "contracts/local-openapi.bundled.yaml",
-      "bytes": 304121,
-      "sha256": "25a07df1738691d80fb93ee5351fb42189e49d51de17c252b1ae25e9fa577d0a"
+      "bytes": 312967,
+      "sha256": "cac1266c0db2ce78bb199da60d4330554d5f095a541c69ae6d66e02ba8206444"
     },
     {
       "path": "contracts/local-openapi.yaml",
@@ -883,18 +883,18 @@
     },
     {
       "path": "contracts/openapi.bundled.yaml",
-      "bytes": 517070,
-      "sha256": "ef85762d96edfad4fcde1173257fd8e3b0ec49eeeea2eac209655af86675d554"
+      "bytes": 536124,
+      "sha256": "5fbbca88dfeaa2b6eb73a56d3e33574592309c527643a76b38adc793b219224b"
     },
     {
       "path": "contracts/openapi.yaml",
-      "bytes": 223574,
-      "sha256": "ca34db4d5738785fe4c8d9338ec8f123305d78421f008a26188a8a4ed9244e19"
+      "bytes": 233582,
+      "sha256": "4418cc4800d6a92434ab1993d7d66cb3be5a86baf5f9a788ba4d9612b0b21bea"
     },
     {
       "path": "contracts/operation-catalog.csv",
-      "bytes": 24520,
-      "sha256": "398fe5576cc791122c4724705fbd0e9fea66fd510b7775a800145a9787c9f76a"
+      "bytes": 25307,
+      "sha256": "ec6a384f394b5b170f53776ff578d1d291903afb13d7fe2ef639aac713cba5c6"
     },
     {
       "path": "contracts/schemas/addin-channel-capture-result.json",
@@ -1113,8 +1113,8 @@
     },
     {
       "path": "contracts/schemas/desktop-command.json",
-      "bytes": 170237,
-      "sha256": "48a1e0383bf7a7f0c97932cc0b681c0aa03bd6a7438126322dde235d69fe0321"
+      "bytes": 176240,
+      "sha256": "1a9fb21b856985991a00a301165cc60bdb3565778a94ab7d37e20053e0a1a03b"
     },
     {
       "path": "contracts/schemas/desktop-event.json",
@@ -1128,8 +1128,8 @@
     },
     {
       "path": "contracts/schemas/desktop-result.json",
-      "bytes": 85367,
-      "sha256": "7e5c8ecaba3edc9ea9bbe75c89ae01de2eaae46d5eec3241b963fc22aa4c3b28"
+      "bytes": 88302,
+      "sha256": "de8f3752a061be8d07dea3c9374afbb6ddf3cb00f02a357e94b693d75b17734a"
     },
     {
       "path": "contracts/schemas/document-create.json",
@@ -1248,8 +1248,8 @@
     },
     {
       "path": "contracts/schemas/issue.json",
-      "bytes": 1753,
-      "sha256": "a274dde793a602bf8765310d9d74d7e17b1285de132766145dc2e43a7698ec25"
+      "bytes": 2261,
+      "sha256": "436093a5ca062b53d576dd0bf619e6b1bf6418067900e739ad017f710c920b7f"
     },
     {
       "path": "contracts/schemas/job-cancel.json",
@@ -1854,12 +1854,12 @@
     {
       "path": "validation/report.json",
       "bytes": 5069,
-      "sha256": "5db788c0376f18bf5e6e8ae1a40b3609fa088cc33ae04a11a7c684f858822a80"
+      "sha256": "73617b2de3261f2e1b68ab46e543601141d0249727610e1a0b75dd9cfa7784a5"
     },
     {
       "path": "validation/report.md",
       "bytes": 2327,
-      "sha256": "947e5843f15008f345165a55e4401b486b4627ec01501ceb47b114e4dde0a65f"
+      "sha256": "b25267e31339248d7a3ee9deb73d82669f2a22ea5c0add1d4291a67de37d8d1e"
     },
     {
       "path": "validation/requirements.txt",
@@ -1893,8 +1893,8 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 20670,
-      "sha256": "1e0e420762662e439e28ef7f2c3572a092354f69fde45825156e437bd503ef60"
+      "bytes": 20848,
+      "sha256": "5945a82ff10f51b2d38724b36dcae9cd326bd2d56434c52e924cb2f86bc8db1a"
     },
     {
       "path": "contracts/examples/check-run-list.json",
@@ -2035,6 +2035,66 @@
       "path": "contracts/examples/check-run-invalid.json",
       "bytes": 1250,
       "sha256": "027662b3fb29605715f12aeef51099dee5ba98461abe3a297edb2a308fbb4490"
+    },
+    {
+      "path": "contracts/examples/desktop-command-export-issues.json",
+      "bytes": 462,
+      "sha256": "5eb99cd15163a9d0e42a255b1c848041b44eaa2eedad039b0d2e3b294f7f1a3d"
+    },
+    {
+      "path": "contracts/examples/desktop-command-get-issue-counts.json",
+      "bytes": 300,
+      "sha256": "8169678d7c8feb71135f27d503eb2cfa31906a78f0a5512b51c9fc0866670cd4"
+    },
+    {
+      "path": "contracts/examples/desktop-command-update-issue.json",
+      "bytes": 606,
+      "sha256": "3abb517c881518f717ae9118a36f0bbbed098ce415d915d5e92bffb838398917"
+    },
+    {
+      "path": "contracts/examples/desktop-result-export-issues.json",
+      "bytes": 274,
+      "sha256": "be46e38654667d9faf8b6e289c219f770822cfe43bc8ad046d744e8f9129e65b"
+    },
+    {
+      "path": "contracts/examples/issue-counts.json",
+      "bytes": 113,
+      "sha256": "2aabc58ad21f7fafe00e9524777b75eafc7da15ea1d49ff81c568216f1faf84c"
+    },
+    {
+      "path": "contracts/examples/issue-extended.json",
+      "bytes": 640,
+      "sha256": "4873f50e980d546e09e48855242c5a7b0e7dd012a092759edc8250905b121271"
+    },
+    {
+      "path": "contracts/examples/issue-update.json",
+      "bytes": 81,
+      "sha256": "c17abfa7d80b3f0bff3d705d8389f6be56729dad256acd6f05a4437f59fd3848"
+    },
+    {
+      "path": "contracts/schemas/issue-counts.json",
+      "bytes": 598,
+      "sha256": "f25ee1f501bbc104fb2602e56cf96a494d3b3e8a52299c04844a893d5583bded"
+    },
+    {
+      "path": "contracts/schemas/issue-update.json",
+      "bytes": 575,
+      "sha256": "225fdaa594c384ff38ee33bb8c9c7f161bc6a0ca4a602ad2830bbf336b2a3f06"
+    },
+    {
+      "path": "contracts/examples/issue-counts-negative-invalid.json",
+      "bytes": 113,
+      "sha256": "4f7459481fe5660b6252bf6294952f5ee3fa25f9572a5f9dbba12897bc420c35"
+    },
+    {
+      "path": "contracts/examples/issue-update-assignee-invalid.json",
+      "bytes": 96,
+      "sha256": "029b578984b228fc516340dce6e5eb19309b46f8e0d7dfb89d70af7829fe2ee1"
+    },
+    {
+      "path": "contracts/examples/issue-update-empty-invalid.json",
+      "bytes": 3,
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
     }
   ]
 }

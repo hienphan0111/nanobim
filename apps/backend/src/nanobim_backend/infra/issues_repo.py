@@ -3,13 +3,27 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 
 from sqlalchemy import TextClause, text
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import IssueCommentRow, IssueFilters, IssueRow
+from nanobim_backend.app.ports import (
+    IssueCommentRow,
+    IssueCounts,
+    IssueExportRow,
+    IssueFilters,
+    IssueRow,
+)
+from nanobim_backend.infra.issue_predicates import (
+    IS_OVERDUE,
+    assigned_to_me,
+    awaiting_my_review,
+    build_where,
+    is_open,
+    overdue,
+)
 
 _COLUMNS = (
     "i.id, i.project_id, i.revision, i.status, i.title, i.description, i.severity, "
@@ -31,6 +45,12 @@ _TRANSITION = text(
     "revision = revision + 1, updated_at = now() WHERE tenant_id = :tenant AND "
     "project_id = :project AND id = :id RETURNING " + _COLUMNS.replace("i.", "")
 )
+_UPDATE_COLUMNS = {
+    "title": "title",
+    "description": "description",
+    "severity": "severity",
+    "dueDate": "due_date",
+}
 _SHARE = text(f"{_BY_ID.text} FOR SHARE")
 _INSERT_COMMENT = text(
     "INSERT INTO issue_comments (id, tenant_id, project_id, issue_id, author_id, text, "
@@ -38,18 +58,12 @@ _INSERT_COMMENT = text(
     ":attachments) "
     "RETURNING id, issue_id, author_id, text, attachment_revision_ids, created_at"
 )
-_ORDER = " ORDER BY i.created_at DESC, i.id DESC LIMIT :limit"
-# "Today" in the project's timezone; same rule as packages/issue-core isOverdue.
-_IS_OVERDUE = (
-    "(i.due_date IS NOT NULL AND i.status <> 'CLOSED' AND i.due_date < "
-    "(CAST(:now AS timestamptz) AT TIME ZONE "
-    "(SELECT p.timezone FROM projects p WHERE p.tenant_id = i.tenant_id AND p.id = i.project_id)"
-    ")::date)"
+_EXPORT = (
+    f"SELECT {_COLUMNS}, coalesce(u.display_name, '') AS assignee_name, {IS_OVERDUE} AS overdue "
+    "FROM issues i LEFT JOIN users u ON u.tenant_id = i.tenant_id AND u.id = i.assignee_id "
+    "WHERE i.tenant_id = :tenant AND i.project_id = :project"
 )
-
-
-def _escape_like(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+_ORDER = " ORDER BY i.created_at DESC, i.id DESC LIMIT :limit"
 
 
 class SqlIssueRepository:
@@ -133,6 +147,30 @@ class SqlIssueRepository:
         ).mappings()
         return IssueRow(**row.one())
 
+    def apply_update(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        changes: Mapping[str, object],
+        now: datetime,
+    ) -> IssueRow:
+        # Column names come from the fixed ``_UPDATE_COLUMNS`` map, never from the caller.
+        assignments = "".join(f"{_UPDATE_COLUMNS[name]} = :v_{name}, " for name in changes)
+        statement = text(
+            f"UPDATE issues SET {assignments}revision = revision + 1, updated_at = :now "
+            "WHERE tenant_id = :tenant AND project_id = :project AND id = :id RETURNING "
+            + _COLUMNS.replace("i.", "")
+        )
+        params: dict[str, object] = {
+            "tenant": tenant_id,
+            "project": project_id,
+            "id": issue_id,
+            "now": now,
+        }
+        params.update({f"v_{name}": value for name, value in changes.items()})
+        return IssueRow(**self._session.execute(statement, params).mappings().one())
+
     def insert(
         self,
         issue_id: uuid.UUID,
@@ -176,29 +214,64 @@ class SqlIssueRepository:
         after: tuple[datetime, uuid.UUID] | None,
         limit: int,
         now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
     ) -> list[IssueRow]:
-        sql = _GET
-        params: dict[str, object] = {"tenant": tenant_id, "project": project_id, "limit": limit}
-        if filters.q:
-            sql += " AND i.title ILIKE :q ESCAPE '\\'"
-            params["q"] = f"%{_escape_like(filters.q)}%"
-        if filters.status:
-            sql += " AND i.status = :status"
-            params["status"] = filters.status
-        if filters.assignee_id is not None:
-            sql += " AND i.assignee_id = :assignee"
-            params["assignee"] = filters.assignee_id
-        if filters.severity:
-            sql += " AND i.severity = :severity"
-            params["severity"] = filters.severity
-        if filters.source_revision_id is not None:
-            sql += " AND i.source_document_revision_id = :revision"
-            params["revision"] = filters.source_revision_id
-        if filters.overdue is not None:
-            sql += f" AND {'' if filters.overdue else 'NOT '}{_IS_OVERDUE}"
-            params["now"] = now
+        where, params = build_where(filters, now, caller_id, can_verify)
+        sql = _GET + where
+        params.update({"tenant": tenant_id, "project": project_id, "limit": limit})
         if after is not None:
             sql += " AND (i.created_at, i.id) < (:after_at, :after_id)"
             params["after_at"], params["after_id"] = after
         rows = self._session.execute(text(sql + _ORDER), params).mappings()
         return [IssueRow(**r) for r in rows]
+
+    def counts(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
+    ) -> IssueCounts:
+        predicates = (
+            is_open(),
+            assigned_to_me(caller_id),
+            awaiting_my_review(caller_id, can_verify),
+            overdue(True, now),
+        )
+        (open_sql, _), (mine_sql, _), (review_sql, _), (overdue_sql, _) = predicates
+        params: dict[str, object] = {"tenant": tenant_id, "project": project_id}
+        for _, predicate_params in predicates:
+            params.update(predicate_params)
+        sql = (
+            f"SELECT count(*) FILTER (WHERE {open_sql}) AS open, "
+            f"count(*) FILTER (WHERE {mine_sql} AND {open_sql}) AS assigned_to_me, "
+            f"count(*) FILTER (WHERE {review_sql}) AS awaiting_my_review, "
+            f"count(*) FILTER (WHERE {overdue_sql}) AS overdue "
+            "FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project"
+        )
+        row = self._session.execute(text(sql), params).mappings().one()
+        return IssueCounts(**row)
+
+    def export(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: IssueFilters,
+        limit: int,
+        now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
+    ) -> Sequence[IssueExportRow]:
+        where, params = build_where(filters, now, caller_id, can_verify)
+        params.update({"tenant": tenant_id, "project": project_id, "limit": limit, "now": now})
+        rows = self._session.execute(text(_EXPORT + where + _ORDER), params).mappings()
+        return [
+            IssueExportRow(
+                IssueRow(**{k: v for k, v in r.items() if k not in ("assignee_name", "overdue")}),
+                r["assignee_name"],
+                bool(r["overdue"]),
+            )
+            for r in rows
+        ]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -23,15 +24,24 @@ from nanobim_backend.app.issues import (
     add_issue_comment,
     build_filters,
     create_issue,
+    export_issues,
     filter_hash,
     get_issue,
+    get_issue_counts,
     list_issues,
     to_public_comment,
     to_public_issue,
     transition_issue,
+    update_issue,
 )
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
-from nanobim_backend.domain.capabilities import ISSUE_MANAGE, MEMBER_WRITE, PROJECT_READ
+from nanobim_backend.app.ports import IssueFilters
+from nanobim_backend.domain.capabilities import (
+    ISSUE_MANAGE,
+    ISSUE_VERIFY,
+    MEMBER_WRITE,
+    PROJECT_READ,
+)
 from nanobim_backend.domain.cursor import CursorBinding, encode_cursor
 from nanobim_backend.domain.etag import make_etag
 
@@ -45,7 +55,13 @@ def _bad(path: str, code: str, message: str) -> AppError:
     return AppError(400, VALIDATION_FAILED, message, False, (FieldError(path, code, message),))
 
 
-def _uuid(raw: str | None, path: str) -> uuid.UUID | None:
+def _unprocessable(path: str, code: str, message: str) -> AppError:
+    return AppError(422, VALIDATION_FAILED, message, False, (FieldError(path, code, message),))
+
+
+def _uuid(
+    raw: str | None, path: str, error: Callable[[str, str, str], AppError] = _bad
+) -> uuid.UUID | None:
     if raw is None:
         return None
     try:
@@ -54,7 +70,7 @@ def _uuid(raw: str | None, path: str) -> uuid.UUID | None:
             raise ValueError(raw)
         return parsed
     except ValueError:
-        raise _bad(path, "format", "invalid uuid") from None
+        raise error(path, "format", "invalid uuid") from None
 
 
 def _after(position: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
@@ -64,6 +80,40 @@ def _after(position: tuple[str, ...]) -> tuple[datetime, uuid.UUID]:
         return datetime.fromisoformat(position[0]), uuid.UUID(position[1])
     except ValueError:
         raise AppError(422, CURSOR_INVALID, "cursor is invalid", False) from None
+
+
+def _parse_filters(
+    q: str | None,
+    status: str | None,
+    discipline: str | None,
+    assigneeId: str | None,
+    severity: str | None,
+    overdue: str | None,
+    createdBy: str | None,
+    awaitingMyReview: str | None,
+    sourceRevisionId: str | None,
+) -> IssueFilters:
+    if q is not None and len(q) > MAX_QUERY_LENGTH:
+        raise _bad("/query/q", "maxLength", "q must be at most 200 characters")
+    if severity is not None and severity not in SEVERITIES:
+        raise _bad("/query/severity", "enum", "severity must be LOW, MEDIUM, HIGH or CRITICAL")
+    if overdue is not None and overdue not in _BOOLEANS:
+        raise _bad("/query/overdue", "type", "overdue must be true or false")
+    if awaitingMyReview is not None and awaitingMyReview not in _BOOLEANS:
+        raise _unprocessable(
+            "/query/awaitingMyReview", "type", "awaitingMyReview must be true or false"
+        )
+    return build_filters(
+        q,
+        status,
+        discipline,
+        _uuid(assigneeId, "/query/assigneeId"),
+        severity,
+        _uuid(sourceRevisionId, "/query/sourceRevisionId"),
+        None if overdue is None else _BOOLEANS[overdue],
+        _uuid(createdBy, "/query/createdBy", _unprocessable),
+        awaitingMyReview is not None and _BOOLEANS[awaitingMyReview],
+    )
 
 
 @router.get("/projects/{projectId}/issues", operation_id="listIssues")
@@ -80,22 +130,20 @@ def list_issues_route(
     assigneeId: str | None = None,
     severity: str | None = None,
     overdue: str | None = None,
+    createdBy: str | None = None,
+    awaitingMyReview: str | None = None,
     sourceRevisionId: str | None = None,
 ) -> dict[str, object]:
-    if q is not None and len(q) > MAX_QUERY_LENGTH:
-        raise _bad("/query/q", "maxLength", "q must be at most 200 characters")
-    if severity is not None and severity not in SEVERITIES:
-        raise _bad("/query/severity", "enum", "severity must be LOW, MEDIUM, HIGH or CRITICAL")
-    if overdue is not None and overdue not in _BOOLEANS:
-        raise _bad("/query/overdue", "type", "overdue must be true or false")
-    filters = build_filters(
+    filters = _parse_filters(
         q,
         status,
         discipline,
-        _uuid(assigneeId, "/query/assigneeId"),
+        assigneeId,
         severity,
-        _uuid(sourceRevisionId, "/query/sourceRevisionId"),
-        None if overdue is None else _BOOLEANS[overdue],
+        overdue,
+        createdBy,
+        awaitingMyReview,
+        sourceRevisionId,
     )
     binding = CursorBinding(
         "listIssues",
@@ -118,6 +166,8 @@ def list_issues_route(
         after,
         params.limit,
         now,
+        scope.user_id,
+        ISSUE_VERIFY in scope.capabilities,
     )
     # Advisory only: clients must not use it as a precondition.
     revision = max((r.revision for r in page.rows), default=0)
@@ -127,6 +177,76 @@ def list_issues_route(
         created_at, issue_id = page.next_position
         next_cursor = encode_cursor(secret, binding, (created_at.isoformat(), str(issue_id)))
     return {"items": [to_public_issue(r) for r in page.rows], "nextCursor": next_cursor}
+
+
+@router.get("/projects/{projectId}/issue-counts", operation_id="getIssueCounts")
+def get_issue_counts_route(
+    request: Request,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+) -> dict[str, object]:
+    clock = getattr(request.app.state, "clock", None)
+    now = datetime.now(UTC) if clock is None else clock()
+    return get_issue_counts(
+        request.app.state.uow_factory(),
+        scope.tenant_id,
+        scope.project_id,
+        now,
+        scope.user_id,
+        ISSUE_VERIFY in scope.capabilities,
+    )
+
+
+@router.get("/projects/{projectId}/issues/export", operation_id="exportIssues")
+def export_issues_route(
+    request: Request,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+    q: str | None = None,
+    status: str | None = None,
+    discipline: str | None = None,
+    assigneeId: str | None = None,
+    severity: str | None = None,
+    overdue: str | None = None,
+    createdBy: str | None = None,
+    awaitingMyReview: str | None = None,
+    sourceRevisionId: str | None = None,
+) -> Response:
+    errors = tuple(
+        FieldError(f"/query/{name}", "additionalProperties", f"{name} is not accepted")
+        for name in ("cursor", "limit")
+        if name in request.query_params
+    )
+    if errors:
+        raise AppError(422, VALIDATION_FAILED, "unsupported query parameter", False, errors)
+    filters = _parse_filters(
+        q,
+        status,
+        discipline,
+        assigneeId,
+        severity,
+        overdue,
+        createdBy,
+        awaitingMyReview,
+        sourceRevisionId,
+    )
+    clock = getattr(request.app.state, "clock", None)
+    now = datetime.now(UTC) if clock is None else clock()
+    result = export_issues(
+        request.app.state.uow_factory(),
+        scope,
+        filters,
+        now,
+        ISSUE_VERIFY in scope.capabilities,
+        request_correlation_id(request),
+    )
+    return Response(
+        result.body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{result.filename}"'},
+    )
 
 
 @router.get("/projects/{projectId}/issues/{issueId}", operation_id="getIssue")
@@ -279,6 +399,61 @@ async def add_issue_comment_route(
             str(scope.tenant_id),
             str(scope.user_id),
             "addIssueComment",
+            {"projectId": str(scope.project_id), "issueId": str(issue_id)},
+        ),
+        key,
+        body,
+        execute,
+    )
+    return JSONResponse(stored.body, status_code=stored.status_code, headers=dict(stored.headers))
+
+
+@router.patch("/projects/{projectId}/issues/{issueId}", operation_id="updateIssue")
+async def update_issue_route(
+    issueId: str,
+    request: Request,
+    scope: Annotated[ProjectScope, Depends(require_project_capability(PROJECT_READ))],
+    key: Annotated[uuid.UUID, Depends(idempotency_key)],
+    if_match: Annotated[str, Depends(require_if_match())],
+) -> JSONResponse:
+    issue_id = _uuid(issueId, "/path/issueId")
+    if issue_id is None:
+        raise AssertionError("path parameter is always present")
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    registry = request.app.state.contracts
+    schema = registry.operation("updateIssue").request_schema
+    if schema is None:
+        raise AssertionError("updateIssue has no request schema")
+    clock = getattr(request.app.state, "clock", None)
+    now: datetime = datetime.now(UTC) if clock is None else clock()
+    correlation_id = request_correlation_id(request)
+    uow = request.app.state.uow_factory()
+
+    def execute() -> StoredResponse:
+        row = update_issue(
+            uow,
+            scope,
+            issue_id,
+            if_match,
+            body,
+            correlation_id,
+            now,
+            lambda candidate: registry.validate(schema, candidate),
+        )
+        return StoredResponse(
+            200, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+        )
+
+    stored = await run_in_threadpool(
+        run_idempotent,
+        uow,
+        IdempotencyScope(
+            str(scope.tenant_id),
+            str(scope.user_id),
+            "updateIssue",
             {"projectId": str(scope.project_id), "issueId": str(issue_id)},
         ),
         key,

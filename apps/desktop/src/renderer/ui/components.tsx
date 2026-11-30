@@ -82,10 +82,12 @@ export function EmptyState({ title, children, icon = "info" }: { title: string; 
   );
 }
 
-export function Notice({ tone = "blue", children }: { tone?: "blue" | "amber" | "red"; children: ReactNode }) {
+const NOTICE_ICONS = { blue: "info", amber: "alert", red: "alert", green: "check-circle" } as const;
+
+export function Notice({ tone = "blue", children }: { tone?: "blue" | "amber" | "red" | "green"; children: ReactNode }) {
   return (
     <div className={`note ${tone}`} role={tone === "red" ? "alert" : "status"}>
-      <Icon name={tone === "blue" ? "info" : "alert"} />
+      <Icon name={NOTICE_ICONS[tone]} />
       <div>{children}</div>
     </div>
   );

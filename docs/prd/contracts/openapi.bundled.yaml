@@ -114,8 +114,10 @@ paths:
       summary: listIssues
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
-        payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        payload conflicts409. ETag required on versioned mutation; schema-valid is not authorization.
+        createdBy filters by the creator. awaitingMyReview=true selects status = RESOLVED_PENDING_CHECK
+        AND assignee != caller AND the caller holds issue.verify; a caller without issue.verify
+        gets an empty page, not 403.
       parameters:
       - name: projectId
         in: path
@@ -179,6 +181,17 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: createdBy
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: awaitingMyReview
+        in: query
+        required: false
+        schema:
+          type: boolean
       responses:
         '200':
           description: Success; exact resource/version retained. Keyset cursor bound
@@ -236,6 +249,194 @@ paths:
                 $ref: '#/components/schemas/error'
         '428':
           description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+  /projects/{projectId}/issues/export:
+    get:
+      operationId: exportIssues
+      summary: exportIssues
+      x-phase: P2
+      description: 'Requires project.read. Takes the same filter query parameters as listIssues
+        except cursor and limit and returns every matching issue as a CSV attachment (Content-Disposition).
+        Columns, in order: id,title,status,severity,assigneeId,assigneeName,dueDate,overdue,sourceKind,createdAt,updatedAt.
+        Encoding UTF-8 with BOM, CRLF line endings, RFC 4180 quoting; a text cell starting
+        with = + - @ tab or CR is prefixed with '' (formula injection). More than 5000 matching
+        rows returns 422 EXPORT_TOO_LARGE with details.limit = 5000; invalid filters return
+        422 VALIDATION_FAILED.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: discipline
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: assigneeId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: severity
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - CRITICAL
+      - name: overdue
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: sourceRevisionId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: createdBy
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: awaitingMyReview
+        in: query
+        required: false
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: CSV attachment.
+          content:
+            text/csv:
+              schema:
+                type: string
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              description: attachment; filename="issues-<projectId>.csv"
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: VALIDATION_FAILED (filters) or EXPORT_TOO_LARGE (details.limit =
+            5000)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+  /projects/{projectId}/issue-counts:
+    get:
+      operationId: getIssueCounts
+      summary: getIssueCounts
+      x-phase: P2
+      description: 'Requires project.read. Returns issue counts for the project using the
+        same predicates and project timezone as listIssues: open = status not CLOSED; assignedToMe
+        = open and assignee is the caller; awaitingMyReview = listIssues awaitingMyReview=true
+        (0 without issue.verify); overdue = open and dueDate before today in the project
+        timezone. asOf is the server time of the read.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; counts as of asOf.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/issue-counts'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
           content:
             application/json:
               schema:
@@ -345,6 +546,117 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+    patch:
+      operationId: updateIssue
+      summary: updateIssue
+      x-phase: P2
+      description: Requires issue.manage. Edits title, description, severity and dueDate
+        (dueDate null clears it) of an issue; send only the fields to change. Status is
+        unchanged and the assignee is not patchable (use REASSIGN via transitionIssue).
+        Revision is incremented by 1 and an audit record is written only when a field actually
+        changes; a patch that changes nothing returns 200 with the current issue and ETag.
+        No event is emitted. Idempotency-Key and If-Match are required; a stale If-Match
+        returns 409 PRECONDITION_FAILED_STALE with details.currentRevision, an archived
+        project 409 PROJECT_ARCHIVED, a CLOSED issue 409 ISSUE_CLOSED. Of two updates with
+        the same revision only one succeeds.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: issueId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/issue'
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '409':
+          description: 'Conflict: PRECONDITION_FAILED_STALE (details.currentRevision), PROJECT_ARCHIVED,
+            ISSUE_CLOSED or Idempotency-Key payload conflict'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/issue-update'
   /projects/{projectId}/issues/{issueId}/transitions:
     post:
       operationId: transitionIssue
@@ -8124,6 +8436,11 @@ components:
                   sourceRevisionId:
                     type: string
                     format: uuid
+                  createdBy:
+                    type: string
+                    format: uuid
+                  awaitingMyReview:
+                    type: boolean
                 required: []
                 additionalProperties: false
             required:
@@ -12116,6 +12433,176 @@ components:
         - timeoutMs
         - payload
         additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.updateIssue
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                  issueId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                - issueId
+                additionalProperties: false
+              header:
+                type: object
+                properties:
+                  Idempotency-Key:
+                    type: string
+                    format: uuid
+                  If-Match:
+                    type: string
+                    minLength: 1
+                required:
+                - Idempotency-Key
+                - If-Match
+                additionalProperties: false
+              body:
+                $ref: '#/components/schemas/issue-update'
+            required:
+            - path
+            - header
+            - body
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getIssueCounts
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                additionalProperties: false
+            required:
+            - path
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.exportIssues
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              projectId:
+                type: string
+                format: uuid
+              query:
+                type: object
+                properties:
+                  q:
+                    type: string
+                    maxLength: 200
+                  status:
+                    type: string
+                  discipline:
+                    type: string
+                  assigneeId:
+                    type: string
+                    format: uuid
+                  severity:
+                    type: string
+                    enum:
+                    - LOW
+                    - MEDIUM
+                    - HIGH
+                    - CRITICAL
+                  overdue:
+                    type: boolean
+                  sourceRevisionId:
+                    type: string
+                    format: uuid
+                  createdBy:
+                    type: string
+                    format: uuid
+                  awaitingMyReview:
+                    type: boolean
+                required: []
+                additionalProperties: false
+            required:
+            - projectId
+            - query
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
     desktop-event:
       $schema: https://json-schema.org/draft/2020-12/schema
       title: desktop-event
@@ -14344,6 +14831,9 @@ components:
             - __invalid__
             - shared.getCheckRun
             - shared.listCheckRuns
+            - shared.updateIssue
+            - shared.getIssueCounts
+            - assets.exportIssues
           ok:
             const: false
           statusCode:
@@ -14545,6 +15035,104 @@ components:
             type: string
             minLength: 1
             maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.updateIssue
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/issue'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getIssueCounts
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/issue-counts'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.exportIssues
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            type: object
+            properties:
+              cancelled:
+                type: boolean
+              saved:
+                type: boolean
+            required:
+            - cancelled
+            - saved
+            additionalProperties: false
         required:
         - bridgeVersion
         - requestId
@@ -15206,6 +15794,32 @@ components:
       - assigneeId
       - source
       additionalProperties: false
+    issue-counts:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        open:
+          type: integer
+          minimum: 0
+        assignedToMe:
+          type: integer
+          minimum: 0
+        awaitingMyReview:
+          type: integer
+          minimum: 0
+        overdue:
+          type: integer
+          minimum: 0
+        asOf:
+          type: string
+          format: date-time
+      required:
+      - open
+      - assignedToMe
+      - awaitingMyReview
+      - overdue
+      - asOf
+      additionalProperties: false
     issue-list:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
@@ -15255,6 +15869,31 @@ components:
       - action
       - note
       - evidenceRevisionIds
+      additionalProperties: false
+    issue-update:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 10000
+        severity:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - CRITICAL
+        dueDate:
+          type:
+          - string
+          - 'null'
+          format: date
+      minProperties: 1
       additionalProperties: false
     issue:
       $schema: https://json-schema.org/draft/2020-12/schema
@@ -15313,6 +15952,29 @@ components:
           description: Server viewpoint (createViewpoint) attached to the issue; returned
             whenever the issue has one.
         createdAt:
+          type: string
+          format: date-time
+        description:
+          type: string
+          maxLength: 10000
+        severity:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - CRITICAL
+        dueDate:
+          type:
+          - string
+          - 'null'
+          format: date
+        createdBy:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        updatedAt:
           type: string
           format: date-time
       required:

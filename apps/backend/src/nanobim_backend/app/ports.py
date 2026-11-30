@@ -1692,6 +1692,8 @@ class IssueFilters:
     severity: str | None = None
     source_revision_id: uuid.UUID | None = None
     overdue: bool | None = None
+    created_by: uuid.UUID | None = None
+    awaiting_my_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -1720,6 +1722,15 @@ class IssueRow:
 
 
 @dataclass(frozen=True)
+class IssueExportRow:
+    """An issue joined with its assignee's display name and the shared overdue predicate."""
+
+    issue: IssueRow
+    assignee_name: str
+    overdue: bool
+
+
+@dataclass(frozen=True)
 class IssueCommentRow:
     """One ``issue_comments`` row."""
 
@@ -1729,6 +1740,14 @@ class IssueCommentRow:
     text: str
     attachment_revision_ids: list[uuid.UUID]
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class IssueCounts:
+    open: int
+    assigned_to_me: int
+    awaiting_my_review: int
+    overdue: int
 
 
 class IssueRepository(Protocol):
@@ -1746,11 +1765,37 @@ class IssueRepository(Protocol):
         after: tuple[datetime, uuid.UUID] | None,
         limit: int,
         now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
     ) -> list[IssueRow]:
         """Newest first (``created_at DESC, id DESC``) after the keyset position.
 
         ``now`` is the instant "today" is derived from, in the project's timezone.
         """
+        ...
+
+    def counts(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
+    ) -> IssueCounts:
+        """The four metric-card counts from one statement over the shared predicates."""
+        ...
+
+    def export(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        filters: IssueFilters,
+        limit: int,
+        now: datetime,
+        caller_id: uuid.UUID,
+        can_verify: bool,
+    ) -> Sequence[IssueExportRow]:
+        """Same filters and order as ``list`` (newest first), first ``limit`` rows."""
         ...
 
     def lock_for_update(
@@ -1770,6 +1815,19 @@ class IssueRepository(Protocol):
     ) -> IssueRow:
         """Set ``status`` (and ``assignee_id`` when not None), bump ``revision``, stamp
         ``updated_at``; return the stored row. The row must already be locked."""
+        ...
+
+    def apply_update(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        changes: Mapping[str, object],
+        now: datetime,
+    ) -> IssueRow:
+        """Set the changed ``title``/``description``/``severity``/``dueDate`` keys (``dueDate``
+        a ``date`` or None), bump ``revision``, set ``updated_at = now``; return the stored
+        row. The row must already be locked."""
         ...
 
     def insert(

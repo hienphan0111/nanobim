@@ -2061,6 +2061,11 @@ components:
                   sourceRevisionId:
                     type: string
                     format: uuid
+                  createdBy:
+                    type: string
+                    format: uuid
+                  awaitingMyReview:
+                    type: boolean
                 required: []
                 additionalProperties: false
             required:
@@ -6053,6 +6058,176 @@ components:
         - timeoutMs
         - payload
         additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.updateIssue
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                  issueId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                - issueId
+                additionalProperties: false
+              header:
+                type: object
+                properties:
+                  Idempotency-Key:
+                    type: string
+                    format: uuid
+                  If-Match:
+                    type: string
+                    minLength: 1
+                required:
+                - Idempotency-Key
+                - If-Match
+                additionalProperties: false
+              body:
+                $ref: '#/components/schemas/issue-update'
+            required:
+            - path
+            - header
+            - body
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getIssueCounts
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                additionalProperties: false
+            required:
+            - path
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.exportIssues
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              projectId:
+                type: string
+                format: uuid
+              query:
+                type: object
+                properties:
+                  q:
+                    type: string
+                    maxLength: 200
+                  status:
+                    type: string
+                  discipline:
+                    type: string
+                  assigneeId:
+                    type: string
+                    format: uuid
+                  severity:
+                    type: string
+                    enum:
+                    - LOW
+                    - MEDIUM
+                    - HIGH
+                    - CRITICAL
+                  overdue:
+                    type: boolean
+                  sourceRevisionId:
+                    type: string
+                    format: uuid
+                  createdBy:
+                    type: string
+                    format: uuid
+                  awaitingMyReview:
+                    type: boolean
+                required: []
+                additionalProperties: false
+            required:
+            - projectId
+            - query
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
     desktop-event:
       $schema: https://json-schema.org/draft/2020-12/schema
       title: desktop-event
@@ -8281,6 +8456,9 @@ components:
             - __invalid__
             - shared.getCheckRun
             - shared.listCheckRuns
+            - shared.updateIssue
+            - shared.getIssueCounts
+            - assets.exportIssues
           ok:
             const: false
           statusCode:
@@ -8482,6 +8660,104 @@ components:
             type: string
             minLength: 1
             maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.updateIssue
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/issue'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getIssueCounts
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/issue-counts'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.exportIssues
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            type: object
+            properties:
+              cancelled:
+                type: boolean
+              saved:
+                type: boolean
+            required:
+            - cancelled
+            - saved
+            additionalProperties: false
         required:
         - bridgeVersion
         - requestId
@@ -9144,6 +9420,32 @@ components:
       - assigneeId
       - source
       additionalProperties: false
+    issue-counts:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        open:
+          type: integer
+          minimum: 0
+        assignedToMe:
+          type: integer
+          minimum: 0
+        awaitingMyReview:
+          type: integer
+          minimum: 0
+        overdue:
+          type: integer
+          minimum: 0
+        asOf:
+          type: string
+          format: date-time
+      required:
+      - open
+      - assignedToMe
+      - awaitingMyReview
+      - overdue
+      - asOf
+      additionalProperties: false
     issue-list:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
@@ -9193,6 +9495,31 @@ components:
       - action
       - note
       - evidenceRevisionIds
+      additionalProperties: false
+    issue-update:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 10000
+        severity:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - CRITICAL
+        dueDate:
+          type:
+          - string
+          - 'null'
+          format: date
+      minProperties: 1
       additionalProperties: false
     issue:
       $schema: https://json-schema.org/draft/2020-12/schema
@@ -9251,6 +9578,29 @@ components:
           description: Server viewpoint (createViewpoint) attached to the issue; returned
             whenever the issue has one.
         createdAt:
+          type: string
+          format: date-time
+        description:
+          type: string
+          maxLength: 10000
+        severity:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - CRITICAL
+        dueDate:
+          type:
+          - string
+          - 'null'
+          format: date
+        createdBy:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        updatedAt:
           type: string
           format: date-time
       required:

@@ -25,9 +25,7 @@ export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
 /** Issue row as served plus the hidden fields the server filters on. */
 export interface MockIssueRecord {
   issue: MockIssue;
-  severity: (typeof ISSUE_SEVERITIES)[number];
   discipline: string;
-  overdue: boolean;
 }
 
 export interface MockProjectRecord {
@@ -151,6 +149,12 @@ function uuid(kind: number, a: number, b = 0): string {
   return `${hex(kind, 8)}-${hex(a, 4)}-4${hex(b >>> 8, 3)}-8${hex(b & 0xff, 3)}-${hex(a * 7919 + b, 12)}`;
 }
 
+/** Past dates are overdue unless CLOSED; the 2099 ones never are; the rest have no deadline. */
+const dueDateFor = (roll: number): string | null => {
+  if (roll < 0.25) return "2026-01-15";
+  if (roll < 0.6) return "2099-12-31";
+  return null;
+};
 const iso = (offsetMinutes: number): string => new Date(BASE_TIME + offsetMinutes * 60_000).toISOString();
 
 export function createFixtures(seed = 143): Fixtures {
@@ -185,6 +189,7 @@ export function createFixtures(seed = 143): Fixtures {
       const status = pick(ISSUE_STATUSES);
       const mine = rand() < 0.3;
       const kind = pick(["MODEL", "DOCUMENT", "GENERAL"] as const);
+      const dueRoll = rand();
       issues.push({
         issue: {
           id: uuid(0x3000 + i, k),
@@ -195,10 +200,13 @@ export function createFixtures(seed = 143): Fixtures {
           assigneeId: mine ? MOCK_USER_ID : uuid(0x2000, Math.floor(rand() * 7)),
           source: kind === "DOCUMENT" ? { kind, documentRevisionId: uuid(0x4000, i, k), pageIndex: 1 + (k % 12) } : { kind },
           createdAt: iso(-(k * 360 + i)),
+          description: `Mô tả vấn đề mẫu ${i + 1}-${k + 1}`,
+          severity: pick(ISSUE_SEVERITIES),
+          dueDate: dueDateFor(dueRoll),
+          createdBy: rand() < 0.4 ? MOCK_USER_ID : uuid(0x2000, Math.floor(rand() * 7)),
+          updatedAt: iso(-(k * 360 + i) + 30),
         },
-        severity: pick(ISSUE_SEVERITIES),
         discipline: pick(DISCIPLINES),
-        overdue: status !== "CLOSED" && rand() < 0.25,
       });
     }
     issuesByProject.set(id, issues);

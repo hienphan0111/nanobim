@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "open": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "assignedToMe": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "awaitingMyReview": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "overdue": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "asOf": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "open",
+    "assignedToMe",
+    "awaitingMyReview",
+    "overdue",
+    "asOf"
+  ],
+  "additionalProperties": false
+}

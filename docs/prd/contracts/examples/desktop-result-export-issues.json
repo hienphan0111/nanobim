@@ -1,0 +1,12 @@
+{
+  "bridgeVersion": 1,
+  "rendererSessionId": "00000000-0000-4000-8000-0000000000a1",
+  "requestId": "00000000-0000-4000-8000-0000000000b3",
+  "method": "assets.exportIssues",
+  "ok": true,
+  "statusCode": 200,
+  "result": {
+    "cancelled": false,
+    "saved": true
+  }
+}

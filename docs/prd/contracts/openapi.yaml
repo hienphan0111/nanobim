@@ -112,8 +112,10 @@ paths:
       summary: listIssues
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
-        payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        payload conflicts409. ETag required on versioned mutation; schema-valid is not authorization.
+        createdBy filters by the creator. awaitingMyReview=true selects status = RESOLVED_PENDING_CHECK
+        AND assignee != caller AND the caller holds issue.verify; a caller without issue.verify
+        gets an empty page, not 403.
       parameters:
       - name: projectId
         in: path
@@ -171,6 +173,17 @@ paths:
         in: query
         required: false
         schema: *id001
+      - name: createdBy
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: awaitingMyReview
+        in: query
+        required: false
+        schema:
+          type: boolean
       responses:
         '200':
           description: Success; exact resource/version retained. Keyset cursor bound
@@ -228,6 +241,194 @@ paths:
                 $ref: ./schemas/error.json
         '428':
           description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+  /projects/{projectId}/issues/export:
+    get:
+      operationId: exportIssues
+      summary: exportIssues
+      x-phase: P2
+      description: 'Requires project.read. Takes the same filter query parameters as listIssues
+        except cursor and limit and returns every matching issue as a CSV attachment (Content-Disposition).
+        Columns, in order: id,title,status,severity,assigneeId,assigneeName,dueDate,overdue,sourceKind,createdAt,updatedAt.
+        Encoding UTF-8 with BOM, CRLF line endings, RFC 4180 quoting; a text cell starting
+        with = + - @ tab or CR is prefixed with '' (formula injection). More than 5000 matching
+        rows returns 422 EXPORT_TOO_LARGE with details.limit = 5000; invalid filters return
+        422 VALIDATION_FAILED.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: discipline
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: assigneeId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: severity
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - LOW
+          - MEDIUM
+          - HIGH
+          - CRITICAL
+      - name: overdue
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: sourceRevisionId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: createdBy
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: awaitingMyReview
+        in: query
+        required: false
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: CSV attachment.
+          content:
+            text/csv:
+              schema:
+                type: string
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              description: attachment; filename="issues-<projectId>.csv"
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: VALIDATION_FAILED (filters) or EXPORT_TOO_LARGE (details.limit =
+            5000)
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+  /projects/{projectId}/issue-counts:
+    get:
+      operationId: getIssueCounts
+      summary: getIssueCounts
+      x-phase: P2
+      description: 'Requires project.read. Returns issue counts for the project using the
+        same predicates and project timezone as listIssues: open = status not CLOSED; assignedToMe
+        = open and assignee is the caller; awaitingMyReview = listIssues awaitingMyReview=true
+        (0 without issue.verify); overdue = open and dueDate before today in the project
+        timezone. asOf is the server time of the read.'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success; counts as of asOf.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/issue-counts.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
           content:
             application/json:
               schema:
@@ -333,6 +534,117 @@ paths:
             application/json:
               schema:
                 $ref: ./schemas/error.json
+    patch:
+      operationId: updateIssue
+      summary: updateIssue
+      x-phase: P2
+      description: Requires issue.manage. Edits title, description, severity and dueDate
+        (dueDate null clears it) of an issue; send only the fields to change. Status is
+        unchanged and the assignee is not patchable (use REASSIGN via transitionIssue).
+        Revision is incremented by 1 and an audit record is written only when a field actually
+        changes; a patch that changes nothing returns 200 with the current issue and ETag.
+        No event is emitted. Idempotency-Key and If-Match are required; a stale If-Match
+        returns 409 PRECONDITION_FAILED_STALE with details.currentRevision, an archived
+        project 409 PROJECT_ARCHIVED, a CLOSED issue 409 ISSUE_CLOSED. Of two updates with
+        the same revision only one succeeds.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: issueId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        '200':
+          description: Success; exact resource/version retained.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/issue.json
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Resource revision for conditional mutations when applicable
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '409':
+          description: 'Conflict: PRECONDITION_FAILED_STALE (details.currentRevision), PROJECT_ARCHIVED,
+            ISSUE_CLOSED or Idempotency-Key payload conflict'
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '428':
+          description: If-Match required
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/issue-update.json
   /projects/{projectId}/issues/{issueId}/transitions:
     post:
       operationId: transitionIssue
