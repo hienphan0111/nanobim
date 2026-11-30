@@ -466,7 +466,6 @@ describe("app dispatcher auth flow", () => {
     const a = await t.send("shared.getIssue", { path: { projectId: U1, issueId: U2 } }, 4);
     t.backendFetch.mockResolvedValueOnce(nf());
     const b = await t.send("shared.getIssueFindingStatus", { path: { projectId: U1, issueId: U2 } }, 5);
-    expect(b).toMatchObject({ ok: false, statusCode: 404 });
     expect(b).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND", message: "m", correlationId: ID, retryable: false } });
     expect(a).toMatchObject({ ok: false, statusCode: 404, error: { code: "NOT_FOUND", message: "m", correlationId: ID, retryable: false } });
   });
@@ -483,6 +482,7 @@ describe("app dispatcher auth flow", () => {
     ["shared.getCheckRun", { projectId: U1, runId: U2 }, "check-run.json"],
     ["shared.listCheckRuns", { projectId: U1 }, "check-run-list.json"],
     ["shared.getIssueCounts", { projectId: U1 }, "issue-counts.json"],
+    ["shared.getIssueFindingStatus", { projectId: U1, issueId: U2 }, "issue-finding-status.json"],
   ] as const)("%s validates results and rejects extra renderer params before fetching", async (method, path, example) => {
     const t = setup();
     await t.send("auth.signIn", {}, 1);
