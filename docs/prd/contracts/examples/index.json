@@ -842,5 +842,37 @@
     "example": "issue-counts-negative-invalid.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE",
     "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-finding-status.json",
+    "example": "issue-finding-status.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-finding-status.json",
+    "example": "issue-finding-status-still-failing.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-create.json",
+    "example": "issue-create-finding.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/finding.json",
+    "example": "finding-with-issue.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-create.json",
+    "example": "issue-create-duplicate-reason-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-finding-status.json",
+    "example": "issue-finding-status-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
   }
 ]

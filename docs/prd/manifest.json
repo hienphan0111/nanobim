@@ -22,21 +22,21 @@
     "activeTasks": 384,
     "deferredWebTasks": 7,
     "optionalExtensionTasks": 13,
-    "schemas": 128,
-    "examples": 167
+    "schemas": 129,
+    "examples": 173
   },
   "contractCounts": {
-    "total": 94,
-    "priority": 72,
-    "schemaBaseline": 77,
-    "schemas": 128,
-    "sharedOperations": 70,
+    "total": 95,
+    "priority": 73,
+    "schemaBaseline": 78,
+    "schemas": 129,
+    "sharedOperations": 71,
     "localOperations": 9,
-    "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs94, definitions79 across two profiles",
-    "examples": 167,
-    "desktopBridgeMethods": 93,
+    "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs95, definitions79 across two profiles",
+    "examples": 173,
+    "desktopBridgeMethods": 94,
     "desktopNativeMethods": 14,
-    "desktopApiBindings": 78
+    "desktopApiBindings": 79
   },
   "validation": {
     "documentConsistencyChecks": 42,
@@ -58,23 +58,23 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 266035,
-      "sha256": "0a7061fae6691a54de84b35e1e59ca42c81b8994b24525d1797ed39695ef66fb"
+      "bytes": 273703,
+      "sha256": "dff36a2b94fc4075fec58317ffc89d5b782cccc483fc0aa8b1f66d39fde2a261"
     },
     {
       "path": "contracts/counts.json",
       "bytes": 350,
-      "sha256": "a7179ae52eb1c6ee14202c65071c042ec554793eef625f8fc1da5199c61829b7"
+      "sha256": "d0a74ddea8d3c06cf0214c7250318ae725d5e35bbb7a168f703fef171cc4b2ce"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 431420,
-      "sha256": "01769edd38e152dfc188f9b67848867389cb2f47c4d2f7954998e7fde0626d1d"
+      "bytes": 438571,
+      "sha256": "e4670b72ad87adccee2e5f2a1a1d5c0471b7ed967788c808ab7a264c62bcae7a"
     },
     {
       "path": "contracts/desktop-bridge.json",
-      "bytes": 124700,
-      "sha256": "7d22146136953b66e8c75c4a26f03a4e62faefe1aaf28abedb8b1825e4604bfc"
+      "bytes": 125730,
+      "sha256": "9c41f7c563755e0ed8a67bd34b6363d15f106a42794f9accd0653497acfc2f95"
     },
     {
       "path": "contracts/examples/addin-channel-capture-result-failed.json",
@@ -598,8 +598,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 27650,
-      "sha256": "83f4adf2596950023bd66b75819662efd2449ed06ea03383de14f9a9c3a0dd72"
+      "bytes": 28720,
+      "sha256": "ad7f13a4453940887baa15e5fccdaca6c7788ff93c8cb47457a48f7d1d16ecb4"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -863,8 +863,8 @@
     },
     {
       "path": "contracts/local-openapi.bundled.yaml",
-      "bytes": 312967,
-      "sha256": "cac1266c0db2ce78bb199da60d4330554d5f095a541c69ae6d66e02ba8206444"
+      "bytes": 318571,
+      "sha256": "307dd3fc961b08662d9df011a351f288bfbb3d0e2474ccfb2b8da4556cd9b42a"
     },
     {
       "path": "contracts/local-openapi.yaml",
@@ -883,18 +883,18 @@
     },
     {
       "path": "contracts/openapi.bundled.yaml",
-      "bytes": 536124,
-      "sha256": "5fbbca88dfeaa2b6eb73a56d3e33574592309c527643a76b38adc793b219224b"
+      "bytes": 544944,
+      "sha256": "67d7699462944198d5ad0d6e5014e2cbfeeae7f201f281e6dcb89265c2013ec7"
     },
     {
       "path": "contracts/openapi.yaml",
-      "bytes": 233582,
-      "sha256": "4418cc4800d6a92434ab1993d7d66cb3be5a86baf5f9a788ba4d9612b0b21bea"
+      "bytes": 236656,
+      "sha256": "f683716bfd756f7c7ffb833c1f73e55e326d322e7aa905926c9cb42d0392aaca"
     },
     {
       "path": "contracts/operation-catalog.csv",
-      "bytes": 25307,
-      "sha256": "ec6a384f394b5b170f53776ff578d1d291903afb13d7fe2ef639aac713cba5c6"
+      "bytes": 25605,
+      "sha256": "3daed37a3feb22ae50c4f24a309af17259fd1fcc0e2113b0d4f5f95867ab68ff"
     },
     {
       "path": "contracts/schemas/addin-channel-capture-result.json",
@@ -1113,8 +1113,8 @@
     },
     {
       "path": "contracts/schemas/desktop-command.json",
-      "bytes": 176240,
-      "sha256": "1a9fb21b856985991a00a301165cc60bdb3565778a94ab7d37e20053e0a1a03b"
+      "bytes": 177869,
+      "sha256": "b1e20984705e9acb6704b2dd213feb567ae7775224756cae1445f5bec73e4de1"
     },
     {
       "path": "contracts/schemas/desktop-event.json",
@@ -1128,8 +1128,8 @@
     },
     {
       "path": "contracts/schemas/desktop-result.json",
-      "bytes": 88302,
-      "sha256": "de8f3752a061be8d07dea3c9374afbb6ddf3cb00f02a357e94b693d75b17734a"
+      "bytes": 89247,
+      "sha256": "3f910c99585565d2a1568ad71d755d49a5db5285c93d4292b6797ca80d262dda"
     },
     {
       "path": "contracts/schemas/document-create.json",
@@ -1198,8 +1198,8 @@
     },
     {
       "path": "contracts/schemas/finding.json",
-      "bytes": 2903,
-      "sha256": "914531c27dadf7e5df296c41f37bf854e160a33e11846e17fc932a1aaaac553e"
+      "bytes": 3332,
+      "sha256": "e41af6ae384c391e959163966a261c6e98aaa0704b3d2def135a120f098029cf"
     },
     {
       "path": "contracts/schemas/focus-request.json",
@@ -1233,8 +1233,8 @@
     },
     {
       "path": "contracts/schemas/issue-create.json",
-      "bytes": 1517,
-      "sha256": "1f11309eb23b8801411458226683e02a5137c7b93d156c91c42cbc6cb036f508"
+      "bytes": 1839,
+      "sha256": "6ffc213b75029cac7481472463e849627b628241aebaed74addd76b4c06bc7ba"
     },
     {
       "path": "contracts/schemas/issue-list.json",
@@ -1248,8 +1248,8 @@
     },
     {
       "path": "contracts/schemas/issue.json",
-      "bytes": 2261,
-      "sha256": "436093a5ca062b53d576dd0bf619e6b1bf6418067900e739ad017f710c920b7f"
+      "bytes": 2494,
+      "sha256": "d7b42358b71dc9aa87092435e079e2ebda5e45aaad25b25028c29c0484960bac"
     },
     {
       "path": "contracts/schemas/job-cancel.json",
@@ -1853,13 +1853,13 @@
     },
     {
       "path": "validation/report.json",
-      "bytes": 5069,
-      "sha256": "73617b2de3261f2e1b68ab46e543601141d0249727610e1a0b75dd9cfa7784a5"
+      "bytes": 5070,
+      "sha256": "fd409e3ee00da1e871311949fa61d8492347870518d414b35e6e21d8909f92f9"
     },
     {
       "path": "validation/report.md",
-      "bytes": 2327,
-      "sha256": "b25267e31339248d7a3ee9deb73d82669f2a22ea5c0add1d4291a67de37d8d1e"
+      "bytes": 2328,
+      "sha256": "90cf3c7c5f7453d15979f55df67f24c67d8b0a4b1b548400b88bd6bf41a0c2ad"
     },
     {
       "path": "validation/requirements.txt",
@@ -1893,8 +1893,8 @@
     },
     {
       "path": "validation/validate_package.py",
-      "bytes": 20848,
-      "sha256": "5945a82ff10f51b2d38724b36dcae9cd326bd2d56434c52e924cb2f86bc8db1a"
+      "bytes": 20850,
+      "sha256": "ff76e5152ad27a1813be34ab7403660861df5eb58e4e7922f42ac07de21d4169"
     },
     {
       "path": "contracts/examples/check-run-list.json",
@@ -2063,8 +2063,8 @@
     },
     {
       "path": "contracts/examples/issue-extended.json",
-      "bytes": 640,
-      "sha256": "4873f50e980d546e09e48855242c5a7b0e7dd012a092759edc8250905b121271"
+      "bytes": 695,
+      "sha256": "6e38f90bb8639a1b69da3e0779543ff4171be53790e378f821ef2433f4901cff"
     },
     {
       "path": "contracts/examples/issue-update.json",
@@ -2095,6 +2095,41 @@
       "path": "contracts/examples/issue-update-empty-invalid.json",
       "bytes": 3,
       "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+    },
+    {
+      "path": "contracts/examples/finding-with-issue.json",
+      "bytes": 559,
+      "sha256": "5206f6236d63e07be2630951029231c20afd006e87e918bfbf944b820e877253"
+    },
+    {
+      "path": "contracts/examples/issue-create-duplicate-reason-invalid.json",
+      "bytes": 408,
+      "sha256": "b589535f3c8dcac5827d9dcf5c987ff91b0a75aa868ee7c1a9c94bd536c6ca42"
+    },
+    {
+      "path": "contracts/examples/issue-create-finding.json",
+      "bytes": 454,
+      "sha256": "735b6ddc05c979589b652e955246b45420f7c3b291ed8e4177d78a70ff0bc3ad"
+    },
+    {
+      "path": "contracts/examples/issue-finding-status-invalid.json",
+      "bytes": 448,
+      "sha256": "071afdf6af66d748669a12c9adb65b56cd2fc868d64a1174c37180b8e326f6b5"
+    },
+    {
+      "path": "contracts/examples/issue-finding-status-still-failing.json",
+      "bytes": 561,
+      "sha256": "d2888b1a6582378630957c95527815c94dd1789dc3c984445202409ab04cbfb5"
+    },
+    {
+      "path": "contracts/examples/issue-finding-status.json",
+      "bytes": 303,
+      "sha256": "84f2fefe3b5ab6c9ce8e5eb9eb9a655c7256039a0ca28b59453f81147bff1b67"
+    },
+    {
+      "path": "contracts/schemas/issue-finding-status.json",
+      "bytes": 2719,
+      "sha256": "b20e600ce4b7a2310555f557d4aa728e7f1ec1809cfc9fac92c503fd89dc8162"
     }
   ]
 }

@@ -1,0 +1,13 @@
+{
+  "title": "Thiếu Mark trên cột C3",
+  "description": "Dữ liệu synthetic.",
+  "severity": "HIGH",
+  "assigneeId": "00000000-0000-4000-8000-000000000003",
+  "source": {
+    "kind": "MODEL",
+    "snapshotId": "00000000-0000-4000-8000-000000000021",
+    "bindingId": "00000000-0000-4000-8000-000000000001"
+  },
+  "findingId": "00000000-0000-4000-8000-000000000061",
+  "duplicateReason": "Cần theo dõi riêng cho đợt thi công thứ hai."
+}

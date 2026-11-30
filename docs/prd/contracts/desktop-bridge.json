@@ -188,6 +188,45 @@
       "successStatus": 200
     },
     {
+      "method": "shared.getIssueFindingStatus",
+      "target": "shared",
+      "operationId": "getIssueFindingStatus",
+      "route": "GET /projects/{projectId}/issues/{issueId}/finding-status",
+      "phase": "P3",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "issueId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "issueId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue-finding-status.json"
+      },
+      "successStatus": 200
+    },
+    {
       "method": "shared.transitionIssue",
       "target": "shared",
       "operationId": "transitionIssue",

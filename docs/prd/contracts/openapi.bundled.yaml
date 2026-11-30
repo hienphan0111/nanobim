@@ -15,9 +15,14 @@ paths:
       operationId: createIssue
       summary: createIssue
       x-phase: P2
-      description: Membership/capability checks at current resource boundary. Idempotency
+      description: 'Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. When findingId is set the issue is created from a model-check
+        finding: viewpointId is optional, and source.snapshotId is accepted only with
+        findingId. If the finding already has a non-CLOSED issue the call returns 409
+        FINDING_ALREADY_LINKED with details.issueId (uuid of the existing issue); a caller
+        creates a second issue on purpose by resending with duplicateReason (1-500 chars,
+        only honoured together with findingId).'
       parameters:
       - name: projectId
         in: path
@@ -68,7 +73,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/error'
         '409':
-          description: Revision/idempotency/context conflict
+          description: Revision/idempotency/context conflict; FINDING_ALREADY_LINKED with details.issueId (uuid of the existing non-CLOSED issue) when findingId already has an open issue and duplicateReason is absent
           content:
             application/json:
               schema:
@@ -657,6 +662,75 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/issue-update'
+  /projects/{projectId}/issues/{issueId}/finding-status:
+    get:
+      operationId: getIssueFindingStatus
+      summary: getIssueFindingStatus
+      x-phase: P3
+      description: 'Reads whether the finding an issue was created from is still reported. latest
+          is the newest SUCCEEDED or PARTIAL run of a snapshot of the same binding created
+          after the origin run, or null when there is none. result is NOT_FOUND only for
+          a SUCCEEDED run with the same scope hash whose rule summaries contain the same
+          rule id and version; STILL_FAILING when that run has a matching FAIL row; otherwise
+          NOT_EVALUATED. Never changes the issue status. Requires capability project.read.
+          Errors: 401/403 (membership or capability); 404 NOT_FOUND (issue missing or
+          the issue has no finding, same code as getIssue).'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: issueId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success. The finding status of the issue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/issue-finding-status'
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: NOT_FOUND (issue missing in this project or the issue has no finding)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /projects/{projectId}/issues/{issueId}/transitions:
     post:
       operationId: transitionIssue
@@ -8518,6 +8592,54 @@ components:
             type: string
             format: uuid
           method:
+            const: shared.getIssueFindingStatus
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                  issueId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                - issueId
+                additionalProperties: false
+            required:
+            - path
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
             const: shared.transitionIssue
           timeoutMs:
             type: integer
@@ -12848,6 +12970,37 @@ components:
             type: string
             format: uuid
           method:
+            const: shared.getIssueFindingStatus
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/issue-finding-status'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
             const: shared.transitionIssue
           ok:
             const: true
@@ -14758,6 +14911,7 @@ components:
             - shared.createIssue
             - shared.listIssues
             - shared.getIssue
+            - shared.getIssueFindingStatus
             - shared.transitionIssue
             - shared.createDocumentRevision
             - shared.startCheck
@@ -15553,6 +15707,12 @@ components:
           items:
             type: string
           maxItems: 20
+        issueStatus:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/issue/properties/status'
+          description: Status of the issue named by issueId; null together with issueId
+            null.
       required:
       - id
       - runId
@@ -15565,7 +15725,9 @@ components:
       - issueId
       additionalProperties: false
       description: 'A check finding. Model-check findings (runId = check job id) have evidenceRevisionIds
-        [], issueId null, snapshotId set and no sourceRevisionId. expected stays scalar:
+        [], snapshotId set and no sourceRevisionId. issueId and issueStatus are the newest
+        non-CLOSED issue carrying the row''s fingerprint, else the newest CLOSED one, else
+        null; issueStatus is optional (absent on older findings). expected stays scalar:
         model rules use the display strings REQUIRED, UNIQUE, ENUM: a, b, c and PATTERN:
         <pattern>. actual is null when reason is PARAMETER_ABSENT. ruleId, ruleVersion,
         reason, documentKey and relatedUniqueIds are optional (absent on older findings).'
@@ -15787,6 +15949,13 @@ components:
         findingId:
           type: string
           format: uuid
+        duplicateReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 'Only honoured together with findingId: the reason a second issue
+            is created on purpose for a finding that already has a non-CLOSED issue (createIssue
+            otherwise answers 409 FINDING_ALREADY_LINKED).'
       required:
       - title
       - description
@@ -15819,6 +15988,85 @@ components:
       - awaitingMyReview
       - overdue
       - asOf
+      additionalProperties: false
+    issue-finding-status:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: 'Whether the check run that follows the origin run of an issue''s finding
+        still reports that finding (getIssueFindingStatus). latest is null when no later
+        SUCCEEDED/PARTIAL run of a snapshot of the same binding exists. NOT_FOUND is reported
+        only for a SUCCEEDED run with the same scope hash whose rule summaries contain the
+        same rule id and version; otherwise the result is NOT_EVALUATED (a missing row in
+        a partial scan is not resolved). Read-only: never changes the issue status.'
+      properties:
+        issueId:
+          type: string
+          format: uuid
+        findingId:
+          type: string
+          format: uuid
+        originRunId:
+          type: string
+          format: uuid
+        ruleId:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+        ruleVersion:
+          type: integer
+          minimum: 1
+        elementUniqueId:
+          type: string
+        latest:
+          oneOf:
+          - type: 'null'
+          - type: object
+            properties:
+              runId:
+                type: string
+                format: uuid
+              state:
+                $ref: '#/components/schemas/job/properties/state'
+              completedAt:
+                type: string
+                format: date-time
+              result:
+                type: string
+                enum:
+                - STILL_FAILING
+                - NOT_FOUND
+                - NOT_EVALUATED
+              findingId:
+                type: string
+                format: uuid
+              actual:
+                type:
+                - string
+                - number
+                - boolean
+                - 'null'
+                description: null when reason is PARAMETER_ABSENT.
+              expected:
+                type:
+                - string
+                - number
+                - boolean
+                - 'null'
+                description: 'Scalar. Model rules: REQUIRED, UNIQUE, ENUM: a, b, c or PATTERN:
+                  <pattern>.'
+            required:
+            - runId
+            - state
+            - completedAt
+            - result
+            additionalProperties: false
+      required:
+      - issueId
+      - findingId
+      - originRunId
+      - ruleId
+      - ruleVersion
+      - elementUniqueId
+      - latest
       additionalProperties: false
     issue-list:
       $schema: https://json-schema.org/draft/2020-12/schema
@@ -15977,6 +16225,13 @@ components:
         updatedAt:
           type: string
           format: date-time
+        findingId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Model-check finding the issue was created from; absent or null for
+            issues not created from a finding.
       required:
       - id
       - projectId

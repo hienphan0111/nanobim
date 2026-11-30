@@ -1,0 +1,13 @@
+{
+  "title": "Kiểm tra khoảng hở minh họa",
+  "description": "Dữ liệu synthetic.",
+  "severity": "HIGH",
+  "assigneeId": "00000000-0000-4000-8000-000000000003",
+  "source": {
+    "kind": "MODEL",
+    "snapshotId": "00000000-0000-4000-8000-000000000004",
+    "bindingId": "00000000-0000-4000-8000-000000000001"
+  },
+  "findingId": "00000000-0000-4000-8000-000000000061",
+  "duplicateReason": ""
+}
