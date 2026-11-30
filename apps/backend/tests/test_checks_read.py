@@ -403,10 +403,10 @@ def test_list_findings_issue_lookup_statement_count_is_constant(
 
     event.listen(db_engine, "before_cursor_execute", record)
     try:
-        with SqlUnitOfWork(db_engine) as uow:
-            rows = uow.check_runs.list_findings(w.tenant, w.pid, uuid.UUID(run), None, 100)
-            links = uow.check_runs.issue_links(w.tenant, w.pid, [r.fingerprint for r in rows])
+        resp = get(client, w, f"/{run}/findings", limit=100)
     finally:
         event.remove(db_engine, "before_cursor_execute", record)
-    assert len(rows) == 100 and len(links) == 50
+    items = resp.json()["items"]
+    assert len(items) == 100
+    assert sum(i["issueId"] is not None for i in items) == 50
     assert len([s for s in statements if "FROM check_findings" in s or "FROM issues" in s]) == 2

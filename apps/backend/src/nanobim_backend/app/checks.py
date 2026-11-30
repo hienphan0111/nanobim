@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -245,7 +245,7 @@ class FindingPage:
     snapshot_id: uuid.UUID
     rows: list[CheckFindingRow]
     next_ordinal: int | None
-    links: dict[str, FindingIssueLink] = field(default_factory=dict)
+    links: dict[str, FindingIssueLink]
 
 
 def list_findings(
@@ -269,5 +269,5 @@ def list_findings(
         links = uow.check_runs.issue_links(tenant_id, project_id, [r.fingerprint for r in page])
     snapshot_id = run.run.snapshot_id
     if len(rows) <= limit:
-        return FindingPage(snapshot_id, rows, None, links)
+        return FindingPage(snapshot_id, page, None, links)
     return FindingPage(snapshot_id, page, page[-1].ordinal, links)
