@@ -14,6 +14,8 @@ import {
   type CheckSnapshot,
   type StatusFilter,
 } from "./check-run-controller.js";
+import { statusLabel, statusTone } from "./issue-list.js";
+import { pendingIssueOpen } from "./pending-issue-open.js";
 import { checkRunMessages, checkRunSectionMessages as m, findingReasonText } from "./check-run-messages.js";
 
 type RulesetVersion = BridgeResult<"shared.listRulesetVersions">["items"][number];
@@ -48,6 +50,27 @@ function actualText(f: CheckFinding): string {
 }
 
 const short = (id: string): string => (id.length > 12 ? `${id.slice(0, 12)}…` : id);
+
+function IssueLink({ issueId, status }: { issueId: string; status: string | null | undefined }) {
+  return (
+    <>
+      <a
+        className="link-button"
+        href="#/issues"
+        title={issueId}
+        aria-label={m.issueLinkLabel(issueId)}
+        onClick={(e) => {
+          e.preventDefault();
+          pendingIssueOpen.request(issueId);
+          window.location.hash = "#/issues";
+        }}
+      >
+        <code>{short(issueId)}</code>
+      </a>
+      {status !== undefined && status !== null && <> <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge></>}
+    </>
+  );
+}
 
 export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabled, resumeEnabled, rulesetEnabled, modelKey }: CheckRunSectionProps) {
   const apiRef = useRef(api);
@@ -243,6 +266,13 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
                           {(f.relatedUniqueIds ?? []).map((u) => (
                             <code key={u} title={u}>{short(u)} </code>
                           ))}
+                        </td>
+                        <td>
+                          {f.issueId === null || f.issueId === undefined ? (
+                            m.absent
+                          ) : (
+                            <IssueLink issueId={f.issueId} status={f.issueStatus} />
+                          )}
                         </td>
                       </tr>
                     ))}

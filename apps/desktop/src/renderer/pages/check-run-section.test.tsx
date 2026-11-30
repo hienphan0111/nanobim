@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckRunSection, type CheckRunSectionProps } from "./check-run-section.js";
+import { pendingIssueOpen } from "./pending-issue-open.js";
 import type { CheckRun, CheckSnapshot } from "./check-run-controller.js";
 
 const P = "11111111-1111-4111-8111-111111111111";
@@ -141,6 +142,30 @@ describe("CheckRunSection", () => {
     expect(cells[2]!.textContent).toBe("—");
     expect(cells[4]!.textContent).not.toBe("");
     expect(text()).not.toContain("0 lỗi");
+  });
+
+  it("renders issue link with status badge, opens it, and absent marker without issue", async () => {
+    const shared = makeApi();
+    shared.listCheckRuns.mockResolvedValue(ok({ items: [run("SUCCEEDED", J, { findingCount: 3 })], nextCursor: null }));
+    shared.listFindings.mockResolvedValue(ok({
+      items: [finding("f1", { issueId: "iss-1", issueStatus: "CLOSED" }), finding("f2"), finding("f3", { issueId: "iss-3" })],
+      nextCursor: null,
+    }));
+    await mount(shared);
+    const rows = [...container.querySelectorAll("tbody tr")].slice(-3);
+    const cell = (i: number) => rows[i]!.querySelectorAll("td")[6]!;
+    const link = cell(0).querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("#/issues");
+    expect(link.getAttribute("aria-label")).toBe("Mở issue iss-1");
+    expect(cell(0).textContent).toContain("iss-1");
+    expect(cell(0).textContent).toContain("Đã đóng");
+    expect(cell(1).textContent).toBe("—");
+    expect(cell(2).querySelector("a")).not.toBeNull();
+    expect(cell(2).querySelector(".badge")).toBeNull();
+    window.location.hash = "";
+    await act(async () => { link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+    expect(window.location.hash).toBe("#/issues");
+    expect(pendingIssueOpen.take()).toBe("iss-1");
   });
 
   it("pages findings with Tải thêm and reloads on status filter", async () => {
