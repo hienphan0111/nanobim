@@ -201,6 +201,46 @@ class SqlCheckRunRepository:
             for r in self._session.execute(text(sql), params).all()
         ]
 
+    def latest_terminal_run(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        binding_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID],
+    ) -> CheckRunWithState | None:
+        r = self._session.execute(
+            text(
+                _SELECT_JOINED
+                + " AND j.state IN ('SUCCEEDED', 'PARTIAL') AND r.completed_at IS NOT NULL"
+                " AND (r.created_at, r.id) > (:after_created, :after_id)"
+                " AND EXISTS (SELECT 1 FROM model_snapshots s WHERE s.tenant_id = r.tenant_id"
+                " AND s.project_id = r.project_id AND s.id = r.snapshot_id"
+                " AND s.binding_id = :binding)"
+                " ORDER BY r.created_at DESC, r.id DESC LIMIT 1"
+            ),
+            {
+                "tenant": tenant_id,
+                "project": project_id,
+                "binding": binding_id,
+                "after_created": after[0],
+                "after_id": after[1],
+            },
+        ).first()
+        return None if r is None else _with_state(r)
+
+    def get_finding_by_fingerprint(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, run_id: uuid.UUID, fingerprint: str
+    ) -> CheckFindingRow | None:
+        r = self._session.execute(
+            text(
+                f"SELECT {_FINDING_COLUMNS} FROM check_findings "
+                "WHERE tenant_id = :tenant AND project_id = :project AND run_id = :run "
+                "AND fingerprint = :fp ORDER BY ordinal LIMIT 1"
+            ),
+            {"tenant": tenant_id, "project": project_id, "run": run_id, "fp": fingerprint},
+        ).first()
+        return None if r is None else CheckFindingRow(**{n: getattr(r, n) for n in _FINDING_NAMES})
+
     def issue_links(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, fingerprints: Sequence[str]
     ) -> dict[str, FindingIssueLink]:

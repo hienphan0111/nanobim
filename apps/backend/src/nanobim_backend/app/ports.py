@@ -1367,6 +1367,23 @@ class CheckRunRepository(Protocol):
         """By ordinal ascending; ``q`` is a literal substring of element_unique_id or rule_id."""
         ...
 
+    def latest_terminal_run(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        binding_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID],
+    ) -> CheckRunWithState | None:
+        """Newest SUCCEEDED/PARTIAL run of a snapshot of the binding created strictly after the
+        ``(created_at, id)`` position; one statement."""
+        ...
+
+    def get_finding_by_fingerprint(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, run_id: uuid.UUID, fingerprint: str
+    ) -> CheckFindingRow | None:
+        """The run's finding with this fingerprint (lowest ordinal); one statement."""
+        ...
+
     def issue_links(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, fingerprints: Sequence[str]
     ) -> dict[str, FindingIssueLink]:
