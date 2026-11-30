@@ -55,6 +55,7 @@ describe("issue detail finding status", () => {
       [latest("NOT_FOUND"), [fm.notFound, fm.notFoundNote]],
       [latest("NOT_EVALUATED"), [fm.notEvaluated, fm.notEvaluatedNote]],
       [latest("NOT_FOUND", "PARTIAL"), [fm.notEvaluated]],
+      [latest("STILL_FAILING", "PARTIAL"), [fm.stillFailing, "5", "10"]],
     ];
     for (const [result, expected] of cases) {
       await act(async () => root.unmount());

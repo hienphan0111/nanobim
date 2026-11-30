@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import { formatCreatedAt, statusIcon, statusLabel, statusTone } from "./issue-list.js";
-import { Badge, Notice, Panel } from "../ui/components.js";
+import { Badge, EmptyState, Notice, Panel } from "../ui/components.js";
 import { Icon } from "../ui/icons.js";
 import "./issue-detail.css";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
@@ -18,9 +18,8 @@ import { IssueImageController, type IssueImageApi, type IssueImageState } from "
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
 import { FocusController, serverFocusSend, type FocusState, type ServerFocusApi } from "./focus-controller.js";
 import { focusMessages } from "./focus-messages.js";
-import { IssueFindingStatusController, type IssueFindingStatusApi } from "./issue-finding-status-controller.js";
+import { IssueFindingStatusController, type IssueFindingStatus, type IssueFindingStatusApi } from "./issue-finding-status-controller.js";
 import { issueFindingStatusMessages as fm } from "./issue-finding-status-messages.js";
-import { EmptyState } from "../ui/components.js";
 import type { RevitContext } from "./revit-connection-controller.js";
 
 export function IssueDetailPanel({
@@ -253,22 +252,7 @@ function IssueFindingStatusView({ controller, timezone }: { controller: IssueFin
         {state.kind === "loaded" && latest === null && <EmptyState title={fm.noLatest} />}
         {latest !== null && (
           <>
-            {/* A PARTIAL run never proves a fix, whatever the server's result says. */}
-            {latest.result === "STILL_FAILING" && latest.state !== "PARTIAL" ? (
-              <Badge tone="red">{fm.stillFailing}</Badge>
-            ) : latest.result === "NOT_FOUND" && latest.state !== "PARTIAL" ? (
-              <>
-                <Badge tone="amber">{fm.notFound}</Badge>
-                <Notice tone="amber">{fm.notFoundNote}</Notice>
-              </>
-            ) : latest.result === "STILL_FAILING" ? (
-              <Badge tone="red">{fm.stillFailing}</Badge>
-            ) : (
-              <>
-                <Badge tone="gray">{fm.notEvaluated}</Badge>
-                <Notice tone="amber">{fm.notEvaluatedNote}</Notice>
-              </>
-            )}
+            <FindingOutcome latest={latest} />
             <dl className="issue-meta">
               <div><dt>{fm.run}</dt><dd>{latest.runId}</dd></div>
               <div><dt>{fm.completedAt}</dt><dd>{formatCreatedAt(latest.completedAt, timezone)}</dd></div>
@@ -283,6 +267,27 @@ function IssueFindingStatusView({ controller, timezone }: { controller: IssueFin
         )}
       </div>
     </Panel>
+  );
+}
+
+type LatestRescan = NonNullable<IssueFindingStatus["latest"]>;
+
+/** A finding missing from a PARTIAL run is never shown as gone: only a full run may report NOT_FOUND. */
+function FindingOutcome({ latest }: { latest: LatestRescan }) {
+  if (latest.result === "STILL_FAILING") return <Badge tone="red">{fm.stillFailing}</Badge>;
+  if (latest.result === "NOT_FOUND" && latest.state !== "PARTIAL") {
+    return (
+      <>
+        <Badge tone="amber">{fm.notFound}</Badge>
+        <Notice tone="amber">{fm.notFoundNote}</Notice>
+      </>
+    );
+  }
+  return (
+    <>
+      <Badge tone="gray">{fm.notEvaluated}</Badge>
+      <Notice tone="amber">{fm.notEvaluatedNote}</Notice>
+    </>
   );
 }
 
