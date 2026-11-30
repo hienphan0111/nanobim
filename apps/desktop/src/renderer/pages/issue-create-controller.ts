@@ -24,7 +24,7 @@ export interface IssueCreateState {
 }
 
 /** Body of createIssue for a form; `source` and `viewpointId` come from the caller. */
-export function buildIssueCreateBody<S extends object>(values: IssueCreateValues, source: S, extra: { viewpointId?: string } = {}) {
+export function buildIssueCreateBody<S extends object>(values: IssueCreateValues, source: S, extra: { viewpointId?: string; findingId?: string; duplicateReason?: string } = {}) {
   return {
     title: values.title,
     description: values.description,
