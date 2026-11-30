@@ -42,6 +42,8 @@ export interface MockBridgeOptions {
   exportTooLarge?: () => boolean;
   /** When it returns true at startCheck, that check job ends FAILED (null results) after `scanPolls` polls. */
   checkFails?: () => boolean;
+  /** When it returns true at startCheck, that check run reads nothing and ends PARTIAL (its findings are missing, not resolved). */
+  checkPartial?: () => boolean;
   /** When it returns a code, desktop.publishSnapshot fails with it (SNAPSHOT_STALE is 409, VALIDATION_FAILED 422). */
   publishFails?: () => "SNAPSHOT_STALE" | "VALIDATION_FAILED" | undefined;
   /** Polls a scan job reports RUNNING before it SUCCEEDS or FAILS (default 3). */
@@ -279,6 +281,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.getNotifications",
             "shared.ackNotification",
             "shared.getIssue",
+            "shared.getIssueFindingStatus",
             "shared.transitionIssue",
             "shared.updateIssue",
             "shared.getIssueCounts",
@@ -623,16 +626,30 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
       const records = issuesByProject.get(projectId);
       if (!records) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
-      const { source: requested, viewpointId, findingId } = payload.body;
+      const { source: requested, viewpointId, findingId, duplicateReason } = payload.body;
       // Same 422s as the backend issue: ISSUE_SOURCE_UNAVAILABLE names the offending field.
       const unavailable = (path: string, message: string) =>
         fail(method, 422, "ISSUE_SOURCE_UNAVAILABLE", message, false, undefined, [{ path, code: "invalid", message }]);
       if (requested.kind === "DOCUMENT") return unavailable("/body/source/kind", "DOCUMENT sources are not supported yet");
-      if (findingId !== undefined) return unavailable("/body/findingId", "findingId cannot be verified yet");
-      if (requested.kind === "MODEL") {
+      if (duplicateReason !== undefined && findingId === undefined) return unavailable("/body/duplicateReason", "duplicateReason needs a findingId");
+      let findingFingerprint: string | undefined;
+      if (findingId !== undefined) {
+        const meta = findingMeta.get(findingId);
+        const run = meta === undefined ? undefined : checkRuns.get(meta.runId);
+        if (meta === undefined || run?.projectId !== projectId) return unavailable("/body/findingId", "findingId is not a finding of this project");
+        if (meta.finding.status !== "FAIL") return unavailable("/body/findingId", "only a FAIL finding can become an issue");
+        if (requested.kind !== "MODEL") return unavailable("/body/source/kind", "a finding issue needs a MODEL source");
+        if (requested.snapshotId !== run.snapshotId) return unavailable("/body/source/snapshotId", "snapshotId is not the finding's snapshot");
+        if (requested.bindingId !== snapshotBinding(run.snapshotId)) return unavailable("/body/source/bindingId", "bindingId is not the finding's binding");
+        findingFingerprint = meta.fingerprint;
+        const linked = records.find((r) => r.findingFingerprint === findingFingerprint && r.issue.status !== "CLOSED");
+        if (linked && duplicateReason === undefined) {
+          return fail(method, 409, "FINDING_ALREADY_LINKED", "The finding already has an open issue (mock).", false, { issueId: linked.issue.id });
+        }
+      } else if (requested.kind === "MODEL") {
         // R2-ISSUE-01: a review source has its image.
         if (viewpointId === undefined) return unavailable("/body/viewpointId", "a MODEL source needs a viewpointId");
-        if (requested.snapshotId !== undefined) return unavailable("/body/source/snapshotId", "server snapshots do not exist yet");
+        if (requested.snapshotId !== undefined) return unavailable("/body/source/snapshotId", "snapshotId needs a findingId");
         if (requested.bindingId === undefined || !bindingsByProject.get(projectId)?.has(requested.bindingId)) {
           return unavailable("/body/source/bindingId", "bindingId is not a binding of this project");
         }
@@ -660,9 +677,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         dueDate: payload.body.dueDate ?? null,
         createdBy: MOCK_USER_ID,
         updatedAt: new Date().toISOString(),
+        findingId: findingId ?? null,
       };
       // Newest first, matching the seeded order (createdAt descending).
-      records.unshift({ issue, discipline: "ARCH" });
+      records.unshift({ issue, discipline: "ARCH", ...(findingFingerprint === undefined ? {} : { findingFingerprint }) });
       return ok(method, { ...issue }, { statusCode: 201, etag: etagOf(issue) });
     });
   };
@@ -2027,6 +2045,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     polls: number;
     progress: number;
     fails: boolean;
+    partialOption: boolean;
     snapshotState: "COMPLETE" | "PARTIAL";
     fields: readonly string[];
     snapshotCoverage: { expected: number; read: number; unsupported: number; failed: number };
@@ -2034,6 +2053,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     results: { summaries: NonNullable<CheckRunBody["ruleSummaries"]>; coverage: NonNullable<CheckRunBody["coverage"]>; findings: CheckFinding[]; partial: boolean } | null;
   }
   const checkRuns = new Map<string, MockCheckRun>();
+  /** findingId -> run and mock fingerprint (rule_id|rule_version|bindingId|documentKey|elementUniqueId); the fingerprint is never returned. */
+  const findingMeta = new Map<string, { runId: string; fingerprint: string; finding: CheckFinding }>();
+  const snapshotBinding = (snapshotId: string): string | undefined => publishedSnapshots.get(snapshotId)?.resource.bindingId;
   // Own id ranges: 0xf4000000 is the scan-job base, so a shared base would let a check run shadow a scan job in getJob.
   const CHECK_RUN_ID_BASE = 0xfd000000;
   const FINDING_ID_BASE = 0xfe000000;
@@ -2059,10 +2081,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       { now: () => Date.now() },
     );
     const findings: CheckFinding[] = [];
+    const bindingId = snapshotBinding(run.snapshotId) ?? "";
     for (const row of evaluated.rows) {
       if (row.status !== "FAIL" && row.status !== "NOT_EVALUATED") continue;
       const actual = row.reason === "PARAMETER_ABSENT" ? null : typeof row.actual === "string" || typeof row.actual === "number" || typeof row.actual === "boolean" ? row.actual : null;
-      findings.push({
+      const finding: CheckFinding = {
         id: mockUuid(FINDING_ID_BASE + run.seq * FINDING_IDS_PER_RUN, findings.length + 1),
         runId: run.id,
         ruleVersionId: baselineRuleVersionIds.get(row.ruleId) ?? run.rulesetVersionId,
@@ -2080,7 +2103,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         documentKey: row.documentKey,
         // The evaluator caps related ids at MAX_RELATED (20), the contract's maxItems; the generated type is a 20-tuple union.
         ...(row.relatedUniqueIds === undefined || row.relatedUniqueIds.length === 0 ? {} : { relatedUniqueIds: [...row.relatedUniqueIds] as NonNullable<CheckFinding["relatedUniqueIds"]> }),
-      });
+      };
+      findings.push(finding);
+      findingMeta.set(finding.id, { runId: run.id, fingerprint: [row.ruleId, row.ruleVersion, bindingId, row.documentKey, row.uniqueId].join("|"), finding });
     }
     const summaries = evaluated.summary.map((s) => ({
       ruleVersionId: baselineRuleVersionIds.get(s.ruleId) ?? run.rulesetVersionId,
@@ -2175,6 +2200,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const agentId = [...publishedIds.entries()].find(([, serverId]) => serverId === snapshotId)?.[0];
       const elements = (agentId === undefined ? undefined : agentSnapshots.get(agentId)?.elements) ?? [];
       const seq = checkRuns.size + 1;
+      const partialOption = options.checkPartial?.() === true;
       const run: MockCheckRun = {
         id: mockUuid(CHECK_RUN_ID_BASE, seq),
         seq,
@@ -2189,10 +2215,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         polls: 0,
         progress: 0,
         fails: options.checkFails?.() === true,
-        snapshotState: stored.resource.state === "PARTIAL" ? "PARTIAL" : "COMPLETE",
+        partialOption,
+        snapshotState: partialOption || stored.resource.state === "PARTIAL" ? "PARTIAL" : "COMPLETE",
         fields: [...stored.resource.fields],
-        snapshotCoverage: { ...stored.resource.coverage },
-        elements: structuredClone(elements),
+        snapshotCoverage: partialOption ? { expected: elements.length, read: 0, unsupported: 0, failed: elements.length } : { ...stored.resource.coverage },
+        elements: partialOption ? [] : structuredClone(elements),
         results: null,
       };
       checkRuns.set(run.id, run);
@@ -2257,7 +2284,41 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     );
     const paged = page(rows, { ...(query.cursor === undefined ? {} : { cursor: query.cursor }), ...(query.limit === undefined ? {} : { limit: query.limit }) });
     if (paged === null) return invalidCursor(method);
-    return ok(method, structuredClone(paged));
+    const issues = issuesByProject.get(run.projectId) ?? [];
+    const items = paged.items.map((f) => {
+      const fingerprint = findingMeta.get(f.id)?.fingerprint;
+      // Records are newest first: the first non-CLOSED match is the newest one, else the first CLOSED.
+      const linked = fingerprint === undefined ? undefined : (issues.find((r) => r.findingFingerprint === fingerprint && r.issue.status !== "CLOSED") ?? issues.find((r) => r.findingFingerprint === fingerprint));
+      return linked === undefined ? f : { ...f, issueId: linked.issue.id, issueStatus: linked.issue.status };
+    });
+    return ok(method, structuredClone({ ...paged, items }));
+  };
+
+  const getIssueFindingStatus = async (payload: Payload<"getIssueFindingStatus">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getIssueFindingStatus">> => {
+    const method = "shared.getIssueFindingStatus";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const record = findIssue(payload.path.projectId, payload.path.issueId);
+    const findingId = record?.issue.findingId;
+    const meta = findingId === undefined || findingId === null ? undefined : findingMeta.get(findingId);
+    const origin = meta === undefined ? undefined : checkRuns.get(meta.runId);
+    if (record === undefined || findingId === undefined || findingId === null || meta === undefined || origin === undefined) return fail(method, 404, "NOT_FOUND", "Unknown issue or the issue has no finding (mock).");
+    const binding = snapshotBinding(origin.snapshotId);
+    const later = [...checkRuns.values()]
+      .filter((r) => r.projectId === origin.projectId && r.seq > origin.seq && snapshotBinding(r.snapshotId) === binding)
+      .sort((a, b) => b.seq - a.seq);
+    for (const r of later) advanceCheck(r);
+    const latest = later.find((r) => (r.state === "SUCCEEDED" || r.state === "PARTIAL") && r.results !== null && r.completedAt !== null);
+    const { finding } = meta;
+    const base = { issueId: record.issue.id, findingId, originRunId: origin.id, ruleId: finding.ruleId ?? "", ruleVersion: finding.ruleVersion ?? 1, elementUniqueId: finding.elementUniqueId ?? "" };
+    if (latest?.results == null || latest.completedAt === null) return ok(method, { ...base, latest: null });
+    const head = { runId: latest.id, state: latest.state, completedAt: latest.completedAt };
+    const again = latest.results.findings.find((f) => f.status === "FAIL" && findingMeta.get(f.id)?.fingerprint === meta.fingerprint);
+    if (again !== undefined) return ok(method, { ...base, latest: { ...head, result: "STILL_FAILING", findingId: again.id, actual: again.actual, expected: again.expected } });
+    const sameRule = latest.results.summaries.some((s) => s.ruleId === finding.ruleId && s.ruleVersionId === finding.ruleVersionId);
+    const notFound = latest.state === "SUCCEEDED" && latest.scopeHash === origin.scopeHash && sameRule;
+    return ok(method, { ...base, latest: { ...head, result: notFound ? "NOT_FOUND" : "NOT_EVALUATED" } });
   };
 
   // Settings per scope id, in memory. Provider keys are never stored: only a credentialRefs indicator.
@@ -2381,6 +2442,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       getCheckRun,
       listCheckRuns,
       listFindings,
+      getIssueFindingStatus,
       getSettings,
       saveSettings,
     },
