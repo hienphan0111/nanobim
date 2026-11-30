@@ -27,7 +27,6 @@ COMPLETED = datetime(2026, 11, 30, 9, 0, tzinfo=UTC)
 class Rescan:
     def __init__(self, engine: Engine, m: Model) -> None:
         self.engine, self.m = engine, m
-        self.rule_version_id = uuid.uuid4()
         self.fid, self.snap = make_finding(m, fingerprint=FP)
         self.origin_run = self._origin_run()
         # make_finding stores the finding with a random rule version; align the summaries to it.
@@ -284,9 +283,7 @@ def test_newest_qualifying_run_wins_and_ties_break_by_id(
 ) -> None:
     r = Rescan(db_engine, Model(db_engine))
     issue = r.issue(client)
-    first, second = r.run(minutes=10), r.run(status=None, minutes=10)
-    with db_engine.begin() as conn:
-        conn.execute(text("UPDATE check_runs SET created_at = created_at"))
+    first, second = r.run(minutes=10), r.run(status=None, minutes=10)  # same created_at
     expected = max(first, second)
     assert latest(client, r, issue)["runId"] == str(expected)
     newest = r.run("PARTIAL", status=None, minutes=30)
@@ -329,5 +326,5 @@ def test_each_repo_query_is_one_statement(client: TestClient, db_engine: Engine)
             uow.check_runs.get_finding_by_fingerprint(r.m.w.tenant, r.m.pid, run.run.id, FP)
     finally:
         event.remove(db_engine, "before_cursor_execute", record)
-    assert [s for s in statements[:n] if "check_runs" in s].__len__() == 1
-    assert [s for s in statements[n:] if "check_findings" in s].__len__() == 1
+    assert len(statements[:n]) == 1 and "check_runs" in statements[0]
+    assert len(statements[n:]) == 1 and "check_findings" in statements[n]
