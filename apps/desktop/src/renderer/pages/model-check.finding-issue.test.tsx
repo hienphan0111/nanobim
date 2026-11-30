@@ -65,13 +65,15 @@ async function mount(shared: ReturnType<typeof makeApi>) {
   };
   await act(async () => root.render(<CheckRunSection {...props} />));
   await act(async () => undefined);
+  return async () => act(async () => root.render(<CheckRunSection {...props} api={{ shared } as unknown as CheckRunSectionProps["api"]} />));
 }
 const text = () => container.textContent ?? "";
 const button = (label: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === label);
 const click = async (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
-const setValue = async (el: HTMLTextAreaElement, value: string) =>
+const setValue = async (el: HTMLTextAreaElement | HTMLInputElement, value: string) =>
   act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 const submitForm = async () => click(container.querySelector('form button[type="submit"]')!);
@@ -170,5 +172,31 @@ describe("finding -> issue", () => {
     await click(buttons[1]!);
     expect(container.querySelectorAll("form")).toHaveLength(1);
     expect(field("Rule one – uid-2")).not.toBeNull();
+  });
+
+  it("keeps typed form values when the section re-renders", async () => {
+    const shared = makeApi();
+    const rerender = await mount(shared);
+    await click(button("Tạo issue")!);
+    await setValue(field("Rule one – uid-1")!, "Edited title");
+    await rerender();
+    expect(field("Edited title")).not.toBeNull();
+    await submitForm();
+    const [req] = shared.createIssue.mock.calls[0] as [{ body: Record<string, unknown> }];
+    expect(req.body["title"]).toBe("Edited title");
+  });
+
+  it("keeps the success notice when the finding was on a later page", async () => {
+    const shared = makeApi();
+    shared.listFindings
+      .mockResolvedValueOnce(ok({ items: [finding(F1)], nextCursor: "c2" }))
+      .mockResolvedValueOnce(ok({ items: [finding(F2)], nextCursor: null }))
+      .mockResolvedValue(ok({ items: [finding(F1)], nextCursor: "c2" }));
+    await mount(shared);
+    await click(button("Tải thêm")!);
+    const buttons = [...container.querySelectorAll("button")].filter((b) => b.textContent === "Tạo issue");
+    await click(buttons[1]!);
+    await submitForm();
+    expect([...container.querySelectorAll("a")].some((a) => a.textContent === "Mở issue")).toBe(true);
   });
 });

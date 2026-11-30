@@ -201,7 +201,7 @@ export class CheckRunController {
   /** Reloads the first findings page of the shown run (e.g. after an issue was linked). */
   async reloadFindings(): Promise<void> {
     if (this.state.run === null) return;
-    // Keeps the shown rows until the fresh page replaces them, so an open panel is not unmounted.
+    // Keeps the shown rows until the fresh page replaces them, so the table does not flash empty.
     await this.loadFindings(this.generation, undefined);
   }
 

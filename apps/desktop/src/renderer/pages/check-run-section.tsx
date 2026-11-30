@@ -250,10 +250,13 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
     controller?.getState ?? empty.getState,
   );
 
-  const [issueFinding, setIssueFinding] = useState<string | null>(null);
-  useEffect(() => setIssueFinding(null), [projectId, modelKey, view.runId]);
-  const issueTarget = view.findings.find((f) => f.id === issueFinding);
-  const issueApi: IssueFromFindingApi = { shared: { createIssue: (...a) => apiRef.current.shared.createIssue(...a) } };
+  // The finding itself is kept (not looked up in the shown page), so the panel survives the findings reload after a create.
+  const [issueTarget, setIssueTarget] = useState<CheckFinding | null>(null);
+  useEffect(() => setIssueTarget(null), [projectId, modelKey, view.runId]);
+  // Stable identity: IssueCreateForm rebuilds its controller (dropping typed values) when `api` changes.
+  const [issueApi] = useState<IssueFromFindingApi>(() => ({
+    shared: { createIssue: (...a) => apiRef.current.shared.createIssue(...a) },
+  }));
 
   const busy = view.starting || view.loadingRuns || (view.jobState !== null && !(view.display?.terminal ?? false));
   const canStart = startEnabled && snapshot !== null && ruleset !== null && controller !== null && !busy;
@@ -399,7 +402,7 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
                                 type="button"
                                 className="button small"
                                 aria-label={fm.buttonLabel(f.ruleId ?? f.ruleVersionId)}
-                                onClick={() => setIssueFinding(f.id)}
+                                onClick={() => setIssueTarget(f)}
                               >
                                 {fm.button}
                               </button>
@@ -414,7 +417,7 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
             ) : (
               !view.loadingFindings && <EmptyState title={m.noFindings} />
             )}
-            {issueTarget !== undefined && run !== null && snapshot !== null && (
+            {issueTarget !== null && run !== null && snapshot !== null && (
               <Panel title={fm.panelTitle}>
                 <FindingIssuePanel
                   key={issueTarget.id}
@@ -425,7 +428,7 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
                   run={run}
                   bindingId={snapshot.bindingId}
                   onCreated={() => void controller?.reloadFindings()}
-                  onClose={() => setIssueFinding(null)}
+                  onClose={() => setIssueTarget(null)}
                 />
               </Panel>
             )}
