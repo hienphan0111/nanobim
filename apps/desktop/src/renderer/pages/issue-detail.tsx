@@ -18,6 +18,9 @@ import { IssueImageController, type IssueImageApi, type IssueImageState } from "
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
 import { FocusController, serverFocusSend, type FocusState, type ServerFocusApi } from "./focus-controller.js";
 import { focusMessages } from "./focus-messages.js";
+import { IssueFindingStatusController, type IssueFindingStatusApi } from "./issue-finding-status-controller.js";
+import { issueFindingStatusMessages as fm } from "./issue-finding-status-messages.js";
+import { EmptyState } from "../ui/components.js";
 import type { RevitContext } from "./revit-connection-controller.js";
 
 export function IssueDetailPanel({
@@ -31,7 +34,7 @@ export function IssueDetailPanel({
   contexts = [],
   onIssueChanged,
 }: {
-  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi;
+  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi & IssueFindingStatusApi;
   projectId: string;
   issueId: string;
   timezone: string;
@@ -94,7 +97,7 @@ function DetailContent({
   focusApi,
   contexts,
 }: {
-  api: IssueImageApi;
+  api: IssueImageApi & IssueFindingStatusApi;
   controller: IssueDetailController;
   transition: IssueTransitionController;
   comment: IssueCommentController;
@@ -190,6 +193,9 @@ function DetailContent({
                 context={issue.source.bindingId === undefined ? undefined : contexts.find((c) => c.bindingId === issue.source.bindingId)}
               />
             )}
+            {issue.findingId != null && (
+              <IssueFindingStatus key={`${issue.projectId}/${issue.id}/${issue.findingId}`} api={api} projectId={issue.projectId} issueId={issue.id} findingId={issue.findingId} timezone={timezone} />
+            )}
             {controller.ifMatch() === undefined && <p className="muted">{m.editingUnavailable}</p>}
           </>
         )}
@@ -205,6 +211,75 @@ function DetailContent({
         )}
         {issue !== null && status !== "error" && (
           <IssueCommentForm controller={comment} timezone={timezone} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function IssueFindingStatus({ api, projectId, issueId, findingId, timezone }: {
+  api: IssueFindingStatusApi;
+  projectId: string;
+  issueId: string;
+  findingId: string;
+  timezone: string;
+}) {
+  const [controller, setController] = useState<IssueFindingStatusController | null>(null);
+  useEffect(() => {
+    const c = new IssueFindingStatusController(api, projectId, issueId, findingId);
+    setController(c);
+    void c.load();
+    return () => c.dispose();
+  }, [api, projectId, issueId, findingId]);
+  if (controller === null) return null;
+  return <IssueFindingStatusView controller={controller} timezone={timezone} />;
+}
+
+function IssueFindingStatusView({ controller, timezone }: { controller: IssueFindingStatusController; timezone: string }) {
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  // A 404 means the issue has no finding server-side: no panel rather than an error.
+  if (state.kind === "idle" || (state.kind === "failed" && state.errorKind === "NOT_FOUND")) return null;
+  const latest = state.kind === "loaded" ? state.status.latest : null;
+  const show = (v: string | number | boolean | null | undefined) => (v === null || v === undefined ? fm.noValue : String(v));
+  return (
+    <Panel
+      label={fm.title}
+      title={fm.title}
+      actions={<button type="button" className="button small" onClick={() => void controller.reload()}>{fm.reload}</button>}
+    >
+      <div className="issue-finding-status">
+        {state.kind === "loading" && <p className="muted">{fm.loading}</p>}
+        {state.kind === "failed" && <Notice tone="red">{fm.loadFailed} ({state.errorKind})</Notice>}
+        {state.kind === "loaded" && latest === null && <EmptyState title={fm.noLatest} />}
+        {latest !== null && (
+          <>
+            {/* A PARTIAL run never proves a fix, whatever the server's result says. */}
+            {latest.result === "STILL_FAILING" && latest.state !== "PARTIAL" ? (
+              <Badge tone="red">{fm.stillFailing}</Badge>
+            ) : latest.result === "NOT_FOUND" && latest.state !== "PARTIAL" ? (
+              <>
+                <Badge tone="amber">{fm.notFound}</Badge>
+                <Notice tone="amber">{fm.notFoundNote}</Notice>
+              </>
+            ) : latest.result === "STILL_FAILING" ? (
+              <Badge tone="red">{fm.stillFailing}</Badge>
+            ) : (
+              <>
+                <Badge tone="gray">{fm.notEvaluated}</Badge>
+                <Notice tone="amber">{fm.notEvaluatedNote}</Notice>
+              </>
+            )}
+            <dl className="issue-meta">
+              <div><dt>{fm.run}</dt><dd>{latest.runId}</dd></div>
+              <div><dt>{fm.completedAt}</dt><dd>{formatCreatedAt(latest.completedAt, timezone)}</dd></div>
+              {latest.result === "STILL_FAILING" && (
+                <>
+                  <div><dt>{fm.actual}</dt><dd>{show(latest.actual)}</dd></div>
+                  <div><dt>{fm.expected}</dt><dd>{show(latest.expected)}</dd></div>
+                </>
+              )}
+            </dl>
+          </>
         )}
       </div>
     </Panel>
