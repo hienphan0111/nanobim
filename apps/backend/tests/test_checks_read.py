@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 
 from nanobim_backend.app.checks import to_public_finding
 from nanobim_backend.app.ports import CheckFindingRow, JsonValue
@@ -303,3 +303,110 @@ def test_public_finding_never_exposes_fingerprint() -> None:
     public = to_public_finding(row, uuid.uuid4())
     assert not any("fingerprint" in k.lower() for k in public)
     assert "f" * 64 not in str(public)
+
+
+def fp(i: int) -> str:
+    return f"{i:064x}"
+
+
+def set_fingerprints(w: World, run_id: str) -> None:
+    with w.engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE check_findings SET fingerprint = lpad(to_hex(ordinal), 64, '0') "
+                "WHERE run_id = :r"
+            ),
+            {"r": run_id},
+        )
+
+
+def make_issue(
+    w: World,
+    fingerprint: str,
+    status: str,
+    created: str,
+    pid: uuid.UUID | None = None,
+) -> uuid.UUID:
+    iid = uuid.uuid4()
+    with SqlUnitOfWork(w.engine) as uow:
+        uow.issues.insert(
+            iid,
+            w.tenant,
+            pid or w.pid,
+            title="t",
+            description="",
+            severity="LOW",
+            assignee_id=w.uid,
+            created_by=w.uid,
+            due_date=None,
+            source_kind="GENERAL",
+            finding_fingerprint=fingerprint,
+        )
+    with w.engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE issues SET status = :s, created_at = CAST(:c AS timestamptz) WHERE id = :i"
+            ),
+            {"s": status, "c": created, "i": iid},
+        )
+    return iid
+
+
+def test_list_findings_issue_link_from_earlier_run(client: TestClient, db_engine: Engine) -> None:
+    w = World(db_engine)
+    snap = w.snapshot(client)
+    old, new = new_run(client, w, snap), new_run(client, w, snap)
+    for r in (old, new):
+        add_findings(w, r, 6)
+        set_fingerprints(w, r)
+        finish(w, r, "PARTIAL", 6)
+    # ordinal 1 FAIL: closed + open; 2 FAIL: only closed (two); 3 NOT_EVALUATED: open;
+    # 4: tie on created_at -> larger id; 5: other project only; 6: none.
+    c1 = make_issue(w, fp(1), "CLOSED", "2026-11-05T00:00:00Z")
+    o1 = make_issue(w, fp(1), "OPEN", "2026-11-01T00:00:00Z")
+    make_issue(w, fp(2), "CLOSED", "2026-11-01T00:00:00Z")
+    c2 = make_issue(w, fp(2), "CLOSED", "2026-11-02T00:00:00Z")
+    o3 = make_issue(w, fp(3), "IN_PROGRESS", "2026-11-01T00:00:00Z")
+    tie = [make_issue(w, fp(4), "OPEN", "2026-11-01T00:00:00Z") for _ in range(2)]
+    other_pid = project(db_engine, w.tenant)
+    member(db_engine, w.tenant, other_pid, w.uid, "ENGINEER")
+    make_issue(w, fp(5), "OPEN", "2026-11-01T00:00:00Z", other_pid)
+    assert c1 != o1
+    for rid in (old, new):
+        resp = get(client, w, f"/{rid}/findings")
+        conforms(client, "listFindings", resp)
+        items = {
+            int(i["elementUniqueId"].split("_")[-1].replace("el%4", "4")): i
+            for i in resp.json()["items"]
+        }
+        got = {k: (v["issueId"], v["issueStatus"]) for k, v in items.items()}
+        assert got[1] == (str(o1), "OPEN")
+        assert got[2] == (str(c2), "CLOSED")
+        assert got[3] == (str(o3), "IN_PROGRESS") and items[3]["status"] == "NOT_EVALUATED"
+        assert got[4] == (str(max(tie, key=str)), "OPEN")
+        assert got[5] == (None, None) and got[6] == (None, None)
+
+
+def test_list_findings_issue_lookup_statement_count_is_constant(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w = World(db_engine)
+    run = new_run(client, w, w.snapshot(client))
+    add_findings(w, run, 100)
+    set_fingerprints(w, run)
+    for n in range(1, 101, 2):
+        make_issue(w, fp(n), "OPEN", "2026-11-01T00:00:00Z")
+    statements: list[str] = []
+
+    def record(*args: Any) -> None:
+        statements.append(str(args[2]))
+
+    event.listen(db_engine, "before_cursor_execute", record)
+    try:
+        resp = get(client, w, f"/{run}/findings", limit=100)
+    finally:
+        event.remove(db_engine, "before_cursor_execute", record)
+    items = resp.json()["items"]
+    assert len(items) == 100
+    assert sum(i["issueId"] is not None for i in items) == 50
+    assert len([s for s in statements if "FROM check_findings" in s or "FROM issues" in s]) == 2

@@ -1293,6 +1293,12 @@ class CheckFindingRow:
 
 
 @dataclass(frozen=True)
+class FindingIssueLink:
+    issue_id: uuid.UUID
+    status: str
+
+
+@dataclass(frozen=True)
 class FindingContext:
     """A finding with its run's snapshot and that snapshot's binding."""
 
@@ -1359,6 +1365,12 @@ class CheckRunRepository(Protocol):
         q: str | None = None,
     ) -> list[CheckFindingRow]:
         """By ordinal ascending; ``q`` is a literal substring of element_unique_id or rule_id."""
+        ...
+
+    def issue_links(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, fingerprints: Sequence[str]
+    ) -> dict[str, FindingIssueLink]:
+        """One query: per fingerprint the newest non-CLOSED issue, else the newest CLOSED one."""
         ...
 
 
