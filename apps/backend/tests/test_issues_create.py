@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -813,7 +814,25 @@ def test_concurrent_finding_creates_yield_one_201_and_one_409(db_engine: Engine)
             return exc.status
         return 201
 
+    blocked = (
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+        "AND cardinality(pg_blocking_pids(pid)) > 0"
+    )
+    # Both creates must queue on the project row lock before either can decide, so the test
+    # proves the lock serialises the fingerprint check instead of relying on thread timing.
     with ThreadPoolExecutor(2) as pool:
-        results = sorted(f.result() for f in [pool.submit(attempt), pool.submit(attempt)])
+        with db_engine.connect() as holder:
+            holder.execute(text("SELECT 1 FROM projects WHERE id = :p FOR UPDATE"), {"p": m.pid})
+            try:
+                futures = [pool.submit(attempt), pool.submit(attempt)]
+                with db_engine.connect().execution_options(
+                    isolation_level="AUTOCOMMIT"
+                ) as observer:
+                    deadline = time.monotonic() + 15
+                    while observer.execute(text(blocked)).scalar_one() < 2:
+                        assert time.monotonic() < deadline, "creates never blocked on the lock"
+            finally:
+                holder.commit()
+        results = sorted(f.result(timeout=30) for f in futures)
     assert results == [201, 409]
     assert totals(db_engine, m.pid)[0] == 1

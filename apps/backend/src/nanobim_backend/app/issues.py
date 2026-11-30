@@ -338,9 +338,13 @@ def create_issue(
     """Create an ``OPEN`` GENERAL or MODEL issue with its events, assignee notification and audit.
 
     Call inside the caller's ``with uow:``; any exception rolls everything back. ``body`` is
-    already schema-valid. DOCUMENT sources, finding ids and MODEL snapshot/document fields are
-    422 until they can be verified; a MODEL source needs a project binding and a viewpoint of
-    that binding. A GENERAL source's other source fields are ignored, as before.
+    already schema-valid. DOCUMENT sources and MODEL document fields are 422 until they can be
+    verified; a MODEL source needs a project binding and a viewpoint of that binding. A
+    ``findingId`` (a non-NOT_EVALUATED finding of this project) needs a MODEL source on the
+    finding's snapshot and binding, makes the viewpoint optional, and is 409
+    ``FINDING_ALREADY_LINKED`` while a non-CLOSED issue shares its fingerprint unless
+    ``duplicateReason`` is given; the fingerprint check runs under the project lock.
+    A GENERAL source's other source fields are ignored, as before.
     Self-assignment appends ``issue.assigned`` but creates no notification.
     """
     source = body["source"]
