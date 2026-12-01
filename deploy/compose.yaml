@@ -91,8 +91,9 @@ services:
   migrate:
     build:
       context: ../apps/backend
-    # One-shot: migrate, then ensure the tenant for OIDC_ISSUER exists (idempotent). `&&` keeps a
-    # failed upgrade from seeding, and the shell's exit code is what api/worker wait on.
+    # One-shot: migrate, ensure the tenant for OIDC_ISSUER exists, then ensure the object store
+    # bucket exists (each idempotent). `&&` stops at the first failure, and the shell's exit code is
+    # what api/worker wait on.
     command:
       - sh
       - -c

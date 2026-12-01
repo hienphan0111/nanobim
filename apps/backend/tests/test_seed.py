@@ -360,9 +360,15 @@ def test_revision_owned_by_other_tenant_is_skipped_with_its_types(
 
 
 class _StubClient:
-    def __init__(self, existing: bool, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        existing: bool,
+        error: Exception | None = None,
+        create_error: Exception | None = None,
+    ) -> None:
         self.existing = existing
         self.error = error
+        self.create_error = create_error
         self.created: list[str] = []
 
     def head_bucket(self, Bucket: str) -> None:
@@ -372,6 +378,8 @@ class _StubClient:
             raise ClientError({"Error": {"Code": "404", "Message": "x"}}, "HeadBucket")
 
     def create_bucket(self, Bucket: str) -> None:
+        if self.create_error:
+            raise self.create_error
         self.created.append(Bucket)
 
 
@@ -394,6 +402,7 @@ def test_ensure_bucket_creates_missing(
     client = _StubClient(existing=False)
     assert seed._ensure_bucket_main(client) == 0
     assert client.created == ["nanobim-dev"]
+    assert "created" in capsys.readouterr().out
 
 
 def test_ensure_bucket_existing_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -413,3 +422,25 @@ def test_ensure_bucket_unreachable_fails_on_stderr(
     assert seed._ensure_bucket_main(client) == 1
     assert "ensure-bucket" in capsys.readouterr().err
     assert client.created == []
+
+
+def test_ensure_bucket_lost_create_race_is_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    _bucket_env(monkeypatch)
+    raced = ClientError({"Error": {"Code": "BucketAlreadyOwnedByYou", "Message": "x"}}, "Create")
+    assert seed._ensure_bucket_main(_StubClient(existing=False, create_error=raced)) == 0
+
+
+def test_ensure_bucket_refused_request_fails_on_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _bucket_env(monkeypatch)
+    denied = ClientError({"Error": {"Code": "403", "Message": "Forbidden"}}, "HeadBucket")
+    client = _StubClient(existing=False, error=denied)
+    assert seed._ensure_bucket_main(client) == 1
+    assert "ensure-bucket" in capsys.readouterr().err
+    assert client.created == []
+
+
+def test_ensure_bucket_takes_no_arguments(capsys: pytest.CaptureFixture[str]) -> None:
+    assert seed.main(["ensure-bucket", "extra"]) == 2
+    assert "ensure-bucket" in capsys.readouterr().err

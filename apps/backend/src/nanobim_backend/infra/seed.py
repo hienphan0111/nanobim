@@ -6,7 +6,7 @@ Usage:
     ``python -m nanobim_backend.infra.seed ensure-bucket``
 
 ``ensure-bucket`` creates ``NANOBIM_OBJECT_STORE_BUCKET`` when missing (exit 0 when it exists,
-1 with a message on stderr when the store is unreachable).
+1 with a message on stderr when the store is unreachable or refuses the request).
 
 Idempotent and safe to run concurrently: the tenant is inserted with ``ON CONFLICT (oidc_issuer)
 DO NOTHING`` and the id (existing or new) is printed to stdout. An existing tenant is left as is,
@@ -26,7 +26,7 @@ import sys
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Protocol
 from urllib.parse import urlsplit
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -268,7 +268,15 @@ def seed_tenant(url: str, issuer: str, name: str | None) -> uuid.UUID:
         engine.dispose()
 
 
-def ensure_bucket(client: Any, bucket: str) -> bool:
+class BucketClient(Protocol):
+    """The two S3 calls ``ensure_bucket`` needs (satisfied by a boto3 S3 client)."""
+
+    def head_bucket(self, *, Bucket: str) -> object: ...
+
+    def create_bucket(self, *, Bucket: str) -> object: ...
+
+
+def ensure_bucket(client: BucketClient, bucket: str) -> bool:
     """Create ``bucket`` when missing; return True when it was created."""
     try:
         client.head_bucket(Bucket=bucket)
@@ -286,7 +294,7 @@ def ensure_bucket(client: Any, bucket: str) -> bool:
     return True
 
 
-def _ensure_bucket_main(client: Any = None) -> int:
+def _ensure_bucket_main(client: BucketClient | None = None) -> int:
     settings = Settings.from_env()
     bucket = settings.object_store_bucket
     try:
@@ -294,7 +302,7 @@ def _ensure_bucket_main(client: Any = None) -> int:
             client = S3ObjectStore.from_settings(settings).client
         created = ensure_bucket(client, bucket)
     except (BotoCoreError, ClientError) as exc:
-        print(f"ensure-bucket: cannot reach the object store: {exc}", file=sys.stderr)
+        print(f"ensure-bucket: object store request failed: {exc}", file=sys.stderr)
         return 1
     print(f"bucket {bucket!r} {'created' if created else 'exists'}")
     return 0

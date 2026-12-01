@@ -69,6 +69,9 @@ capabilities. The client's default `roles` scope includes realm roles in access 
 The API resolves the tenant from the token `iss`; an issuer with no tenant row gets **401**. The
 one-shot `migrate` service therefore runs `upgrade` and then
 `python -m nanobim_backend.infra.seed seed-tenant --issuer "$OIDC_ISSUER"`, so a fresh stack can sign in.
+It then runs `python -m nanobim_backend.infra.seed ensure-bucket`, which creates
+`OBJECT_STORE_BUCKET` with the api's own object store settings when missing (exit 0 when it exists,
+1 with a message on stderr when RustFS is unreachable or refuses the request).
 
 `seed-tenant` inserts the tenant with `ON CONFLICT (oidc_issuer) DO NOTHING` and prints the tenant id
 (existing or new) to stdout. It is idempotent and safe to run concurrently; an existing tenant keeps
@@ -140,6 +143,9 @@ The API may stay on `http://127.0.0.1:8000` for an unpackaged dev desktop (the c
 exactly the `127.0.0.1` loopback); a packaged app needs an HTTPS `apiBaseUrl`.
 
 ## What works
+
+Checked by hand on Docker Desktop with Keycloak 26.4.0 (issue #619); only
+`apps/backend/tests/test_compose_static.py` runs automatically.
 
 `docker compose up --build` brings every service up (Keycloak, PostgreSQL, RustFS, migrate, api,
 worker). The one-shot `migrate` service applies migrations, seeds the tenant and creates the object
