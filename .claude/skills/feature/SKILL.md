@@ -19,7 +19,7 @@ The user checks a feature once, on its PR. Everything before that is yours: one 
 ## Authority
 
 - **Decisions are yours.** Where the PRD is silent, or another skill would stop for design approval, decide from `docs/prd`, the contracts and how the neighbouring code does it. Record each decision in the brief and repeat it in the final report.
-- **One chance to ask**: before step 1 ends, and only when the request can mean two different features and the PRD does not settle which. Put every question in one message. After that you run to the end.
+- **One chance to ask**: before step 1 ends, and only when the request can mean two different features and the PRD does not settle which. Put every question in one message. After that you run to the end; the only later message to the user is "close Revit" (step 5).
 - **Already approved**: factory tokens, labels, issues and edits to their bodies, the `feature/*` branch and its pushes, its PR, and contract changes under `docs/prd/contracts` that the walkthrough needs.
 - **Guardrails**: `main` changes only when the user merges the PR. `.sandcastle/` stays as you found it. Gates and tests stay as strict as you found them.
 - Commits follow the repo's Conventional Commits (`feat(#N): ...`). The `TASK-XXX step N` format and the one-step rule in the session-start state block bind only when that block names a TASK or an assigned step.
@@ -43,8 +43,9 @@ The user checks a feature once, on its PR. Everything before that is yours: one 
 5. **Finish.** On `feature/<slug>`, run the gates in `.sandcastle/factory.config.mts` for the stacks the feature touched. Launch the app and perform the walkthrough step by step, with a screenshot per step. Every step that fails or cannot be reached is a gap, and so is every "follow-up" or "deferred" note in a factory report. Close each gap:
    - Fits one commit: fix it on the branch test-first, then rerun the gate it touches.
    - Larger, or its gate needs a toolchain this host lacks: write an issue with both labels and acceptance criteria, then return to step 4.
-   - Unreachable step: make it reachable. Seed the dev mock (`npm run dev:mock -w @mach-bim/desktop`), run the real stack from `deploy/README.md`, or drive the live Revit session through the Revit MCP tools when one is open.
+   - Unreachable step: make it reachable. Seed the dev mock (`npm run dev:mock -w @mach-bim/desktop`), or run the real stack from `deploy/README.md`.
+   - Step that needs Revit: it is yours, on this machine's Revit. If `Revit.exe` is running, tell the user to close it (their unsaved model is theirs to save, so the process is theirs to end), wait until it is gone, and work on other gaps meanwhile. Then install the add-in lane per `revit-addin/README.md`, start Revit, open a saved model (a copy, when the step writes to it), and perform the step through the Revit MCP tools.
 
-   Done when the whole walkthrough passes in a single run from a clean start. A gap that survives three attempts, or needs something outside this machine (Revit not running, an SME sign-off, a production IdP), leaves the loop and enters the report with what you tried and the exact steps the user must take.
+   Done when the whole walkthrough passes in a single run from a clean start. A gap that survives three attempts, or needs something outside this machine (an SME sign-off, a production IdP), leaves the loop and enters the report with what you tried and the exact steps the user must take.
 
 6. **Hand off.** `git push -u origin feature/<slug>`, then `gh pr create --base main --head feature/<slug> --title "Feature <N>: <slug>"`. The body has five parts: Done (issues), Walkthrough (each step with what you saw), Decisions, Needs you, Reports and tokens. `git switch main`. Then report to the user in their language: the PR link, how to start the app and repeat the walkthrough themselves, the decisions you took, and what still needs them.
