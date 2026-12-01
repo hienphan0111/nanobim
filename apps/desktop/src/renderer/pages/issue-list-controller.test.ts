@@ -185,4 +185,60 @@ describe("IssueListController", () => {
       expect(c.getState().exportState).toEqual({ status: "error", error: "EXPORT_TOO_LARGE" });
     });
   });
+
+  describe("card filters and clear all", () => {
+    const withCounts = () => {
+      const listIssues = vi.fn().mockResolvedValue(ok([]));
+      const getIssueCounts = vi.fn().mockResolvedValue({ result: { open: 1, assignedToMe: 1, awaitingMyReview: 1, overdue: 1 } });
+      const c = new IssueListController({ shared: { listIssues, getIssueCounts } }, P, U);
+      return { c, listIssues, getIssueCounts };
+    };
+    const lastQuery = (f: ReturnType<typeof vi.fn>) => f.mock.calls.at(-1)![0].query;
+
+    it("Đang mở sends open=true and replaces (does not merge) existing filters", async () => {
+      const { c, listIssues } = withCounts();
+      await c.load();
+      await c.setFilters({ severity: "HIGH", assigneeId: Q });
+      await c.applyCard("OPEN");
+      expect(lastQuery(listIssues)).toEqual({ open: true, limit: 50 });
+      expect(c.activeCard()).toBe("OPEN");
+      await c.applyCard("OVERDUE");
+      expect(lastQuery(listIssues)).toEqual({ overdue: true, limit: 50 });
+      await c.applyCard("MINE");
+      expect(lastQuery(listIssues)).toEqual({ assigneeId: U, limit: 50 });
+      await c.applyCard("AWAITING_MY_REVIEW");
+      expect(lastQuery(listIssues)).toEqual({ awaitingMyReview: true, limit: 50 });
+    });
+
+    it("assignee and source filters reach the payload and counts use the same source filter", async () => {
+      const { c, listIssues, getIssueCounts } = withCounts();
+      await c.load();
+      await c.setFilters({ assigneeId: Q, sourceKind: "MODEL" });
+      expect(lastQuery(listIssues)).toEqual({ assigneeId: Q, sourceKind: "MODEL", limit: 50 });
+      expect(getIssueCounts.mock.calls.at(-1)![0]).toEqual({ path: { projectId: P }, query: { sourceKind: "MODEL" } });
+    });
+
+    it("clearFilters restores the default query; hasActiveFilters tracks it", async () => {
+      const { c, listIssues } = withCounts();
+      await c.load();
+      expect(c.hasActiveFilters()).toBe(false);
+      await c.setFilters({ status: "OPEN", q: "x" });
+      expect(c.hasActiveFilters()).toBe(true);
+      await c.clearFilters();
+      expect(lastQuery(listIssues)).toEqual({ limit: 50 });
+      expect(c.hasActiveFilters()).toBe(false);
+    });
+
+    it("discards a stale reply when a filter changes while loading", async () => {
+      const { c, listIssues } = withCounts();
+      let resolveOld: (v: unknown) => void = () => undefined;
+      listIssues.mockReturnValueOnce(new Promise((r) => { resolveOld = r; }));
+      void c.load();
+      listIssues.mockResolvedValueOnce(ok([issue("new")]));
+      await c.applyCard("OPEN");
+      resolveOld(ok([issue("old")]));
+      await Promise.resolve();
+      expect(c.getState().list.items.map((i) => i.id)).toEqual(["new"]);
+    });
+  });
 });

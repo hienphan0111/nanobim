@@ -53,16 +53,30 @@ export function Panel({
   );
 }
 
-export function MetricCard({ label, value, caption, icon }: { label: string; value: ReactNode; caption: string; icon: IconName }) {
-  return (
-    <div className="metric-card">
+export function MetricCard({ label, value, caption, icon, onClick, active }: {
+  label: string;
+  value: ReactNode;
+  caption: string;
+  icon: IconName;
+  /** When set the card is a button (keyboard reachable) that applies its filter. */
+  onClick?: () => void;
+  active?: boolean;
+}) {
+  const body = (
+    <>
       <div className="metric-top">
         {label}
         <Icon name={icon} />
       </div>
       <div className="metric-value">{value}</div>
       <div className="metric-caption">{caption}</div>
-    </div>
+    </>
+  );
+  if (onClick === undefined) return <div className="metric-card">{body}</div>;
+  return (
+    <button type="button" className={active === true ? "metric-card active" : "metric-card"} aria-pressed={active === true} onClick={onClick}>
+      {body}
+    </button>
   );
 }
 

@@ -1,6 +1,6 @@
 import type { BridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeResult } from "@mach-bim/contracts/src/generated/bridge-registry.js";
-import { buildIssueQuery, toExportQuery, type IssueFilters, type IssueView } from "@mach-bim/issue-core";
+import { buildIssueCountsQuery, buildIssueQuery, toExportQuery, type IssueFilters, type IssueView } from "@mach-bim/issue-core";
 import { KeysetListController, type KeysetFrame, type KeysetListState } from "../keyset-list.js";
 import { desktopMessages } from "../messages.js";
 
@@ -20,6 +20,8 @@ export type IssueCountsState =
 export type IssueExportState =
   | { status: "idle" | "exporting" | "saved"; error: null }
   | { status: "error"; error: string };
+
+export type IssueCard = "OPEN" | "MINE" | "AWAITING_MY_REVIEW" | "OVERDUE";
 
 export const ISSUE_PAGE_SIZE = 50;
 
@@ -116,12 +118,17 @@ export class IssueListController {
     if (this.disposed) return;
     const getIssueCounts = this.api.shared.getIssueCounts;
     if (getIssueCounts === undefined) return;
+    const countsQuery = buildIssueCountsQuery(this.filters);
     const generation = ++this.countsGeneration;
     this.counts = { status: "loading", counts: null, error: null };
     this.publish();
     let next: IssueCountsState;
     try {
-      const frame = await getIssueCounts({ path: { projectId: this.projectId } });
+      const frame = await getIssueCounts(
+        Object.keys(countsQuery).length === 0
+          ? { path: { projectId: this.projectId } }
+          : { path: { projectId: this.projectId }, query: countsQuery },
+      );
       next = "error" in frame
         ? { status: "error", counts: null, error: frame.error.code }
         : { status: "ready", counts: frame.result, error: null };
@@ -169,14 +176,52 @@ export class IssueListController {
     return this.apply();
   }
 
+  /** True when any filter is set or the view is not the default; drives "Xóa bộ lọc". */
+  hasActiveFilters(): boolean {
+    return Object.keys(this.filters).length > 0 || this.view !== "ALL";
+  }
+
+  /** Back to the default query (view ALL, no filters, no search). */
+  clearFilters(): Promise<void> {
+    return this.replaceQuery("ALL", {});
+  }
+
+  /** A metric card replaces the current filters with the one that produced its count (not merged). */
+  applyCard(card: IssueCard): Promise<void> {
+    if (card === "MINE" || card === "AWAITING_MY_REVIEW") {
+      if (!this.canSelect(card)) return Promise.resolve();
+      return this.replaceQuery(card, {});
+    }
+    return this.replaceQuery("ALL", card === "OPEN" ? { open: true } : { overdue: true });
+  }
+
+  /** The card whose filter is exactly the current query, if any. */
+  activeCard(): IssueCard | null {
+    const keys = Object.keys(this.filters);
+    if (this.view === "MINE" && keys.length === 0) return "MINE";
+    if (this.view === "AWAITING_MY_REVIEW" && keys.length === 0) return "AWAITING_MY_REVIEW";
+    if (this.view !== "ALL" || keys.length !== 1) return null;
+    if (this.filters.open === true) return "OPEN";
+    if (this.filters.overdue === true) return "OVERDUE";
+    return null;
+  }
+
+  private replaceQuery(view: IssueView, filters: IssueFilters): Promise<void> {
+    this.view = view;
+    this.filters = filters;
+    return Promise.all([this.apply(), this.refreshCounts()]).then(() => undefined);
+  }
+
   setFilters(patch: Partial<{ -readonly [K in keyof IssueFilters]: IssueFilters[K] | undefined }>): Promise<void> {
     const next: { -readonly [K in keyof IssueFilters]: IssueFilters[K] } = { ...this.filters };
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined || v === "" || v === false) delete next[k as keyof IssueFilters];
       else (next as Record<string, unknown>)[k] = v;
     }
+    const before = JSON.stringify(buildIssueCountsQuery(this.filters));
     this.filters = next;
-    return this.apply();
+    if (JSON.stringify(buildIssueCountsQuery(next)) === before) return this.apply();
+    return Promise.all([this.apply(), this.refreshCounts()]).then(() => undefined);
   }
 
   loadMore(): Promise<void> {
