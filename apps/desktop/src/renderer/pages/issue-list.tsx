@@ -307,6 +307,13 @@ function IssueListContent({
   const [mode, setMode] = useState<"list" | "board">("list");
   const { list, filters, view, fieldError, counts, exportState } = state;
   const refreshCounts = useCallback(() => void controller.refreshCounts(), [controller]);
+  // A change made in the detail panel (transition, edit): the rows, the board's columns and the counts follow it.
+  const [boardVersion, setBoardVersion] = useState(0);
+  const onIssueChanged = useCallback(() => {
+    void controller.reload();
+    void controller.refreshCounts();
+    setBoardVersion((v) => v + 1);
+  }, [controller]);
   const activeCard = controller.activeCard();
   const applyCard = (card: IssueCard) => {
     setQ("");
@@ -537,6 +544,7 @@ function IssueListContent({
         )}
         {fieldError === null && mode === "board" && (
           <IssueBoard
+            key={boardVersion}
             api={api}
             projectId={projectId}
             userId={userId}
@@ -578,7 +586,7 @@ function IssueListContent({
           focusApi={focusApi}
           contexts={contexts}
           onClose={closeDetail}
-          onIssueChanged={refreshCounts}
+          onIssueChanged={onIssueChanged}
         />
       )}
       </div>
