@@ -10,7 +10,7 @@ import { evaluateRuleset } from "@mach-bim/check-core";
 import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
 import { MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
 import { CaptureController } from "../src/renderer/pages/capture-controller.js";
-import { ISSUE_SEVERITIES, ISSUE_STATUSES, createFixtures } from "./fixtures.js";
+import { ISSUE_SEVERITIES, ISSUE_STATUSES, MOCK_REVIT, createFixtures } from "./fixtures.js";
 
 const make = (options: MockBridgeOptions = {}) => createMockBridge({ latencyMs: 0, ...options });
 const expectValid = (frame: unknown) => expect(validate("desktop-result", frame)).toEqual({ ok: true });
@@ -1794,8 +1794,8 @@ describe("viewpoint upload, create and image", () => {
   it("reports a real SHA-256 and size of a PNG consistently across every method", async () => {
     const bridge = make();
     const { local, up, asset } = await evidence(bridge);
-    // Independently computed SHA-256 of the fixed 16-byte PNG-signature fixture.
-    expect(local.imageSha256).toBe("02a3e298f1533f62558c58e4c70edcab9af5a50d62d925fd5390942020fb0fb8");
+    // Independently computed SHA-256 (sha256sum) of the bundled 70-byte PNG.
+    expect(local.imageSha256).toBe("b26679c9006f519b516401e0a0d2351bac2d3377ca99d83ad56135e1c4f9970d");
     expect(up.sha256).toBe(local.imageSha256);
     expect(asset.sha256).toBe(local.imageSha256);
     const vp = must(await create(bridge, { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 })).result;
@@ -1805,7 +1805,7 @@ describe("viewpoint upload, create and image", () => {
     expect(remote.sha256).toBe(up.sha256);
     expect(remote.byteLength).toBe(up.sizeBytes);
     expect(loc).toMatchObject({ sha256: up.sha256, byteLength: up.sizeBytes });
-    expect(up.sizeBytes).toBe(16);
+    expect(up.sizeBytes).toBe(70);
   });
 
   it("refuses a finalize under another project and a tampered hash or size", async () => {
@@ -2161,7 +2161,8 @@ describe("mock bridge check runs", () => {
       seen.push(...frame.result.items.map((r) => r.id));
       cursor = frame.result.nextCursor ?? undefined;
     } while (cursor);
-    expect(seen).toEqual([...ids].reverse());
+    // The seeded run (seq 1) is the oldest.
+    expect(seen).toEqual([...ids].reverse().concat(MOCK_REVIT.runId));
     const filtered = await bridge.shared.listCheckRuns({ path: { projectId: a.projectId }, query: { snapshotId: b.snapshotId } });
     expect(filtered.ok && filtered.result.items.map((r) => r.id)).toEqual([ids[2]]);
     expect(await bridge.shared.listCheckRuns({ path: { projectId: a.projectId }, query: { cursor: "nope" } })).toMatchObject({ ok: false, statusCode: 422 });
@@ -2489,5 +2490,102 @@ describe("mock bridge finding-linked issues", () => {
     const missing = await bridge.shared.getIssueFindingStatus({ path: { projectId, issueId: general.result.id } });
     expectValid(missing);
     expect(missing).toMatchObject({ ok: false, statusCode: 404 });
+  });
+});
+
+describe("seeded fake Revit context", () => {
+  const { projectId, context } = MOCK_REVIT;
+  const must = <T extends { ok: boolean }>(frame: T): Extract<T, { ok: true }> => {
+    expectValid(frame);
+    if (!frame.ok) throw new Error(`unexpected error frame ${JSON.stringify(frame)}`);
+    return frame as Extract<T, { ok: true }>;
+  };
+  /** A blob: URL is a dev-only deviation from the app:// pattern; everything else in the frame must still match the schema. */
+  const mustBlobImage = (frame: BridgeResponse<"assets.getViewpointImage" | "local.getViewpointImage">, viewpointId: string) => {
+    if (!frame.ok) throw new Error(`unexpected error frame ${JSON.stringify(frame)}`);
+    expectValid({ ...frame, result: { ...frame.result, imageUrl: `app://mach-bim/__viewpoint-image/${viewpointId}` } });
+    expect(frame.result.imageUrl).toMatch(/^blob:/);
+    return frame.result;
+  };
+  const withBlobs = async (run: () => Promise<void>) => {
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    let n = 0;
+    URL.createObjectURL = () => `blob:mock/${(n += 1)}`;
+    URL.revokeObjectURL = () => undefined;
+    try {
+      await run();
+    } finally {
+      URL.createObjectURL = original.create;
+      URL.revokeObjectURL = original.revoke;
+    }
+  };
+
+  it("reports READY with one open document through handshake and context", async () => {
+    const bridge = make();
+    const boot = must(await bridge.desktop.bootstrap({})).result;
+    expect(boot).toMatchObject({ agentState: "READY" });
+    expect(boot.enabledMethods).toEqual(expect.arrayContaining(["local.localHandshake", "local.localContext"]));
+    const hash = "b".repeat(64);
+    const shake = must(await bridge.local.localHandshake({ header: {}, body: { workerBuildHash: boot.agentBuildHash!, expectedAdapterBuildHash: hash, adapterContractVersion: "2.1", nonce: "0".repeat(64), projectId } }, { intentId: "hs" })).result;
+    expect(shake).toMatchObject({ state: "READY", contexts: [context], adapterBuildHash: hash });
+    const ctx = must(await bridge.local.localContext({ path: { projectId }, header: {}, body: { projectId } }, { intentId: "cx" })).result;
+    expect(ctx).toMatchObject({ state: "READY", contexts: [context] });
+  });
+
+  it("captures, uploads, creates a viewpoint and a MODEL issue whose image is a blob: URL", async () => {
+    await withBlobs(async () => {
+      const bridge = make({ blobImageUrls: true });
+      const cap = must(await bridge.local.captureViewpoint({
+        path: { projectId },
+        body: { expectedContext: context, viewUniqueId: "v", scope: { kind: "ACTIVE_VIEW", elementRefs: ["e"], includeLinks: false, scopeHash: "h" } },
+      }, { intentId: "c" })).result;
+      const up = must(await bridge.assets.uploadViewpointImage({ projectId, viewpointId: cap.id })).result;
+      const asset = must(await bridge.shared.finalizeUpload({ path: { projectId, uploadId: up.uploadId }, body: { sha256: up.sha256, sizeBytes: up.sizeBytes } }, { intentId: "f" })).result;
+      if (cap.target === undefined) throw new Error("capture has no target");
+      const vp = must(await bridge.shared.createViewpoint({
+        path: { projectId },
+        body: { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256, capturedAt: cap.capturedAt, sourceKind: "REVIT_CAPTURE", target: cap.target },
+      }, { intentId: "vp" })).result;
+      const issue = must(await bridge.shared.createIssue({
+        path: { projectId }, header: {},
+        body: { title: "T", description: "d", severity: "LOW", assigneeId: userId("B"), source: { kind: "MODEL", bindingId: context.bindingId }, viewpointId: vp.id },
+      }, { intentId: "i" })).result;
+      expect(issue.viewpointId).toBe(vp.id);
+      expect(await bridge.assets.getViewpointImage({ projectId, viewpointId: vp.id })).toMatchObject({ ok: false, error: { code: "SOURCE_NOT_READY" } });
+      mustBlobImage(await bridge.assets.getViewpointImage({ projectId, viewpointId: vp.id }), vp.id);
+      mustBlobImage(await bridge.local.getViewpointImage({ path: { projectId, viewpointId: cap.id } }), cap.id);
+    });
+  });
+
+  it("serves a seeded MODEL issue whose image paints at once and that can be focused", async () => {
+    await withBlobs(async () => {
+      const bridge = make({ blobImageUrls: true });
+      const issue = must(await bridge.shared.getIssue({ path: { projectId, issueId: MOCK_REVIT.issueId } })).result;
+      expect(issue).toMatchObject({ source: { kind: "MODEL", bindingId: context.bindingId }, viewpointId: MOCK_REVIT.viewpointId });
+      mustBlobImage(await bridge.assets.getViewpointImage({ projectId, viewpointId: MOCK_REVIT.viewpointId }), MOCK_REVIT.viewpointId);
+      const focus = must(await bridge.desktop.focusServerViewpoint({ projectId, viewpointId: MOCK_REVIT.viewpointId, expectedContext: context })).result;
+      expect(focus).toMatchObject({ state: "APPLIED", actualViewUniqueId: MOCK_REVIT.viewUniqueId });
+      expect(must(await bridge.shared.getViewpoint({ path: { projectId, viewpointId: MOCK_REVIT.viewpointId } })).result.target?.context).toEqual(context);
+    });
+  });
+
+  it("seeds one check run with one FAIL finding that creates one issue, then answers FINDING_ALREADY_LINKED", async () => {
+    const bridge = make();
+    const runs = must(await bridge.shared.listCheckRuns({ path: { projectId } })).result.items;
+    expect(runs.map((r) => r.id)).toEqual([MOCK_REVIT.runId]);
+    expect(must(await bridge.shared.getCheckRun({ path: { projectId, runId: MOCK_REVIT.runId } })).result).toMatchObject({ state: "SUCCEEDED", findingCount: 1 });
+    const findings = must(await bridge.shared.listFindings({ path: { projectId, runId: MOCK_REVIT.runId }, query: { status: "FAIL" } })).result.items;
+    expect(findings).toHaveLength(1);
+    const finding = findings[0]!;
+    const body = {
+      path: { projectId }, header: {},
+      body: { title: "Từ phát hiện", description: "d", severity: "HIGH" as const, assigneeId: userId("B"), source: { kind: "MODEL" as const, bindingId: context.bindingId, snapshotId: MOCK_REVIT.snapshotId }, findingId: finding.id },
+    };
+    const first = must(await bridge.shared.createIssue(body, { intentId: "a" }));
+    expect(first.result.findingId).toBe(finding.id);
+    expectValid(await bridge.shared.getIssueFindingStatus({ path: { projectId, issueId: first.result.id } }));
+    const dup = await bridge.shared.createIssue(body, { intentId: "b" });
+    expectValid(dup);
+    expect(dup).toMatchObject({ ok: false, statusCode: 409, error: { code: "FINDING_ALREADY_LINKED", details: { issueId: first.result.id } } });
   });
 });
