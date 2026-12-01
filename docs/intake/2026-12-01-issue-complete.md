@@ -113,6 +113,16 @@ The feature is done when every step below has been performed in the running app.
     - sheet and viewport targets, cross-revision reconciliation (R2-REVIT-08);
     - offline drafts, e-mail or Teams delivery, overdue reminders (need a scheduler);
     - bulk hand-over of open issues when a member is removed (the 409 block exists; a manager reassigns each issue).
+11. **Added after running the walkthrough in the real app** (real Keycloak, API, object store and Revit 2024, 2026-12-01). The dev mock bypasses main and the backend, so none of these showed in tests:
+    - `local.listOpenDocuments` had no branch in the command and result envelopes, so main refused it: branches added, and `validate_package.py` now checks every bridge entry has its envelopes (#618).
+    - The agent did not advertise `agent.focusTarget`, so "Mở trong Revit" was always unsupported: capability added.
+    - The dev compose stack could not serve a signed-in desktop (Keycloak volume, `sub` claim, contracts in the image, object store credentials, bucket, presign host): fixed, and `ensure-bucket` added to the seed tool (#619).
+    - `desktop.bootstrap.userId` was the IdP subject, not the backend user id: new `getCurrentUser` (`GET /me`), bootstrap reports the backend id, and the sidebar shows the user's name (#620, #621).
+    - `assets.upload` failed on every file: main read the file twice through one handle and the first pass closed it. It now reads by position (`upload-source.ts`).
+    - The previous assignee of a reassigned issue was told it was "assigned to you": new notification type `issue.unassigned` (#622).
+    - The issue forms on "Kiểm tra mô hình" kept the user id field and showed to users without `issue.manage`: they use the same name picker and permission check as the list.
+    - The issue board and "issue from a finding" did nothing in a dev run (controllers disposed by React StrictMode's effect replay): both create their controller in the effect. The dev mock now lists the fake Revit's open document.
+    - After a change in the detail panel the list row, the board and the timeline follow it. The edit form uses a date input.
 
 ## Suggested issues
 1. **Contracts I: issue, create, transition docs, list filters, membership, notification** (decision 1, first five and seventh bullets), with the SCOPE-2 exception comment. Acceptance: examples validate including negative ones; artifacts and manifest current. Independent.

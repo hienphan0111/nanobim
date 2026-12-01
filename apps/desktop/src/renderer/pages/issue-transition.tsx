@@ -113,7 +113,7 @@ export function IssueTransitionForm({
             {noteLabel}
             <textarea value={s.note} disabled={s.submitting} onChange={(e) => controller.edit({ note: e.target.value })} />
           </label>
-          {fields.has("note") && <Notice tone="red">{clientCode("note") === "required" ? m.noteRequired : `${noteLabel}: ${m.fieldInvalid}`}</Notice>}
+          {fields.has("note") && <Notice tone="red">{clientCode("note") === "required" ? (noteLabel === m.reason ? m.reasonRequired : m.noteRequired) : `${noteLabel}: ${m.fieldInvalid}`}</Notice>}
           {spec.evidenceMin > 0 && (
             <div className="field wide" aria-label={m.evidenceLabel}>
               {hasEvidence && (

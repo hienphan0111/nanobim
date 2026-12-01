@@ -4,7 +4,7 @@ export const issueEditMessages = {
   fieldTitle: "Tiêu đề",
   fieldDescription: "Mô tả",
   fieldSeverity: "Mức độ",
-  fieldDueDate: "Hạn xử lý (YYYY-MM-DD)",
+  fieldDueDate: "Hạn xử lý",
   submit: "Lưu",
   submitting: "Đang lưu…",
   cancel: "Hủy",

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CheckRunSection, type CheckRunSectionProps } from "./check-run-section.js";
@@ -58,12 +58,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(shared: ReturnType<typeof makeApi>) {
+async function mount(shared: ReturnType<typeof makeApi>, strict = false) {
   const props: CheckRunSectionProps = {
     api: { shared } as unknown as CheckRunSectionProps["api"],
     projectId: P, timezone: "UTC", snapshot, startEnabled: true, resumeEnabled: true, rulesetEnabled: false, modelKey: "m1", userId: U,
   };
-  await act(async () => root.render(<CheckRunSection {...props} />));
+  await act(async () => root.render(strict ? <StrictMode><CheckRunSection {...props} /></StrictMode> : <CheckRunSection {...props} />));
   await act(async () => undefined);
   return async () => act(async () => root.render(<CheckRunSection {...props} api={{ shared } as unknown as CheckRunSectionProps["api"]} />));
 }
@@ -99,6 +99,14 @@ describe("finding -> issue", () => {
     expect(req.body["findingId"]).toBe(F1);
     expect(req.body["severity"]).toBe("HIGH");
     expect(req.body["source"]).toEqual({ kind: "MODEL", bindingId: B, snapshotId: S });
+  });
+
+  it("still submits under StrictMode, where effects are set up, cleaned up and set up again", async () => {
+    const shared = makeApi();
+    await mount(shared, true);
+    await click(button("Tạo issue")!);
+    await submitForm();
+    expect(shared.createIssue).toHaveBeenCalledTimes(1);
   });
 
   it("sends one request on a double click", async () => {

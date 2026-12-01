@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isOverdue, type IssueView } from "@mach-bim/issue-core";
 import { ProjectEventsController } from "../project-events.js";
 import { isInvalidCursorError } from "../keyset-list.js";
@@ -278,6 +278,25 @@ function IssueListContent({
   }, [events, projectId]);
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  const pageRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const returnTo = useRef<{ id: string } | null>(null);
+  const closeDetail = useCallback(() => {
+    setOpenId((id) => {
+      returnTo.current = id === null ? null : { id };
+      return null;
+    });
+  }, []);
+  // After a close, focus goes back to the row or card that was open, or to the heading when it is gone.
+  useLayoutEffect(() => {
+    const target = returnTo.current;
+    if (openId !== null || target === null) return;
+    returnTo.current = null;
+    const opener = [...(pageRef.current?.querySelectorAll<HTMLElement>("[data-issue-id]") ?? [])].find(
+      (el) => el.dataset.issueId === target.id,
+    );
+    (opener ?? headingRef.current)?.focus();
+  }, [openId]);
   useEffect(() => {
     // One-shot hand-off from "create issue from capture"; a null take never overrides the user's choice.
     const id = pendingIssueOpen.take();
@@ -288,6 +307,13 @@ function IssueListContent({
   const [mode, setMode] = useState<"list" | "board">("list");
   const { list, filters, view, fieldError, counts, exportState } = state;
   const refreshCounts = useCallback(() => void controller.refreshCounts(), [controller]);
+  // A change made in the detail panel (transition, edit): the rows, the board's columns and the counts follow it.
+  const [boardVersion, setBoardVersion] = useState(0);
+  const onIssueChanged = useCallback(() => {
+    void controller.reload();
+    void controller.refreshCounts();
+    setBoardVersion((v) => v + 1);
+  }, [controller]);
   const activeCard = controller.activeCard();
   const applyCard = (card: IssueCard) => {
     setQ("");
@@ -316,8 +342,9 @@ function IssueListContent({
   );
 
   return (
-    <section className="issue-list-page">
+    <section className="issue-list-page" ref={pageRef}>
       <PageHeading
+        headingRef={headingRef}
         eyebrow={m.eyebrow}
         title={m.title}
         lead={m.lead}
@@ -517,6 +544,7 @@ function IssueListContent({
         )}
         {fieldError === null && mode === "board" && (
           <IssueBoard
+            key={boardVersion}
             api={api}
             projectId={projectId}
             userId={userId}
@@ -557,8 +585,8 @@ function IssueListContent({
           offlineDecision={offlineDecision}
           focusApi={focusApi}
           contexts={contexts}
-          onClose={() => setOpenId(null)}
-          onIssueChanged={refreshCounts}
+          onClose={closeDetail}
+          onIssueChanged={onIssueChanged}
         />
       )}
       </div>
@@ -615,7 +643,7 @@ export function IssueTable({
                 {onOpen === undefined ? (
                   i.title
                 ) : (
-                  <button type="button" className="link-button" onClick={() => onOpen(i.id)}>{i.title}</button>
+                  <button type="button" className="link-button" data-issue-id={i.id} onClick={() => onOpen(i.id)}>{i.title}</button>
                 )}
               </td>
               <td>

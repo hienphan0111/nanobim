@@ -4,6 +4,7 @@ import { EDIT_SEVERITIES, type EditField, type IssueEditController, type EditSev
 import { Notice } from "../ui/components.js";
 import "./issue-detail.css";
 import { issueEditMessages as m } from "./issue-edit-messages.js";
+import { formatDueDate } from "./issue-list.js";
 
 const CHANGED_BY: Readonly<Record<ChangedBy, string>> = {
   server: m.conflictServerOnly,
@@ -14,6 +15,7 @@ const CHANGED_BY: Readonly<Record<ChangedBy, string>> = {
 /** Display text of a raw draft/server value in the conflict list. */
 function conflictValue(field: EditField, value: string): string {
   if (value === "") return m.conflictEmpty;
+  if (field === "dueDate") return formatDueDate(value);
   return field === "severity" ? (m.severities[value] ?? value) : value;
 }
 
@@ -95,9 +97,8 @@ export function IssueEditForm({
           <label className="field">
             {m.fieldDueDate}
             <input
-              type="text"
+              type="date"
               value={s.values.dueDate}
-              placeholder="YYYY-MM-DD"
               disabled={s.submitting || s.conflict !== null}
               aria-invalid={err("/dueDate") !== undefined}
               aria-describedby={describe("/dueDate")}

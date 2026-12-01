@@ -16,6 +16,7 @@ import {
   type IssueFromCaptureStep,
 } from "./issue-from-capture-messages.js";
 import { pendingIssueOpen } from "./pending-issue-open.js";
+import { EMPTY_DIRECTORY, type MemberDirectory } from "./member-directory.js";
 
 export interface CaptureSectionProps {
   controller: CaptureController;
@@ -30,6 +31,8 @@ export interface CaptureSectionProps {
   userId: string | null;
   /** Model name for "Nguồn: model …"; falls back to the document key of the context. */
   modelName?: string | undefined;
+  /** Project members: assignee names in the issue form, and whether this user may create an issue. */
+  directory?: MemberDirectory;
 }
 
 const FIXED_SOURCE = { kind: "MODEL" } as const;
@@ -50,8 +53,9 @@ function issueLiveText(s: IssueFromCaptureState): string {
 }
 
 function IssueFromCapture({
-  state, issueController, issueApi, projectId, userId, context, modelName, onClose,
+  state, issueController, issueApi, projectId, userId, context, modelName, directory, onClose,
 }: {
+  directory: MemberDirectory;
   state: Extract<CaptureState, { kind: "done" }>;
   issueController: IssueFromCaptureController;
   issueApi: IssueCreateApi;
@@ -76,6 +80,7 @@ function IssueFromCapture({
           onCreated={() => undefined}
           onCancel={onClose}
           fixedSource={FIXED_SOURCE}
+          directory={directory}
           busy={running}
           onSubmit={(values: IssueCreateValues) =>
             issueController.submit({ projectId, capture: state.viewpoint, values })
@@ -177,7 +182,10 @@ function CaptureImage({
 
 export function CaptureSection({
   controller, focusController, projectId, timezone, context, activeView, issueController, issueApi, userId, modelName,
+  directory = EMPTY_DIRECTORY,
 }: CaptureSectionProps) {
+  useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
+  const canCreateIssue = directory.currentUserCan("issue.manage");
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const [includeSelection, setIncludeSelection] = useState(true);
   const focus = useSyncExternalStore(focusController.subscribe, focusController.getState, focusController.getState);
@@ -229,7 +237,7 @@ export function CaptureSection({
           context={context}
         />
       )}
-      {state.kind === "done" && !issueOpen && (
+      {state.kind === "done" && !issueOpen && canCreateIssue && (
         <button type="button" className="button" onClick={() => setIssueOpen(true)}>{m.issueButton}</button>
       )}
       {state.kind === "done" && issueOpen && (
@@ -241,6 +249,7 @@ export function CaptureSection({
           userId={userId}
           context={context}
           modelName={modelName}
+          directory={directory}
           onClose={() => {
             issueController.reset();
             setIssueOpen(false);
