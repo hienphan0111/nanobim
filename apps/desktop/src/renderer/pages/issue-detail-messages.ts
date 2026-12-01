@@ -12,7 +12,6 @@ export const issueDetailMessages = {
   colAssignee: "Người phụ trách",
   colSource: "Nguồn",
   colCreator: "Người tạo",
-  sources: { MODEL: "Mô hình", DOCUMENT: "Hồ sơ", GENERAL: "Chung" } as Readonly<Record<string, string>>,
   colCreatedAt: "Ngày tạo",
   colRevision: "Phiên bản",
   editingUnavailable: "Chưa thể chỉnh sửa: máy chủ không trả về ETag.",

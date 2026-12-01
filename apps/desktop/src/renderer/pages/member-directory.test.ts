@@ -72,8 +72,12 @@ describe("member directory", () => {
     expect(stranger.currentUserCan("issue.manage")).toBe(true);
   });
 
-  it("role table matches 02_PRD_vai_tro_va_quyen.md:44 (member.write not for VIEWER)", () => {
-    expect(ROLE_CAPABILITIES.VIEWER).toEqual([]);
-    expect(ROLE_CAPABILITIES.ENGINEER).not.toContain("issue.manage");
+  it("role table matches 02_PRD_vai_tro_va_quyen.md:44-45 and the backend role defaults", () => {
+    expect(ROLE_CAPABILITIES).toEqual({
+      PROJECT_MANAGER: ["issue.manage", "member.write"],
+      REVIEWER: ["issue.manage", "member.write"],
+      ENGINEER: ["member.write"],
+      VIEWER: [],
+    });
   });
 });
