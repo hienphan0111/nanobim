@@ -167,6 +167,10 @@ Skill `.claude/skills/factory/SKILL.md` gom các lệnh trên vào một slash c
 
 `run` mặc định chạy một round ở chế độ `pr` để bạn quan sát an toàn. Cờ bạn truyền vào luôn thắng mặc định (ví dụ `/factory run --rounds 10 --merge-mode local`). Nếu chọn `local` khi đang ở `main`/`master` hoặc working tree bẩn, skill dừng lại hỏi xác nhận trước. Các lệnh dài chạy nền; xong thì skill đọc report và tóm tắt.
 
+### 4.7 Làm trọn một tính năng (`/feature`)
+
+Skill `.claude/skills/feature/SKILL.md` nhận một yêu cầu tính năng (gõ `/feature <mô tả>`, hoặc chỉ cần bảo Claude "build tính năng ...") và tự chạy đến hết: viết brief kèm **walkthrough** (các bước người dùng làm trong app), intake, gắn label `f<N>-<slug>`, chạy factory trên `feature/<slug>`, tự xử lý issue lỗi, rồi mở app chạy lại walkthrough và sửa mọi chỗ còn thiếu. Nó chỉ dừng khi đã mở PR lên `main` và báo cáo cho bạn kiểm tra. Khác `/factory auto`: không cần bạn viết brief hay duyệt issue trước, không dừng khi còn PR `feature/*` khác đang mở, và các quyết định thiết kế do Claude tự chốt rồi liệt kê trong PR. `main` vẫn chỉ thay đổi khi bạn merge PR.
+
 ---
 
 ## 5. Vòng đời một issue
