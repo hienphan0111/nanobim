@@ -9,12 +9,22 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from nanobim_backend.app.ports import NotificationFilters, NotificationRow
+from nanobim_backend.infra.issue_predicates import awaiting_my_review
 
-_COLUMNS = "id, event_id, recipient_id, project_id, issue_id, type, created_at, read_at"
+_COLUMNS = (
+    "id, event_id, recipient_id, project_id, issue_id, type, created_at, read_at, "
+    "issue_code, issue_title"
+)
 _INSERT = text(
-    "INSERT INTO notifications (id, tenant_id, recipient_id, project_id, event_id, issue_id, type) "
-    "VALUES (:id, :tenant, :recipient, :project, :event, :issue, :type) "
+    "INSERT INTO notifications (id, tenant_id, recipient_id, project_id, event_id, issue_id, type, "
+    "issue_code, issue_title) "
+    "VALUES (:id, :tenant, :recipient, :project, :event, :issue, :type, :code, :title) "
     "ON CONFLICT (recipient_id, event_id) DO NOTHING RETURNING id"
+)
+_MEMBERS = text(
+    "SELECT m.user_id, m.roles FROM project_memberships m "
+    "JOIN users u ON u.tenant_id = m.tenant_id AND u.id = m.user_id "
+    "WHERE m.tenant_id = :tenant AND m.project_id = :project AND m.active AND u.active"
 )
 _LIST = f"SELECT {_COLUMNS} FROM notifications WHERE tenant_id = :tenant AND recipient_id = :user"
 _ORDER = " ORDER BY created_at DESC, id DESC LIMIT :limit"
@@ -48,6 +58,8 @@ class SqlNotificationRepository:
         event_id: uuid.UUID,
         issue_id: uuid.UUID | None,
         type: str,
+        issue_code: str | None = None,
+        issue_title: str | None = None,
     ) -> bool:
         result = self._session.execute(
             _INSERT,
@@ -59,9 +71,29 @@ class SqlNotificationRepository:
                 "event": event_id,
                 "issue": issue_id,
                 "type": type,
+                "code": issue_code,
+                "title": issue_title,
             },
         )
         return result.first() is not None
+
+    def active_member_roles(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID
+    ) -> dict[uuid.UUID, tuple[str, ...]]:
+        rows = self._session.execute(_MEMBERS, {"tenant": tenant_id, "project": project_id})
+        return {r.user_id: tuple(r.roles) for r in rows}
+
+    def awaiting_review(
+        self, tenant_id: uuid.UUID, issue_id: uuid.UUID, user_id: uuid.UUID, can_verify: bool
+    ) -> bool:
+        predicate, params = awaiting_my_review(user_id, can_verify)
+        row = self._session.execute(
+            text(
+                f"SELECT 1 FROM issues i WHERE i.tenant_id = :tenant AND i.id = :id AND {predicate}"
+            ),
+            {**params, "tenant": tenant_id, "id": issue_id},
+        ).first()
+        return row is not None
 
     def list_for_recipient(
         self,

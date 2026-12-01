@@ -796,6 +796,8 @@ class NotificationRow:
     type: str
     created_at: datetime
     read_at: datetime | None
+    issue_code: str | None = None
+    issue_title: str | None = None
 
 
 class NotificationRepository(Protocol):
@@ -809,8 +811,22 @@ class NotificationRepository(Protocol):
         event_id: uuid.UUID,
         issue_id: uuid.UUID | None,
         type: str,
+        issue_code: str | None = None,
+        issue_title: str | None = None,
     ) -> bool:
         """Insert unread; False when ``(recipient_id, event_id)`` already exists (no duplicate)."""
+        ...
+
+    def active_member_roles(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID
+    ) -> dict[uuid.UUID, tuple[str, ...]]:
+        """Roles of every active member of the project who is an active tenant user."""
+        ...
+
+    def awaiting_review(
+        self, tenant_id: uuid.UUID, issue_id: uuid.UUID, user_id: uuid.UUID, can_verify: bool
+    ) -> bool:
+        """Whether the issue now matches the ``awaitingMyReview`` predicate for ``user_id``."""
         ...
 
     def list_for_recipient(

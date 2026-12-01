@@ -30,6 +30,8 @@ def notify(
     event_id: uuid.UUID,
     type: str,
     issue_id: uuid.UUID | None = None,
+    issue_code: str | None = None,
+    issue_title: str | None = None,
 ) -> None:
     """Record one unread notification in the caller's open transaction; never commits.
 
@@ -43,6 +45,8 @@ def notify(
         event_id=event_id,
         issue_id=issue_id,
         type=type,
+        issue_code=issue_code,
+        issue_title=issue_title,
     )
 
 
@@ -63,6 +67,10 @@ def to_public_notification(row: NotificationRow) -> dict[str, str | None]:
     }
     if row.issue_id is not None:
         public["issueId"] = str(row.issue_id)
+    if row.issue_code is not None:
+        public["issueCode"] = row.issue_code
+    if row.issue_title is not None:
+        public["issueTitle"] = row.issue_title
     return public
 
 

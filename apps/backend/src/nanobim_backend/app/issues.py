@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
@@ -44,6 +44,7 @@ from nanobim_backend.app.ports import (
 )
 from nanobim_backend.domain.capabilities import (
     ISSUE_MANAGE,
+    ISSUE_VERIFY,
     MEMBER_WRITE,
     capabilities_for_roles,
     effective_capabilities,
@@ -390,6 +391,53 @@ def _assignee_eligible(uow: UnitOfWork, scope: ProjectScope, user_id: uuid.UUID)
     return uow.scopes.lock_active_user(scope.tenant_id, user_id)
 
 
+_TRANSITION_NOTICES = {"VERIFY_CLOSE": "issue.closed", "REOPEN": "issue.reopened"}
+
+
+def _notify_issue(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    issue: IssueRow,
+    event_id: uuid.UUID,
+    type: str,
+    recipients: Iterable[uuid.UUID | None],
+) -> None:
+    """Notify each distinct active project member in ``recipients`` except the actor.
+
+    Carries the issue code and the title as of now (after the mutation).
+    """
+    active = uow.notifications.active_member_roles(scope.tenant_id, scope.project_id)
+    for recipient in dict.fromkeys(r for r in recipients if r is not None):
+        if recipient == scope.user_id or recipient not in active:
+            continue
+        notify(
+            uow,
+            tenant_id=scope.tenant_id,
+            recipient_id=recipient,
+            project_id=scope.project_id,
+            event_id=event_id,
+            type=type,
+            issue_id=issue.id,
+            issue_code=f"ISS-{issue.number}",
+            issue_title=issue.title,
+        )
+
+
+def _awaiting_reviewers(uow: UnitOfWork, scope: ProjectScope, issue: IssueRow) -> list[uuid.UUID]:
+    """Active members for whom ``issue`` now matches the ``awaitingMyReview`` predicate."""
+    roles = uow.notifications.active_member_roles(scope.tenant_id, scope.project_id)
+    return [
+        user_id
+        for user_id, user_roles in roles.items()
+        if uow.notifications.awaiting_review(
+            scope.tenant_id,
+            issue.id,
+            user_id,
+            ISSUE_VERIFY in capabilities_for_roles(user_roles),
+        )
+    ]
+
+
 def _create_audit_reason(
     viewpoint_id: uuid.UUID | None,
     finding_id: uuid.UUID | None,
@@ -558,6 +606,8 @@ def create_issue(
             event_id=assigned_id,
             type="issue.assigned",
             issue_id=row.id,
+            issue_code=f"ISS-{row.number}",
+            issue_title=row.title,
         )
     record_audit(
         uow,
@@ -666,12 +716,31 @@ def transition_issue(
         "correlation_id": correlation_id,
         "causation_id": None,
     }
-    append_event(
+    transitioned_id = append_event(
         uow,
         type="issue.transitioned",
         payload={"issueId": str(new_row.id), "status": new_row.status},
         **common,
     )
+    # The envelope enum has no submit/close/reopen type, so these share the transition event.
+    if action == "SUBMIT":
+        _notify_issue(
+            uow,
+            scope,
+            new_row,
+            transitioned_id,
+            "issue.submitted",
+            _awaiting_reviewers(uow, scope, new_row),
+        )
+    elif action in _TRANSITION_NOTICES:
+        _notify_issue(
+            uow,
+            scope,
+            new_row,
+            transitioned_id,
+            _TRANSITION_NOTICES[action],
+            (new_row.assignee_id, new_row.created_by),
+        )
     if changed:
         assigned_id = append_event(
             uow, type="issue.assigned", payload={"issueId": str(new_row.id)}, **common
@@ -686,6 +755,8 @@ def transition_issue(
                     event_id=assigned_id,
                     type="issue.assigned",
                     issue_id=new_row.id,
+                    issue_code=f"ISS-{new_row.number}",
+                    issue_title=new_row.title,
                 )
     record_audit(
         uow,
@@ -759,6 +830,10 @@ def add_issue_comment(
         kind="COMMENTED",
         note=comment.text,
         evidence_revision_ids=attachments,
+    )
+    # Comments have no event row; the comment id is the unique event key per recipient.
+    _notify_issue(
+        uow, scope, issue, comment.id, "issue.commented", (issue.assignee_id, issue.created_by)
     )
     record_audit(
         uow,
