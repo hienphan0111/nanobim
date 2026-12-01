@@ -191,4 +191,25 @@ export const inboxMessages = {
   type: "Loại",
   project: "Dự án",
   createdAt: "Thời gian",
+  open: "Mở issue",
+  denied: "Bạn không còn quyền xem issue này.",
+  unknownType: "Bạn có một thông báo mới.",
+  inProject: (name: string) => `Dự án: ${name}`,
+  /** Sentence per notification type; `{c}` is the issue code and title, absent on old rows. */
+  sentence: {
+    "issue.assigned": { full: (t: string) => `${t} được giao cho bạn`, bare: "Một issue được giao cho bạn" },
+    "issue.submitted": { full: (t: string) => `${t} đã được gửi chờ duyệt`, bare: "Một issue đã được gửi chờ duyệt" },
+    "issue.closed": { full: (t: string) => `${t} đã được đóng`, bare: "Một issue đã được đóng" },
+    "issue.reopened": { full: (t: string) => `${t} đã được mở lại`, bare: "Một issue đã được mở lại" },
+    "issue.commented": { full: (t: string) => `${t} có bình luận mới`, bare: "Một issue có bình luận mới" },
+  },
 } as const;
+
+/** One readable sentence for a notification; an unknown type never shows its raw code. */
+export function notificationSentence(n: { type: string; issueCode?: string; issueTitle?: string }): string {
+  if (!Object.hasOwn(inboxMessages.sentence, n.type)) return inboxMessages.unknownType;
+  const entry = inboxMessages.sentence[n.type as keyof typeof inboxMessages.sentence];
+  return n.issueCode !== undefined && n.issueTitle !== undefined
+    ? entry.full(`${n.issueCode} “${n.issueTitle}”`)
+    : entry.bare;
+}

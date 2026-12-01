@@ -18,7 +18,7 @@ const noop = () => undefined;
 const render = (view: Partial<InboxViewState["inbox"]>, open = true, error: string | null = null, timeZone = "Asia/Ho_Chi_Minh") =>
   renderToStaticMarkup(
     <InboxView
-      view={{ inbox: { ...createInbox(), ...view }, loading: false, acking: [], error }}
+      view={{ inbox: { ...createInbox(), ...view }, projectNames: {}, denied: false, loading: false, acking: [], error }}
       timeZone={timeZone}
       open={open}
       onToggle={noop}
@@ -53,8 +53,8 @@ describe("InboxView", () => {
   it("shows the unread count, items, per-item action and load more", () => {
     const html = render({ items: [note("a", null), note("b", "2026-01-02T00:00:00Z")], nextCursor: "c" });
     expect(html).toContain("Thông báo (1 chưa đọc)");
-    expect(html).toContain("proj-a");
-    expect(html).toContain("issue.assigned");
+    expect(html).not.toContain("proj-a");
+    expect(html).not.toContain("issue.assigned");
     expect(html).toContain("Chưa đọc");
     expect(html).toContain("Đã đọc");
     expect(html.match(/Đánh dấu đã đọc/g)).toHaveLength(1);
@@ -63,7 +63,7 @@ describe("InboxView", () => {
 
   it("hides load more when nextCursor is null and renders nothing when closed", () => {
     expect(render({ items: [note("a", null)], nextCursor: null })).not.toContain("Tải thêm");
-    expect(render({ items: [note("a", null)] }, false)).not.toContain("proj-a");
+    expect(render({ items: [note("a", null)] }, false)).not.toContain("Một issue");
   });
 
   it("renders the reload button instead of load more when a reload is needed", () => {
@@ -94,5 +94,39 @@ describe("signed-out shell", () => {
     vi.unstubAllGlobals();
     expect(html).not.toContain("Thông báo");
     expect(getNotifications).not.toHaveBeenCalled();
+  });
+});
+
+describe("notification sentences", () => {
+  const rich = (type: string) => ({ ...note("a", null), type, issueCode: "ISS-12", issueTitle: "Rò rỉ ống" }) as never;
+  const view = (items: unknown[], projectNames: Record<string, string>) =>
+    renderToStaticMarkup(
+      <InboxView
+        view={{ inbox: { ...createInbox(), items: items as never }, projectNames, denied: false, loading: false, acking: [], error: null }}
+        timeZone="Asia/Ho_Chi_Minh"
+        open
+        onToggle={noop}
+        onLoadMore={noop}
+        onReload={noop}
+        onAck={noop}
+      />,
+    );
+  it.each([
+    ["issue.assigned", "ISS-12 “Rò rỉ ống” được giao cho bạn"],
+    ["issue.submitted", "ISS-12 “Rò rỉ ống” đã được gửi chờ duyệt"],
+    ["issue.closed", "ISS-12 “Rò rỉ ống” đã được đóng"],
+    ["issue.reopened", "ISS-12 “Rò rỉ ống” đã được mở lại"],
+    ["issue.commented", "ISS-12 “Rò rỉ ống” có bình luận mới"],
+  ])("renders %s with code, title and project name", (type, sentence) => {
+    const html = view([rich(type)], { "proj-a": "Tòa nhà A" });
+    expect(html).toContain(sentence);
+    expect(html).toContain("Dự án: Tòa nhà A");
+    expect(html).not.toContain(type);
+  });
+
+  it("never renders the raw code of an unknown type", () => {
+    const html = view([{ ...note("a", null), type: "issue.exploded" }], {});
+    expect(html).toContain("Bạn có một thông báo mới.");
+    expect(html).not.toContain("issue.exploded");
   });
 });
