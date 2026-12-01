@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactElement } from "react";
+import { act, StrictMode, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_STATUS_ORDER } from "@mach-bim/issue-core";
@@ -100,6 +100,15 @@ describe("issue board", () => {
     expect(listIssues.mock.calls.map((c) => c[0].query)).toEqual(
       BOARD_STATUS_ORDER.map((status) => ({ status, severity: "HIGH", limit: 20 })),
     );
+  });
+
+  it("loads its cards under StrictMode, where effects are set up, cleaned up and set up again", async () => {
+    const listIssues = vi.fn(async (p: { query: { status: string } }) => ({
+      result: { items: p.query.status === "OPEN" ? [issue("a", "OPEN")] : [], nextCursor: null },
+    }));
+    await render(<StrictMode>{board(listIssues, {}).el}</StrictMode>);
+    await act(async () => undefined);
+    expect(container.querySelectorAll(".issue-board-card")).toHaveLength(1);
   });
 
   it("'Tải thêm' requests only that column's next cursor", async () => {

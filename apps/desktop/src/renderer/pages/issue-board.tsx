@@ -31,7 +31,7 @@ export const defaultObserverFactory: VisibilityObserverFactory | undefined =
     ? undefined
     : (callback) => new IntersectionObserver((entries) => callback(entries));
 
-export function IssueBoard({ api, projectId, userId, view, filters, timezone, directory, onOpen, createObserver = defaultObserverFactory }: {
+interface IssueBoardProps {
   api: IssueBoardApi;
   projectId: string;
   userId: string | null;
@@ -41,13 +41,27 @@ export function IssueBoard({ api, projectId, userId, view, filters, timezone, di
   directory: MemberDirectory;
   onOpen: (issueId: string) => void;
   createObserver?: VisibilityObserverFactory | undefined;
+}
+
+export function IssueBoard(props: IssueBoardProps) {
+  const { api, projectId, userId } = props;
+  const [session, setSession] = useState<{ controller: IssueBoardController; thumbs: BoardThumbnails } | null>(null);
+  useEffect(() => {
+    // Created in the effect so StrictMode's setup replay gets fresh, undisposed controllers.
+    const next = { controller: new IssueBoardController(api, projectId, userId), thumbs: new BoardThumbnails(api) };
+    setSession(next);
+    return () => {
+      next.controller.dispose();
+      next.thumbs.dispose();
+    };
+  }, [api, projectId, userId]);
+  return session === null ? null : <IssueBoardColumns {...props} controller={session.controller} thumbs={session.thumbs} />;
+}
+
+function IssueBoardColumns({ view, filters, timezone, directory, onOpen, createObserver = defaultObserverFactory, controller, thumbs }: IssueBoardProps & {
+  controller: IssueBoardController;
+  thumbs: BoardThumbnails;
 }) {
-  const [controller] = useState(() => new IssueBoardController(api, projectId, userId));
-  const [thumbs] = useState(() => new BoardThumbnails(api));
-  useEffect(() => () => {
-    controller.dispose();
-    thumbs.dispose();
-  }, [controller, thumbs]);
   // Same view and filters as the list; any change reloads every column.
   const filtersKey = JSON.stringify([view, filters]);
   useEffect(() => {

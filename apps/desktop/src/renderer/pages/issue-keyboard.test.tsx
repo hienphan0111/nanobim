@@ -42,7 +42,15 @@ async function setup(items: (query: { status?: string }) => IssueItem[], activit
   await act(async () => {
     root.render(<IssueListPage api={api as never} events={fakeEvents()} bootstrap={{ userId: U }} project={project} />);
   });
-  return { listIssues, user: userEvent.setup() };
+  // user-event runs outside React's act(): flush the updates and effects of each call before the test asserts,
+  // or a loaded machine sees the assertion before the render.
+  const raw = userEvent.setup();
+  const inAct = <A extends unknown[]>(fn: (...args: A) => Promise<void>) => async (...args: A): Promise<void> => {
+    await act(async () => {
+      await fn(...args);
+    });
+  };
+  return { listIssues, user: { keyboard: inAct(raw.keyboard), click: inAct(raw.click), selectOptions: inAct(raw.selectOptions) } };
 }
 
 const heading = (level: string, text: string) =>
