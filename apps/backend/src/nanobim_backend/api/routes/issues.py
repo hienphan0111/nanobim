@@ -211,7 +211,9 @@ def get_issue_counts_route(
     sourceKind: str | None = None,
     open: str | None = None,
 ) -> dict[str, object]:
-    filters = _parse_filters(None, None, None, None, None, None, None, None, None, sourceKind, open)
+    filters = _parse_filters(
+        None, None, None, None, None, None, None, None, None, sourceKind=sourceKind, open=open
+    )
     clock = getattr(request.app.state, "clock", None)
     now = datetime.now(UTC) if clock is None else clock()
     return get_issue_counts(

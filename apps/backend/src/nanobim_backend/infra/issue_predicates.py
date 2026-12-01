@@ -68,6 +68,11 @@ def is_open() -> Predicate:
     return "i.status <> 'CLOSED'", {}
 
 
+def open_is(value: bool) -> Predicate:
+    """``open`` filter; ``true`` reuses the counts' ``is_open`` so list and count agree."""
+    return is_open() if value else ("i.status = 'CLOSED'", {})
+
+
 def assigned_to_me(caller_id: uuid.UUID) -> Predicate:
     return "i.assignee_id = :caller", {"caller": caller_id}
 
@@ -84,10 +89,6 @@ def awaiting_my_review(caller_id: uuid.UUID, can_verify: bool) -> Predicate:
 
 def source_kind_is(source_kind: str) -> Predicate:
     return "i.source_kind = :source_kind", {"source_kind": source_kind}
-
-
-def open_is(value: bool) -> Predicate:
-    return ("i.status <> 'CLOSED'" if value else "i.status = 'CLOSED'"), {}
 
 
 def build_where(
