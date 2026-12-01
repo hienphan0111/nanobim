@@ -5,7 +5,7 @@ import { validate } from "@mach-bim/contracts";
 import { isAllowedDownloadUrl, readSmallJson } from "./export-handler.js";
 import { readCapped } from "./viewpoint-image-handler.js";
 import type { ViewpointImageHandlerOptions } from "./viewpoint-image-handler.js";
-import type { ImageMediaType, ViewpointImageAssets } from "./viewpoint-image-assets.js";
+import type { ImageMediaType } from "./viewpoint-image-assets.js";
 
 /** Answers this long before the bridge deadline so the renderer never sees a 504. */
 export const ISSUE_EVIDENCE_IMAGE_DEADLINE_MARGIN_MS = 2000;
@@ -15,9 +15,7 @@ export const MAX_ISSUE_EVIDENCE_IMAGE_BYTES = 20 * 1024 * 1024;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG_SIGNATURE = [0xff, 0xd8, 0xff];
 
-export interface IssueEvidenceImageHandlerOptions extends Omit<ViewpointImageHandlerOptions, "images"> {
-  images: Pick<ViewpointImageAssets, "register">;
-}
+export type IssueEvidenceImageHandlerOptions = ViewpointImageHandlerOptions;
 
 const fail = (statusCode: number, code: string, message: string, retryable = false): HandlerOutcome => ({
   ok: false,

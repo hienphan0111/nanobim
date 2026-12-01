@@ -128,7 +128,7 @@ describe("assets.getIssueEvidenceImage handler", () => {
     expect(register).not.toHaveBeenCalled();
   });
 
-  it("forwards a backend error and never leaks urls, paths or logs of them", async () => {
+  it("forwards a backend contract error with its status and code", async () => {
     const t = setup({
       grant: () => json({ code: "SOURCE_NOT_READY", message: "m", correlationId: "00000000-0000-4000-8000-000000000001", retryable: true }, 409),
     });

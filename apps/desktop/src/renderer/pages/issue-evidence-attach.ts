@@ -22,7 +22,7 @@ const codeOf = (e: unknown): string | undefined => {
 
 /**
  * UI-free pick → upload → finalize of one ISSUE_EVIDENCE image. A wrong type or size is refused
- * before any upload. `newIntentId` is called once; the same id is reused if finalize is retried.
+ * before any upload. `newIntentId` is called once, for the single finalize; this helper never retries.
  */
 export async function attachIssueEvidence(
   api: IssueEvidenceApi,

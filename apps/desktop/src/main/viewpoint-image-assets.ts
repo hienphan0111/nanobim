@@ -18,7 +18,7 @@ export interface ViewpointImageAssetsOptions {
   ttlMs?: number;
 }
 
-/** In-memory PNG handles served over app://mach-bim/__viewpoint-image/<id>; bounded, expiring, never persisted. */
+/** In-memory PNG/JPEG handles (media type from magic bytes) served over app://mach-bim/__viewpoint-image/<id>; bounded, expiring, never persisted. */
 export class ViewpointImageAssets {
   private readonly entries = new Map<string, Entry>();
   private readonly now: () => number;
