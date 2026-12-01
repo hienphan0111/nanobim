@@ -69,6 +69,14 @@ def upgrade() -> None:
             ["issues.tenant_id", "issues.project_id", "issues.id"],
             name="fk_issue_events_issue",
         ),
+        *(
+            sa.ForeignKeyConstraint(
+                ["tenant_id", column],
+                ["users.tenant_id", "users.id"],
+                name=f"fk_issue_events_{column}",
+            )
+            for column in ("actor_id", "previous_assignee_id", "new_assignee_id")
+        ),
     )
     op.create_index("ix_issue_events_issue", "issue_events", ["issue_id", "at", "id"])
     op.execute(

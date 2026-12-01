@@ -19,7 +19,7 @@ from nanobim_backend.infra import issue_events_repo
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
-from tests.test_authorization import ISSUER, NOW, Keys, member, token, user
+from tests.test_authorization import ISSUER, NOW, Keys, member, project, token, user
 from tests.test_issues_comment import comment
 from tests.test_issues_create import body as create_body
 from tests.test_issues_create import post as create_post
@@ -195,16 +195,24 @@ def test_cursor_from_other_issue_or_tampered_is_422(client: TestClient, db_engin
 
 def test_authorization_matches_get_issue(client: TestClient, db_engine: Engine) -> None:
     w = World(client, db_engine)
-    stranger, stranger_sub = user(db_engine, w.tenant)
-    del stranger
+    _, stranger_sub = user(db_engine, w.tenant)
+    elsewhere, elsewhere_sub = user(db_engine, w.tenant)
+    member(db_engine, w.tenant, project(db_engine, w.tenant), elsewhere, "PROJECT_MANAGER")
     viewer, viewer_sub = user(db_engine, w.tenant)
     member(db_engine, w.tenant, w.project, viewer, "VIEWER")
     assert activity(w, viewer_sub).status_code == 200
-    got = client.get(f"/v2/projects/{w.project}/issues/{w.issue}", headers=token(stranger_sub))
-    act = activity(w, stranger_sub)
-    assert act.status_code == got.status_code and act.json()["code"] == got.json()["code"]
+    for sub in (stranger_sub, elsewhere_sub):
+        got = client.get(f"/v2/projects/{w.project}/issues/{w.issue}", headers=token(sub))
+        act = activity(w, sub)
+        assert act.status_code == got.status_code and act.json()["code"] == got.json()["code"]
     missing = str(uuid.uuid4())
     assert activity(w, w.reviewer_sub, issue=missing).status_code == 404
+    second = project(db_engine, w.tenant)
+    member(db_engine, w.tenant, second, w.reviewer, "REVIEWER")
+    member(db_engine, w.tenant, second, w.assignee, "ENGINEER")
+    foreign = create_post(client, second, w.reviewer_sub, create_body(w.assignee))
+    assert foreign.status_code == 201, foreign.text
+    assert activity(w, w.reviewer_sub, issue=foreign.json()["id"]).status_code == 404
 
 
 def test_repo_module_has_no_update_or_delete_path() -> None:
