@@ -118,7 +118,7 @@ def _parse_filters(
 
 
 def _public(row: IssueRow, scope: ProjectScope) -> dict[str, object]:
-    return to_public_issue(row, scope.user_id, scope.capabilities)
+    return to_public_issue(row, scope.user_id, scope.capabilities, scope.project_archived)
 
 
 @router.get("/projects/{projectId}/issues", operation_id="listIssues")

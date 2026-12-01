@@ -62,7 +62,10 @@ def _iso(value: datetime) -> str:
 
 
 def to_public_issue(
-    row: IssueRow, actor_id: uuid.UUID, capabilities: Collection[str]
+    row: IssueRow,
+    actor_id: uuid.UUID,
+    capabilities: Collection[str],
+    project_archived: bool = False,
 ) -> dict[str, object]:
     """Project a row to exactly the ``issue.json`` properties; NULL optional ids are omitted."""
     source: dict[str, object] = {"kind": row.source_kind}
@@ -91,12 +94,7 @@ def to_public_issue(
         "updatedAt": _iso(row.updated_at),
         "code": f"ISS-{row.number}",
         "allowedActions": list(
-            allowed_actions(
-                status=row.status,
-                actor_id=actor_id,
-                actor_capabilities=capabilities,
-                assignee_id=row.assignee_id,
-            )
+            allowed_actions(row.status, capabilities, actor_id == row.assignee_id, project_archived)
         ),
         "attachmentRevisionIds": [],
     }

@@ -63,13 +63,7 @@ def _accepted(status: str, action: str, caps: frozenset[str], is_assignee: bool)
 def test_allowed_actions_agree_with_decide_transition(
     status: str, caps: frozenset[str], is_assignee: bool
 ) -> None:
-    actor, other = uuid.uuid4(), uuid.uuid4()
-    offered = allowed_actions(
-        status=status,
-        actor_id=actor,
-        actor_capabilities=caps,
-        assignee_id=actor if is_assignee else other,
-    )
+    offered = allowed_actions(status, caps, is_assignee, False)
     expected = tuple(a for a in TRANSITION_ACTIONS if _accepted(status, a, caps, is_assignee))
     assert offered == expected
 
