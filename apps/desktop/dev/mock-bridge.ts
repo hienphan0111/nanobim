@@ -427,6 +427,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.getViewpoint",
             "local.localHandshake",
             "local.localContext",
+            "local.listOpenDocuments",
             "local.captureViewpoint",
             "local.getViewpointImage",
             "desktop.focusServerViewpoint",
@@ -1755,6 +1756,22 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return ok(method, localContextResult());
   };
 
+  // The fake Revit has the seeded model open, so "Kiểm tra mô hình" can pick it and capture or snapshot.
+  const listOpenDocuments = async (_payload: Parameters<BridgeApi["local"]["listOpenDocuments"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"local.listOpenDocuments">> => {
+    const method = "local.listOpenDocuments";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { sessionId, documentKey, epoch } = MOCK_REVIT.context;
+    return ok(method, {
+      deviceId: MOCK_REVIT.deviceId,
+      items: [{
+        sessionId, revitMajor: 2025, documentKey, identityKind: "STANDALONE", displayName: "Công trình mẫu", epoch, active: true,
+        activeView: { uniqueId: MOCK_REVIT.viewUniqueId, name: "{3D}", viewType: "ThreeD" },
+      }],
+    });
+  };
+
   const getJob = async (payload: Payload<"getJob">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getJob">> => {
     const method = "shared.getJob";
     await delay();
@@ -2931,7 +2948,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       getSettings,
       saveSettings,
     },
-    local: { ...fallback.local, localHandshake, localContext, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage: localGetViewpointImage },
+    local: { ...fallback.local, localHandshake, localContext, listOpenDocuments, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage: localGetViewpointImage },
     assets: { ...fallback.assets, export: exportAsset, exportIssues, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage, getIssueEvidenceImage },
     events,
   } satisfies Window["machBim"];
