@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { BRIDGE_REGISTRY } from "./generated/bridge-registry.js";
 import { CONTRACTS_DIR, validate } from "./index.js";
@@ -74,6 +75,14 @@ describe("issue activity and evidence bridge methods", () => {
     expect(ok("issue-evidence-image", { ...img, mediaType: "image/gif" })).toBe(false);
     expect(ok("issue-evidence-image", { ...img, imageUrl: "https://x/y" })).toBe(false);
     expect(ok("issue-evidence-image", { ...img, extra: 1 })).toBe(false);
+  });
+  it("is bundled offline: issue-evidence-image embedded unchanged, no upload method left", () => {
+    const text = readFileSync(join(CONTRACTS_DIR, "openapi.bundled.yaml"), "utf8");
+    const schemas = (load(text) as { components: { schemas: Record<string, { oneOf?: { properties: { method: { const?: string }; result?: unknown; ok?: unknown } }[] }> } }).components.schemas;
+    expect(schemas["issue-evidence-image"]).toEqual(JSON.parse(readFileSync(join(CONTRACTS_DIR, "schemas", "issue-evidence-image.json"), "utf8")));
+    const success = schemas["desktop-result"]?.oneOf?.find((b) => b.properties.method.const === "assets.getIssueEvidenceImage");
+    expect(success?.properties.result).toEqual({ $ref: "#/components/schemas/issue-evidence-image" });
+    expect(text).not.toContain("assets.uploadIssueEvidence");
   });
   it("bounds listIssueActivity limit to 1-100 and requires projectId and issueId", () => {
     const c = read("desktop-command-list-issue-activity.json") as { payload: { path: Rec; query: Rec } };

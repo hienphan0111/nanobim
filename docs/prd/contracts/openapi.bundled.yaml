@@ -12923,57 +12923,6 @@ components:
             type: string
             format: uuid
           method:
-            const: assets.uploadIssueEvidence
-          timeoutMs:
-            type: integer
-            minimum: 100
-            maximum: 60000
-          payload:
-            type: object
-            description: 'Desktop-composed mutation: main opens the file dialog, accepts
-              png/jpg up to 20 MiB, uploads the file with purpose ISSUE_EVIDENCE and derives
-              the Idempotency-Key from intentId (the renderer never sets it, API-8). No
-              file path and no bytes cross IPC. Returns the sourceRevisionId to put in issue
-              create/transition/comment attachments, or {cancelled: true} when the user
-              closes the dialog. Errors: VALIDATION_FAILED (unsupported type or larger than
-              20 MiB), DEADLINE_EXCEEDED, plus the forwarded backend codes.'
-            properties:
-              projectId:
-                type: string
-                format: uuid
-              intentId:
-                type: string
-                format: uuid
-                description: Stable UUID of one upload intent; main derives Idempotency-Key
-                  from it.
-            required:
-            - projectId
-            - intentId
-            additionalProperties: false
-        required:
-        - bridgeVersion
-        - requestId
-        - rendererSessionId
-        - method
-        - timeoutMs
-        - payload
-        additionalProperties: false
-      - type: object
-        properties:
-          bridgeVersion:
-            const: 1
-          requestId:
-            type: string
-            format: uuid
-          intentId:
-            type: string
-            format: uuid
-            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
-              renderer không đặt header
-          rendererSessionId:
-            type: string
-            format: uuid
-          method:
             const: assets.getIssueEvidenceImage
           timeoutMs:
             type: integer
@@ -15275,7 +15224,6 @@ components:
             - shared.getIssueCounts
             - assets.exportIssues
             - shared.listIssueActivity
-            - assets.uploadIssueEvidence
             - assets.getIssueEvidenceImage
           ok:
             const: false
@@ -15627,65 +15575,13 @@ components:
             type: string
             format: uuid
           method:
-            const: assets.uploadIssueEvidence
-          ok:
-            const: true
-          statusCode:
-            const: 200
-          result:
-            oneOf:
-            - type: object
-              properties:
-                sourceRevisionId:
-                  type: string
-                  format: uuid
-                fileName:
-                  type: string
-                  minLength: 1
-                  maxLength: 255
-                sizeBytes:
-                  type: integer
-                  minimum: 1
-                  maximum: 20971520
-              required:
-              - sourceRevisionId
-              - fileName
-              - sizeBytes
-              additionalProperties: false
-            - type: object
-              properties:
-                cancelled:
-                  const: true
-              required:
-              - cancelled
-              additionalProperties: false
-        required:
-        - bridgeVersion
-        - requestId
-        - rendererSessionId
-        - method
-        - ok
-        - statusCode
-        - result
-        additionalProperties: false
-      - type: object
-        properties:
-          bridgeVersion:
-            const: 1
-          requestId:
-            type: string
-            format: uuid
-          rendererSessionId:
-            type: string
-            format: uuid
-          method:
             const: assets.getIssueEvidenceImage
           ok:
             const: true
           statusCode:
             const: 200
           result:
-            $ref: '#/components/schemas/viewpoint-image'
+            $ref: '#/components/schemas/issue-evidence-image'
         required:
         - bridgeVersion
         - requestId
@@ -16621,6 +16517,45 @@ components:
       required:
       - items
       - nextCursor
+      additionalProperties: false
+    issue-evidence-image:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      title: issue-evidence-image
+      description: 'Result of assets.getIssueEvidenceImage: a handle to an issue evidence
+        image (ISSUE_EVIDENCE revision, png or jpeg). It carries no image bytes (images
+        never cross IPC as base64; PRD 22): main serves the bytes at imageUrl from
+        the same image registry as viewpoint-image.json. sha256 and byteLength describe
+        the image file; byteLength is capped at the backend ISSUE_EVIDENCE limit of
+        20 MiB.'
+      type: object
+      properties:
+        sourceRevisionId:
+          type: string
+          format: uuid
+        mediaType:
+          enum:
+          - image/png
+          - image/jpeg
+        sha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+        byteLength:
+          type: integer
+          minimum: 1
+          maximum: 20971520
+        imageUrl:
+          type: string
+          pattern: ^app://mach-bim/__viewpoint-image/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - sourceRevisionId
+      - mediaType
+      - sha256
+      - byteLength
+      - imageUrl
+      - expiresAt
       additionalProperties: false
     issue-transition:
       $schema: https://json-schema.org/draft/2020-12/schema

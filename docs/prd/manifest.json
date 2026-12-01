@@ -58,8 +58,8 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 300096,
-      "sha256": "533523b8eb6cadcdf42d2592b7cbc4bab38d3dd672c43e22ef6eaef8b4aa6f48"
+      "bytes": 299993,
+      "sha256": "24f93e0bc2eb812f3b0ee40dcc8b873388b01a6a614827da8f8bbb5601ca9929"
     },
     {
       "path": "contracts/counts.json",
@@ -883,8 +883,8 @@
     },
     {
       "path": "contracts/openapi.bundled.yaml",
-      "bytes": 563522,
-      "sha256": "c91c44eec392e30d35943bbe413cf768696fcb2832da2e2aa4fa26b6f0d56128"
+      "bytes": 561553,
+      "sha256": "555794dec872389d28c9d68a1aec93a8c23ebfdf2f3ade32b5d8c271ad2e5756"
     },
     {
       "path": "contracts/openapi.yaml",
