@@ -46,7 +46,7 @@ export function IssueEditForm({
             <input
               type="text"
               value={s.values.title}
-              disabled={s.submitting}
+              disabled={s.submitting || s.conflict !== null}
               aria-invalid={err("/title") !== undefined}
               aria-describedby={describe("/title")}
               onChange={(e) => controller.edit({ title: e.target.value })}
@@ -57,7 +57,7 @@ export function IssueEditForm({
             {m.fieldDescription}
             <textarea
               value={s.values.description}
-              disabled={s.submitting}
+              disabled={s.submitting || s.conflict !== null}
               aria-invalid={err("/description") !== undefined}
               aria-describedby={describe("/description")}
               onChange={(e) => controller.edit({ description: e.target.value })}
@@ -68,7 +68,7 @@ export function IssueEditForm({
             {m.fieldSeverity}
             <select
               value={s.values.severity}
-              disabled={s.submitting}
+              disabled={s.submitting || s.conflict !== null}
               aria-invalid={err("/severity") !== undefined}
               aria-describedby={describe("/severity")}
               onChange={(e) => controller.edit({ severity: e.target.value as EditSeverity })}
@@ -85,20 +85,50 @@ export function IssueEditForm({
               type="text"
               value={s.values.dueDate}
               placeholder="YYYY-MM-DD"
-              disabled={s.submitting}
+              disabled={s.submitting || s.conflict !== null}
               aria-invalid={err("/dueDate") !== undefined}
               aria-describedby={describe("/dueDate")}
               onChange={(e) => controller.edit({ dueDate: e.target.value })}
             />
           </label>
           {errorText("/dueDate")}
+          {s.conflict !== null && (
+            <div className="issue-conflict" role="alert">
+              <Notice tone={s.conflict.closed ? "red" : "amber"}>{s.conflict.closed ? m.closedReadonly : m.conflictTitle}</Notice>
+              {!s.conflict.closed && (
+                <dl className="issue-conflict-fields">
+                  {s.conflict.fields.length === 0 && <p>{m.conflictNoDiff}</p>}
+                  {s.conflict.fields.map((f) => {
+                    const show = (v: string) => (v === "" ? m.conflictEmpty : f.field === "severity" ? (m.severities[v] ?? v) : v);
+                    const who = f.changedBy === "server" ? m.conflictServerOnly : f.changedBy === "local" ? m.conflictLocalOnly : m.conflictBoth;
+                    return (
+                      <div key={f.field} data-field={f.field}>
+                        <dt>{m.conflictFields[f.field]} — {who}</dt>
+                        <dd className="conflict-local">{m.conflictMine}: {show(f.local)}</dd>
+                        <dd className="conflict-server">{m.conflictTheirs}: {show(f.server)}</dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              )}
+            </div>
+          )}
           {blocked && <Notice tone="amber">{m.offline}</Notice>}
           {s.message !== null && <Notice tone="red">{s.message}</Notice>}
           <div className="issue-actions">
+            {s.conflict !== null ? (
+              !s.conflict.closed && (
+                <>
+                  <button type="button" className="button" disabled={s.submitting} onClick={() => controller.useServer()}>{m.useServer}</button>
+                  <button type="button" className="button primary" disabled={s.submitting || !canEdit || blocked} onClick={() => void controller.keepMine()}>{m.keepMine}</button>
+                </>
+              )
+            ) : (
             <button type="submit" className="button primary" disabled={s.submitting || !canEdit || blocked}>
               {s.submitting ? m.submitting : m.submit}
             </button>
-            <button type="button" className="button" disabled={s.submitting} onClick={() => controller.cancel()}>{m.cancel}</button>
+            )}
+            <button type="button" className="button" disabled={s.submitting || s.conflict !== null} onClick={() => controller.cancel()}>{m.cancel}</button>
           </div>
         </form>
       )}

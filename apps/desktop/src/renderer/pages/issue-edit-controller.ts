@@ -1,8 +1,9 @@
+import { resolveConflict, type ChangedBy } from "@mach-bim/issue-core";
 import type { BridgeApi } from "@mach-bim/desktop-preload";
 import type { IssueDto } from "./issue-detail-controller.js";
 import { issueEditMessages as m } from "./issue-edit-messages.js";
 
-export type IssueEditApi = { shared: Pick<BridgeApi["shared"], "updateIssue"> };
+export type IssueEditApi = { shared: Pick<BridgeApi["shared"], "updateIssue" | "getIssue"> };
 
 export const EDIT_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
 export type EditSeverity = (typeof EDIT_SEVERITIES)[number];
@@ -22,7 +23,25 @@ export interface IssueEditValues {
   dueDate: string;
 }
 
+export type EditField = keyof IssueEditValues;
+
+export interface ConflictField {
+  field: EditField;
+  changedBy: ChangedBy;
+  /** Draft value and current server value, as submitted/stored (not display text). */
+  local: string;
+  server: string;
+}
+
+/** Set while a stale 409 is waiting for the user's decision. */
+export interface EditConflict {
+  /** The issue became CLOSED: the draft stays read-only and cannot be saved. */
+  closed: boolean;
+  fields: readonly ConflictField[];
+}
+
 export interface IssueEditState {
+  conflict: EditConflict | null;
   open: boolean;
   values: IssueEditValues;
   /** JSON pointer within the body (e.g. "/title") -> message. */
@@ -68,12 +87,15 @@ export function validateEditValues(values: IssueEditValues): Record<string, stri
  * retries and never invents an ETag. dispose() makes a late reply a no-op.
  */
 export class IssueEditController {
-  private state: IssueEditState = { open: false, values: valuesFrom(null), fieldErrors: {}, submitting: false, message: null };
+  private state: IssueEditState = { open: false, values: valuesFrom(null), fieldErrors: {}, submitting: false, message: null, conflict: null };
   private readonly listeners = new Set<() => void>();
   private disposed = false;
   private initialValues = valuesFrom(null);
   private initialEtag: string | undefined;
   private intentId: string | null = null;
+  /** Current server version fetched after a stale 409; used until the edit ends. */
+  private conflictServer: { values: IssueEditValues; etag: string | undefined } | null = null;
+  private etagOverride: string | undefined;
 
   constructor(
     private readonly api: IssueEditApi,
@@ -102,23 +124,81 @@ export class IssueEditController {
     if (this.initialEtag === undefined) return;
     this.initialValues = valuesFrom(issue);
     this.intentId = null;
-    this.set({ open: true, values: this.initialValues, fieldErrors: {}, submitting: false, message: null });
+    this.conflictServer = null;
+    this.etagOverride = undefined;
+    this.set({ open: true, values: this.initialValues, fieldErrors: {}, submitting: false, message: null, conflict: null });
   }
 
   cancel(): void {
     if (this.disposed || this.state.submitting) return;
     this.intentId = null;
-    this.set({ ...this.state, open: false, fieldErrors: {}, message: null });
+    this.conflictServer = null;
+    this.etagOverride = undefined;
+    this.set({ ...this.state, open: false, fieldErrors: {}, message: null, conflict: null });
   }
 
   edit(patch: Partial<IssueEditValues>): void {
-    if (this.disposed || this.state.submitting) return;
+    if (this.disposed || this.state.submitting || this.state.conflict !== null) return;
     this.intentId = null;
     this.set({ ...this.state, values: { ...this.state.values, ...patch }, fieldErrors: {}, message: null });
   }
 
+  /** "Dùng bản mới": the draft becomes the server values; the form stays open. */
+  useServer(): void {
+    const server = this.conflictServer;
+    if (this.disposed || this.state.submitting || server === null || this.state.conflict === null) return;
+    this.adoptServerBase(server);
+    this.set({ ...this.state, values: server.values, conflict: null, fieldErrors: {}, message: null });
+  }
+
+  /** "Lưu bản của tôi": a new attempt with the fetched ETag and a new intent id. */
+  async keepMine(): Promise<void> {
+    const server = this.conflictServer;
+    if (this.disposed || this.state.submitting || server === null || this.state.conflict === null || this.state.conflict.closed) return;
+    this.adoptServerBase(server);
+    // Fields only the server changed take the server value: "mine" must not undo someone else's edit.
+    const values = { ...this.state.values };
+    for (const f of this.state.conflict.fields) if (f.changedBy === "server") values[f.field] = server.values[f.field] as never;
+    this.set({ ...this.state, values, conflict: null, message: null });
+    await this.submit();
+  }
+
+  private adoptServerBase(server: { values: IssueEditValues; etag: string | undefined }): void {
+    this.initialValues = server.values;
+    this.etagOverride = server.etag;
+    this.intentId = null;
+  }
+
+  private async loadConflict(draft: IssueEditValues): Promise<void> {
+    let message: string | null = null;
+    let conflict: EditConflict | null = null;
+    try {
+      const frame = await this.api.shared.getIssue({ path: { projectId: this.projectId, issueId: this.issueId } });
+      if ("error" in frame) {
+        message = frame.statusCode === 403 ? m.conflictForbidden : frame.statusCode === 404 ? m.conflictNotFound : m.conflictLoadFailed;
+      } else if (frame.result.projectId !== this.projectId || frame.result.id !== this.issueId || frame.etag === undefined) {
+        message = m.conflictLoadFailed;
+      } else {
+        const server = valuesFrom(frame.result);
+        const resolution = resolveConflict({ ...draft }, { ...this.initialValues }, { ...server });
+        const fields: ConflictField[] = resolution.fields.map((f) => ({
+          field: f.field as EditField,
+          changedBy: f.changedBy,
+          local: String(f.local ?? ""),
+          server: String(f.server ?? ""),
+        }));
+        this.conflictServer = { values: server, etag: frame.etag };
+        conflict = { closed: frame.result.status === "CLOSED", fields };
+      }
+    } catch {
+      message = m.conflictLoadFailed;
+    }
+    if (this.disposed) return;
+    this.set({ ...this.state, submitting: false, fieldErrors: {}, message, conflict });
+  }
+
   async submit(): Promise<void> {
-    if (this.disposed || this.state.submitting || !this.state.open || !this.canSubmit()) return;
+    if (this.disposed || this.state.submitting || !this.state.open || !this.canSubmit() || this.state.conflict !== null) return;
     const issue = this.getIssue();
     if (issue === null) return;
     const fieldErrors = validateEditValues(this.state.values);
@@ -138,11 +218,11 @@ export class IssueEditController {
       this.set({ ...this.state, open: false, fieldErrors: {}, message: null });
       return;
     }
-    const header = this.detail.ifMatch();
+    const header = this.etagOverride !== undefined ? { "If-Match": this.etagOverride } : this.detail.ifMatch();
     if (header === undefined) return;
     // A comment or transition can reload this detail while the edit form remains open.
     // Never pair the old draft with a newer ETag and silently overwrite concurrent edits.
-    if (header["If-Match"] !== this.initialEtag) {
+    if (this.etagOverride === undefined && header["If-Match"] !== this.initialEtag) {
       this.intentId = null;
       this.set({ ...this.state, open: false, fieldErrors: {}, message: m.stale });
       await this.detail.reload();
@@ -156,6 +236,8 @@ export class IssueEditController {
     let message: string | null = null;
     const fields: Record<string, string> = {};
     let reload = false;
+    let conflicted = false;
+    let closed = false;
     try {
       const frame = await this.api.shared.updateIssue(
         {
@@ -167,11 +249,12 @@ export class IssueEditController {
       );
       if ("error" in frame) {
         intentEnded = frame.statusCode < 500;
-        const { code, message: serverMessage } = frame.error;
+        const { code } = frame.error;
         if (frame.statusCode === 403) message = m.forbidden;
         else if (frame.statusCode === 409 && code === "ISSUE_CLOSED") {
-          message = serverMessage || m.closedFallback;
-          reload = true;
+          closed = true;
+        } else if (frame.statusCode === 409 && code === "PRECONDITION_FAILED_STALE") {
+          conflicted = true;
         } else if (frame.statusCode === 409 || frame.statusCode === 428) {
           message = m.stale;
           reload = true;
@@ -193,10 +276,23 @@ export class IssueEditController {
     if (this.disposed) return;
     if (intentEnded) this.intentId = null;
     if (updated !== null) {
-      this.set({ ...this.state, open: false, submitting: false, fieldErrors: {}, message: null });
+      this.etagOverride = undefined;
+      this.conflictServer = null;
+      this.set({ ...this.state, open: false, submitting: false, fieldErrors: {}, message: null, conflict: null });
       this.detail.applyIssue(updated, updatedEtag);
       this.onUpdated();
       if (updatedEtag === undefined) await this.detail.reload();
+      return;
+    }
+    if (closed) {
+      // The draft stays visible but read-only; the reload shows the closed issue.
+      this.conflictServer = null;
+      this.set({ ...this.state, submitting: false, fieldErrors: {}, message: null, conflict: { closed: true, fields: [] } });
+      await this.detail.reload();
+      return;
+    }
+    if (conflicted) {
+      await this.loadConflict(values);
       return;
     }
     if (reload) {
