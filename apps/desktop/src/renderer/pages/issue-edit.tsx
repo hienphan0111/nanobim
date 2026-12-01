@@ -95,9 +95,8 @@ export function IssueEditForm({
           <label className="field">
             {m.fieldDueDate}
             <input
-              type="text"
+              type="date"
               value={s.values.dueDate}
-              placeholder="YYYY-MM-DD"
               disabled={s.submitting || s.conflict !== null}
               aria-invalid={err("/dueDate") !== undefined}
               aria-describedby={describe("/dueDate")}
