@@ -7,7 +7,6 @@ import { inboxMessages, notificationSentence } from "../messages.js";
 import { buildRoute } from "@mach-bim/app-routes";
 import type { CurrentProjectStore } from "../current-project.js";
 import { ProjectEventsController } from "../project-events.js";
-import { pendingIssueOpen } from "../pages/pending-issue-open.js";
 import { InboxController, type InboxViewState } from "./inbox-controller.js";
 import { EmptyState, Notice } from "../ui/components.js";
 import { Icon } from "../ui/icons.js";
@@ -92,6 +91,25 @@ export function InboxView({
 
 const ISSUE_EVENT_TYPES = ["issue.assigned", "issue.transitioned", "issue.commented"] as const;
 
+/**
+ * Re-reads the inbox on an issue event of the project, and after an event gap (which pauses the
+ * subscription until acknowledged). Acknowledging before the read means an event during the read
+ * raises `pending` again and queues one more refresh. Returns the disposer.
+ */
+export function refreshOnIssueEvents(
+  events: Pick<EventApi, "subscribe">,
+  projectId: string,
+  inbox: Pick<InboxController, "refresh">,
+): () => void {
+  const live = new ProjectEventsController(events, projectId, ISSUE_EVENT_TYPES);
+  live.subscribe(() => {
+    if (!live.getState().pending) return;
+    live.acknowledge();
+    void inbox.refresh();
+  });
+  return () => live.dispose();
+}
+
 /** Signed-in inbox. Mounted only while signed in, so unmount (sign-out) disposes the controller. */
 export function InboxPanel({
   api,
@@ -110,7 +128,7 @@ export function InboxPanel({
     const current = new InboxController(api, undefined, {
       openIssue: ({ projectId, issueId, project: selected }) => {
         if (project.getState()?.projectId !== projectId) project.select(selected);
-        pendingIssueOpen.request(issueId);
+        // The route itself requests the one-shot open (App), so an unchanged hash leaves nothing stale.
         window.location.hash = `#/${buildRoute({ id: "issues", issueId })}`;
       },
     });
@@ -130,8 +148,7 @@ export function InboxPanel({
   const projectId = currentProject?.projectId;
   useEffect(() => {
     if (controller === null || projectId === undefined) return;
-    const live = new ProjectEventsController(events, projectId, ISSUE_EVENT_TYPES, () => void controller.refresh());
-    return () => live.dispose();
+    return refreshOnIssueEvents(events, projectId, controller);
   }, [controller, events, projectId]);
   return controller === null ? null : <ConnectedInbox controller={controller} preferences={preferences} />;
 }

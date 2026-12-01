@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { createInbox } from "@mach-bim/settings-core";
 import { Ready } from "../App.js";
-import { InboxView } from "./InboxPanel.js";
+import { fakeEvents } from "../project-events.test-helpers.js";
+import { InboxView, refreshOnIssueEvents } from "./InboxPanel.js";
 import type { InboxViewState } from "./inbox-controller.js";
 
 const note = (id: string, readAt: string | null) => ({
@@ -128,5 +129,30 @@ describe("notification sentences", () => {
     const html = view([{ ...note("a", null), type: "issue.exploded" }], {});
     expect(html).toContain("Bạn có một thông báo mới.");
     expect(html).not.toContain("issue.exploded");
+  });
+});
+
+describe("refreshOnIssueEvents", () => {
+  const P = "00000000-0000-4000-8000-000000000003";
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it("refreshes on an issue event of the project, and resubscribes and refreshes after a gap", async () => {
+    const events = fakeEvents();
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const dispose = refreshOnIssueEvents(events, P, { refresh });
+    await flush();
+    events.emit({ eventId: "a", type: "document.updated", projectId: P });
+    expect(refresh).not.toHaveBeenCalled();
+    events.emit({ eventId: "b", type: "issue.assigned", projectId: P });
+    events.emit({ eventId: "c", type: "issue.commented", projectId: P });
+    expect(refresh).toHaveBeenCalledTimes(2);
+    events.gap();
+    expect(refresh).toHaveBeenCalledTimes(3);
+    await flush();
+    expect(events.subscribe).toHaveBeenCalledTimes(2);
+    events.emit({ eventId: "d", type: "issue.transitioned", projectId: P });
+    expect(refresh).toHaveBeenCalledTimes(4);
+    dispose();
+    expect(events.unsubscribes[1]).toHaveBeenCalledTimes(1);
   });
 });
