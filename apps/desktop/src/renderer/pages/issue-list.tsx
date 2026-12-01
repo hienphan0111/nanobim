@@ -9,6 +9,7 @@ import { Badge, EmptyState, MetricCard, Notice, PageHeading, PersonName, type To
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import type { IssueEvidenceApi } from "./issue-evidence-attach.js";
+import { IssueBoard } from "./issue-board.js";
 import { IssueDetailPanel } from "./issue-detail.js";
 import { RevitConnectionSection } from "./revit-connection.js";
 import type { RevitConnectionApi, RevitContext } from "./revit-connection-controller.js";
@@ -282,6 +283,8 @@ function IssueListContent({
     if (id !== null) setOpenId(id);
   }, []);
   const [creating, setCreating] = useState(false);
+  // Kept for the session in component state; the controller (and so the filters) outlives the switch.
+  const [mode, setMode] = useState<"list" | "board">("list");
   const { list, filters, view, fieldError, counts, exportState } = state;
   const refreshCounts = useCallback(() => void controller.refreshCounts(), [controller]);
   const activeCard = controller.activeCard();
@@ -383,6 +386,19 @@ function IssueListContent({
       )}
       <div className={openId === null ? "issue-layout" : "issue-layout selected"}>
       <div className="panel">
+        <div className="tabs-compact" role="group" aria-label={m.displayMode}>
+          {(["list", "board"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={mode === id ? "tab active" : "tab"}
+              aria-pressed={mode === id}
+              onClick={() => setMode(id)}
+            >
+              {id === "list" ? m.modeList : m.modeBoard}
+            </button>
+          ))}
+        </div>
         <div className="tabs-compact" role="group" aria-label={m.views}>
           {tab("ALL", m.viewAll, true)}
           {tab("MINE", m.viewMine, controller.canSelect("MINE"))}
@@ -485,7 +501,7 @@ function IssueListContent({
           </div>
           {fieldError !== null && <Notice tone="red">{fieldErrorMessage(fieldError)}</Notice>}
         </form>
-        {list.error !== null && (
+        {mode === "list" && list.error !== null && (
           <Notice tone="red">
             {m.loadFailed} ({list.error})
             {isInvalidCursorError(list.error) && (
@@ -498,7 +514,19 @@ function IssueListContent({
             )}
           </Notice>
         )}
-        {fieldError === null && (
+        {fieldError === null && mode === "board" && (
+          <IssueBoard
+            api={api}
+            projectId={projectId}
+            userId={userId}
+            view={view}
+            filters={filters}
+            timezone={timezone}
+            directory={directory}
+            onOpen={setOpenId}
+          />
+        )}
+        {fieldError === null && mode === "list" && (
           <>
             {!list.loading && list.items.length === 0 && list.error === null ? (
               <EmptyState title={m.emptyTitle}>{m.empty}</EmptyState>
