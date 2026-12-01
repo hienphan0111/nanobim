@@ -92,3 +92,8 @@ export function Notice({ tone = "blue", children }: { tone?: "blue" | "amber" | 
     </div>
   );
 }
+
+/** A person's name; unknown or unnamed users carry their short id as a tooltip. */
+export function PersonName({ text, title }: { text: string; title?: string }) {
+  return title === undefined ? <span>{text}</span> : <span title={title}>{text}</span>;
+}

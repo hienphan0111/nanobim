@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { IssueCommentController } from "./issue-comment-controller.js";
-import { Notice } from "../ui/components.js";
+import { Notice, PersonName } from "../ui/components.js";
 import { formatCreatedAt } from "./issue-list.js";
 import { issueCommentMessages as m } from "./issue-comment-messages.js";
 
@@ -9,6 +9,7 @@ export function IssueCommentForm({
   canSubmit,
   blocked = false,
   timezone,
+  person,
 }: {
   controller: IssueCommentController;
   /** False while the detail is loading or its last read carried no ETag. */
@@ -17,6 +18,8 @@ export function IssueCommentForm({
   blocked?: boolean;
   /** Project timezone for comment times; the ISO instant is shown when absent. */
   timezone?: string;
+  /** Resolves an author id to a display label; the raw id is shown when absent. */
+  person?: (userId: string) => { text: string; title?: string };
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   return (
@@ -57,7 +60,7 @@ export function IssueCommentForm({
               <span className="thread-dot" />
               <div>
                 <div className="thread-meta">
-                  <strong>{c.authorId}</strong>
+                  <strong>{person === undefined ? c.authorId : <PersonName {...person(c.authorId)} />}</strong>
                   <time dateTime={c.createdAt}>{timezone === undefined ? c.createdAt : formatCreatedAt(c.createdAt, timezone)}</time>
                 </div>
                 <p>{c.text}</p>

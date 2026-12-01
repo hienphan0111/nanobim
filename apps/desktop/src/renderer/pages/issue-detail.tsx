@@ -1,8 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
-import { formatCreatedAt, statusIcon, statusLabel, statusTone } from "./issue-list.js";
-import { Badge, EmptyState, Notice, Panel } from "../ui/components.js";
+import { formatCreatedAt, sourceLabel, statusIcon, statusLabel, statusTone } from "./issue-list.js";
+import { Badge, EmptyState, Notice, Panel, PersonName } from "../ui/components.js";
 import { Icon } from "../ui/icons.js";
 import "./issue-detail.css";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
@@ -20,6 +20,7 @@ import { FocusController, serverFocusSend, type FocusState, type ServerFocusApi 
 import { focusMessages } from "./focus-messages.js";
 import { IssueFindingStatusController, type IssueFindingStatus, type IssueFindingStatusApi } from "./issue-finding-status-controller.js";
 import { issueFindingStatusMessages as fm } from "./issue-finding-status-messages.js";
+import { EMPTY_DIRECTORY, type MemberDirectory } from "./member-directory.js";
 import type { RevitContext } from "./revit-connection-controller.js";
 
 export function IssueDetailPanel({
@@ -32,6 +33,7 @@ export function IssueDetailPanel({
   focusApi,
   contexts = [],
   onIssueChanged,
+  directory = EMPTY_DIRECTORY,
 }: {
   api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi & IssueFindingStatusApi;
   projectId: string;
@@ -45,6 +47,7 @@ export function IssueDetailPanel({
   contexts?: readonly RevitContext[];
   /** Called after a transition succeeded, so the list can refresh its counts. */
   onIssueChanged?: () => void;
+  directory?: MemberDirectory;
 }) {
   const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
   const [controllers, setControllers] = useState<{
@@ -80,6 +83,7 @@ export function IssueDetailPanel({
       onClose={onClose}
       focusApi={focusApi}
       contexts={contexts}
+      directory={directory}
     />
   );
 }
@@ -95,6 +99,7 @@ function DetailContent({
   onClose,
   focusApi,
   contexts,
+  directory,
 }: {
   api: IssueImageApi & IssueFindingStatusApi;
   controller: IssueDetailController;
@@ -106,7 +111,11 @@ function DetailContent({
   onClose: () => void;
   focusApi?: ServerFocusApi;
   contexts: readonly RevitContext[];
+  directory: MemberDirectory;
 }) {
+  useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
+  const canManage = directory.currentUserCan("issue.manage");
+  const canWrite = directory.currentUserCan("member.write");
   const { status, issue, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const viewpointId = status === "ready" ? issue?.viewpointId : undefined;
   return (
@@ -132,7 +141,7 @@ function DetailContent({
             <dl className="issue-meta">
               <div className="issue-meta-wide">
                 <dt>{m.colTitle}</dt>
-                <dd><strong>{issue.title}</strong></dd>
+                <dd><strong>{issue.code}</strong> <strong>{issue.title}</strong></dd>
               </div>
               <div>
                 <dt>{m.colStatus}</dt>
@@ -159,12 +168,18 @@ function DetailContent({
               </div>
               <div>
                 <dt>{m.colAssignee}</dt>
-                <dd>{issue.assigneeId}</dd>
+                <dd><PersonName {...directory.label(issue.assigneeId)} /></dd>
               </div>
               <div>
                 <dt>{m.colSource}</dt>
-                <dd>{issue.source.kind}</dd>
+                <dd>{sourceLabel(issue.source.kind)}</dd>
               </div>
+              {issue.createdBy != null && (
+                <div>
+                  <dt>{m.colCreator}</dt>
+                  <dd><PersonName {...directory.label(issue.createdBy)} /></dd>
+                </div>
+              )}
               <div>
                 <dt>{m.colCreatedAt}</dt>
                 <dd>{formatCreatedAt(issue.createdAt, timezone)}</dd>
@@ -198,7 +213,7 @@ function DetailContent({
             {controller.ifMatch() === undefined && <p className="muted">{m.editingUnavailable}</p>}
           </>
         )}
-        {issue !== null && status !== "error" && (
+        {issue !== null && status !== "error" && canManage && (
           <IssueEditForm
             controller={edit}
             canEdit={status === "ready" && issue.status !== "CLOSED" && controller.ifMatch() !== undefined}
@@ -208,8 +223,8 @@ function DetailContent({
         {issue !== null && status !== "error" && (
           <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
         )}
-        {issue !== null && status !== "error" && (
-          <IssueCommentForm controller={comment} timezone={timezone} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
+        {issue !== null && status !== "error" && canWrite && (
+          <IssueCommentForm controller={comment} person={(id) => directory.label(id)} timezone={timezone} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
         )}
       </div>
     </Panel>
