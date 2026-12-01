@@ -71,3 +71,20 @@ def test_first_use_provisions_the_user(client: TestClient, db_engine: Engine) ->
 def test_unauthenticated_is_401(client: TestClient) -> None:
     resp = client.get(URL)
     assert resp.status_code == 401
+
+
+def test_display_name_cut_on_a_space_matches_list_members(
+    client: TestClient, db_engine: Engine
+) -> None:
+    # The 200-character cut ends on a space; listMembers trims it, so /me must too.
+    t = tenant(db_engine)
+    pid = project(db_engine, t)
+    uid, sub = user(db_engine, t)
+    member(db_engine, t, pid, uid, "VIEWER")
+    name = "a" * 199 + " b"
+    me = get(client, sub, name=name).json()
+    listed = client.get(
+        f"/v2/projects/{pid}/members", headers=token(sub, claims={"name": name})
+    ).json()["items"]
+    assert me["displayName"] == "a" * 199
+    assert next(m for m in listed if m["userId"] == str(uid))["displayName"] == me["displayName"]

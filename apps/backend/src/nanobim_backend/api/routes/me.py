@@ -36,6 +36,8 @@ from nanobim_backend.domain.etag import make_etag
 router = APIRouter(prefix="/v2")
 
 MAX_QUERY_LENGTH = 200
+# The characters btrim() strips in members_repo._NAME, so displayName equals listMembers'.
+_NAME_BLANKS = " \t\n\r"
 
 
 def _bad(path: str, code: str, message: str) -> AppError:
@@ -71,8 +73,9 @@ def get_current_user(
         user = resolve_caller(uow, principal)
     body = {
         "userId": str(user.user_id),
-        # Same value and fallback as membership.displayName: name, else e-mail, else empty.
-        "displayName": user.display_name or user.email or "",
+        # Same value and fallback as membership.displayName: trimmed name, else e-mail, else empty.
+        "displayName": (user.display_name or "").strip(_NAME_BLANKS)
+        or (user.email or "").strip(_NAME_BLANKS),
         "email": user.email or "",
     }
     return JSONResponse(body, headers=no_store_headers())
