@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { BOARD_STATUS_ORDER, isOverdue, type BoardStatus, type IssueFilters, type IssueView } from "@mach-bim/issue-core";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { BOARD_STATUS_ORDER, isOverdue, type IssueFilters, type IssueView } from "@mach-bim/issue-core";
 import "./issue-board.css";
 import { Icon } from "../ui/icons.js";
 import { Badge, Notice, PersonName } from "../ui/components.js";
@@ -7,7 +7,7 @@ import { desktopMessages } from "../messages.js";
 import { isInvalidCursorError } from "../keyset-list.js";
 import type { MemberDirectory } from "./member-directory.js";
 import type { IssueItem } from "./issue-list-controller.js";
-import { BoardThumbnails, IssueBoardController, type IssueBoardApi } from "./issue-board-controller.js";
+import { BoardThumbnails, IssueBoardController, type IssueBoardApi, type ThumbnailState } from "./issue-board-controller.js";
 import { formatDueDate, SEVERITY_TONES, severityLabel, sourceLabel, statusLabel } from "./issue-list.js";
 
 const m = desktopMessages.issueList;
@@ -93,15 +93,17 @@ export function IssueBoard({ api, projectId, userId, view, filters, timezone, di
     };
   }, [createObserver, thumbs]);
 
-  const register = (el: HTMLElement | null, issue: IssueItem): (() => void) | undefined => {
+  // Stable across renders so cards are not unobserved and re-observed on every state change.
+  const register = useCallback((el: HTMLElement | null, issue: IssueItem): (() => void) | undefined => {
     if (el === null) return undefined;
-    cardsRef.current.set(el, issue);
+    const cards = cardsRef.current;
+    cards.set(el, issue);
     observerRef.current?.observe(el);
     return () => {
-      cardsRef.current.delete(el);
+      cards.delete(el);
       observerRef.current?.unobserve(el);
     };
-  };
+  }, []);
 
   const now = new Date();
   return (
@@ -138,7 +140,7 @@ export function IssueBoard({ api, projectId, userId, view, filters, timezone, di
             {column.loading && <p className="note">{desktopMessages.loading}</p>}
             {column.notice !== null && <p className="note">{column.notice}</p>}
             {column.nextCursor !== null && !column.capped && (
-              <button type="button" className="button small" disabled={column.loading} onClick={() => void controller.loadMore(status as BoardStatus)}>
+              <button type="button" className="button small" disabled={column.loading} onClick={() => void controller.loadMore(status)}>
                 {m.loadMore}
               </button>
             )}
@@ -154,7 +156,7 @@ function BoardCard({ issue, timezone, now, directory, thumb, register, onOpen }:
   timezone: string;
   now: Date;
   directory: MemberDirectory;
-  thumb: ReturnType<BoardThumbnails["getState"]> extends ReadonlyMap<string, infer V> ? V | undefined : never;
+  thumb: ThumbnailState | undefined;
   register: (el: HTMLElement | null, issue: IssueItem) => (() => void) | undefined;
   onOpen: (issueId: string) => void;
 }) {

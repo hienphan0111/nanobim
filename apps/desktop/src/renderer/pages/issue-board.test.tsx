@@ -52,10 +52,19 @@ const byText = (label: string) => {
 function fakeObserver() {
   let cb: (e: readonly VisibilityEntry[]) => void = () => undefined;
   const observed = new Set<Element>();
+  const calls = { observe: 0 };
   return {
+    calls,
     factory: (callback: typeof cb) => {
       cb = callback;
-      return { observe: (t: Element) => observed.add(t), unobserve: (t: Element) => observed.delete(t), disconnect: () => observed.clear() };
+      return {
+        observe: (t: Element) => {
+          calls.observe += 1;
+          observed.add(t);
+        },
+        unobserve: (t: Element) => observed.delete(t),
+        disconnect: () => observed.clear(),
+      };
     },
     show: (el: Element) => act(async () => cb([{ target: el, isIntersecting: true }])),
     hide: (el: Element) => act(async () => cb([{ target: el, isIntersecting: false }])),
@@ -133,6 +142,45 @@ describe("issue board", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("sends nothing for columns the status filter excludes and shows them empty", async () => {
+    const listIssues = vi.fn(async (p: { query: { status: string } }) => ({ result: { items: [issue("x", p.query.status)], nextCursor: null } }));
+    await render(board(listIssues, {}, undefined, { status: "CLOSED" }).el);
+    expect(listIssues.mock.calls.map((c) => c[0].query.status)).toEqual(["CLOSED"]);
+    const cardsIn = (status: string) => container.querySelectorAll(`[data-status="${status}"] .issue-board-card`).length;
+    expect(cardsIn("CLOSED")).toBe(1);
+    expect(cardsIn("OPEN")).toBe(0);
+    expect(container.querySelector('[data-status="OPEN"]')?.textContent).toContain("Không có issue.");
+  });
+
+  it("drops a column's stale reply when the filters change", async () => {
+    let releaseStale: () => void = () => undefined;
+    const listIssues = vi.fn((p: { query: { status: string; severity?: string } }) => {
+      const reply = { result: { items: [issue(`${p.query.status}-${p.query.severity ?? "any"}`, p.query.status)], nextCursor: null } };
+      if (p.query.status === "OPEN" && p.query.severity === undefined) {
+        return new Promise((resolve) => (releaseStale = () => resolve(reply)));
+      }
+      return Promise.resolve(reply);
+    });
+    await render(board(listIssues, {}).el);
+    await render(board(listIssues, {}, undefined, { severity: "HIGH" }).el);
+    await act(async () => releaseStale());
+    const codes = [...container.querySelectorAll('[data-status="OPEN"] .issue-board-code')].map((e) => e.textContent);
+    expect(codes).toEqual(["ISS-OPEN-HIGH"]);
+  });
+
+  it("does not re-observe cards when the board re-renders", async () => {
+    const getViewpointImage = vi.fn().mockResolvedValue({ result: { imageUrl: "blob:vp" } });
+    const listIssues = vi.fn(async (p: { query: { status: string } }) => ({
+      result: { items: p.query.status === "OPEN" ? [issue("a", "OPEN", { viewpointId: "v1" }), issue("b", "OPEN")] : [], nextCursor: null },
+    }));
+    const { obs, el } = board(listIssues, { getViewpointImage });
+    await render(el);
+    expect(obs.calls.observe).toBe(2);
+    await obs.show(container.querySelector(".issue-board-card")!);
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("blob:vp");
+    expect(obs.calls.observe).toBe(2);
   });
 
   it("opens the detail panel and keeps filters across Bảng → Danh sách → Bảng", async () => {
