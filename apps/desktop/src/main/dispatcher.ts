@@ -92,6 +92,9 @@ export const FORWARDED_METHODS = [
   "shared.getCurrentUser",
 ] as const satisfies readonly BridgeMethod[];
 
+/** Bounds the backend user lookup a `desktop.bootstrap` waits on, well inside the renderer's bootstrap deadline. */
+const CURRENT_USER_LOOKUP_TIMEOUT_MS = 10_000;
+
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
 export const FORWARDED_MUTATIONS = [
   "shared.createIssue",
@@ -386,7 +389,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
             requestId: randomUUID(),
             rendererSessionId,
             method: "shared.getCurrentUser",
-            timeoutMs: 10_000,
+            timeoutMs: CURRENT_USER_LOOKUP_TIMEOUT_MS,
             payload: {},
           });
           const userId = outcome.ok ? (outcome.result as { userId?: unknown }).userId : undefined;
