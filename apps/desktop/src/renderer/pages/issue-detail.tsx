@@ -8,13 +8,14 @@ import "./issue-detail.css";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
 import { IssueTransitionController, type IssueTransitionApi } from "./issue-transition-controller.js";
 import { IssueTransitionForm } from "./issue-transition.js";
+import type { IssueEvidenceApi } from "./issue-evidence-attach.js";
 import { IssueEditController, type IssueEditApi } from "./issue-edit-controller.js";
 import { IssueEditForm } from "./issue-edit.js";
 import { severityLabel, formatDueDate, SEVERITY_TONES } from "./issue-list.js";
 import { isOverdue } from "@mach-bim/issue-core";
 import { IssueCommentController, type IssueCommentApi } from "./issue-comment-controller.js";
 import { IssueCommentForm } from "./issue-comment.js";
-import { IssueTimelineController, type IssueEvidenceApi, type IssueActivityEntry, type IssueTimelineApi } from "./issue-timeline-controller.js";
+import { IssueTimelineController, type IssueEvidenceApi as IssueEvidenceImageApi, type IssueActivityEntry, type IssueTimelineApi } from "./issue-timeline-controller.js";
 import { IssueTimelineSection } from "./issue-timeline.js";
 import { IssueImageController, type IssueImageApi, type IssueImageState } from "./issue-image-controller.js";
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
@@ -36,8 +37,9 @@ export function IssueDetailPanel({
   contexts = [],
   onIssueChanged,
   directory = EMPTY_DIRECTORY,
+  evidenceApi,
 }: {
-  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi & IssueTimelineApi & IssueEvidenceApi & IssueFindingStatusApi;
+  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi & IssueTimelineApi & IssueEvidenceImageApi & IssueFindingStatusApi;
   projectId: string;
   issueId: string;
   timezone: string;
@@ -50,6 +52,8 @@ export function IssueDetailPanel({
   /** Called after a transition succeeded, so the list can refresh its counts. */
   onIssueChanged?: () => void;
   directory?: MemberDirectory;
+  /** Enables image attachments on SUBMIT / VERIFY_CLOSE. */
+  evidenceApi?: IssueEvidenceApi;
 }) {
   const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
   const [controllers, setControllers] = useState<{
@@ -61,7 +65,10 @@ export function IssueDetailPanel({
   } | null>(null);
   useEffect(() => {
     const detail = new IssueDetailController(api, projectId, issueId);
-    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit, onIssueChanged);
+    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit, onIssueChanged, {
+      ...(evidenceApi === undefined ? {} : { evidenceApi }),
+      currentAssigneeId: () => detail.getState().issue?.assigneeId ?? null,
+    });
     const timeline = new IssueTimelineController(api, projectId, issueId);
     const comment = new IssueCommentController(api, detail, projectId, issueId, undefined, canSubmit, (c) => {
       const entry: IssueActivityEntry = {
@@ -83,7 +90,7 @@ export function IssueDetailPanel({
       transition.dispose();
       detail.dispose();
     };
-  }, [api, projectId, issueId, canSubmit, onIssueChanged]);
+  }, [api, projectId, issueId, canSubmit, onIssueChanged, evidenceApi]);
   if (controllers === null) return <p className="muted">{desktopMessages.loading}</p>;
   return (
     <DetailContent
@@ -99,6 +106,7 @@ export function IssueDetailPanel({
       focusApi={focusApi}
       contexts={contexts}
       directory={directory}
+      hasEvidence={evidenceApi !== undefined}
     />
   );
 }
@@ -116,8 +124,9 @@ function DetailContent({
   focusApi,
   contexts,
   directory,
+  hasEvidence,
 }: {
-  api: IssueImageApi & IssueFindingStatusApi & IssueEvidenceApi;
+  api: IssueImageApi & IssueFindingStatusApi & IssueEvidenceImageApi;
   controller: IssueDetailController;
   transition: IssueTransitionController;
   comment: IssueCommentController;
@@ -129,6 +138,7 @@ function DetailContent({
   focusApi?: ServerFocusApi;
   contexts: readonly RevitContext[];
   directory: MemberDirectory;
+  hasEvidence: boolean;
 }) {
   useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
   const canManage = directory.currentUserCan("issue.manage");
@@ -238,7 +248,7 @@ function DetailContent({
           />
         )}
         {issue !== null && status !== "error" && (
-          <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
+          <IssueTransitionForm controller={transition} issue={issue} directory={directory} hasEvidence={hasEvidence} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
         )}
         {issue !== null && status !== "error" && (
           <IssueTimelineSection
