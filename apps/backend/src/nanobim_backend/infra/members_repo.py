@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from nanobim_backend.app.ports import ListedMember, LockedProject, MemberRow
 
 _COLUMNS = "user_id, roles, active, revision"
-_NAME = "COALESCE(NULLIF(u.display_name, ''), u.email, '')"
+_NAME = "COALESCE(NULLIF(btrim(u.display_name), ''), NULLIF(btrim(u.email), ''), '')"
 _JOINED = (
     "SELECT m.user_id, m.roles, m.active, m.revision, "
     f"{_NAME} AS display_name, m.created_at "
