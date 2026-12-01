@@ -30,7 +30,9 @@ from nanobim_backend.app.issues import (
     filter_hash,
     get_issue,
     get_issue_counts,
+    list_issue_activity,
     list_issues,
+    to_public_activity,
     to_public_comment,
     to_public_issue,
     transition_issue,
@@ -297,6 +299,51 @@ def get_issue_route(
     row = get_issue(request.app.state.uow_factory(), scope.tenant_id, scope.project_id, issue_id)
     response.headers["ETag"] = make_etag("issue", str(row.id), row.revision)
     return _public(row, scope)
+
+
+def _activity_limit(raw: str) -> int:
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if not 1 <= value <= 100:
+        raise _unprocessable("/query/limit", "range", "limit must be an integer between 1 and 100")
+    return value
+
+
+@router.get("/projects/{projectId}/issues/{issueId}/activity", operation_id="listIssueActivity")
+def list_issue_activity_route(
+    issueId: str,
+    request: Request,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+    limit: str = "50",
+    cursor: str | None = None,
+) -> dict[str, object]:
+    issue_id = _uuid(issueId, "/path/issueId")
+    if issue_id is None:
+        raise AssertionError("path parameter is always present")
+    size = _activity_limit(limit)
+    binding = CursorBinding(
+        "listIssueActivity",
+        str(scope.tenant_id),
+        str(scope.user_id),
+        str(issue_id),
+        "",
+        None,
+    )
+    secret = request.app.state.settings.cursor_secret
+    position = decode_page_cursor(secret, PageParams(size, cursor), binding)
+    after = None if position is None else _after(position)
+    rows, next_position = list_issue_activity(
+        request.app.state.uow_factory(), scope.tenant_id, scope.project_id, issue_id, after, size
+    )
+    next_cursor = None
+    if next_position is not None:
+        at, event_id = next_position
+        next_cursor = encode_cursor(secret, binding, (at.isoformat(), str(event_id)))
+    return {"items": [to_public_activity(r) for r in rows], "nextCursor": next_cursor}
 
 
 @router.get(
