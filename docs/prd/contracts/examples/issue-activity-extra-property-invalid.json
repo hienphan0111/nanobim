@@ -1,0 +1,18 @@
+{
+  "id": "00000000-0000-4000-8000-000000000504",
+  "issueId": "00000000-0000-4000-8000-000000000006",
+  "at": "2026-10-15T08:30:00Z",
+  "actorId": "00000000-0000-4000-8000-000000000005",
+  "kind": "SUBMITTED",
+  "note": "Đã dời cột C3 về đúng trục.",
+  "fromStatus": "IN_PROGRESS",
+  "toStatus": "RESOLVED_PENDING_CHECK",
+  "previousAssigneeId": null,
+  "newAssigneeId": null,
+  "changedFields": [],
+  "evidenceRevisionIds": [
+    "00000000-0000-4000-8000-000000000092"
+  ],
+  "repairRevisionId": "00000000-0000-4000-8000-000000000093",
+  "extra": 1
+}

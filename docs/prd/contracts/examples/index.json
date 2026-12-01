@@ -968,5 +968,125 @@
     "example": "desktop-command-issue-source-kind-invalid.json",
     "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
     "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-created.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-triaged.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-started.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-submitted.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-closed.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-reopened.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-reassigned.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-edited.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-commented.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity-list.json",
+    "example": "issue-activity-list.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity-list.json",
+    "example": "issue-activity-list-last-page.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-list-issue-activity.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-upload-issue-evidence.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-get-issue-evidence-image.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-list-issue-activity.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-upload-issue-evidence.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-upload-issue-evidence-cancelled.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-get-issue-evidence-image.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-kind-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-note-too-long-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-extra-property-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-activity.json",
+    "example": "issue-activity-changed-fields-status-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-upload-issue-evidence-path-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
   }
 ]

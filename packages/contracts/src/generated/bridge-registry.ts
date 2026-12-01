@@ -96,6 +96,9 @@ export type BridgeMethod =
   | "desktop.publishSnapshot"
   | "shared.getCheckRun"
   | "shared.listCheckRuns"
+  | "shared.listIssueActivity"
+  | "assets.uploadIssueEvidence"
+  | "assets.getIssueEvidenceImage"
 ;
 
 export interface BridgeRegistryEntry {
@@ -202,6 +205,9 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "desktop.publishSnapshot": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
   "shared.getCheckRun": { target: "shared", operationId: "getCheckRun", route: "GET /projects/{projectId}/checks/{runId}", phase: "P3", successStatus: 200, mutation: false },
   "shared.listCheckRuns": { target: "shared", operationId: "listCheckRuns", route: "GET /projects/{projectId}/checks", phase: "P3", successStatus: 200, mutation: false },
+  "shared.listIssueActivity": { target: "shared", operationId: "listIssueActivity", route: "GET /projects/{projectId}/issues/{issueId}/activity", phase: "P2", successStatus: 200, mutation: false },
+  "assets.uploadIssueEvidence": { target: "desktop", operationId: null, route: null, phase: "P2", successStatus: 200, mutation: true },
+  "assets.getIssueEvidenceImage": { target: "desktop", operationId: null, route: null, phase: "P2", successStatus: 200, mutation: false },
 };
 
 const BRIDGE_METHODS: ReadonlySet<string> = new Set(Object.keys(BRIDGE_REGISTRY));
@@ -305,6 +311,9 @@ interface BridgePayloads {
   "desktop.publishSnapshot": Payload91;
   "shared.getCheckRun": Payload92;
   "shared.listCheckRuns": Payload93;
+  "shared.listIssueActivity": Payload94;
+  "assets.uploadIssueEvidence": Payload95;
+  "assets.getIssueEvidenceImage": Payload96;
 }
 
 interface BridgeResults {
@@ -402,6 +411,9 @@ interface BridgeResults {
   "desktop.publishSnapshot": Result91;
   "shared.getCheckRun": Result92;
   "shared.listCheckRuns": Result93;
+  "shared.listIssueActivity": Result94;
+  "assets.uploadIssueEvidence": Result95;
+  "assets.getIssueEvidenceImage": Result96;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -5000,4 +5012,84 @@ export interface Result93 {
     findingCount: number | null;
   }[];
   nextCursor: string | null;
+}
+export interface Payload94 {
+  path: {
+    projectId: string;
+    issueId: string;
+  };
+  query?: {
+    cursor?: string;
+    limit?: number;
+  };
+}
+export interface Result94 {
+  /**
+   * Items: One append-only timeline entry of an issue (create, transition, edit or comment), oldest first by (at, id).
+   */
+  items: {
+    id: string;
+    issueId: string;
+    at: string;
+    actorId: string | null;
+    kind:
+      "CREATED" | "TRIAGED" | "STARTED" | "SUBMITTED" | "CLOSED" | "REOPENED" | "REASSIGNED" | "EDITED" | "COMMENTED";
+    /**
+     * Full note, may be empty: the transition note, the reopen or reassign reason, or the comment text.
+     */
+    note: string;
+    fromStatus: "OPEN" | "TRIAGED" | "IN_PROGRESS" | "RESOLVED_PENDING_CHECK" | "CLOSED" | "REOPENED" | null;
+    toStatus: "OPEN" | "TRIAGED" | "IN_PROGRESS" | "RESOLVED_PENDING_CHECK" | "CLOSED" | "REOPENED" | null;
+    previousAssigneeId: string | null;
+    newAssigneeId: string | null;
+    changedFields: ("title" | "description" | "severity" | "dueDate")[];
+    /**
+     * sourceRevisionId of the SUBMIT and VERIFY_CLOSE evidence and of comment attachments.
+     */
+    evidenceRevisionIds: string[];
+    repairRevisionId: string | null;
+  }[];
+  nextCursor: string | null;
+  snapshotToken?: string;
+}
+/**
+ * Desktop-composed mutation: main opens the file dialog, accepts png/jpg up to 20 MiB, uploads the file with purpose ISSUE_EVIDENCE and derives the Idempotency-Key from intentId (the renderer never sets it, API-8). No file path and no bytes cross IPC. Returns the sourceRevisionId to put in issue create/transition/comment attachments, or {cancelled: true} when the user closes the dialog. Errors: VALIDATION_FAILED (unsupported type or larger than 20 MiB), DEADLINE_EXCEEDED, plus the forwarded backend codes.
+ */
+export interface Payload95 {
+  projectId: string;
+  /**
+   * Stable UUID of one upload intent; main derives Idempotency-Key from it.
+   */
+  intentId: string;
+}
+export type Result95 =
+  | {
+      sourceRevisionId: string;
+      fileName: string;
+      sizeBytes: number;
+    }
+  | {
+      cancelled: true;
+    };
+/**
+ * Fetches an issue evidence image (an ISSUE_EVIDENCE revision attached to the issue: creation attachment, submit/close evidence or comment attachment; getSourceDownload of sourceRevisionId) and returns an app:// handle, same transport as assets.getViewpointImage. Presigned URLs stay in main. Errors: NOT_FOUND (unknown issue or revision), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.
+ */
+export interface Payload96 {
+  projectId: string;
+  issueId: string;
+  /**
+   * sourceRevisionId of the evidence upload.
+   */
+  sourceRevisionId: string;
+}
+/**
+ * Result of local.getViewpointImage: a handle to the PNG of a local viewpoint captured by local.captureViewpoint. It carries no image bytes (images never cross IPC as base64; PRD 22): main serves the bytes at imageUrl, reading them from the agent in chunks of at most 512 KiB through the pipe-only agent.readViewpointImage. sha256 and byteLength describe the PNG. Local only; not uploaded.
+ */
+export interface Result96 {
+  viewpointId: string;
+  mediaType: "image/png";
+  sha256: string;
+  byteLength: number;
+  imageUrl: string;
+  expiresAt: string;
 }

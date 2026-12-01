@@ -2,9 +2,11 @@
   "bridge": {
     "assets.export": null,
     "assets.exportIssues": null,
+    "assets.getIssueEvidenceImage": null,
     "assets.getViewpointImage": null,
     "assets.pick": null,
     "assets.upload": null,
+    "assets.uploadIssueEvidence": null,
     "assets.uploadViewpointImage": null,
     "auth.signIn": null,
     "auth.signOut": null,
@@ -72,6 +74,7 @@
     "shared.listDocuments": "listDocuments",
     "shared.listFamilies": "listFamilies",
     "shared.listFindings": "listFindings",
+    "shared.listIssueActivity": "listIssueActivity",
     "shared.listIssues": "listIssues",
     "shared.listMembers": "listMembers",
     "shared.listModels": "listModels",
@@ -153,6 +156,7 @@
     "listDocuments": "SCHEMA_BASELINE",
     "listFamilies": "SCHEMA_BASELINE",
     "listFindings": "SCHEMA_BASELINE",
+    "listIssueActivity": "SCHEMA_BASELINE",
     "listIssues": "SCHEMA_BASELINE",
     "listMembers": "SCHEMA_BASELINE",
     "listModels": "SCHEMA_BASELINE",
@@ -36148,6 +36152,450 @@
           }
         },
         "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "listIssueActivity": {
+      "method": "GET",
+      "path": "/projects/{projectId}/issues/{issueId}/activity",
+      "request": {
+        "body": null,
+        "parameters": {
+          "cursor:query": {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          "issueId:path": {
+            "in": "path",
+            "name": "issueId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "limit:query": {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "projectId:path": {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/issue-activity-list.json",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "items": {
+                    "items": {
+                      "$ref": "issue-activity.json",
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "additionalProperties": false,
+                      "properties": {
+                        "actorId": {
+                          "format": "uuid",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "at": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "changedFields": {
+                          "items": {
+                            "enum": [
+                              "title",
+                              "description",
+                              "severity",
+                              "dueDate"
+                            ],
+                            "type": "string"
+                          },
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "evidenceRevisionIds": {
+                          "items": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "fromStatus": {
+                          "enum": [
+                            "OPEN",
+                            "TRIAGED",
+                            "IN_PROGRESS",
+                            "RESOLVED_PENDING_CHECK",
+                            "CLOSED",
+                            "REOPENED",
+                            null
+                          ],
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "issueId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "CREATED",
+                            "TRIAGED",
+                            "STARTED",
+                            "SUBMITTED",
+                            "CLOSED",
+                            "REOPENED",
+                            "REASSIGNED",
+                            "EDITED",
+                            "COMMENTED"
+                          ],
+                          "type": "string"
+                        },
+                        "newAssigneeId": {
+                          "format": "uuid",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "note": {
+                          "maxLength": 10000,
+                          "type": "string"
+                        },
+                        "previousAssigneeId": {
+                          "format": "uuid",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "repairRevisionId": {
+                          "format": "uuid",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "toStatus": {
+                          "enum": [
+                            "OPEN",
+                            "TRIAGED",
+                            "IN_PROGRESS",
+                            "RESOLVED_PENDING_CHECK",
+                            "CLOSED",
+                            "REOPENED",
+                            null
+                          ],
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "issueId",
+                        "at",
+                        "actorId",
+                        "kind",
+                        "note",
+                        "fromStatus",
+                        "toStatus",
+                        "previousAssigneeId",
+                        "newAssigneeId",
+                        "changedFields",
+                        "evidenceRevisionIds",
+                        "repairRevisionId"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "nextCursor": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "snapshotToken": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "items",
+                  "nextCursor"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "422": {
           "content": {
             "application/json": {
               "schema": {

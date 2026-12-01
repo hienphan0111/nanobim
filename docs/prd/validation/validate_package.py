@@ -70,7 +70,7 @@ cat=csvread(C/'operation-catalog.csv');prior=[x for x in cat if x['phase'] in ['
 for row in prior:
  if row['contractStatus']!='SCHEMA_BASELINE' or row['operationId'] not in opmap:err.append(row['operationId']);continue
  if not any(path==row['path'] and method.upper()==row['method'] for _,path,method,_ in opmap[row['operationId']]):err.append('route '+row['operationId'])
-ck('all73 P1-P3 APIs complete',len(prior)==73 and not err,str(err));ck('catalog95 unique operations',len(cat)==95 and len({x['operationId'] for x in cat})==95)
+ck('all74 P1-P3 APIs complete',len(prior)==74 and not err,str(err));ck('catalog96 unique operations',len(cat)==96 and len({x['operationId'] for x in cat})==96)
 # method+path is unique within one boundary (shared openapi vs local-openapi); the same pair may appear once per boundary (POST /projects/{projectId}/viewpoints).
 def dupes(pairs):
  seen=set();d=[]
@@ -94,7 +94,7 @@ for ex in examples:
   if ex.get('expect')!='invalid':errors.append(ex['example']+': '+str(e)[:500])
  else:
   if ex.get('expect')=='invalid':errors.append(ex['example']+': expected-invalid example was accepted')
-ck('129 Draft2020-12 schemas and190 examples (20 expected-invalid rejected)',len(list((C/'schemas').glob('*.json')))==129 and len(examples)==190 and sum(x.get('expect')=='invalid' for x in examples)==20 and not errors,str(errors))
+ck('131 Draft2020-12 schemas and213 examples (25 expected-invalid rejected)',len(list((C/'schemas').glob('*.json')))==131 and len(examples)==213 and sum(x.get('expect')=='invalid' for x in examples)==25 and not errors,str(errors))
 ck('raw MCP refs resolve after unzip',all((C/ref.split('#')[0]).resolve().exists() for ref in refs(j(C/'mcp-tools.json'))))
 mcp=j(C/'mcp-tools.bundled.json');merrs=[]
 for t in mcp['tools']:
@@ -122,9 +122,9 @@ manifest=j(R/'source-manifest.json');ck('UI reference unchanged',hashlib.sha256(
 ck('receipt/worksharing/version/geometry specified',all(term in next((R/'docs').glob('06_*')).read_text(encoding='utf-8') for term in ['6b9c4ef0-7a31-4a6e-9df5-2c70b381d946','1.000','2MiB','OwnedByOtherUser','UpdatedInCentral','RESTART_REVIT_REQUIRED']) and 'GEOMETRY_ESTIMATE_REQUIRED' in next((R/'docs').glob('09_*')).read_text(encoding='utf-8'))
 # Electron migration and durable backend boundary design checks.
 bridge=j(C/'desktop-bridge.json');bundle=j(C/'desktop-bridge.bundled.json');entries=bridge['entries'];methods={x['method'] for x in entries}
-ck('94 unique bridge methods,79 API bindings,14 native,1 bridge-only local',len(entries)==len(methods)==94 and sum(x['target']!='desktop' and x['operationId'] is not None for x in entries)==79 and sum(x['target']=='local' and x['operationId'] is None for x in entries)==1 and sum(x['target']=='desktop' for x in entries)==14)
+ck('97 unique bridge methods,80 API bindings,16 native,1 bridge-only local',len(entries)==len(methods)==97 and sum(x['target']!='desktop' and x['operationId'] is not None for x in entries)==80 and sum(x['target']=='local' and x['operationId'] is None for x in entries)==1 and sum(x['target']=='desktop' for x in entries)==16)
 CSV_ONLY_OPS={'exportIssues'}  # text/csv response: reached only through the desktop-native assets.exportIssues (save dialog), no shared.* JSON entry
-ck('API to desktop bridge bijection',len({(x['target'],x['operationId']) for x in entries if x['target']!='desktop' and x['operationId'] is not None})==79 and all(any(e['target']==target and e['operationId']==opid and e['route']==method.upper()+' '+path for e in entries) for opid,items in opmap.items() if opid not in CSV_ONLY_OPS for target,path,method,op in items))
+ck('API to desktop bridge bijection',len({(x['target'],x['operationId']) for x in entries if x['target']!='desktop' and x['operationId'] is not None})==80 and all(any(e['target']==target and e['operationId']==opid and e['route']==method.upper()+' '+path for e in entries) for opid,items in opmap.items() if opid not in CSV_ONLY_OPS for target,path,method,op in items))
 ck('bundled bridge refs resolved',not list(refs(bundle)))
 for entry in bundle['entries']:
  for key in ['payloadSchema','resultSchema']:Draft202012Validator.check_schema(entry[key])

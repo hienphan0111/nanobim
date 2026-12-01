@@ -696,6 +696,71 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/issue-update.json
+  /projects/{projectId}/issues/{issueId}/activity:
+    get:
+      operationId: listIssueActivity
+      summary: listIssueActivity
+      x-phase: P2
+      description: Requires the same capability and resource scope as getIssue, and answers
+        exactly like getIssue (same status and error code) for an issue the caller cannot
+        read, so existence does not leak. Lists the append-only issue timeline (create,
+        transitions, edits, comments), oldest first, ordered by (at, id), keyset-paged
+        like listIssues (cursor bound to the caller and issue; max100 rows). Each entry
+        holds the full note, evidence revision ids and the changed fields. A bad cursor
+        or a limit outside 1-100 returns 422.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: issueId
+        in: path
+        required: true
+        schema: *id001
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Success; oldest first, max100 rows, stable ordering.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/issue-activity-list.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /projects/{projectId}/issues/{issueId}/finding-status:
     get:
       operationId: getIssueFindingStatus

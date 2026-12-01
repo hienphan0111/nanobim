@@ -24,9 +24,11 @@ function isMutation(entry: BridgeEntry): boolean {
   const header = entry.payloadSchema.properties?.["header"];
   const hasIdempotencyKey =
     typeof header === "object" && header.properties?.["Idempotency-Key"] !== undefined;
+  // Desktop-composed writes carry the intent in the payload; main derives the key from it.
+  const hasIntentId = entry.payloadSchema.properties?.["intentId"] !== undefined;
   const verb = entry.route?.split(" ")[0];
-  // Desktop-native methods have no HTTP route; they only count via the header.
-  return hasIdempotencyKey || (verb !== undefined && verb !== "GET");
+  // Desktop-native methods have no HTTP route; they only count via the header or intentId.
+  return hasIdempotencyKey || hasIntentId || (verb !== undefined && verb !== "GET");
 }
 
 const schemasDir = join(contractsDir, "schemas");

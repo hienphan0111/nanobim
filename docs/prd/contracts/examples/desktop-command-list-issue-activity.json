@@ -1,0 +1,16 @@
+{
+  "bridgeVersion": 1,
+  "requestId": "00000000-0000-4000-8000-000000000601",
+  "rendererSessionId": "00000000-0000-4000-8000-000000000101",
+  "method": "shared.listIssueActivity",
+  "timeoutMs": 15000,
+  "payload": {
+    "path": {
+      "projectId": "00000000-0000-4000-8000-000000000002",
+      "issueId": "00000000-0000-4000-8000-000000000006"
+    },
+    "query": {
+      "limit": 50
+    }
+  }
+}

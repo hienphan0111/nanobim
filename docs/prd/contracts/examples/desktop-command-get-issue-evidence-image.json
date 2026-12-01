@@ -1,0 +1,12 @@
+{
+  "bridgeVersion": 1,
+  "requestId": "00000000-0000-4000-8000-000000000604",
+  "rendererSessionId": "00000000-0000-4000-8000-000000000101",
+  "method": "assets.getIssueEvidenceImage",
+  "timeoutMs": 30000,
+  "payload": {
+    "projectId": "00000000-0000-4000-8000-000000000002",
+    "issueId": "00000000-0000-4000-8000-000000000006",
+    "sourceRevisionId": "00000000-0000-4000-8000-000000000092"
+  }
+}

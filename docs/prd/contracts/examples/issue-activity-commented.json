@@ -1,0 +1,17 @@
+{
+  "id": "00000000-0000-4000-8000-000000000509",
+  "issueId": "00000000-0000-4000-8000-000000000006",
+  "at": "2026-10-16T12:00:00Z",
+  "actorId": "00000000-0000-4000-8000-000000000005",
+  "kind": "COMMENTED",
+  "note": "Đã gửi bản vẽ cập nhật.",
+  "fromStatus": null,
+  "toStatus": null,
+  "previousAssigneeId": null,
+  "newAssigneeId": null,
+  "changedFields": [],
+  "evidenceRevisionIds": [
+    "00000000-0000-4000-8000-000000000091"
+  ],
+  "repairRevisionId": null
+}

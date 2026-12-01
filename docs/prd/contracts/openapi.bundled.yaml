@@ -708,6 +708,75 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/issue-update'
+  /projects/{projectId}/issues/{issueId}/activity:
+    get:
+      operationId: listIssueActivity
+      summary: listIssueActivity
+      x-phase: P2
+      description: Requires the same capability and resource scope as getIssue, and answers
+        exactly like getIssue (same status and error code) for an issue the caller cannot
+        read, so existence does not leak. Lists the append-only issue timeline (create,
+        transitions, edits, comments), oldest first, ordered by (at, id), keyset-paged
+        like listIssues (cursor bound to the caller and issue; max100 rows). Each entry
+        holds the full note, evidence revision ids and the changed fields. A bad cursor
+        or a limit outside 1-100 returns 422.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: issueId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Success; oldest first, max100 rows, stable ordering.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/issue-activity-list'
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /projects/{projectId}/issues/{issueId}/finding-status:
     get:
       operationId: getIssueFindingStatus
@@ -12778,6 +12847,170 @@ components:
         - timeoutMs
         - payload
         additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.listIssueActivity
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties:
+              path:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    format: uuid
+                  issueId:
+                    type: string
+                    format: uuid
+                required:
+                - projectId
+                - issueId
+                additionalProperties: false
+              query:
+                type: object
+                properties:
+                  cursor:
+                    type: string
+                  limit:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+                    default: 50
+                required: []
+                additionalProperties: false
+            required:
+            - path
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.uploadIssueEvidence
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            description: 'Desktop-composed mutation: main opens the file dialog, accepts
+              png/jpg up to 20 MiB, uploads the file with purpose ISSUE_EVIDENCE and derives
+              the Idempotency-Key from intentId (the renderer never sets it, API-8). No
+              file path and no bytes cross IPC. Returns the sourceRevisionId to put in issue
+              create/transition/comment attachments, or {cancelled: true} when the user
+              closes the dialog. Errors: VALIDATION_FAILED (unsupported type or larger than
+              20 MiB), DEADLINE_EXCEEDED, plus the forwarded backend codes.'
+            properties:
+              projectId:
+                type: string
+                format: uuid
+              intentId:
+                type: string
+                format: uuid
+                description: Stable UUID of one upload intent; main derives Idempotency-Key
+                  from it.
+            required:
+            - projectId
+            - intentId
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.getIssueEvidenceImage
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            description: 'Fetches an issue evidence image (an ISSUE_EVIDENCE revision attached
+              to the issue: creation attachment, submit/close evidence or comment attachment;
+              getSourceDownload of sourceRevisionId) and returns an app:// handle, same
+              transport as assets.getViewpointImage. Presigned URLs stay in main. Errors:
+              NOT_FOUND (unknown issue or revision), SOURCE_NOT_READY, INVALID (hash or
+              signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.'
+            properties:
+              projectId:
+                type: string
+                format: uuid
+              issueId:
+                type: string
+                format: uuid
+              sourceRevisionId:
+                type: string
+                format: uuid
+                description: sourceRevisionId of the evidence upload.
+            required:
+            - projectId
+            - issueId
+            - sourceRevisionId
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
     desktop-event:
       $schema: https://json-schema.org/draft/2020-12/schema
       title: desktop-event
@@ -15041,6 +15274,9 @@ components:
             - shared.updateIssue
             - shared.getIssueCounts
             - assets.exportIssues
+            - shared.listIssueActivity
+            - assets.uploadIssueEvidence
+            - assets.getIssueEvidenceImage
           ok:
             const: false
           statusCode:
@@ -15340,6 +15576,116 @@ components:
             - cancelled
             - saved
             additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.listIssueActivity
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/issue-activity-list'
+          etag:
+            type: string
+            minLength: 1
+            maxLength: 1024
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.uploadIssueEvidence
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            oneOf:
+            - type: object
+              properties:
+                sourceRevisionId:
+                  type: string
+                  format: uuid
+                fileName:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                sizeBytes:
+                  type: integer
+                  minimum: 1
+                  maximum: 20971520
+              required:
+              - sourceRevisionId
+              - fileName
+              - sizeBytes
+              additionalProperties: false
+            - type: object
+              properties:
+                cancelled:
+                  const: true
+              required:
+              - cancelled
+              additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: assets.getIssueEvidenceImage
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/viewpoint-image'
         required:
         - bridgeVersion
         - requestId
@@ -16139,6 +16485,133 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/issue'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+        snapshotToken:
+          type: string
+      required:
+      - items
+      - nextCursor
+      additionalProperties: false
+    issue-activity:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      title: IssueActivity
+      description: One append-only timeline entry of an issue (create, transition, edit
+        or comment), oldest first by (at, id).
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        issueId:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+        actorId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - CREATED
+          - TRIAGED
+          - STARTED
+          - SUBMITTED
+          - CLOSED
+          - REOPENED
+          - REASSIGNED
+          - EDITED
+          - COMMENTED
+        note:
+          type: string
+          maxLength: 10000
+          description: 'Full note, may be empty: the transition note, the reopen or reassign
+            reason, or the comment text.'
+        fromStatus:
+          type:
+          - string
+          - 'null'
+          enum:
+          - OPEN
+          - TRIAGED
+          - IN_PROGRESS
+          - RESOLVED_PENDING_CHECK
+          - CLOSED
+          - REOPENED
+          - null
+        toStatus:
+          type:
+          - string
+          - 'null'
+          enum:
+          - OPEN
+          - TRIAGED
+          - IN_PROGRESS
+          - RESOLVED_PENDING_CHECK
+          - CLOSED
+          - REOPENED
+          - null
+        previousAssigneeId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        newAssigneeId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        changedFields:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - title
+            - description
+            - severity
+            - dueDate
+        evidenceRevisionIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: sourceRevisionId of the SUBMIT and VERIFY_CLOSE evidence and of
+            comment attachments.
+        repairRevisionId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+      required:
+      - id
+      - issueId
+      - at
+      - actorId
+      - kind
+      - note
+      - fromStatus
+      - toStatus
+      - previousAssigneeId
+      - newAssigneeId
+      - changedFields
+      - evidenceRevisionIds
+      - repairRevisionId
+      additionalProperties: false
+    issue-activity-list:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/issue-activity'
         nextCursor:
           type:
           - string

@@ -1,0 +1,15 @@
+{
+  "id": "00000000-0000-4000-8000-000000000507",
+  "issueId": "00000000-0000-4000-8000-000000000006",
+  "at": "2026-10-16T10:00:00Z",
+  "actorId": "00000000-0000-4000-8000-000000000003",
+  "kind": "REASSIGNED",
+  "note": "Chuyển cho kỹ sư kết cấu.",
+  "fromStatus": "IN_PROGRESS",
+  "toStatus": "TRIAGED",
+  "previousAssigneeId": "00000000-0000-4000-8000-000000000005",
+  "newAssigneeId": "00000000-0000-4000-8000-000000000004",
+  "changedFields": [],
+  "evidenceRevisionIds": [],
+  "repairRevisionId": null
+}

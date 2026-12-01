@@ -1,0 +1,17 @@
+{
+  "id": "00000000-0000-4000-8000-000000000508",
+  "issueId": "00000000-0000-4000-8000-000000000006",
+  "at": "2026-10-16T11:00:00Z",
+  "actorId": "00000000-0000-4000-8000-000000000003",
+  "kind": "EDITED",
+  "note": "",
+  "fromStatus": null,
+  "toStatus": null,
+  "previousAssigneeId": null,
+  "newAssigneeId": null,
+  "changedFields": [
+    "status"
+  ],
+  "evidenceRevisionIds": [],
+  "repairRevisionId": null
+}

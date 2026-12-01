@@ -1,0 +1,70 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000501",
+      "issueId": "00000000-0000-4000-8000-000000000006",
+      "at": "2026-10-14T10:00:00Z",
+      "actorId": "00000000-0000-4000-8000-000000000003",
+      "kind": "CREATED",
+      "note": "",
+      "fromStatus": null,
+      "toStatus": "OPEN",
+      "previousAssigneeId": null,
+      "newAssigneeId": "00000000-0000-4000-8000-000000000005",
+      "changedFields": [],
+      "evidenceRevisionIds": [
+        "00000000-0000-4000-8000-000000000091"
+      ],
+      "repairRevisionId": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000502",
+      "issueId": "00000000-0000-4000-8000-000000000006",
+      "at": "2026-10-14T10:05:00Z",
+      "actorId": "00000000-0000-4000-8000-000000000003",
+      "kind": "TRIAGED",
+      "note": "",
+      "fromStatus": "OPEN",
+      "toStatus": "TRIAGED",
+      "previousAssigneeId": null,
+      "newAssigneeId": null,
+      "changedFields": [],
+      "evidenceRevisionIds": [],
+      "repairRevisionId": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000503",
+      "issueId": "00000000-0000-4000-8000-000000000006",
+      "at": "2026-10-14T11:00:00Z",
+      "actorId": "00000000-0000-4000-8000-000000000005",
+      "kind": "STARTED",
+      "note": "",
+      "fromStatus": "TRIAGED",
+      "toStatus": "IN_PROGRESS",
+      "previousAssigneeId": null,
+      "newAssigneeId": null,
+      "changedFields": [],
+      "evidenceRevisionIds": [],
+      "repairRevisionId": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000504",
+      "issueId": "00000000-0000-4000-8000-000000000006",
+      "at": "2026-10-15T08:30:00Z",
+      "actorId": "00000000-0000-4000-8000-000000000005",
+      "kind": "SUBMITTED",
+      "note": "Đã dời cột C3 về đúng trục.",
+      "fromStatus": "IN_PROGRESS",
+      "toStatus": "RESOLVED_PENDING_CHECK",
+      "previousAssigneeId": null,
+      "newAssigneeId": null,
+      "changedFields": [],
+      "evidenceRevisionIds": [
+        "00000000-0000-4000-8000-000000000092"
+      ],
+      "repairRevisionId": "00000000-0000-4000-8000-000000000093"
+    }
+  ],
+  "nextCursor": "eyJhdCI6IjIwMjYtMTAtMTVUMDg6MzA6MDBaIn0",
+  "snapshotToken": "snap-1"
+}
