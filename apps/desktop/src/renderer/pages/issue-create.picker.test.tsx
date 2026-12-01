@@ -50,4 +50,23 @@ describe("create form picker and date", () => {
     expect(body.dueDate).toBe("2026-12-31");
     expect(body.assigneeId).toBe(V);
   });
+
+  it("offers the same picker in a fixed-source form (issue from a capture or a finding)", async () => {
+    const listMembers = vi.fn().mockResolvedValue({ result: { items: [
+      { userId: U, displayName: "An", roles: ["REVIEWER"], active: true },
+      { userId: V, displayName: "Bình", roles: ["ENGINEER"], active: true },
+    ], nextCursor: null } });
+    const directory = new MemberDirectory({ shared: { listMembers } }, U);
+    await directory.load(P);
+    const onSubmit = vi.fn();
+    await act(async () => {
+      root.render(<IssueCreateForm api={{ shared: { createIssue: vi.fn() } }} projectId={P} userId={U} onCreated={() => {}} onCancel={() => {}} directory={directory} fixedSource={{ kind: "MODEL" }} onSubmit={onSubmit} />);
+    });
+    const picker = container.querySelectorAll("select")[1]!;
+    expect([...picker.options].map((o) => o.textContent)).toEqual(["An", "Bình"]);
+    await set(picker, V, HTMLSelectElement.prototype, "change");
+    await set(container.querySelector<HTMLInputElement>("form input")!, "Nứt", HTMLInputElement.prototype, "input");
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    expect(onSubmit.mock.calls[0]![0].assigneeId).toBe(V);
+  });
 });

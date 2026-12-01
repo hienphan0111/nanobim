@@ -40,7 +40,7 @@ export function IssueCreateForm({
   busy?: boolean;
   /** Prefill, read only when the form mounts. */
   initialValues?: Partial<IssueCreateValues>;
-  /** General form only: assignee picker by name. Without a loaded directory the UUID field stays. */
+  /** Assignee picker by name. Without a loaded directory the UUID field stays. */
   directory?: MemberDirectory;
   /** General form only: enables "Đính kèm ảnh". */
   evidenceApi?: IssueEvidenceApi;
@@ -58,8 +58,8 @@ export function IssueCreateForm({
   useEffect(() => {
     const c = new IssueCreateController(api, projectId, userId, onCreated, undefined, canSubmit,
       fixed ? (values) => onSubmitRef.current?.(values) : undefined, initialRef.current,
-      fixed ? {} : {
-        ...(evidenceRef.current === undefined ? {} : { evidenceApi: evidenceRef.current }),
+      {
+        ...(fixed || evidenceRef.current === undefined ? {} : { evidenceApi: evidenceRef.current }),
         assignableIds: () => {
           const d = directoryRef.current;
           return d.getState().loaded ? d.assignableMembers().map((x) => x.userId) : null;
@@ -93,7 +93,7 @@ function FormContent({ controller, onCancel, blocked, fixed, busy, directory, ha
     controller.getState,
   );
   const dir = useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
-  const assignable = !fixed && dir.loaded ? directory.assignableMembers() : null;
+  const assignable = dir.loaded ? directory.assignableMembers() : null;
   const err = (path: string) =>
     fieldErrors[path] === undefined ? null : (
       <Notice tone="red">{fieldErrors[path] === "notAssignable" ? m.notAssignable : m.fieldErrors[path] ?? m.invalidField}</Notice>

@@ -21,6 +21,7 @@ import { checkRunSectionMessages as csm } from "./check-run-messages.js";
 import { CheckRunSection } from "./check-run-section.js";
 import { ModelRulesSection } from "./model-rules-section.js";
 import { CaptureSection } from "./capture-section.js";
+import { EMPTY_DIRECTORY, MemberDirectory } from "./member-directory.js";
 import { IssueFromCaptureController, type IssueFromCaptureApi } from "./issue-from-capture-controller.js";
 import { CaptureController } from "./capture-controller.js";
 import { FocusController, localFocusSend } from "./focus-controller.js";
@@ -163,6 +164,14 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
   localEnabled: boolean;
 } & ModelCheckTestSeams) {
   const userId = bootstrap.userId;
+  // Member names for the issue forms; until it loads they keep the user id field.
+  const [directory, setDirectory] = useState<MemberDirectory>(EMPTY_DIRECTORY);
+  useEffect(() => {
+    const next = new MemberDirectory(api, userId);
+    setDirectory(next);
+    void next.load(projectId);
+    return () => next.dispose();
+  }, [api, projectId, userId]);
   const [store] = useState(() => storage ?? safeStorage());
   const [initial] = useState(() => load(store, userId));
   const [kind, setKind] = useState<SnapshotScopeKind>(initial?.kind ?? "SELECTED_ELEMENTS");
@@ -423,6 +432,7 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             issueApi={issueApi}
             userId={userId}
             modelName={pickedDoc?.displayName}
+            directory={directory}
           />
         </Panel>
       )}
@@ -453,6 +463,7 @@ function ModelCheckBody({ api, bootstrap, projectId, timezone, refreshBootstrap,
             rulesetEnabled={bootstrap.enabledMethods.includes("shared.listRulesetVersions")}
             modelKey={pickedKey}
             userId={userId}
+            directory={directory}
           />
         </Panel>
       )}
