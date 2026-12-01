@@ -1084,5 +1084,21 @@
     "example": "desktop-result-get-issue-evidence-image-gif-invalid.json",
     "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
     "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-list-open-documents.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-list-open-documents.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-list-open-documents-payload-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
   }
 ]

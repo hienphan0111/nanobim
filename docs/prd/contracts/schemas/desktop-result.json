@@ -2832,6 +2832,44 @@
           "format": "uuid"
         },
         "method": {
+          "const": "local.listOpenDocuments"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "open-document-list.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "const": "local.bindModel"
         },
         "ok": {
@@ -3909,6 +3947,7 @@
             "local.getViewpointImage",
             "local.focusViewpoint",
             "local.listModels",
+            "local.listOpenDocuments",
             "local.bindModel",
             "desktop.bootstrap",
             "auth.signIn",

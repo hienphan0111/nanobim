@@ -11932,6 +11932,34 @@ components:
           requestId:
             type: string
             format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: local.listOpenDocuments
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties: {}
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
           intentId:
             type: string
             format: uuid
@@ -14760,6 +14788,33 @@ components:
             type: string
             format: uuid
           method:
+            const: local.listOpenDocuments
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/open-document-list'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
             const: local.bindModel
           ok:
             const: true
@@ -15207,6 +15262,7 @@ components:
             - assets.getViewpointImage
             - local.focusViewpoint
             - local.listModels
+            - local.listOpenDocuments
             - local.bindModel
             - desktop.bootstrap
             - auth.signIn
@@ -16993,6 +17049,81 @@ components:
       required:
       - items
       - nextCursor
+      additionalProperties: false
+    open-document-list:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      description: 'Result of the bridge-only local read local.listOpenDocuments: the documents
+        open in Revit, served by the agent. deviceId is the enrolled device id (the same
+        value model-bind.json#/properties/deviceSessionId expects). epoch is only comparable
+        within one sessionId; never compare epochs across sessions. Not a catalog HTTP operation.
+        Each item may carry activeView, present only for the document that is active in
+        its Revit window and only when that view can be captured.'
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          maxItems: 512
+          items:
+            type: object
+            properties:
+              sessionId:
+                type: string
+                format: uuid
+              revitMajor:
+                type: integer
+              documentKey:
+                type: string
+                minLength: 1
+                maxLength: 512
+              identityKind:
+                type: string
+                enum:
+                - STANDALONE
+                - CENTRAL
+                - CLOUD
+                - SESSION_ONLY
+              displayName:
+                type: string
+                minLength: 1
+                maxLength: 255
+              epoch:
+                type: integer
+                minimum: 0
+              active:
+                type: boolean
+              activeView:
+                type: object
+                properties:
+                  uniqueId:
+                    type: string
+                    minLength: 1
+                  name:
+                    type: string
+                  viewType:
+                    type: string
+                required:
+                - uniqueId
+                - name
+                - viewType
+                additionalProperties: false
+                description: The active view of the Revit window. Present only for the document
+                  that is active in its Revit window, and only when that view can be captured;
+                  absent otherwise.
+            required:
+            - sessionId
+            - revitMajor
+            - documentKey
+            - identityKind
+            - displayName
+            - epoch
+            - active
+            additionalProperties: false
+      required:
+      - deviceId
+      - items
       additionalProperties: false
     notification-list:
       $schema: https://json-schema.org/draft/2020-12/schema

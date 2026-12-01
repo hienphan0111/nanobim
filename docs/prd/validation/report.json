@@ -122,7 +122,7 @@
       "detail": ""
     },
     {
-      "name": "132 Draft2020-12 schemas and212 examples (26 expected-invalid rejected)",
+      "name": "132 Draft2020-12 schemas and215 examples (27 expected-invalid rejected)",
       "passed": true,
       "detail": "[]"
     },
@@ -180,6 +180,11 @@
       "name": "bundled bridge refs resolved",
       "passed": true,
       "detail": ""
+    },
+    {
+      "name": "every desktop-bridge entry has one command branch, one success branch and an error-branch method",
+      "passed": true,
+      "detail": "[]"
     },
     {
       "name": "IPC request/result session-bound",

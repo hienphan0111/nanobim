@@ -94,7 +94,7 @@ for ex in examples:
   if ex.get('expect')!='invalid':errors.append(ex['example']+': '+str(e)[:500])
  else:
   if ex.get('expect')=='invalid':errors.append(ex['example']+': expected-invalid example was accepted')
-ck('132 Draft2020-12 schemas and212 examples (26 expected-invalid rejected)',len(list((C/'schemas').glob('*.json')))==132 and len(examples)==212 and sum(x.get('expect')=='invalid' for x in examples)==26 and not errors,str(errors))
+ck('132 Draft2020-12 schemas and215 examples (27 expected-invalid rejected)',len(list((C/'schemas').glob('*.json')))==132 and len(examples)==215 and sum(x.get('expect')=='invalid' for x in examples)==27 and not errors,str(errors))
 ck('raw MCP refs resolve after unzip',all((C/ref.split('#')[0]).resolve().exists() for ref in refs(j(C/'mcp-tools.json'))))
 mcp=j(C/'mcp-tools.bundled.json');merrs=[]
 for t in mcp['tools']:
@@ -129,6 +129,14 @@ ck('bundled bridge refs resolved',not list(refs(bundle)))
 for entry in bundle['entries']:
  for key in ['payloadSchema','resultSchema']:Draft202012Validator.check_schema(entry[key])
 reqschema=j(C/'schemas/desktop-command.json');resultschema=j(C/'schemas/desktop-result.json')
+errbr=[x for x in resultschema['oneOf'] if x['properties']['ok']['const'] is False]
+envmiss=[]
+for e in entries:
+ m=e['method'];nc=sum(x['properties']['method'].get('const')==m for x in reqschema['oneOf']);ns=sum(x['properties']['method'].get('const')==m and x['properties']['ok']['const'] is True for x in resultschema['oneOf'])
+ if nc!=1:envmiss.append(m+': '+str(nc)+' command branches')
+ if ns!=1:envmiss.append(m+': '+str(ns)+' success branches')
+ if not any(m in x['properties']['method']['enum'] for x in errbr):envmiss.append(m+': not in error branch method enum')
+ck('every desktop-bridge entry has one command branch, one success branch and an error-branch method',len(errbr)==1 and not envmiss,str(envmiss))
 ck('IPC request/result session-bound',all('rendererSessionId' in x['required'] for x in reqschema['oneOf']+resultschema['oneOf']))
 sharedok={e['method'] for e in entries if e['target']=='shared'}
 etagbr=[(x['properties']['method']['const'],'etag' in x['properties'] and x['properties']['etag']=={'type':'string','minLength':1,'maxLength':1024} and 'etag' not in x['required']) for x in resultschema['oneOf'] if x['properties']['ok']['const'] is True]
