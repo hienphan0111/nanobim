@@ -190,7 +190,6 @@ export const MOCK_REVIT = {
   imageRevisionId: SEED(5),
   snapshotId: SEED(6),
   runId: SEED(7),
-  findingId: SEED(8),
   issueId: SEED(9),
 } as const;
 /** A decodable 1x1 PNG, bundled so a mock capture can paint. */
