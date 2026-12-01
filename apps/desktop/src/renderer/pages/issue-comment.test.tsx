@@ -20,10 +20,10 @@ async function posted() {
 }
 
 describe("IssueCommentForm markup", () => {
-  it("renders a posted comment as literal text", async () => {
+  it("renders no session thread: posted comments live in the timeline", async () => {
     const html = renderToStaticMarkup(<IssueCommentForm controller={await posted()} canSubmit />);
     expect(html).not.toContain("<img");
-    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(html).not.toContain("thread");
   });
 
   it("disables submit when canSubmit is false", async () => {

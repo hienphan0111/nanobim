@@ -39,7 +39,7 @@ async function typeInto(input: HTMLInputElement, value: string) {
 function setup() {
   const listIssues = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
   const createIssue = vi.fn();
-  const api = { shared: { listIssues, getIssue: vi.fn(), createIssue, transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+  const api = { shared: { listIssues, getIssue: vi.fn(), createIssue, transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
   const project = new CurrentProjectStore();
   select(project, P);
   const mount = () => act(async () => {

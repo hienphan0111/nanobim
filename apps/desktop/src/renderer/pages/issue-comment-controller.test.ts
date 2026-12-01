@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { IssueCommentController, MAX_SESSION_COMMENTS, type CommentDetail } from "./issue-comment-controller.js";
+import { IssueCommentController, type CommentDetail } from "./issue-comment-controller.js";
 
 const P = "p1";
 const I = "i1";
@@ -8,14 +8,14 @@ const comment = (n: number, text = "hi") => ({
 });
 const errFrame = (statusCode: number, code: string) => ({ ok: false, statusCode, error: { code, message: "m" } });
 
-function make(etag: string | null = 'W/"e1"', canSubmit?: () => boolean) {
+function make(etag: string | null = 'W/"e1"', canSubmit?: () => boolean, onPosted?: (c: unknown) => void) {
   const addIssueComment = vi.fn();
   const detail = {
     ifMatch: vi.fn(() => (etag === null ? undefined : { "If-Match": etag })),
     reload: vi.fn(async () => {}),
   } satisfies CommentDetail;
   let n = 0;
-  const c = new IssueCommentController({ shared: { addIssueComment } }, detail, P, I, () => `intent-${++n}`, canSubmit);
+  const c = new IssueCommentController({ shared: { addIssueComment } }, detail, P, I, () => `intent-${++n}`, canSubmit, onPosted);
   return { c, addIssueComment, detail };
 }
 
@@ -108,26 +108,14 @@ describe("IssueCommentController", () => {
     }
   });
 
-  it("on success appends the comment, clears the text and reloads once", async () => {
-    const { c, addIssueComment, detail } = make();
+  it("on success hands the comment to onPosted, clears the text and reloads once", async () => {
+    const onPosted = vi.fn();
+    const { c, addIssueComment, detail } = make(undefined, undefined, onPosted);
     addIssueComment.mockResolvedValue({ ok: true, result: comment(1, "<img src=x onerror=alert(1)>"), etag: "x" });
     c.edit("<img src=x onerror=alert(1)>");
     await c.submit();
     expect(c.getState().text).toBe("");
-    expect(c.getState().comments.map((x) => x.text)).toEqual(["<img src=x onerror=alert(1)>"]);
+    expect(onPosted).toHaveBeenCalledWith(comment(1, "<img src=x onerror=alert(1)>"));
     expect(detail.reload).toHaveBeenCalledTimes(1);
-  });
-
-  it("caps the session list at 50 newest entries", async () => {
-    const { c, addIssueComment } = make();
-    let n = 0;
-    addIssueComment.mockImplementation(async () => ({ ok: true, result: comment(++n), etag: "x" }));
-    for (let i = 0; i < MAX_SESSION_COMMENTS + 3; i++) {
-      c.edit(`t${i}`);
-      await c.submit();
-    }
-    const list = c.getState().comments;
-    expect(list).toHaveLength(MAX_SESSION_COMMENTS);
-    expect(list[0]?.id).toBe("c4");
   });
 });

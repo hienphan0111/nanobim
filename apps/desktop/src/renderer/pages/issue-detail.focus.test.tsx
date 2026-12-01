@@ -41,7 +41,7 @@ function setup(opts: { getIssue?: ReturnType<typeof vi.fn>; focus?: ReturnType<t
   if (opts.focus === undefined) focusServerViewpoint.mockResolvedValue(applied() as never);
   const getIssue = opts.getIssue ?? vi.fn().mockImplementation(async ({ path: { issueId } }: { path: { issueId: string } }) => ({ result: issue(issueId), etag: '"1"' }));
   const api = {
-    shared: { getIssue, transitionIssue: vi.fn(), addIssueComment: vi.fn() },
+    shared: { getIssue, transitionIssue: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) },
     assets: { getViewpointImage: vi.fn().mockResolvedValue({ result: { imageUrl: "app://x" } }) },
   };
   const render = (issueId: string, contexts: RevitContext[], enabled = true) => act(async () => root.render(
