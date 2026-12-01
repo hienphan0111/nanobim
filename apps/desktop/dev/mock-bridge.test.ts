@@ -4,6 +4,7 @@ import { validate } from "@mach-bim/contracts/browser";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeResponse } from "@mach-bim/desktop-preload";
 import { createMockBridge } from "./mock-bridge.js";
+import { closeAssignedToB, makeSession, userId } from "./mock-issue-test-helpers.js";
 import type { MockBridgeOptions } from "./mock-bridge.js";
 import { evaluateRuleset } from "@mach-bim/check-core";
 import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
@@ -197,8 +198,15 @@ describe("mock bridge issue workflow and project pages", () => {
     return frame.etag;
   };
 
+  /** The mock only offers legal transitions: this bridge serves the issue as TRIAGED and assigned to the mock user, so START is legal. */
+  const makeStartable = () => {
+    const data = createFixtures();
+    const rows = data.issuesByProject.get(projectId)!.map((r, i) => (i === 0 ? { ...r, issue: { ...r.issue, status: "TRIAGED" as const, assigneeId: MOCK_USER_ID } } : r));
+    return make({ fixtures: { ...data, issuesByProject: new Map([...data.issuesByProject, [projectId, rows]]) } });
+  };
+
   it("gates transitions on If-Match: current succeeds, stale 409, missing 428", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const got = await bridge.shared.getIssue({ path });
     expectValid(got);
     const etag = etagOf(got);
@@ -218,7 +226,7 @@ describe("mock bridge issue workflow and project pages", () => {
   });
 
   it("applies the same If-Match rule to comments and authors them as the mock user", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const etag = etagOf(await bridge.shared.getIssue({ path }));
     const body = { text: "hi", attachmentRevisionIds: [] };
     const comment = await bridge.shared.addIssueComment({ path, header: { "If-Match": etag }, body }, { intentId: "c-1" });
@@ -237,7 +245,7 @@ describe("mock bridge issue workflow and project pages", () => {
   });
 
   it("replays by intentId and conflicts on a different body", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const etag = etagOf(await bridge.shared.getIssue({ path }));
     const first = await transition({ "If-Match": etag }, "same")(bridge);
     const again = await transition({ "If-Match": etag }, "same")(bridge);
@@ -248,7 +256,7 @@ describe("mock bridge issue workflow and project pages", () => {
   });
 
   it("replays equivalent bodies regardless of object property order", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const header = { "If-Match": etagOf(await bridge.shared.getIssue({ path })) };
     const first = await transition(header, "reordered")(bridge);
     const replay = await bridge.shared.transitionIssue({
@@ -260,7 +268,7 @@ describe("mock bridge issue workflow and project pages", () => {
   });
 
   it("retains failed intent results and rejects a changed body after failure", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const header = { "If-Match": 'W/"stale"' };
     const first = await transition(header, "failed")(bridge);
     expectValid(first);
@@ -1046,7 +1054,7 @@ describe("project detail, clone and members", () => {
     const listed = await bridge.shared.listProjects({ query: { q: "NEW-1" } });
     expect(listed.ok && listed.result.items.map((p) => p.id)).toEqual([cloned.result.id]);
     const members = await roster(bridge, cloned.result.id);
-    expect(members.items).toEqual([{ userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1, displayName: "" }]);
+    expect(members.items).toEqual([{ userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1, displayName: "An (Reviewer)" }]);
     expect((await get(bridge)).etag).toBe(etag);
   });
 
@@ -1103,7 +1111,7 @@ describe("project detail, clone and members", () => {
     expect(remove).toMatchObject({ ok: false, statusCode: 409, error: { code: "LAST_PROJECT_MANAGER" } });
     const demote = await manage(bridge, etag, [{ action: "UPDATE", userId: MOCK_USER_ID, roles: ["VIEWER"] }]);
     expect(demote).toMatchObject({ ok: false, statusCode: 409, error: { code: "LAST_PROJECT_MANAGER" } });
-    const open = await manage(bridge, etag, [{ action: "REMOVE", userId: items.find((m) => m.userId.startsWith("00002000-0001"))!.userId }]);
+    const open = await manage(bridge, etag, [{ action: "REMOVE", userId: userId("B") }]);
     expectValid(open);
     expect(open).toMatchObject({
       ok: false,
@@ -1116,7 +1124,7 @@ describe("project detail, clone and members", () => {
   it("validates handoverUserId and resolves open work without implicitly granting manager roles", async () => {
     const bridge = make();
     const { etag, items } = await roster(bridge);
-    const busy = items.find((m) => m.userId.startsWith("00002000-0001"))!.userId;
+    const busy = userId("B");
     const peer = items.find((m) => m.userId.startsWith("00002000-0002"))!.userId;
     for (const handoverUserId of [uuidN(99), busy]) {
       const bad = await manage(bridge, etag, [{ action: "REMOVE", userId: busy, handoverUserId }]);
@@ -2357,7 +2365,8 @@ describe("mock bridge finding-linked issues", () => {
 
   async function setup(options: MockBridgeOptions = {}) {
     let partial = false;
-    const bridge = make({ scanPolls: 0, checkPartial: () => partial, ...options });
+    const session = makeSession({ scanPolls: 0, checkPartial: () => partial, ...options });
+    const bridge = session.bridge;
     const list = await bridge.shared.listProjects({ query: { limit: 1 } });
     if (!list.ok) throw new Error("no projects");
     const projectId = list.result.items[0]!.id;
@@ -2387,7 +2396,7 @@ describe("mock bridge finding-linked issues", () => {
     const body = (findingId: string | undefined, extra: Record<string, unknown> = {}) => ({
       path: { projectId },
       body: {
-        title: "Từ phát hiện", description: "d", severity: "HIGH", assigneeId: MOCK_USER_ID,
+        title: "Từ phát hiện", description: "d", severity: "HIGH", assigneeId: userId("B"),
         source: { kind: "MODEL", bindingId: context.bindingId, snapshotId },
         ...(findingId === undefined ? {} : { findingId }),
         ...extra,
@@ -2398,11 +2407,11 @@ describe("mock bridge finding-linked issues", () => {
       expectValid(frame);
       return frame;
     };
-    return { bridge, projectId, snapshotId, publish, scan, body, status };
+    return { bridge, session, projectId, snapshotId, publish, scan, body, status };
   }
 
   it("creates from a FAIL finding, blocks a duplicate, allows it with a reason and after closing", async () => {
-    const { bridge, projectId, scan, body } = await setup();
+    const { bridge, session, projectId, scan, body } = await setup();
     const { findings } = await scan();
     const finding = findings.find((f) => f.status === "FAIL")!;
     const first = await bridge.shared.createIssue(body(finding.id));
@@ -2417,9 +2426,9 @@ describe("mock bridge finding-linked issues", () => {
     expect(second.ok).toBe(true);
     if (!second.ok) throw new Error("unreachable");
     for (const created of [first, second]) {
-      const closed = await bridge.shared.transitionIssue({ path: { projectId, issueId: created.result.id }, header: { "If-Match": created.etag! }, body: { action: "VERIFY_CLOSE", note: "n", evidenceRevisionIds: [] } }, { intentId: `close-${created.result.id}` });
-      expect(closed.ok).toBe(true);
+      await closeAssignedToB(session, projectId, created.result.id);
     }
+    session.as("A");
     const again = await bridge.shared.createIssue(body(finding.id));
     expect(again.ok).toBe(true);
   });

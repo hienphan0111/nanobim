@@ -13,6 +13,24 @@ export type MockDevice = BridgeResult<"shared.listDevices">["items"][number];
 
 /** Fixed so "Việc của tôi" works on every run. */
 export const MOCK_USER_ID = "00000000-0000-4000-8000-00000000a001";
+export type MockUserKey = "A" | "B" | "C" | "V";
+export interface MockUser {
+  key: MockUserKey;
+  id: string;
+  displayName: string;
+  roles: MockMember["roles"];
+}
+/** The four switchable mock users: A manages and reviews (the sole project manager, so the last-manager rule applies to A), B and C are engineers, V only reads. */
+export const MOCK_USERS: readonly MockUser[] = [
+  { key: "A", id: MOCK_USER_ID, displayName: "An (Reviewer)", roles: ["PROJECT_MANAGER", "REVIEWER"] },
+  { key: "B", id: "00000000-0000-4000-8000-00000000a002", displayName: "Bình (Kỹ sư)", roles: ["ENGINEER"] },
+  { key: "C", id: "00000000-0000-4000-8000-00000000a003", displayName: "Chi (Kỹ sư)", roles: ["ENGINEER"] },
+  { key: "V", id: "00000000-0000-4000-8000-00000000a004", displayName: "Việt (Chỉ xem)", roles: ["VIEWER"] },
+];
+export const MOCK_USER_B_ID = MOCK_USERS[1]!.id;
+export const MOCK_USER_C_ID = MOCK_USERS[2]!.id;
+export const MOCK_USER_V_ID = MOCK_USERS[3]!.id;
+
 export const MOCK_SETTINGS_SCOPE_IDS = {
   user: "00000000-0000-4000-8000-00000000c001",
   tenant: "00000000-0000-4000-8000-00000000c002",
@@ -228,7 +246,7 @@ export function createFixtures(seed = 143): Fixtures {
       eventId: uuid(0x6000, n),
       recipientId: MOCK_USER_ID,
       projectId,
-      ...(issue ? { issueId: issue.id } : {}),
+      ...(issue ? { issueId: issue.id, issueCode: issue.code, issueTitle: issue.title } : {}),
       type: pick(NOTIFICATION_TYPES),
       createdAt: iso(-n * 45),
       readAt: n % 3 === 2 ? iso(-n * 45 + 20) : null,
@@ -391,15 +409,21 @@ export function createFixtures(seed = 143): Fixtures {
     );
   });
 
-  // The mock user is the sole manager; the member at index 1 holds open work so removal needs a handover.
+  // Users A, B, C and V are members; B holds open work so removal needs a handover.
   const membersByProject = new Map<string, readonly MockMemberRecord[]>();
   projects.forEach(({ project }) => {
+    const row = (userId: string, roles: MockMember["roles"], displayName: string, openIssueCount = 0, pendingApprovalCount = 0): MockMemberRecord => ({
+      member: { userId, roles, active: true, revision: 1, displayName },
+      openIssueCount,
+      pendingApprovalCount,
+    });
+    const [a, b, c, v] = MOCK_USERS;
     const rows: MockMemberRecord[] = [
-      { member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 },
-      { member: { userId: uuid(0x2000, 1), roles: ["ENGINEER"], active: true, revision: 1, displayName: "" }, openIssueCount: 3, pendingApprovalCount: 1 },
-      { member: { userId: uuid(0x2000, 2), roles: ["REVIEWER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 },
-      { member: { userId: uuid(0x2000, 3), roles: ["ENGINEER", "REVIEWER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 },
-      { member: { userId: uuid(0x2000, 4), roles: ["VIEWER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 },
+      row(a!.id, a!.roles, a!.displayName),
+      row(b!.id, b!.roles, b!.displayName, 3, 1),
+      row(c!.id, c!.roles, c!.displayName),
+      row(v!.id, v!.roles, v!.displayName),
+      row(uuid(0x2000, 2), ["REVIEWER"], "Dũng (Reviewer)"),
     ];
     membersByProject.set(project.id, rows.sort((a, b) => (a.member.userId < b.member.userId ? -1 : 1)));
   });

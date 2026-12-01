@@ -6,10 +6,11 @@ import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
 import rulesetBaseline from "../../../docs/prd/contracts/examples/ruleset-version.baseline.json";
 import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
-import { CONFIG_DEFAULTS, createFixtures, PDF_DOCUMENT_KINDS, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
+import { CONFIG_DEFAULTS, createFixtures, PDF_DOCUMENT_KINDS, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID, MOCK_USERS } from "./fixtures.js";
 import { ISSUE_SEVERITIES } from "./fixtures.js";
-import { countIssues, isCalendarDate, matchesIssueQuery, validateIssueQuery } from "./issue-queries.js";
-import type { Fixtures, MockMemberRecord, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
+import { countIssues, isCalendarDate, matchesIssueQuery, matchesSharedFilters, validateIssueQuery } from "./issue-queries.js";
+import type { IssueViewer } from "./issue-queries.js";
+import type { Fixtures, MockUser, MockMemberRecord, MockConfigValue, MockBasisVersion, MockConfigVersion, MockDocument, MockIssueRecord, MockModel, MockProjectRecord, MockReference } from "./fixtures.js";
 
 export type MockBridge = Window["machBim"];
 
@@ -50,6 +51,14 @@ export interface MockBridgeOptions {
   scanPolls?: number;
   /** Start in SIGNED_OUT instead of SIGNED_IN. */
   signedOut?: boolean;
+  /** The signed-in mock user, read on every call: "A" (default), "B", "C" or "V". The mock page keeps it in `?mockUser=`. */
+  readUser?: () => string | null | undefined;
+  /** While it returns true, the next updateIssue changes the stored issue and answers 409 PRECONDITION_FAILED_STALE once. */
+  readConflict?: () => boolean;
+  /** Opens the image chooser for assets.pick with purpose ISSUE_EVIDENCE; resolves null when it is closed. Defaults to a hidden file input in the page. */
+  pickImageFile?: () => Promise<File | null>;
+  /** Serve evidence images as `blob:` URLs the dev page can paint. Off by default: the contract only allows the app:// transport. */
+  blobImageUrls?: boolean;
   rendererSessionId?: string;
   randomUUID?: () => string;
   fixtures?: Fixtures;
@@ -168,6 +177,69 @@ function createFallbackApi(sessionId: string, randomUUID: () => string): BridgeA
   return createBridgeApi(transport, { rendererSessionId: sessionId, randomUUID });
 }
 
+const MOCK_ROLE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = {
+  VIEWER: ["project.read", "model.read"],
+  ENGINEER: ["project.read", "member.write", "model.read"],
+  REVIEWER: ["project.read", "member.write", "issue.manage", "issue.verify", "model.read"],
+  PROJECT_MANAGER: ["project.read", "project.manage", "member.write", "issue.manage", "issue.verify", "model.read"],
+};
+
+type TransitionAction = BridgeResult<"shared.transitionIssue">["allowedActions"][number];
+type IssueStatus = BridgeResult<"shared.getIssue">["status"];
+
+/**
+ * Copy of the transition table of apps/backend/src/nanobim_backend/domain/issues.py (TRANSITIONS and
+ * authority_denial). The canonical one is Python, so it is copied, not shared: keep both in step.
+ */
+const TRANSITIONS: Readonly<Record<TransitionAction, { from: readonly IssueStatus[]; to: IssueStatus }>> = {
+  TRIAGE: { from: ["OPEN"], to: "TRIAGED" },
+  START: { from: ["TRIAGED", "REOPENED"], to: "IN_PROGRESS" },
+  SUBMIT: { from: ["IN_PROGRESS"], to: "RESOLVED_PENDING_CHECK" },
+  VERIFY_CLOSE: { from: ["RESOLVED_PENDING_CHECK"], to: "CLOSED" },
+  REOPEN: { from: ["RESOLVED_PENDING_CHECK", "CLOSED"], to: "REOPENED" },
+  REASSIGN: { from: ["OPEN", "TRIAGED", "IN_PROGRESS", "REOPENED", "RESOLVED_PENDING_CHECK"], to: "TRIAGED" },
+};
+const TRANSITION_ACTIONS = Object.keys(TRANSITIONS) as TransitionAction[];
+
+/** Why the caller may not take `action` (403), or null. Mirrors domain/issues.py `authority_denial`. */
+function authorityDenied(action: TransitionAction, capabilities: ReadonlySet<string>, callerIsAssignee: boolean): boolean {
+  if (action === "START" || action === "SUBMIT") return !capabilities.has("member.write") || !callerIsAssignee;
+  if (action === "VERIFY_CLOSE" || action === "REOPEN") return !capabilities.has("issue.verify") || callerIsAssignee;
+  return !capabilities.has("issue.manage");
+}
+
+/** Mirrors domain/issues.py `allowed_actions`: legality and authority, no field validation. */
+export function allowedActionsFor(status: IssueStatus, capabilities: ReadonlySet<string>, callerIsAssignee: boolean, projectArchived: boolean): TransitionAction[] {
+  if (projectArchived) return [];
+  return TRANSITION_ACTIONS.filter((a) => TRANSITIONS[a].from.includes(status) && !authorityDenied(a, capabilities, callerIsAssignee));
+}
+
+type ActivityEntry = BridgeResult<"shared.listIssueActivity">["items"][number];
+type NotificationType = NonNullable<BridgeResult<"shared.getNotifications">["items"][number]["type"]>;
+const MAX_EVIDENCE = 10;
+type IssueAttachments = BridgeResult<"shared.getIssue">["attachmentRevisionIds"];
+/** The contract types the attachment list as a 0-10 tuple; evidenceProblem has already refused longer lists. */
+const isAttachmentList = (ids: string[]): ids is IssueAttachments => ids.length <= MAX_EVIDENCE;
+const ACTION_KIND = { TRIAGE: "TRIAGED", START: "STARTED", SUBMIT: "SUBMITTED", VERIFY_CLOSE: "CLOSED", REOPEN: "REOPENED", REASSIGN: "REASSIGNED" } as const;
+
+/** The hidden file input behind assets.pick for issue evidence; resolves null when the dialog is closed. */
+function pickImageFromPage(): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg";
+    input.hidden = true;
+    const done = (file: File | null) => {
+      input.remove();
+      resolve(file);
+    };
+    input.addEventListener("change", () => done(input.files?.[0] ?? null));
+    input.addEventListener("cancel", () => done(null));
+    document.body.append(input);
+    input.click();
+  });
+}
+
 export function createMockBridge(options: MockBridgeOptions = {}) {
   const latencyMs = options.latencyMs ?? DEFAULT_LATENCY_MS;
   const sessionId = options.rendererSessionId ?? MOCK_SESSION_ID;
@@ -215,8 +287,31 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     [...data.membersByProject].map(([id, rows]) => [id, { revision: 1, rows: rows.map((r) => ({ ...r, member: { ...r.member, roles: [...r.member.roles] } })) }]),
   );
   let createdProjectCount = 0;
-  let createdIssueCount = 0;
   let commentCount = 0;
+  let activityCount = 0;
+  let notificationCount = 0;
+  /** projectId -> last issue number handed out; seeded from the highest seeded code. */
+  const issueNumbers = new Map<string, number>(
+    [...issuesByProject].map(([id, records]) => [id, Math.max(0, ...records.map((r) => Number(/^ISS-(\d+)$/.exec(r.issue.code)?.[1] ?? 0)))]),
+  );
+  let issueSeq = 0;
+  /** issueId -> append-only timeline. A seeded issue gets its CREATED entry the first time its timeline is read. */
+  const activityByIssue = new Map<string, ActivityEntry[]>();
+  /** One-shot guard for `readConflict`: set once the 409 was served, cleared when the flag is off. */
+  let conflictServed = false;
+  const bridgeOptions = options;
+  const currentUser = (): MockUser => MOCK_USERS.find((u) => u.key === options.readUser?.()) ?? MOCK_USERS[0]!;
+  const userIsMember = (projectId: string, userId: string): boolean =>
+    membersByProject.get(projectId)?.rows.some((r) => r.member.userId === userId && r.member.active) === true;
+  /** Capabilities of a user in a project, from the roster roles; a non-member has none. */
+  const capabilitiesOf = (projectId: string, userId: string): Set<string> => {
+    const row = membersByProject.get(projectId)?.rows.find((r) => r.member.userId === userId && r.member.active);
+    return new Set(row === undefined ? [] : row.member.roles.flatMap((role) => MOCK_ROLE_CAPABILITIES[role] ?? []));
+  };
+  const viewerOf = (projectId: string): IssueViewer => {
+    const userId = currentUser().id;
+    return { userId, canVerify: capabilitiesOf(projectId, userId).has("issue.verify") };
+  };
   /** intentId -> first frame, with a fingerprint of the request it answered. */
   const intents = new Map<string, { fingerprint: string; frame: unknown }>();
 
@@ -266,7 +361,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     specVersion: "2.2",
     rendererSessionId: sessionId,
     authState,
-    userId: authState === "SIGNED_IN" ? MOCK_USER_ID : null,
+    userId: authState === "SIGNED_IN" ? currentUser().id : null,
     agentState: "OFFLINE",
     agentBuildHash: null,
     ...(authState === "SIGNED_IN" ? { settingsScopeIds: MOCK_SETTINGS_SCOPE_IDS } : {}),
@@ -281,6 +376,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.getNotifications",
             "shared.ackNotification",
             "shared.getIssue",
+            "shared.listIssueActivity",
             "shared.getIssueFindingStatus",
             "shared.transitionIssue",
             "shared.updateIssue",
@@ -322,6 +418,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "assets.upload",
             "assets.uploadViewpointImage",
             "assets.getViewpointImage",
+            "assets.getIssueEvidenceImage",
             "shared.createViewpoint",
             "shared.getViewpoint",
             "local.captureViewpoint",
@@ -400,6 +497,18 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return result ? ok(method, result) : invalidCursor(method);
   };
 
+  /** The issue as the current user sees it: allowedActions depend on who asks. */
+  const present = (record: MockIssueRecord, caps: ReadonlySet<string>, archived: boolean): MockIssueRecord["issue"] => ({
+    ...record.issue,
+    allowedActions: allowedActionsFor(record.issue.status, caps, record.issue.assigneeId === currentUser().id, archived),
+    attachmentRevisionIds: [...record.issue.attachmentRevisionIds],
+  });
+  const presenter = (projectId: string) => {
+    const caps = capabilitiesOf(projectId, currentUser().id);
+    const archived = projects.find((r) => r.project.id === projectId)?.project.archived === true;
+    return (record: MockIssueRecord) => present(record, caps, archived);
+  };
+
   const listIssues = async (payload: Payload<"listIssues">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listIssues">> => {
     const method = "shared.listIssues";
     await delay();
@@ -412,7 +521,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (invalid.length > 0) return invalidIssueQuery(method, invalid);
     const now = new Date();
     const zone = projectZone(payload.path.projectId);
-    const rows = records.filter((r) => matchesIssueQuery(r, query, now, zone)).map((r) => r.issue);
+    const viewer = viewerOf(payload.path.projectId);
+    const show = presenter(payload.path.projectId);
+    const rows = records.filter((r) => matchesIssueQuery(r, query, now, zone, viewer)).map(show);
     const result = page(rows, query);
     return result ? ok(method, result) : invalidCursor(method);
   };
@@ -435,6 +546,18 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
       const record = findIssue(projectId, issueId);
       if (!record) return fail(method, 404, "NOT_FOUND", "Unknown issue (mock).");
+      if (!capabilitiesOf(projectId, currentUser().id).has("issue.manage")) return fail(method, 403, "FORBIDDEN", "Capability denied (mock).");
+      // ?mockConflict=1: somebody else edits the issue first, once.
+      const wantsConflict = bridgeOptions.readConflict?.() === true;
+      if (!wantsConflict) conflictServed = false;
+      if (wantsConflict && !conflictServed) {
+        conflictServed = true;
+        record.issue.title = `${record.issue.title.slice(0, 180)} (sửa bởi người khác)`.slice(0, 200);
+        record.issue.revision += 1;
+        record.issue.updatedAt = new Date().toISOString();
+        appendActivity(record, { kind: "EDITED", actorId: null, changedFields: ["title"] });
+        return fail(method, 409, "PRECONDITION_FAILED_STALE", "The issue changed; reload it (mock).", false, { currentRevision: record.issue.revision });
+      }
       const rejected = checkIfMatch(method, payload.header, record);
       if (rejected) return rejected;
       if (record.issue.status === "CLOSED") return fail(method, 409, "ISSUE_CLOSED", "A closed issue cannot be edited (mock).");
@@ -465,9 +588,11 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         next.severity !== record.issue.severity ||
         next.dueDate !== record.issue.dueDate;
       if (changed) {
+        const changedFields = UPDATE_FIELDS.filter((f) => next[f] !== record.issue[f]);
         Object.assign(record.issue, next, { revision: record.issue.revision + 1, updatedAt: new Date().toISOString() });
+        appendActivity(record, { kind: "EDITED", actorId: currentUser().id, changedFields });
       }
-      return ok(method, { ...record.issue }, { etag: etagOf(record.issue) });
+      return ok(method, present(record, capabilitiesOf(projectId, currentUser().id), isArchived(projectId)), { etag: etagOf(record.issue) });
     });
   };
 
@@ -478,7 +603,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (denied) return denied;
     const records = issuesByProject.get(payload.path.projectId);
     if (!records) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
-    return ok(method, countIssues(records, new Date(), projectZone(payload.path.projectId)));
+    const query: Query = payload.query ?? {};
+    const invalid = validateIssueQuery(query);
+    if (invalid.length > 0) return invalidIssueQuery(method, invalid);
+    return ok(method, countIssues(records, query, new Date(), projectZone(payload.path.projectId), viewerOf(payload.path.projectId)));
   };
 
   const exportIssues = async (payload: Parameters<BridgeApi["assets"]["exportIssues"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.exportIssues">> => {
@@ -501,7 +629,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     const denied = unauthenticated(method) ?? injected(method, "getNotifications");
     if (denied) return denied;
     const query: Query = payload.query ?? {};
-    const rows = notifications.filter((n) => matchesText(query["q"], n.type));
+    const me = currentUser().id;
+    const rows = notifications.filter((n) => n.recipientId === me && matchesText(query["q"], n.type));
     const result = page(rows, query);
     return result ? ok(method, result) : invalidCursor(method);
   };
@@ -511,7 +640,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     await delay();
     const denied = unauthenticated(method);
     if (denied) return denied;
-    const found = notifications.find((n) => n.id === payload.path.notificationId);
+    const found = notifications.find((n) => n.id === payload.path.notificationId && n.recipientId === currentUser().id);
     if (!found) return fail(method, 404, "NOT_FOUND", "Unknown notification (mock).");
     // Idempotent: acknowledging a read notification keeps its original readAt.
     found.readAt ??= new Date().toISOString();
@@ -552,6 +681,91 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return null;
   };
 
+  const isArchived = (projectId: string): boolean => projects.find((r) => r.project.id === projectId)?.project.archived === true;
+  const forbidden = <M extends BridgeMethod>(method: M) => fail(method, 403, "FORBIDDEN", "Capability denied (mock).");
+
+  /** Appends one timeline entry (ids ascend, so id order is insertion order). */
+  const appendActivity = (record: MockIssueRecord, entry: Partial<ActivityEntry> & Pick<ActivityEntry, "kind" | "actorId">): ActivityEntry => {
+    const log = timelineOf(record);
+    activityCount += 1;
+    const full: ActivityEntry = {
+      id: mockUuid(0xa1000000, activityCount),
+      issueId: record.issue.id,
+      at: new Date().toISOString(),
+      note: "",
+      fromStatus: null,
+      toStatus: null,
+      previousAssigneeId: null,
+      newAssigneeId: null,
+      changedFields: [],
+      evidenceRevisionIds: [],
+      repairRevisionId: null,
+      ...entry,
+    };
+    log.push(full);
+    return full;
+  };
+  const timelineOf = (record: MockIssueRecord): ActivityEntry[] => {
+    let log = activityByIssue.get(record.issue.id);
+    if (log === undefined) {
+      log = [];
+      activityByIssue.set(record.issue.id, log);
+      activityCount += 1;
+      log.push({
+        id: mockUuid(0xa1000000, activityCount),
+        issueId: record.issue.id,
+        at: record.issue.createdAt,
+        actorId: record.issue.createdBy ?? null,
+        kind: "CREATED",
+        note: "",
+        fromStatus: null,
+        toStatus: record.issue.status,
+        previousAssigneeId: null,
+        newAssigneeId: record.issue.assigneeId,
+        changedFields: [],
+        evidenceRevisionIds: [...record.issue.attachmentRevisionIds],
+        repairRevisionId: null,
+      });
+    }
+    return log;
+  };
+
+  /** One notification per recipient, never to the actor. */
+  const notify = (type: NotificationType, recipients: Iterable<string | null | undefined>, record: MockIssueRecord): void => {
+    const actor = currentUser().id;
+    for (const recipientId of new Set(recipients)) {
+      if (recipientId === undefined || recipientId === null || recipientId === actor) continue;
+      notificationCount += 1;
+      notifications.unshift({
+        id: mockUuid(0xa2000000, notificationCount),
+        eventId: mockUuid(0xa3000000, notificationCount),
+        recipientId,
+        projectId: record.issue.projectId,
+        issueId: record.issue.id,
+        type,
+        createdAt: new Date().toISOString(),
+        readAt: null,
+        issueCode: record.issue.code,
+        issueTitle: record.issue.title,
+      });
+    }
+  };
+
+  /** 422 pointer for the first evidence id that is not an unrejected ISSUE_EVIDENCE upload of this project, else null. */
+  const evidenceProblem = (projectId: string, field: string, ids: readonly string[]): { path: string; message: string } | null => {
+    if (ids.length > MAX_EVIDENCE) return { path: `/body/${field}`, message: `at most ${MAX_EVIDENCE} items` };
+    for (const [index, id] of ids.entries()) {
+      if (ids.indexOf(id) !== index) return { path: `/body/${field}/${index}`, message: "duplicate id" };
+      const revision = evidenceRevisions.get(id);
+      if (revision?.projectId !== projectId || sources.get(id) === "REJECTED") {
+        return { path: `/body/${field}/${index}`, message: "not an ISSUE_EVIDENCE upload of this project, or it was rejected" };
+      }
+    }
+    return null;
+  };
+  const invalidField = <M extends BridgeMethod>(method: M, path: string, message: string, code = "invalid") =>
+    fail(method, 422, "VALIDATION_FAILED", message, false, undefined, [{ path, code, message }]);
+
   const getIssue = async (payload: Payload<"getIssue">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getIssue">> => {
     const method = "shared.getIssue";
     await delay();
@@ -559,16 +773,24 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     if (denied) return denied;
     const record = findIssue(payload.path.projectId, payload.path.issueId);
     if (!record) return fail(method, 404, "NOT_FOUND", "Unknown issue (mock).");
-    return ok(method, { ...record.issue }, { etag: etagOf(record.issue) });
+    return ok(method, presenter(payload.path.projectId)(record), { etag: etagOf(record.issue) });
   };
 
-  const ACTION_STATUS = {
-    TRIAGE: "TRIAGED",
-    START: "IN_PROGRESS",
-    SUBMIT: "RESOLVED_PENDING_CHECK",
-    VERIFY_CLOSE: "CLOSED",
-    REOPEN: "REOPENED",
-  } as const;
+  const listIssueActivity = async (payload: Payload<"listIssueActivity">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.listIssueActivity">> => {
+    const method = "shared.listIssueActivity";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const record = findIssue(payload.path.projectId, payload.path.issueId);
+    if (!record) return fail(method, 404, "NOT_FOUND", "Unknown issue (mock).");
+    const query: Query = payload.query ?? {};
+    const limit = query["limit"];
+    if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT)) {
+      return invalidField(method, "/query/limit", `limit must be 1-${MAX_LIMIT}`);
+    }
+    const result = keysetPage(timelineOf(record), query, (entry) => entry.id);
+    return result ? ok(method, { items: result.items.map((e) => ({ ...e, changedFields: [...e.changedFields], evidenceRevisionIds: [...e.evidenceRevisionIds] })), nextCursor: result.nextCursor }) : invalidCursor(method);
+  };
 
   const transitionIssue = async (payload: Payload<"transitionIssue">, options?: BridgeCallOptions): Promise<BridgeResponse<"shared.transitionIssue">> => {
     const method = "shared.transitionIssue";
@@ -579,14 +801,65 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
       const record = findIssue(projectId, issueId);
       if (!record) return fail(method, 404, "NOT_FOUND", "Unknown issue (mock).");
+      const actor = currentUser().id;
+      const caps = capabilitiesOf(projectId, actor);
+      if (!caps.has("project.read")) return forbidden(method);
+      if (isArchived(projectId)) return archivedProject(method);
       const rejected = checkIfMatch(method, payload.header, record);
       if (rejected) return rejected;
-      const { action, newAssigneeId } = payload.body;
-      // Any action is accepted: the server owns transition legality.
-      if (action !== "REASSIGN") record.issue.status = ACTION_STATUS[action];
-      if (action === "REASSIGN" && newAssigneeId) record.issue.assigneeId = newAssigneeId;
+      const { action, note, evidenceRevisionIds, repairRevisionId, newAssigneeId } = payload.body;
+      const rule = TRANSITIONS[action];
+      // Same order as the backend: legality (409), authority (403), then fields (422).
+      if (rule === undefined || !rule.from.includes(record.issue.status)) {
+        return fail(method, 409, "ISSUE_TRANSITION_INVALID", "The action is not allowed from the current status (mock).", false, { from: record.issue.status, action });
+      }
+      const previousAssignee = record.issue.assigneeId;
+      if (authorityDenied(action, caps, actor === previousAssignee)) return forbidden(method);
+      const needsNote = action !== "TRIAGE" && action !== "START";
+      if (needsNote && note.trim() === "") return invalidField(method, "/body/note", "note is required", "required");
+      if (action === "SUBMIT" && evidenceRevisionIds.length === 0 && repairRevisionId === undefined) {
+        return invalidField(method, "/body/evidenceRevisionIds", "evidenceRevisionIds is required", "required");
+      }
+      if (action === "VERIFY_CLOSE" && evidenceRevisionIds.length === 0 && repairRevisionId === undefined) {
+        return invalidField(method, "/body/evidenceRevisionIds", "evidenceRevisionIds or repairRevisionId is required", "required");
+      }
+      const bad = evidenceProblem(projectId, "evidenceRevisionIds", evidenceRevisionIds);
+      if (bad) return invalidField(method, bad.path, bad.message);
+      if (action === "REASSIGN") {
+        if (newAssigneeId === undefined) return invalidField(method, "/body/newAssigneeId", "newAssigneeId is required", "required");
+        if (newAssigneeId === previousAssignee) return invalidField(method, "/body/newAssigneeId", "newAssigneeId is unchanged");
+      }
+      const assignable = (userId: string) => capabilitiesOf(projectId, userId).has("member.write");
+      if (newAssigneeId !== undefined && (action === "TRIAGE" || action === "REASSIGN") && !assignable(newAssigneeId)) {
+        return invalidField(method, "/body/newAssigneeId", "newAssigneeId must be an active member who can be assigned");
+      }
+      const reassigned = newAssigneeId !== undefined && (action === "TRIAGE" || action === "REASSIGN") && newAssigneeId !== previousAssignee;
+      const fromStatus = record.issue.status;
+      record.issue.status = rule.to;
+      if (reassigned) record.issue.assigneeId = newAssigneeId;
       record.issue.revision += 1;
-      return ok(method, { ...record.issue }, { etag: etagOf(record.issue) });
+      record.issue.updatedAt = new Date().toISOString();
+      appendActivity(record, {
+        kind: ACTION_KIND[action],
+        actorId: actor,
+        note,
+        fromStatus,
+        toStatus: rule.to,
+        previousAssigneeId: reassigned ? previousAssignee : null,
+        newAssigneeId: reassigned ? newAssigneeId : null,
+        evidenceRevisionIds: [...evidenceRevisionIds],
+        repairRevisionId: repairRevisionId ?? null,
+      });
+      if (reassigned) notify("issue.assigned", [newAssigneeId, previousAssignee], record);
+      if (action === "SUBMIT") {
+        const reviewers = (membersByProject.get(projectId)?.rows ?? [])
+          .filter((r) => r.member.userId !== record.issue.assigneeId && capabilitiesOf(projectId, r.member.userId).has("issue.verify"))
+          .map((r) => r.member.userId);
+        notify("issue.submitted", reviewers, record);
+      }
+      if (action === "VERIFY_CLOSE") notify("issue.closed", [record.issue.assigneeId, record.issue.createdBy], record);
+      if (action === "REOPEN") notify("issue.reopened", [record.issue.assigneeId, record.issue.createdBy], record);
+      return ok(method, present(record, caps, false), { etag: etagOf(record.issue) });
     });
   };
 
@@ -599,21 +872,24 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
       const record = findIssue(projectId, issueId);
       if (!record) return fail(method, 404, "NOT_FOUND", "Unknown issue (mock).");
+      if (!capabilitiesOf(projectId, currentUser().id).has("member.write")) return forbidden(method);
       const rejected = checkIfMatch(method, payload.header, record);
       if (rejected) return rejected;
+      const attachments = [...new Set(payload.body.attachmentRevisionIds)];
+      const bad = evidenceProblem(projectId, "attachmentRevisionIds", attachments);
+      if (bad) return invalidField(method, bad.path, bad.message);
       commentCount += 1;
-      return ok(
-        method,
-        {
-          id: `00000000-0000-4000-8000-${String(commentCount).padStart(12, "0")}`,
-          issueId,
-          authorId: MOCK_USER_ID,
-          text: payload.body.text,
-          attachmentRevisionIds: [...payload.body.attachmentRevisionIds],
-          createdAt: new Date().toISOString(),
-        },
-        { statusCode: 201 },
-      );
+      const comment = {
+        id: mockUuid(0xa4000000, commentCount),
+        issueId,
+        authorId: currentUser().id,
+        text: payload.body.text,
+        attachmentRevisionIds: attachments,
+        createdAt: new Date().toISOString(),
+      };
+      appendActivity(record, { kind: "COMMENTED", actorId: comment.authorId, at: comment.createdAt, note: comment.text, evidenceRevisionIds: [...attachments] });
+      notify("issue.commented", [record.issue.assigneeId, record.issue.createdBy], record);
+      return ok(method, comment, { statusCode: 201 });
     });
   };
 
@@ -626,6 +902,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return withIntent(method, options?.intentId, { path: payload.path, body: payload.body }, () => {
       const records = issuesByProject.get(projectId);
       if (!records) return fail(method, 404, "NOT_FOUND", "Unknown project (mock).");
+      const actor = currentUser().id;
+      const caps = capabilitiesOf(projectId, actor);
+      if (!caps.has("issue.manage")) return forbidden(method);
+      if (isArchived(projectId)) return archivedProject(method);
       const { source: requested, viewpointId, findingId, duplicateReason } = payload.body;
       // Same 422s as the backend issue: ISSUE_SOURCE_UNAVAILABLE names the offending field.
       const unavailable = (path: string, message: string) =>
@@ -661,30 +941,43 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
           return unavailable("/body/viewpointId", "the viewpoint belongs to another binding");
         }
       }
-      createdIssueCount += 1;
+      const attachments = [...(payload.body.attachmentRevisionIds ?? [])];
+      const badAttachment = evidenceProblem(projectId, "attachmentRevisionIds", attachments);
+      if (badAttachment) return invalidField(method, badAttachment.path, badAttachment.message);
+      if (!capabilitiesOf(projectId, payload.body.assigneeId).has("member.write")) {
+        return invalidField(method, "/body/assigneeId", "assignee must be an active member who can be assigned");
+      }
+      if (!isAttachmentList(attachments)) return invalidField(method, "/body/attachmentRevisionIds", "at most 10 items");
+      const number = (issueNumbers.get(projectId) ?? 0) + 1;
+      issueNumbers.set(projectId, number);
+      issueSeq += 1;
+      const now = new Date().toISOString();
       const issue = {
-        id: `00000000-0000-4000-8000-${(0xc0000000 + createdIssueCount).toString(16).padStart(12, "0")}`,
+        id: `00000000-0000-4000-8000-${(0xc0000000 + issueSeq).toString(16).padStart(12, "0")}`,
         projectId,
         revision: 1,
-        code: `ISS-${createdIssueCount}`,
-        allowedActions: [],
-        attachmentRevisionIds: [] as [],
+        code: `ISS-${number}`,
+        allowedActions: [] as TransitionAction[],
+        attachmentRevisionIds: attachments,
         status: "OPEN" as const,
         title: payload.body.title,
         assigneeId: payload.body.assigneeId,
         source: requested.kind === "MODEL" ? { kind: "MODEL" as const, bindingId: requested.bindingId } : { kind: "GENERAL" as const },
         ...(viewpointId !== undefined ? { viewpointId } : {}),
-        createdAt: new Date().toISOString(),
+        createdAt: now,
         description: payload.body.description,
         severity: payload.body.severity,
         dueDate: payload.body.dueDate ?? null,
-        createdBy: MOCK_USER_ID,
-        updatedAt: new Date().toISOString(),
+        createdBy: actor,
+        updatedAt: now,
         findingId: findingId ?? null,
       };
       // Newest first, matching the seeded order (createdAt descending).
-      records.unshift({ issue, discipline: "ARCH", ...(findingFingerprint === undefined ? {} : { findingFingerprint }) });
-      return ok(method, { ...issue }, { statusCode: 201, etag: etagOf(issue) });
+      const record: MockIssueRecord = { issue, discipline: "ARCH", ...(findingFingerprint === undefined ? {} : { findingFingerprint }) };
+      records.unshift(record);
+      timelineOf(record);
+      notify("issue.assigned", [issue.assigneeId], record);
+      return ok(method, present(record, caps, false), { statusCode: 201, etag: etagOf(issue) });
     });
   };
 
@@ -801,7 +1094,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     auditByProject.set(project.id, []);
     membersByProject.set(project.id, {
       revision: 1,
-      rows: [{ member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 }],
+      rows: [{ member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1, displayName: MOCK_USERS[0]!.displayName }, openIssueCount: 0, pendingApprovalCount: 0 }],
     });
   };
 
@@ -1089,23 +1382,51 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     }
   };
 
-  const pickAsset = async (_payload: Parameters<BridgeApi["assets"]["pick"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.pick">> => {
+  /** handleId -> image the user chose for issue evidence; the File stays in memory, never its bytes over the bridge. */
+  const pickedFiles = new Map<string, { projectId: string; file: File }>();
+  /** sourceRevisionId -> blob: URL painted for it; revoked by events.disposeAll. */
+  const blobUrls = new Map<string, string>();
+  const sha256Of = async (file: File): Promise<string> => {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  };
+
+  const pickAsset = async (payload: Parameters<BridgeApi["assets"]["pick"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.pick">> => {
     const method = "assets.pick";
     await delay();
     const denied = unauthenticated(method);
     if (denied) return denied;
     uploadSeq.n += 1;
+    if (payload.purpose === "ISSUE_EVIDENCE") {
+      const file = await (options.pickImageFile ?? pickImageFromPage)();
+      if (file === null) return ok(method, { cancelled: true, file: null });
+      const handleId = `mock-handle-${uploadSeq.n}`;
+      pickedFiles.set(handleId, { projectId: payload.projectId, file });
+      return ok(method, { cancelled: false, file: { handleId, name: file.name, mimeType: file.type, sizeBytes: file.size } });
+    }
     return ok(method, {
       cancelled: false,
       file: { handleId: `mock-handle-${uploadSeq.n}`, name: "mock.pdf", mimeType: "application/pdf", sizeBytes: 1024 },
     });
   };
 
-  const uploadAsset = async (_payload: Parameters<BridgeApi["assets"]["upload"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.upload">> => {
+  const uploadAsset = async (payload: Parameters<BridgeApi["assets"]["upload"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.upload">> => {
     const method = "assets.upload";
     await delay();
     const denied = unauthenticated(method);
     if (denied) return denied;
+    const picked = pickedFiles.get(payload.handleId);
+    if (picked !== undefined) {
+      if (picked.projectId !== payload.projectId || payload.purpose !== "ISSUE_EVIDENCE") return fail(method, 404, "NOT_FOUND", "Unknown file handle (mock).");
+      if (picked.file.type !== "image/png" && picked.file.type !== "image/jpeg") {
+        return fail(method, 422, "VALIDATION_FAILED", "Issue evidence must be a png or jpeg image (mock).");
+      }
+      uploadSeq.n += 1;
+      const uploadId = mockUuid(0xf1000000, uploadSeq.n);
+      const sha256 = await sha256Of(picked.file);
+      evidenceUploads.set(uploadId, { projectId: payload.projectId, sha256, sizeBytes: picked.file.size, state: "PENDING", file: picked.file });
+      return ok(method, { uploadId, sha256, sizeBytes: picked.file.size });
+    }
     return ok(method, { uploadId: mockUuid(0xf1000000, uploadSeq.n), sha256: "0".repeat(64), sizeBytes: 1024 });
   };
 
@@ -1136,7 +1457,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       const sourceRevisionId = mockUuid(0xf2000000, sources.size + 1);
       sources.set(sourceRevisionId, terminal);
       if (evidence !== undefined) {
-        evidenceRevisions.set(sourceRevisionId, { projectId: evidence.projectId, sha256: evidence.sha256, sizeBytes: evidence.sizeBytes });
+        evidenceRevisions.set(sourceRevisionId, { projectId: evidence.projectId, sha256: evidence.sha256, sizeBytes: evidence.sizeBytes, ...(evidence.file === undefined ? {} : { file: evidence.file }) });
         evidence.state = "FINALIZED";
       }
       assetSources.set(mockUuid(0xf3000000, sources.size), { sourceRevisionId, state: terminal });
@@ -1174,9 +1495,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   /** projectId -> bindings the mock has seen in a capture; only these bind a viewpoint or an issue. */
   const bindingsByProject = new Map<string, Set<string>>();
   /** uploadId -> upload begun by assets.uploadViewpointImage; finalize turns it into an ISSUE_EVIDENCE asset. */
-  const evidenceUploads = new Map<string, { projectId: string; sha256: string; sizeBytes: number; state: "PENDING" | "FAILED" | "FINALIZED" }>();
+  const evidenceUploads = new Map<string, { projectId: string; sha256: string; sizeBytes: number; state: "PENDING" | "FAILED" | "FINALIZED"; file?: File }>();
   /** sourceRevisionId -> sha256 of an ISSUE_EVIDENCE revision created by finalize. */
-  const evidenceRevisions = new Map<string, { projectId: string; sha256: string; sizeBytes: number }>();
+  const evidenceRevisions = new Map<string, { projectId: string; sha256: string; sizeBytes: number; file?: File }>();
   /** Server viewpoints by id; never updated or deleted. */
   const viewpoints = new Map<string, { projectId: string; viewpoint: MockViewpoint }>();
   /** Server viewpoint ids whose image the mock has already reported as not ready once. */
@@ -1324,6 +1645,34 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       byteLength: recorded.sizeBytes,
       // shortcut: the Vite mock cannot paint app:// images, verify image display in the packaged app
       imageUrl: `app://mach-bim/__viewpoint-image/${payload.viewpointId}`,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+  };
+
+  const getIssueEvidenceImage = async (payload: Parameters<BridgeApi["assets"]["getIssueEvidenceImage"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.getIssueEvidenceImage">> => {
+    const method = "assets.getIssueEvidenceImage";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const revision = evidenceRevisions.get(payload.sourceRevisionId);
+    if (findIssue(payload.projectId, payload.issueId) === undefined || revision?.projectId !== payload.projectId) {
+      return fail(method, 404, "NOT_FOUND", "Unknown issue or image (mock).");
+    }
+    let imageUrl = `app://mach-bim/__viewpoint-image/${payload.sourceRevisionId}`;
+    if (options.blobImageUrls === true && typeof URL.createObjectURL === "function") {
+      let url = blobUrls.get(payload.sourceRevisionId);
+      if (url === undefined) {
+        url = URL.createObjectURL(revision.file ?? new Blob([MOCK_PNG], { type: "image/png" }));
+        blobUrls.set(payload.sourceRevisionId, url);
+      }
+      imageUrl = url;
+    }
+    return ok(method, {
+      sourceRevisionId: payload.sourceRevisionId,
+      mediaType: revision.file?.type === "image/jpeg" ? "image/jpeg" : "image/png",
+      sha256: revision.sha256,
+      byteLength: revision.sizeBytes,
+      imageUrl,
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     });
   };
@@ -2386,7 +2735,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     // Mock mode never emits events; the unsubscribe function is a no-op.
     subscribe: () => Promise.resolve(() => undefined),
     resync: () => undefined,
-    disposeAll: () => undefined,
+    disposeAll: () => {
+      for (const url of blobUrls.values()) URL.revokeObjectURL(url);
+      blobUrls.clear();
+    },
   };
 
   const fallback = createFallbackApi(sessionId, randomUUID);
@@ -2398,6 +2750,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       ...fallback.shared,
       listProjects,
       listIssues,
+      listIssueActivity,
       getNotifications,
       ackNotification,
       getIssue,
@@ -2448,7 +2801,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       saveSettings,
     },
     local: { ...fallback.local, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage: localGetViewpointImage },
-    assets: { ...fallback.assets, export: exportAsset, exportIssues, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage },
+    assets: { ...fallback.assets, export: exportAsset, exportIssues, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage, getIssueEvidenceImage },
     events,
   } satisfies Window["machBim"];
 }
