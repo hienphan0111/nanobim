@@ -28,6 +28,7 @@ import {
   IssueListController,
   type IssueListApi,
   type IssueItem,
+  type IssueCard,
 } from "./issue-list-controller.js";
 
 const m = desktopMessages.issueList;
@@ -42,6 +43,7 @@ export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & 
 };
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
+export const ISSUE_SOURCES = ["MODEL", "DOCUMENT", "GENERAL"] as const;
 export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
 
 const STATUS_ICONS: Readonly<Record<string, string>> = {
@@ -279,6 +281,16 @@ function IssueListContent({
   const [creating, setCreating] = useState(false);
   const { list, filters, view, fieldError, counts, exportState } = state;
   const refreshCounts = useCallback(() => void controller.refreshCounts(), [controller]);
+  const activeCard = controller.activeCard();
+  const applyCard = (card: IssueCard) => {
+    setQ("");
+    void controller.applyCard(card);
+  };
+  const clearAll = () => {
+    setQ("");
+    void controller.clearFilters();
+  };
+  const members = directory.assignableMembers();
   const metric = (value: number | undefined) => (value === undefined ? m.noValue : String(value));
   const shown = counts.status === "ready" ? counts.counts : undefined;
 
@@ -327,10 +339,18 @@ function IssueListContent({
         </Notice>
       )}
       <div className="issue-metrics">
-        <MetricCard label={m.metricOpen} value={metric(shown?.open)} caption={m.metricCaption} icon="list" />
-        <MetricCard label={m.metricMine} value={metric(shown?.assignedToMe)} caption={m.metricCaption} icon="list" />
-        <MetricCard label={m.metricAwaiting} value={metric(shown?.awaitingMyReview)} caption={m.metricCaption} icon="list" />
-        <MetricCard label={m.metricOverdue} value={metric(shown?.overdue)} caption={m.metricCaption} icon="clock" />
+        <MetricCard label={m.metricOpen} value={metric(shown?.open)} caption={m.metricCaption} icon="list" active={activeCard === "OPEN"} onClick={() => applyCard("OPEN")} />
+        {controller.canSelect("MINE") ? (
+          <MetricCard label={m.metricMine} value={metric(shown?.assignedToMe)} caption={m.metricCaption} icon="list" active={activeCard === "MINE"} onClick={() => applyCard("MINE")} />
+        ) : (
+          <MetricCard label={m.metricMine} value={metric(shown?.assignedToMe)} caption={m.metricCaption} icon="list" />
+        )}
+        {controller.canSelect("AWAITING_MY_REVIEW") ? (
+          <MetricCard label={m.metricAwaiting} value={metric(shown?.awaitingMyReview)} caption={m.metricCaption} icon="list" active={activeCard === "AWAITING_MY_REVIEW"} onClick={() => applyCard("AWAITING_MY_REVIEW")} />
+        ) : (
+          <MetricCard label={m.metricAwaiting} value={metric(shown?.awaitingMyReview)} caption={m.metricCaption} icon="list" />
+        )}
+        <MetricCard label={m.metricOverdue} value={metric(shown?.overdue)} caption={m.metricCaption} icon="clock" active={activeCard === "OVERDUE"} onClick={() => applyCard("OVERDUE")} />
       </div>
       {counts.status === "error" && <Notice tone="red">{m.countsFailed} ({counts.error})</Notice>}
       {creating && canCreate && (
@@ -409,7 +429,44 @@ function IssueListContent({
                 <option key={s} value={s}>{m.severities[s]}</option>
               ))}
             </select>
+            <label className="sr" htmlFor="issue-list-assignee">{m.filterAssignee}</label>
+            <select
+              id="issue-list-assignee"
+              className="filter"
+              value={filters.assigneeId ?? ""}
+              onChange={(e) => void controller.setFilters({ assigneeId: e.target.value || undefined })}
+            >
+              <option value="">{m.filterAssignee}: {m.anyOption}</option>
+              {filters.assigneeId !== undefined && !members.some((x) => x.userId === filters.assigneeId) && (
+                <option value={filters.assigneeId}>{directory.nameOf(filters.assigneeId)}</option>
+              )}
+              {members.map((x) => (
+                <option key={x.userId} value={x.userId}>{directory.nameOf(x.userId)}</option>
+              ))}
+            </select>
+            <label className="sr" htmlFor="issue-list-source">{m.filterSource}</label>
+            <select
+              id="issue-list-source"
+              className="filter"
+              value={filters.sourceKind ?? ""}
+              onChange={(e) =>
+                void controller.setFilters({ sourceKind: (e.target.value || undefined) as typeof filters.sourceKind })
+              }
+            >
+              <option value="">{m.filterSource}: {m.anyOption}</option>
+              {ISSUE_SOURCES.map((s) => (
+                <option key={s} value={s}>{sourceLabel(s)}</option>
+              ))}
+            </select>
             <button type="submit" className="button small">{m.searchAction}</button>
+            <button
+              type="button"
+              className="button ghost small"
+              disabled={!controller.hasActiveFilters() && q === "" && filters.q === undefined}
+              onClick={clearAll}
+            >
+              {m.clearFilters}
+            </button>
           </div>
           <div className="issue-filter-line">
             <label className="check-label">
@@ -535,9 +592,14 @@ export function IssueTable({
               <td className="issue-priority">
                 {i.severity === undefined ? m.noValue : <Badge tone={SEVERITY_TONES[i.severity] ?? "gray"}>{severityLabel(i.severity)}</Badge>}
               </td>
-              <td className={isOverdue({ status: i.status, dueDate: i.dueDate }, now, timezone) ? "issue-due overdue" : "issue-due"}>
-                {i.dueDate ? formatDueDate(i.dueDate) : m.noValue}
-              </td>
+              {isOverdue({ status: i.status, dueDate: i.dueDate }, now, timezone) ? (
+                <td className="issue-due overdue">
+                  {formatDueDate(i.dueDate ?? "")}{" "}
+                  <span className="overdue-mark"><Icon name="alert" />{m.overdueMark}</span>
+                </td>
+              ) : (
+                <td className="issue-due">{i.dueDate ? formatDueDate(i.dueDate) : m.noValue}</td>
+              )}
               <td className="issue-assignee"><PersonName {...directory.label(i.assigneeId)} /></td>
               <td>{sourceLabel(i.source.kind)}</td>
               <td>{formatCreatedAt(i.createdAt, timezone)}</td>

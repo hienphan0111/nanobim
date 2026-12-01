@@ -64,7 +64,9 @@ describe("issue list markup", () => {
     expect(html).toContain("Hạn xử lý");
     expect(html).toContain("Cao");
     expect(html).toContain("Thấp");
-    expect(html).toContain('<td class="issue-due overdue">02/01/2000</td>');
+    expect(html).toContain('<td class="issue-due overdue">02/01/2000 <span class="overdue-mark">');
+    expect(html).toContain("Quá hạn</span>");
+    expect(html.match(/overdue-mark/g)).toHaveLength(1);
     expect(html).toContain('<td class="issue-due">—</td>');
   });
 

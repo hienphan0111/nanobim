@@ -10,3 +10,4 @@
 /* Assignee is a raw id until the contract carries a display name; keep it from squeezing the title column. */
 .issue-list-page .issue-table .issue-assignee { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .issue-list-page .issue-table td:first-child { min-width: 160px; }
+.issue-list-page .overdue-mark { display: inline-flex; align-items: center; gap: 4px; }

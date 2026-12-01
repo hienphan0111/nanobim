@@ -89,4 +89,33 @@ describe("issue list markup", () => {
     await mount(vi.fn().mockResolvedValue({ statusCode: 500, error: { code: "INTERNAL" } }) as never, true);
     expect(container.querySelector(".note.red[role=alert]")).not.toBeNull();
   });
+
+  it("labels every filter control and clears all filters in one click", async () => {
+    const listIssues = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
+    await mount(listIssues as never, true);
+    for (const id of ["issue-list-search", "issue-list-status", "issue-list-severity", "issue-list-assignee", "issue-list-source"]) {
+      expect(container.querySelector(`label[for=${id}]`)?.textContent, id).not.toBe("");
+      expect(container.querySelector(`#${id}`), id).not.toBeNull();
+    }
+    const clear = [...container.querySelectorAll("button")].find((b) => b.textContent === "Xóa bộ lọc") as HTMLButtonElement;
+    expect(clear.disabled).toBe(true);
+    const source = container.querySelector("#issue-list-source") as HTMLSelectElement;
+    await act(async () => {
+      source.value = "MODEL";
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(listIssues.mock.calls.at(-1)![0].query).toEqual({ sourceKind: "MODEL", limit: 50 });
+    expect(clear.disabled).toBe(false);
+    await act(async () => clear.click());
+    expect(listIssues.mock.calls.at(-1)![0].query).toEqual({ limit: 50 });
+    expect(clear.disabled).toBe(true);
+  });
+
+  it("the Đang mở card sends open=true", async () => {
+    const listIssues = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
+    await mount(listIssues as never, true);
+    const card = [...container.querySelectorAll("button.metric-card")].find((b) => b.textContent?.includes("Đang mở")) as HTMLButtonElement;
+    await act(async () => card.click());
+    expect(listIssues.mock.calls.at(-1)![0].query).toEqual({ open: true, limit: 50 });
+  });
 });
