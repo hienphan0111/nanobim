@@ -1,8 +1,21 @@
 import { useSyncExternalStore } from "react";
-import { EDIT_SEVERITIES, type IssueEditController, type EditSeverity } from "./issue-edit-controller.js";
+import type { ChangedBy } from "@mach-bim/issue-core";
+import { EDIT_SEVERITIES, type EditField, type IssueEditController, type EditSeverity } from "./issue-edit-controller.js";
 import { Notice } from "../ui/components.js";
 import "./issue-detail.css";
 import { issueEditMessages as m } from "./issue-edit-messages.js";
+
+const CHANGED_BY: Readonly<Record<ChangedBy, string>> = {
+  server: m.conflictServerOnly,
+  local: m.conflictLocalOnly,
+  both: m.conflictBoth,
+};
+
+/** Display text of a raw draft/server value in the conflict list. */
+function conflictValue(field: EditField, value: string): string {
+  if (value === "") return m.conflictEmpty;
+  return field === "severity" ? (m.severities[value] ?? value) : value;
+}
 
 export function IssueEditForm({
   controller,
@@ -95,20 +108,16 @@ export function IssueEditForm({
           {s.conflict !== null && (
             <div className="issue-conflict" role="alert">
               <Notice tone={s.conflict.closed ? "red" : "amber"}>{s.conflict.closed ? m.closedReadonly : m.conflictTitle}</Notice>
-              {!s.conflict.closed && (
+              {!s.conflict.closed && s.conflict.fields.length === 0 && <p>{m.conflictNoDiff}</p>}
+              {!s.conflict.closed && s.conflict.fields.length > 0 && (
                 <dl className="issue-conflict-fields">
-                  {s.conflict.fields.length === 0 && <p>{m.conflictNoDiff}</p>}
-                  {s.conflict.fields.map((f) => {
-                    const show = (v: string) => (v === "" ? m.conflictEmpty : f.field === "severity" ? (m.severities[v] ?? v) : v);
-                    const who = f.changedBy === "server" ? m.conflictServerOnly : f.changedBy === "local" ? m.conflictLocalOnly : m.conflictBoth;
-                    return (
-                      <div key={f.field} data-field={f.field}>
-                        <dt>{m.conflictFields[f.field]} — {who}</dt>
-                        <dd className="conflict-local">{m.conflictMine}: {show(f.local)}</dd>
-                        <dd className="conflict-server">{m.conflictTheirs}: {show(f.server)}</dd>
-                      </div>
-                    );
-                  })}
+                  {s.conflict.fields.map((f) => (
+                    <div key={f.field} data-field={f.field}>
+                      <dt>{m.conflictFields[f.field]} — {CHANGED_BY[f.changedBy]}</dt>
+                      <dd className="conflict-local">{m.conflictMine}: {conflictValue(f.field, f.local)}</dd>
+                      <dd className="conflict-server">{m.conflictTheirs}: {conflictValue(f.field, f.server)}</dd>
+                    </div>
+                  ))}
                 </dl>
               )}
             </div>
@@ -128,7 +137,7 @@ export function IssueEditForm({
               {s.submitting ? m.submitting : m.submit}
             </button>
             )}
-            <button type="button" className="button" disabled={s.submitting || s.conflict !== null} onClick={() => controller.cancel()}>{m.cancel}</button>
+            <button type="button" className="button" disabled={s.submitting} onClick={() => controller.cancel()}>{m.cancel}</button>
           </div>
         </form>
       )}

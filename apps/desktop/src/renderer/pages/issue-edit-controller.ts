@@ -62,6 +62,17 @@ function isCalendarDate(v: string): boolean {
   return d.toISOString().slice(0, 10) === v;
 }
 
+function copyField<K extends EditField>(to: IssueEditValues, from: IssueEditValues, field: K): void {
+  to[field] = from[field];
+}
+
+/** A failed reload of the current issue; the draft is kept either way. */
+function conflictLoadMessage(statusCode: number): string {
+  if (statusCode === 403) return m.conflictForbidden;
+  if (statusCode === 404) return m.conflictNotFound;
+  return m.conflictLoadFailed;
+}
+
 function valuesFrom(issue: IssueDto | null): IssueEditValues {
   return {
     title: issue?.title ?? "",
@@ -158,7 +169,7 @@ export class IssueEditController {
     this.adoptServerBase(server);
     // Fields only the server changed take the server value: "mine" must not undo someone else's edit.
     const values = { ...this.state.values };
-    for (const f of this.state.conflict.fields) if (f.changedBy === "server") values[f.field] = server.values[f.field] as never;
+    for (const f of this.state.conflict.fields) if (f.changedBy === "server") copyField(values, server.values, f.field);
     this.set({ ...this.state, values, conflict: null, message: null });
     await this.submit();
   }
@@ -175,7 +186,7 @@ export class IssueEditController {
     try {
       const frame = await this.api.shared.getIssue({ path: { projectId: this.projectId, issueId: this.issueId } });
       if ("error" in frame) {
-        message = frame.statusCode === 403 ? m.conflictForbidden : frame.statusCode === 404 ? m.conflictNotFound : m.conflictLoadFailed;
+        message = conflictLoadMessage(frame.statusCode);
       } else if (frame.result.projectId !== this.projectId || frame.result.id !== this.issueId || frame.etag === undefined) {
         message = m.conflictLoadFailed;
       } else {

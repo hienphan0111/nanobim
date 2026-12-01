@@ -138,6 +138,24 @@ describe("issue detail edit", () => {
     expect(btn(m.keepMine)).toBeUndefined();
   });
 
+  it("ISSUE_CLOSED 409 keeps the draft read-only with no save action, and Hủy still closes the form", async () => {
+    const updateIssue = vi.fn().mockResolvedValue({ ok: false, statusCode: 409, error: { code: "ISSUE_CLOSED", message: "x" } });
+    const { getIssue } = await mount(base, updateIssue);
+    await act(async () => btn(m.open)!.click());
+    await select(editForm()!.querySelector("select")!, "LOW");
+    getIssue.mockResolvedValue({ result: { ...base, status: "CLOSED", revision: 3 }, etag: '"3"' });
+    await submit();
+    expect(container.textContent).toContain(m.closedReadonly);
+    expect(editForm()!.querySelector("select")!.value).toBe("LOW");
+    expect(editForm()!.querySelector("select")!.disabled).toBe(true);
+    expect(btn(m.keepMine)).toBeUndefined();
+    expect(btn(m.submit)).toBeUndefined();
+    expect(btn(m.cancel)!.disabled).toBe(false);
+    await act(async () => btn(m.cancel)!.click());
+    expect(editForm()).toBeNull();
+    expect(updateIssue).toHaveBeenCalledTimes(1);
+  });
+
   it("403 shows the exact message", async () => {
     const updateIssue = vi.fn().mockResolvedValue({ ok: false, statusCode: 403, error: { code: "FORBIDDEN", message: "x" } });
     await mount(base, updateIssue);
