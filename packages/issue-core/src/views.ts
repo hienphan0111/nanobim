@@ -71,14 +71,19 @@ export function toExportQuery(query: ListIssuesQuery): ExportIssuesQuery {
   return rest;
 }
 
-/** Query for `getIssueCounts`: the same filters as the list, without paging. */
-export function buildIssueCountsQuery(
-  view: IssueView,
-  filters: IssueFilters,
-  ctx: { readonly userId?: string | null },
-): { readonly ok: true; readonly query: ExportIssuesQuery } | Exclude<IssueQueryResult, { ok: true }> {
-  const built = buildIssueQuery(view, filters, ctx);
-  return built.ok ? { ok: true, query: toExportQuery(built.query) } : built;
+/** Query accepted by `getIssueCounts`. */
+export type IssueCountsQuery = Readonly<NonNullable<BridgeCommandPayload<"shared.getIssueCounts">["query"]>>;
+
+/**
+ * Query for `getIssueCounts`, taken from the list filters. The counts are fixed
+ * aggregates, so the contract accepts only `sourceKind` and `open`; the other
+ * filters and the view are not sent.
+ */
+export function buildIssueCountsQuery(filters: IssueFilters): IssueCountsQuery {
+  return {
+    ...(filters.sourceKind !== undefined ? { sourceKind: filters.sourceKind } : {}),
+    ...(filters.open !== undefined ? { open: filters.open } : {}),
+  };
 }
 
 /** Board columns, in the status order of the PRD issue-state diagram (05-issue-state.svg). */

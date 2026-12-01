@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildTransitionRequest, describeTransitionError } from "./index.js";
+import { buildTransitionRequest, describeTransitionError, mapServerPointer, transitionFormSpec } from "./index.js";
 
 const ISSUE = "11111111-1111-4111-8111-111111111111";
 const EV = "22222222-2222-4222-8222-222222222222";
@@ -75,9 +75,8 @@ describe("no client-side transition policy", () => {
   });
 });
 
-import { buildTransitionRequest as build, mapServerPointer, transitionFormSpec } from "./transition-request.js";
-
 describe("transition form checks", () => {
+  const build = buildTransitionRequest;
   const id = "11111111-1111-4111-8111-111111111111";
   const id2 = "22222222-2222-4222-8222-222222222222";
   const paths = (r: ReturnType<typeof build>) => (r.ok ? [] : r.errors.map((e) => e.path));

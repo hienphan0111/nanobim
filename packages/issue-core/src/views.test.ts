@@ -5,7 +5,14 @@ import addFormats from "ajv-formats";
 import { CONTRACTS_DIR } from "@mach-bim/contracts";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { BridgeCommandPayload } from "@mach-bim/contracts/src/generated/bridge-registry.js";
-import { buildIssueQuery, isOverdue, toExportQuery } from "./views.js";
+import {
+  BOARD_STATUS_ORDER,
+  buildBoardColumnQuery,
+  buildIssueCountsQuery,
+  buildIssueQuery,
+  isOverdue,
+  toExportQuery,
+} from "./views.js";
 
 const ctx = { userId: "u1" };
 
@@ -137,23 +144,27 @@ describe("isOverdue", () => {
   });
 });
 
-import { BOARD_STATUS_ORDER, buildBoardColumnQuery, buildIssueCountsQuery, toExportQuery as toExportQ } from "./views.js";
-
 describe("new filters, counts and board queries", () => {
   const combos = [undefined, "MODEL", "GENERAL"].flatMap((sourceKind) =>
     [undefined, true, false].map((open) => ({
       ...(sourceKind ? { sourceKind: sourceKind as "MODEL" | "GENERAL" } : {}),
       ...(open === undefined ? {} : { open }),
     })));
-  it("list, counts and export agree apart from paging", () => {
+  it("list and export differ only in paging and carry sourceKind and open", () => {
     for (const f of combos) {
       const r = buildIssueQuery("ALL", f, {});
-      const c = buildIssueCountsQuery("ALL", f, {});
-      if (!r.ok || !c.ok) throw new Error("expected ok");
+      if (!r.ok) throw new Error("expected ok");
       expect(r.query.sourceKind).toBe(f.sourceKind);
       expect(r.query.open).toBe(f.open);
-      expect(c.query).toEqual(toExportQ({ ...r.query, cursor: "x", limit: 5 }));
-      expect(toExportQ(r.query)).toEqual(c.query);
+      expect(toExportQuery({ ...r.query, cursor: "x", limit: 5 })).toEqual(r.query);
+    }
+  });
+  it("counts carry the same sourceKind and open, and only the filters getIssueCounts accepts", () => {
+    for (const f of combos) {
+      const r = buildIssueQuery("ALL", f, {});
+      if (!r.ok) throw new Error("expected ok");
+      expect(buildIssueCountsQuery(f)).toEqual(r.query);
+      expect(buildIssueCountsQuery({ ...f, q: "a", status: "OPEN", assigneeId: "u1", overdue: true })).toEqual(r.query);
     }
   });
   it("board column carries status and user filters", () => {
