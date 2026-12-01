@@ -205,7 +205,8 @@ describe("IssueListController", () => {
       await c.applyCard("OVERDUE");
       expect(lastQuery(listIssues)).toEqual({ overdue: true, limit: 50 });
       await c.applyCard("MINE");
-      expect(lastQuery(listIssues)).toEqual({ assigneeId: U, limit: 50 });
+      expect(lastQuery(listIssues)).toEqual({ open: true, assigneeId: U, limit: 50 });
+      expect(c.activeCard()).toBe("MINE");
       await c.applyCard("AWAITING_MY_REVIEW");
       expect(lastQuery(listIssues)).toEqual({ awaitingMyReview: true, limit: 50 });
     });

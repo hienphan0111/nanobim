@@ -190,7 +190,8 @@ export class IssueListController {
   applyCard(card: IssueCard): Promise<void> {
     if (card === "MINE" || card === "AWAITING_MY_REVIEW") {
       if (!this.canSelect(card)) return Promise.resolve();
-      return this.replaceQuery(card, {});
+      // assignedToMe counts only open issues assigned to me, so the list needs open=true to match it.
+      return this.replaceQuery(card, card === "MINE" ? { open: true } : {});
     }
     return this.replaceQuery("ALL", card === "OPEN" ? { open: true } : { overdue: true });
   }
@@ -198,7 +199,7 @@ export class IssueListController {
   /** The card whose filter is exactly the current query, if any. */
   activeCard(): IssueCard | null {
     const keys = Object.keys(this.filters);
-    if (this.view === "MINE" && keys.length === 0) return "MINE";
+    if (this.view === "MINE" && keys.length === 1 && this.filters.open === true) return "MINE";
     if (this.view === "AWAITING_MY_REVIEW" && keys.length === 0) return "AWAITING_MY_REVIEW";
     if (this.view !== "ALL" || keys.length !== 1) return null;
     if (this.filters.open === true) return "OPEN";
