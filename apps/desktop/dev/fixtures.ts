@@ -130,7 +130,7 @@ const REFERENCE_CATEGORIES = ["standard", "bim", "guide", "other"] as const;
 const DISCIPLINES = ["ARCH", "STRUCT", "MEP", "CIVIL"] as const;
 const PHASES = ["Concept", "Schematic", "Detailed", "Construction"] as const;
 const ZONES = ["Asia/Ho_Chi_Minh", "Asia/Bangkok", "UTC"] as const;
-const NOTIFICATION_TYPES = ["ISSUE_ASSIGNED", "ISSUE_COMMENTED", "ISSUE_TRANSITIONED", "ISSUE_OVERDUE"] as const;
+const NOTIFICATION_TYPES = ["issue.assigned", "issue.commented", "issue.submitted", "issue.closed", "issue.reopened"] as const;
 const BASE_TIME = Date.UTC(2026, 0, 1, 8, 0, 0);
 
 /** mulberry32: small seeded PRNG so the data is identical on every run. */
@@ -197,6 +197,9 @@ export function createFixtures(seed = 143): Fixtures {
           id: uuid(0x3000 + i, k),
           projectId: id,
           revision: 1 + Math.floor(rand() * 5),
+          code: `ISS-${k + 1}`,
+          allowedActions: [],
+          attachmentRevisionIds: [],
           status,
           title: `Vấn đề mẫu ${i + 1}-${k + 1}`,
           assigneeId: mine ? MOCK_USER_ID : uuid(0x2000, Math.floor(rand() * 7)),
@@ -392,11 +395,11 @@ export function createFixtures(seed = 143): Fixtures {
   const membersByProject = new Map<string, readonly MockMemberRecord[]>();
   projects.forEach(({ project }) => {
     const rows: MockMemberRecord[] = [
-      { member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
-      { member: { userId: uuid(0x2000, 1), roles: ["ENGINEER"], active: true, revision: 1 }, openIssueCount: 3, pendingApprovalCount: 1 },
-      { member: { userId: uuid(0x2000, 2), roles: ["REVIEWER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
-      { member: { userId: uuid(0x2000, 3), roles: ["ENGINEER", "REVIEWER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
-      { member: { userId: uuid(0x2000, 4), roles: ["VIEWER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
+      { member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 },
+      { member: { userId: uuid(0x2000, 1), roles: ["ENGINEER"], active: true, revision: 1, displayName: "" }, openIssueCount: 3, pendingApprovalCount: 1 },
+      { member: { userId: uuid(0x2000, 2), roles: ["REVIEWER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 },
+      { member: { userId: uuid(0x2000, 3), roles: ["ENGINEER", "REVIEWER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 },
+      { member: { userId: uuid(0x2000, 4), roles: ["VIEWER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 },
     ];
     membersByProject.set(project.id, rows.sort((a, b) => (a.member.userId < b.member.userId ? -1 : 1)));
   });

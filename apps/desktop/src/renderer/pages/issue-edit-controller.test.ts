@@ -6,7 +6,7 @@ import { issueEditMessages as m } from "./issue-edit-messages.js";
 const P = "p1";
 const I = "i1";
 const dto = (over: Partial<IssueDto> = {}): IssueDto => ({
-  id: I, projectId: P, revision: 4, status: "OPEN", title: "Nứt dầm", assigneeId: "u",
+  id: I, projectId: P, revision: 4, code: "ISS-1", allowedActions: [], attachmentRevisionIds: [], status: "OPEN", title: "Nứt dầm", assigneeId: "u",
   source: { kind: "GENERAL" }, createdAt: "2026-10-18T23:30:00Z", severity: "LOW", description: "mô tả", dueDate: "2026-12-01", ...over,
 });
 const err = (statusCode: number, code: string, fieldErrors?: { path: string; code: string; message: string }[]) => ({

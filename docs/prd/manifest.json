@@ -58,23 +58,23 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 273703,
-      "sha256": "dff36a2b94fc4075fec58317ffc89d5b782cccc483fc0aa8b1f66d39fde2a261"
+      "bytes": 285255,
+      "sha256": "080cb66e1c1718e71140a98fb46af892741a68a229a798d42c118c8a268f88fd"
     },
     {
       "path": "contracts/counts.json",
       "bytes": 350,
-      "sha256": "d0a74ddea8d3c06cf0214c7250318ae725d5e35bbb7a168f703fef171cc4b2ce"
+      "sha256": "44ed61e3c273831cec6822bf934c659d5eee853c40191615bb06712c1182124c"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 438571,
-      "sha256": "e4670b72ad87adccee2e5f2a1a1d5c0471b7ed967788c808ab7a264c62bcae7a"
+      "bytes": 448877,
+      "sha256": "c8f81cf7b03144e5ccc1f18c68ba9468bc3ef6799dda6c014a557b0f5f00136a"
     },
     {
       "path": "contracts/desktop-bridge.json",
-      "bytes": 125730,
-      "sha256": "9c41f7c563755e0ed8a67bd34b6363d15f106a42794f9accd0653497acfc2f95"
+      "bytes": 127115,
+      "sha256": "a415eef01713482df6d8b127d8f740aedf96285651e3fce34d9dc0d87f40f36b"
     },
     {
       "path": "contracts/examples/addin-channel-capture-result-failed.json",
@@ -598,8 +598,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 28720,
-      "sha256": "ad7f13a4453940887baa15e5fccdaca6c7788ff93c8cb47457a48f7d1d16ecb4"
+      "bytes": 31834,
+      "sha256": "e950f28b8c846be52185b64cd0bcf7fbacbcf328f0507ae376f3d8ca60caf8c7"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -628,13 +628,13 @@
     },
     {
       "path": "contracts/examples/issue-viewpoint.json",
-      "bytes": 432,
-      "sha256": "0d36d19a98ae6aaef39af1c1988b7c2aaadecd525bf932fc0978cd90b4d17dd6"
+      "bytes": 506,
+      "sha256": "7491ac8d58f8b4fbb0df2908561cd84537d8c621e226a2ce3a10128d67c7f84b"
     },
     {
       "path": "contracts/examples/issue.json",
-      "bytes": 420,
-      "sha256": "88b7981596f100ae844359dc77bc48bdd9117be824f23323a41504a808434f76"
+      "bytes": 510,
+      "sha256": "176aa5b8a2cf6226e2b364a3096ba2dc264bb72eff991303e8e3de6e760f1317"
     },
     {
       "path": "contracts/examples/job-cancel.json",
@@ -653,8 +653,8 @@
     },
     {
       "path": "contracts/examples/membership.json",
-      "bytes": 106,
-      "sha256": "79a1953103c2c37c658d36560c0ec1dabdc2c652b87de2f1c69d70e8ae0b4219"
+      "bytes": 142,
+      "sha256": "9ce8132add770b998a51211cb28d614f8ec5943393f033f38f1cd705d13f79d1"
     },
     {
       "path": "contracts/examples/memberships-result.json",
@@ -708,8 +708,8 @@
     },
     {
       "path": "contracts/examples/notification.json",
-      "bytes": 312,
-      "sha256": "255697a972e446d405ade3013004086999f5897b4d70fd1e76ce053625896bf8"
+      "bytes": 319,
+      "sha256": "e547a8ecfe40754c638b9aa2661dbce3b722e129434068a3d03d44c3d2d3e4d9"
     },
     {
       "path": "contracts/examples/open-document-list.json",
@@ -863,8 +863,8 @@
     },
     {
       "path": "contracts/local-openapi.bundled.yaml",
-      "bytes": 318571,
-      "sha256": "307dd3fc961b08662d9df011a351f288bfbb3d0e2474ccfb2b8da4556cd9b42a"
+      "bytes": 321090,
+      "sha256": "09b6da353f49f09882f9e3fb23f5ff32d518153cef9b68b0e94e2bb1bce3121d"
     },
     {
       "path": "contracts/local-openapi.yaml",
@@ -883,13 +883,13 @@
     },
     {
       "path": "contracts/openapi.bundled.yaml",
-      "bytes": 544944,
-      "sha256": "67d7699462944198d5ad0d6e5014e2cbfeeae7f201f281e6dcb89265c2013ec7"
+      "bytes": 549880,
+      "sha256": "516ba3101f4858250786f116fa0707d508af6d8934bdaf4f671cc5a5ee81606d"
     },
     {
       "path": "contracts/openapi.yaml",
-      "bytes": 236656,
-      "sha256": "f683716bfd756f7c7ffb833c1f73e55e326d322e7aa905926c9cb42d0392aaca"
+      "bytes": 239073,
+      "sha256": "6626324ae46548fb577a9f131bc25f814c7ee33a897485b86b59009728b306d7"
     },
     {
       "path": "contracts/operation-catalog.csv",
@@ -1113,8 +1113,8 @@
     },
     {
       "path": "contracts/schemas/desktop-command.json",
-      "bytes": 177869,
-      "sha256": "b1e20984705e9acb6704b2dd213feb567ae7775224756cae1445f5bec73e4de1"
+      "bytes": 179340,
+      "sha256": "c6675eed667903c6d957a811a79840a42c97c008147d59c6e9edd58ca2bbe751"
     },
     {
       "path": "contracts/schemas/desktop-event.json",
@@ -1233,8 +1233,8 @@
     },
     {
       "path": "contracts/schemas/issue-create.json",
-      "bytes": 1839,
-      "sha256": "6ffc213b75029cac7481472463e849627b628241aebaed74addd76b4c06bc7ba"
+      "bytes": 2159,
+      "sha256": "13c5a219069203e4b853f8f59493c122af83da450f4b9e120c24f099c19246c9"
     },
     {
       "path": "contracts/schemas/issue-list.json",
@@ -1243,13 +1243,13 @@
     },
     {
       "path": "contracts/schemas/issue-transition.json",
-      "bytes": 759,
-      "sha256": "d916fc83cb159a44b0d0753eff45105db86b0d3bbf4f623654e5dfeda2982002"
+      "bytes": 1333,
+      "sha256": "f53be142f1aa00efd40ad6c6a2efc05696b84c816d106b90db8e83abdc44c2a3"
     },
     {
       "path": "contracts/schemas/issue.json",
-      "bytes": 2494,
-      "sha256": "d7b42358b71dc9aa87092435e079e2ebda5e45aaad25b25028c29c0484960bac"
+      "bytes": 3499,
+      "sha256": "c932a94bc914ad4afb2ffcd25b9a2abfc867f7b429472b8411224ab43c904711"
     },
     {
       "path": "contracts/schemas/job-cancel.json",
@@ -1268,8 +1268,8 @@
     },
     {
       "path": "contracts/schemas/membership.json",
-      "bytes": 618,
-      "sha256": "8e95b97b1a36385ae87471522c2e4de048573450cc8480e4dc54cc3ff3c34d06"
+      "bytes": 767,
+      "sha256": "4b96912ca56f544c6ed553b9a4de7febf2e5f3f62d54849cc5ddf5099c2a4654"
     },
     {
       "path": "contracts/schemas/memberships-result.json",
@@ -1313,8 +1313,8 @@
     },
     {
       "path": "contracts/schemas/notification.json",
-      "bytes": 850,
-      "sha256": "beeec6d0f374ef4628a36773a4faa4c38422f2014badff7130b7adbe01bcde31"
+      "bytes": 1308,
+      "sha256": "c56b2c79146fc7bf46f443f3ed0c83ee71cb16d33c20c7e1abd7813b4cbe2a1d"
     },
     {
       "path": "contracts/schemas/open-document-list.json",
@@ -1854,12 +1854,12 @@
     {
       "path": "validation/report.json",
       "bytes": 5070,
-      "sha256": "fd409e3ee00da1e871311949fa61d8492347870518d414b35e6e21d8909f92f9"
+      "sha256": "a6c33952fd197f55016dc20e4c3fd0f0e8afef356a5bc19f17c433af1e405f1d"
     },
     {
       "path": "validation/report.md",
       "bytes": 2328,
-      "sha256": "90cf3c7c5f7453d15979f55df67f24c67d8b0a4b1b548400b88bd6bf41a0c2ad"
+      "sha256": "0f7e79379beb5532729cb8f765ee5df9c97d93d694dfac70c355b1b0f44a514f"
     },
     {
       "path": "validation/requirements.txt",
@@ -1894,7 +1894,7 @@
     {
       "path": "validation/validate_package.py",
       "bytes": 20850,
-      "sha256": "ff76e5152ad27a1813be34ab7403660861df5eb58e4e7922f42ac07de21d4169"
+      "sha256": "5de34b2a45ce41064356dfc56c28131f5b2eafb8c9a5153f6fe2f5f79c2271cc"
     },
     {
       "path": "contracts/examples/check-run-list.json",
@@ -1943,8 +1943,8 @@
     },
     {
       "path": "contracts/examples/member-list.json",
-      "bytes": 406,
-      "sha256": "6e12b8ac9b63ef5e45dd681d1e01a1505dbbbc9295bb264c70be59ca542b6d02"
+      "bytes": 471,
+      "sha256": "eda8b70ad87eae32809b2969224489d41a34c205bb93e2cb54bd097a91c6cd11"
     },
     {
       "path": "contracts/examples/provider-credential-put.json",
@@ -2063,8 +2063,8 @@
     },
     {
       "path": "contracts/examples/issue-extended.json",
-      "bytes": 695,
-      "sha256": "6e38f90bb8639a1b69da3e0779543ff4171be53790e378f821ef2433f4901cff"
+      "bytes": 785,
+      "sha256": "0611c3f2562f2e06f433d97567848a2b4ff289dc5dce7539a0a0314e886968ca"
     },
     {
       "path": "contracts/examples/issue-update.json",

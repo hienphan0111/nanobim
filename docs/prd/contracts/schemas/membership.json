@@ -24,13 +24,18 @@
     "revision": {
       "type": "integer",
       "minimum": 1
+    },
+    "displayName": {
+      "type": "string",
+      "description": "The user's display name, else their email, else empty."
     }
   },
   "required": [
     "userId",
     "roles",
     "active",
-    "revision"
+    "revision",
+    "displayName"
   ],
   "additionalProperties": false
 }

@@ -9507,6 +9507,16 @@ components:
           description: 'Only honoured together with findingId: the reason a second issue
             is created on purpose for a finding that already has a non-CLOSED issue (createIssue
             otherwise answers 409 FINDING_ALREADY_LINKED).'
+        attachmentRevisionIds:
+          type: array
+          minItems: 0
+          maxItems: 10
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Optional ISSUE_EVIDENCE uploads of the same project, not REJECTED,
+            attached at creation.
       required:
       - title
       - description
@@ -9669,6 +9679,13 @@ components:
       - note
       - evidenceRevisionIds
       additionalProperties: false
+      description: Per-action rules enforced by the server. TRIAGE and START accept an
+        empty note. SUBMIT needs a non-empty note and at least one evidence id. VERIFY_CLOSE
+        needs a non-empty note and at least one evidence id or a repairRevisionId. REOPEN
+        and REASSIGN need the reason in note (REASSIGN also newAssigneeId). Every evidence
+        id must be an ISSUE_EVIDENCE upload of the same project that is not REJECTED,
+        else 422 VALIDATION_FAILED with a pointer to the item. The list has no maxItems
+        in the schema; the server rejects more than 10 ids or duplicate ids with 422.
     issue-update:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
@@ -9781,8 +9798,36 @@ components:
           - string
           - 'null'
           format: uuid
-          description: Model-check finding the issue was created from; absent or null for
-            issues not created from a finding.
+          description: Model-check finding the issue was created from; absent or null
+            for issues not created from a finding.
+        code:
+          type: string
+          pattern: ^ISS-[1-9][0-9]*$
+          description: Human-readable issue code, unique in the project, assigned at create
+            and immutable.
+        allowedActions:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - TRIAGE
+            - START
+            - SUBMIT
+            - VERIFY_CLOSE
+            - REOPEN
+            - REASSIGN
+          description: The issue-transition actions the caller may take now, possibly
+            empty. Computed by the server from status, caller capabilities and assignee;
+            the client must not derive it.
+        attachmentRevisionIds:
+          type: array
+          uniqueItems: true
+          maxItems: 10
+          items:
+            type: string
+            format: uuid
+          description: ISSUE_EVIDENCE uploads attached at creation, possibly empty.
       required:
       - id
       - projectId
@@ -9792,6 +9837,9 @@ components:
       - assigneeId
       - source
       - createdAt
+      - code
+      - allowedActions
+      - attachmentRevisionIds
       additionalProperties: false
     job-cancel:
       $schema: https://json-schema.org/draft/2020-12/schema
@@ -9916,11 +9964,15 @@ components:
         revision:
           type: integer
           minimum: 1
+        displayName:
+          type: string
+          description: The user's display name, else their email, else empty.
       required:
       - userId
       - roles
       - active
       - revision
+      - displayName
       additionalProperties: false
     memberships-result:
       $schema: https://json-schema.org/draft/2020-12/schema
@@ -10071,6 +10123,12 @@ components:
           format: uuid
         type:
           type: string
+          enum:
+          - issue.assigned
+          - issue.submitted
+          - issue.closed
+          - issue.reopened
+          - issue.commented
         createdAt:
           type: string
           format: date-time
@@ -10079,6 +10137,15 @@ components:
           - string
           - 'null'
           format: date-time
+        issueCode:
+          type: string
+          pattern: ^ISS-[1-9][0-9]*$
+          description: Issue code when the event happened.
+        issueTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Issue title when the event happened.
       required:
       - id
       - eventId

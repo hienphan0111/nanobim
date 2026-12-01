@@ -1046,7 +1046,7 @@ describe("project detail, clone and members", () => {
     const listed = await bridge.shared.listProjects({ query: { q: "NEW-1" } });
     expect(listed.ok && listed.result.items.map((p) => p.id)).toEqual([cloned.result.id]);
     const members = await roster(bridge, cloned.result.id);
-    expect(members.items).toEqual([{ userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1 }]);
+    expect(members.items).toEqual([{ userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1, displayName: "" }]);
     expect((await get(bridge)).etag).toBe(etag);
   });
 

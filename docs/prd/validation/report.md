@@ -26,7 +26,7 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | catalog95 unique operations | PASS |  |
 | method+path unique per boundary | PASS | [] |
 | bundled refs internal only | PASS |  |
-| 129 Draft2020-12 schemas and173 examples (11 expected-invalid rejected) | PASS | [] |
+| 129 Draft2020-12 schemas and190 examples (20 expected-invalid rejected) | PASS | [] |
 | raw MCP refs resolve after unzip | PASS |  |
 | MCP bundle has no external schema refs | PASS | [] |
 | 93 malformed payloads rejected | PASS | [] |

@@ -112,6 +112,37 @@
       ],
       "format": "uuid",
       "description": "Model-check finding the issue was created from; absent or null for issues not created from a finding."
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^ISS-[1-9][0-9]*$",
+      "description": "Human-readable issue code, unique in the project, assigned at create and immutable."
+    },
+    "allowedActions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "TRIAGE",
+          "START",
+          "SUBMIT",
+          "VERIFY_CLOSE",
+          "REOPEN",
+          "REASSIGN"
+        ]
+      },
+      "description": "The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it."
+    },
+    "attachmentRevisionIds": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "description": "ISSUE_EVIDENCE uploads attached at creation, possibly empty."
     }
   },
   "required": [
@@ -122,7 +153,10 @@
     "title",
     "assigneeId",
     "source",
-    "createdAt"
+    "createdAt",
+    "code",
+    "allowedActions",
+    "attachmentRevisionIds"
   ],
   "additionalProperties": false
 }

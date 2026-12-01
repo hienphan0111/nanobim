@@ -28,7 +28,7 @@ const policy = (over: Partial<CapabilityPolicy> = {}): CapabilityPolicy => ({
 const issue = {
   id: ID,
   projectId: ID,
-  revision: 1,
+  revision: 1, code: "ISS-1", allowedActions: [], attachmentRevisionIds: [],
   status: "OPEN",
   title: "Issue fixture",
   assigneeId: ID,

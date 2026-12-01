@@ -9,7 +9,7 @@ const note = (id: string, readAt: string | null = null) => ({
   eventId: uuid("1"),
   recipientId: uuid("2"),
   projectId: uuid("3"),
-  type: "ISSUE_ASSIGNED",
+  type: "issue.assigned",
   createdAt: "2026-01-01T00:00:00Z",
   readAt,
 });

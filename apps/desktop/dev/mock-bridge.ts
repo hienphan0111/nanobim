@@ -666,6 +666,9 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         id: `00000000-0000-4000-8000-${(0xc0000000 + createdIssueCount).toString(16).padStart(12, "0")}`,
         projectId,
         revision: 1,
+        code: `ISS-${createdIssueCount}`,
+        allowedActions: [],
+        attachmentRevisionIds: [] as [],
         status: "OPEN" as const,
         title: payload.body.title,
         assigneeId: payload.body.assigneeId,
@@ -798,7 +801,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     auditByProject.set(project.id, []);
     membersByProject.set(project.id, {
       revision: 1,
-      rows: [{ member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 }],
+      rows: [{ member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 }],
     });
   };
 
@@ -1003,7 +1006,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
           if (target) {
             Object.assign(target.member, { roles: nextRoles, active: true, revision: target.member.revision + 1 });
           } else {
-            rows.push({ member: { userId: change.userId, roles: nextRoles, active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 });
+            rows.push({ member: { userId: change.userId, roles: nextRoles, active: true, revision: 1, displayName: "" }, openIssueCount: 0, pendingApprovalCount: 0 });
           }
           continue;
         }

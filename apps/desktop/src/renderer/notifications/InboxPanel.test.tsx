@@ -10,7 +10,7 @@ const note = (id: string, readAt: string | null) => ({
   eventId: `e-${id}`,
   recipientId: "u1",
   projectId: `proj-${id}`,
-  type: "ISSUE_ASSIGNED",
+  type: "issue.assigned" as const,
   createdAt: "2026-01-01T00:00:00Z",
   readAt,
 });
@@ -54,7 +54,7 @@ describe("InboxView", () => {
     const html = render({ items: [note("a", null), note("b", "2026-01-02T00:00:00Z")], nextCursor: "c" });
     expect(html).toContain("Thông báo (1 chưa đọc)");
     expect(html).toContain("proj-a");
-    expect(html).toContain("ISSUE_ASSIGNED");
+    expect(html).toContain("issue.assigned");
     expect(html).toContain("Chưa đọc");
     expect(html).toContain("Đã đọc");
     expect(html.match(/Đánh dấu đã đọc/g)).toHaveLength(1);

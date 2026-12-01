@@ -10,5 +10,10 @@
     "snapshotId": "00000000-0000-4000-8000-000000000004",
     "bindingId": "00000000-0000-4000-8000-000000000001"
   },
-  "createdAt": "2026-10-14T10:00:00Z"
+  "createdAt": "2026-10-14T10:00:00Z",
+  "code": "ISS-1",
+  "allowedActions": [
+    "TRIAGE"
+  ],
+  "attachmentRevisionIds": []
 }

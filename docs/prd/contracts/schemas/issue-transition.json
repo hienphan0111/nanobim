@@ -38,5 +38,6 @@
     "note",
     "evidenceRevisionIds"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "description": "Per-action rules enforced by the server. TRIAGE and START accept an empty note. SUBMIT needs a non-empty note and at least one evidence id. VERIFY_CLOSE needs a non-empty note and at least one evidence id or a repairRevisionId. REOPEN and REASSIGN need the reason in note (REASSIGN also newAssigneeId). Every evidence id must be an ISSUE_EVIDENCE upload of the same project that is not REJECTED, else 422 VALIDATION_FAILED with a pointer to the item. The list has no maxItems in the schema; the server rejects more than 10 ids or duplicate ids with 422."
 }

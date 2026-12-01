@@ -433,6 +433,24 @@ export interface Payload0 {
      * Only honoured together with findingId: the reason a second issue is created on purpose for a finding that already has a non-CLOSED issue (createIssue otherwise answers 409 FINDING_ALREADY_LINKED).
      */
     duplicateReason?: string;
+    /**
+     * Optional ISSUE_EVIDENCE uploads of the same project, not REJECTED, attached at creation.
+     *
+     * @minItems 0
+     * @maxItems 10
+     */
+    attachmentRevisionIds?:
+      | []
+      | [string]
+      | [string, string]
+      | [string, string, string]
+      | [string, string, string, string]
+      | [string, string, string, string, string]
+      | [string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string];
   };
 }
 export interface Result0 {
@@ -463,6 +481,31 @@ export interface Result0 {
    * Model-check finding the issue was created from; absent or null for issues not created from a finding.
    */
   findingId?: string | null;
+  /**
+   * Human-readable issue code, unique in the project, assigned at create and immutable.
+   */
+  code: string;
+  /**
+   * The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it.
+   */
+  allowedActions: ("TRIAGE" | "START" | "SUBMIT" | "VERIFY_CLOSE" | "REOPEN" | "REASSIGN")[];
+  /**
+   * ISSUE_EVIDENCE uploads attached at creation, possibly empty.
+   *
+   * @maxItems 10
+   */
+  attachmentRevisionIds:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string];
 }
 export interface Payload1 {
   path: {
@@ -480,6 +523,11 @@ export interface Payload1 {
     sourceRevisionId?: string;
     createdBy?: string;
     awaitingMyReview?: boolean;
+    sourceKind?: "MODEL" | "DOCUMENT" | "GENERAL";
+    /**
+     * true = status is not CLOSED, false = status is CLOSED; combined with status by AND.
+     */
+    open?: boolean;
   };
 }
 export interface Result1 {
@@ -511,6 +559,31 @@ export interface Result1 {
      * Model-check finding the issue was created from; absent or null for issues not created from a finding.
      */
     findingId?: string | null;
+    /**
+     * Human-readable issue code, unique in the project, assigned at create and immutable.
+     */
+    code: string;
+    /**
+     * The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it.
+     */
+    allowedActions: ("TRIAGE" | "START" | "SUBMIT" | "VERIFY_CLOSE" | "REOPEN" | "REASSIGN")[];
+    /**
+     * ISSUE_EVIDENCE uploads attached at creation, possibly empty.
+     *
+     * @maxItems 10
+     */
+    attachmentRevisionIds:
+      | []
+      | [string]
+      | [string, string]
+      | [string, string, string]
+      | [string, string, string, string]
+      | [string, string, string, string, string]
+      | [string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string]
+      | [string, string, string, string, string, string, string, string, string, string];
   }[];
   nextCursor: string | null;
   snapshotToken?: string;
@@ -549,6 +622,31 @@ export interface Result2 {
    * Model-check finding the issue was created from; absent or null for issues not created from a finding.
    */
   findingId?: string | null;
+  /**
+   * Human-readable issue code, unique in the project, assigned at create and immutable.
+   */
+  code: string;
+  /**
+   * The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it.
+   */
+  allowedActions: ("TRIAGE" | "START" | "SUBMIT" | "VERIFY_CLOSE" | "REOPEN" | "REASSIGN")[];
+  /**
+   * ISSUE_EVIDENCE uploads attached at creation, possibly empty.
+   *
+   * @maxItems 10
+   */
+  attachmentRevisionIds:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string];
 }
 export interface Payload3 {
   path: {
@@ -591,6 +689,9 @@ export interface Payload4 {
     "Idempotency-Key": string;
     "If-Match": string;
   };
+  /**
+   * Per-action rules enforced by the server. TRIAGE and START accept an empty note. SUBMIT needs a non-empty note and at least one evidence id. VERIFY_CLOSE needs a non-empty note and at least one evidence id or a repairRevisionId. REOPEN and REASSIGN need the reason in note (REASSIGN also newAssigneeId). Every evidence id must be an ISSUE_EVIDENCE upload of the same project that is not REJECTED, else 422 VALIDATION_FAILED with a pointer to the item. The list has no maxItems in the schema; the server rejects more than 10 ids or duplicate ids with 422.
+   */
   body: {
     action: "TRIAGE" | "START" | "SUBMIT" | "VERIFY_CLOSE" | "REOPEN" | "REASSIGN";
     note: string;
@@ -627,6 +728,31 @@ export interface Result4 {
    * Model-check finding the issue was created from; absent or null for issues not created from a finding.
    */
   findingId?: string | null;
+  /**
+   * Human-readable issue code, unique in the project, assigned at create and immutable.
+   */
+  code: string;
+  /**
+   * The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it.
+   */
+  allowedActions: ("TRIAGE" | "START" | "SUBMIT" | "VERIFY_CLOSE" | "REOPEN" | "REASSIGN")[];
+  /**
+   * ISSUE_EVIDENCE uploads attached at creation, possibly empty.
+   *
+   * @maxItems 10
+   */
+  attachmentRevisionIds:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string];
 }
 export interface Payload5 {
   path: {
@@ -672,10 +798,42 @@ export interface Result5 {
    * Model-check finding the issue was created from; absent or null for issues not created from a finding.
    */
   findingId?: string | null;
+  /**
+   * Human-readable issue code, unique in the project, assigned at create and immutable.
+   */
+  code: string;
+  /**
+   * The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it.
+   */
+  allowedActions: ("TRIAGE" | "START" | "SUBMIT" | "VERIFY_CLOSE" | "REOPEN" | "REASSIGN")[];
+  /**
+   * ISSUE_EVIDENCE uploads attached at creation, possibly empty.
+   *
+   * @maxItems 10
+   */
+  attachmentRevisionIds:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string];
 }
 export interface Payload6 {
   path: {
     projectId: string;
+  };
+  query?: {
+    sourceKind?: "MODEL" | "DOCUMENT" | "GENERAL";
+    /**
+     * true = status is not CLOSED, false = status is CLOSED; combined with status by AND.
+     */
+    open?: boolean;
   };
 }
 export interface Result6 {
@@ -1118,6 +1276,10 @@ export interface Result20 {
     roles: ("PROJECT_MANAGER" | "REVIEWER" | "ENGINEER" | "VIEWER")[];
     active: boolean;
     revision: number;
+    /**
+     * The user's display name, else their email, else empty.
+     */
+    displayName: string;
   }[];
 }
 export interface Payload21 {
@@ -1154,6 +1316,10 @@ export interface Result22 {
     roles: ("PROJECT_MANAGER" | "REVIEWER" | "ENGINEER" | "VIEWER")[];
     active: boolean;
     revision: number;
+    /**
+     * The user's display name, else their email, else empty.
+     */
+    displayName: string;
   }[];
   nextCursor: string | null;
   snapshotToken: string;
@@ -2249,9 +2415,17 @@ export interface Result50 {
     recipientId: string;
     projectId: string;
     issueId?: string;
-    type: string;
+    type: "issue.assigned" | "issue.submitted" | "issue.closed" | "issue.reopened" | "issue.commented";
     createdAt: string;
     readAt: string | null;
+    /**
+     * Issue code when the event happened.
+     */
+    issueCode?: string;
+    /**
+     * Issue title when the event happened.
+     */
+    issueTitle?: string;
   }[];
   nextCursor: string | null;
   snapshotToken?: string;
@@ -2270,9 +2444,17 @@ export interface Result51 {
   recipientId: string;
   projectId: string;
   issueId?: string;
-  type: string;
+  type: "issue.assigned" | "issue.submitted" | "issue.closed" | "issue.reopened" | "issue.commented";
   createdAt: string;
   readAt: string | null;
+  /**
+   * Issue code when the event happened.
+   */
+  issueCode?: string;
+  /**
+   * Issue title when the event happened.
+   */
+  issueTitle?: string;
 }
 export interface Payload52 {
   path: {
@@ -3044,6 +3226,11 @@ export interface Payload76 {
     sourceRevisionId?: string;
     createdBy?: string;
     awaitingMyReview?: boolean;
+    sourceKind?: "MODEL" | "DOCUMENT" | "GENERAL";
+    /**
+     * true = status is not CLOSED, false = status is CLOSED; combined with status by AND.
+     */
+    open?: boolean;
   };
 }
 export interface Result76 {

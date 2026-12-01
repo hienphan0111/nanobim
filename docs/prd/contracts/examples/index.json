@@ -874,5 +874,99 @@
     "example": "issue-finding-status-invalid.json",
     "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
     "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue.json",
+    "example": "issue-with-actions.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/membership.json",
+    "example": "membership-empty-name.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/notification.json",
+    "example": "notification-issue-submitted.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-create.json",
+    "example": "issue-create-no-attachments.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue-create.json",
+    "example": "issue-create-10-attachments.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/issue.json",
+    "example": "issue-code-zero-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue.json",
+    "example": "issue-code-lowercase-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue.json",
+    "example": "issue-allowed-actions-unknown-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue.json",
+    "example": "issue-code-missing-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-create.json",
+    "example": "issue-create-11-attachments-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/issue-create.json",
+    "example": "issue-create-duplicate-attachments-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/membership.json",
+    "example": "membership-no-name-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/notification.json",
+    "example": "notification-type-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-export-issues-source-open.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-get-issue-counts-source-open.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-list-issues-source-open.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-issue-source-kind-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
   }
 ]

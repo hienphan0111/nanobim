@@ -16,5 +16,10 @@
   "dueDate": "2026-12-15",
   "createdBy": "00000000-0000-4000-8000-000000000003",
   "updatedAt": "2026-10-15T08:30:00Z",
-  "findingId": "00000000-0000-4000-8000-000000000061"
+  "findingId": "00000000-0000-4000-8000-000000000061",
+  "code": "ISS-1",
+  "allowedActions": [
+    "TRIAGE"
+  ],
+  "attachmentRevisionIds": []
 }

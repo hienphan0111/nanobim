@@ -11,7 +11,7 @@ const note = (id: string, readAt: string | null) => ({
   eventId: `e-${id}`,
   recipientId: "u1",
   projectId: `proj-${id}`,
-  type: "ISSUE_ASSIGNED",
+  type: "issue.assigned" as const,
   createdAt: "2026-01-01T00:00:00Z",
   readAt,
 });
@@ -36,7 +36,7 @@ describe("InboxView markup", () => {
   it("renders an unread item with type, project, time, marker and mark-read link button", () => {
     const el = render({ items: [note("a", null)] });
     const item = el.querySelector(".notification-item");
-    expect(item?.textContent).toContain(`${m.type}: ISSUE_ASSIGNED`);
+    expect(item?.textContent).toContain(`${m.type}: issue.assigned`);
     expect(item?.textContent).toContain(`${m.project}: proj-a`);
     expect(item?.querySelector("time")?.getAttribute("datetime")).toBe("2026-01-01T00:00:00Z");
     expect(item?.querySelector(".notification-dot")?.getAttribute("aria-hidden")).toBe("true");

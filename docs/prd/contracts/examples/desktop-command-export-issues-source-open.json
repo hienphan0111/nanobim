@@ -1,0 +1,19 @@
+{
+  "bridgeVersion": 1,
+  "rendererSessionId": "00000000-0000-4000-8000-0000000000a1",
+  "requestId": "00000000-0000-4000-8000-0000000000c1",
+  "method": "assets.exportIssues",
+  "timeoutMs": 60000,
+  "payload": {
+    "projectId": "00000000-0000-4000-8000-000000000007",
+    "query": {
+      "status": "OPEN",
+      "severity": "HIGH",
+      "overdue": true,
+      "awaitingMyReview": false,
+      "createdBy": "00000000-0000-4000-8000-000000000003",
+      "sourceKind": "DOCUMENT",
+      "open": true
+    }
+  }
+}

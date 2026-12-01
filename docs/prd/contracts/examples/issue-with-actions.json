@@ -1,0 +1,29 @@
+{
+  "id": "00000000-0000-4000-8000-000000000006",
+  "projectId": "00000000-0000-4000-8000-000000000007",
+  "revision": 2,
+  "status": "RESOLVED_PENDING_CHECK",
+  "title": "Issue fixture",
+  "assigneeId": "00000000-0000-4000-8000-000000000003",
+  "source": {
+    "kind": "MODEL",
+    "snapshotId": "00000000-0000-4000-8000-000000000004",
+    "bindingId": "00000000-0000-4000-8000-000000000001"
+  },
+  "createdAt": "2026-10-14T10:00:00Z",
+  "description": "Cột C3 lệch trục so với bản vẽ kiến trúc.",
+  "severity": "HIGH",
+  "dueDate": "2026-12-15",
+  "createdBy": "00000000-0000-4000-8000-000000000003",
+  "updatedAt": "2026-10-15T08:30:00Z",
+  "findingId": "00000000-0000-4000-8000-000000000061",
+  "code": "ISS-42",
+  "allowedActions": [
+    "VERIFY_CLOSE",
+    "REOPEN"
+  ],
+  "attachmentRevisionIds": [
+    "00000000-0000-4000-8000-000000000091",
+    "00000000-0000-4000-8000-000000000092"
+  ]
+}

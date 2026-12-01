@@ -9,7 +9,7 @@ import {
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const note = (n: number, readAt: string | null = null) => ({
   id: U(n), eventId: U(100 + n), recipientId: U(200), projectId: U(300),
-  type: "issue.comment", createdAt: "2026-01-01T00:00:00Z", readAt,
+  type: "issue.commented", createdAt: "2026-01-01T00:00:00Z", readAt,
 });
 const page = (items: unknown[], nextCursor: string | null = null, snapshotToken?: string) =>
   ({ items, nextCursor, ...(snapshotToken !== undefined ? { snapshotToken } : {}) });

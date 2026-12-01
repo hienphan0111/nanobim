@@ -94,7 +94,7 @@ for ex in examples:
   if ex.get('expect')!='invalid':errors.append(ex['example']+': '+str(e)[:500])
  else:
   if ex.get('expect')=='invalid':errors.append(ex['example']+': expected-invalid example was accepted')
-ck('129 Draft2020-12 schemas and173 examples (11 expected-invalid rejected)',len(list((C/'schemas').glob('*.json')))==129 and len(examples)==173 and sum(x.get('expect')=='invalid' for x in examples)==11 and not errors,str(errors))
+ck('129 Draft2020-12 schemas and190 examples (20 expected-invalid rejected)',len(list((C/'schemas').glob('*.json')))==129 and len(examples)==190 and sum(x.get('expect')=='invalid' for x in examples)==20 and not errors,str(errors))
 ck('raw MCP refs resolve after unzip',all((C/ref.split('#')[0]).resolve().exists() for ref in refs(j(C/'mcp-tools.json'))))
 mcp=j(C/'mcp-tools.bundled.json');merrs=[]
 for t in mcp['tools']:

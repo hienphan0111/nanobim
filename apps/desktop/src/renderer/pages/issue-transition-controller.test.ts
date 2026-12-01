@@ -6,7 +6,7 @@ const P = "p1";
 const I = "i1";
 const UUID = "123e4567-e89b-42d3-a456-426614174000";
 const dto = (status = "TRIAGED"): IssueDto => ({
-  id: I, projectId: P, revision: 4, status: status as IssueDto["status"], title: "t", assigneeId: "u",
+  id: I, projectId: P, revision: 4, code: "ISS-1", allowedActions: [], attachmentRevisionIds: [], status: status as IssueDto["status"], title: "t", assigneeId: "u",
   source: { kind: "MODEL" }, createdAt: "2026-10-18T23:30:00Z",
 });
 const errFrame = (statusCode: number, code: string) => ({ ok: false, statusCode, error: { code, message: "m" } });

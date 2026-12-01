@@ -132,6 +132,18 @@
               },
               "awaitingMyReview": {
                 "type": "boolean"
+              },
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "MODEL",
+                  "DOCUMENT",
+                  "GENERAL"
+                ]
+              },
+              "open": {
+                "type": "boolean",
+                "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
               }
             },
             "required": [],
@@ -371,6 +383,25 @@
             "required": [
               "projectId"
             ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "MODEL",
+                  "DOCUMENT",
+                  "GENERAL"
+                ]
+              },
+              "open": {
+                "type": "boolean",
+                "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
+              }
+            },
+            "required": [],
             "additionalProperties": false
           }
         },
@@ -3911,6 +3942,18 @@
               },
               "awaitingMyReview": {
                 "type": "boolean"
+              },
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "MODEL",
+                  "DOCUMENT",
+                  "GENERAL"
+                ]
+              },
+              "open": {
+                "type": "boolean",
+                "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
               }
             },
             "required": [],

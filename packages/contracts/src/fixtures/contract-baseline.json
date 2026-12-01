@@ -240,8 +240,17 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "issueCode": {
+                    "pattern": "^ISS-[1-9][0-9]*$",
+                    "type": "string"
+                  },
                   "issueId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "issueTitle": {
+                    "maxLength": 200,
+                    "minLength": 1,
                     "type": "string"
                   },
                   "projectId": {
@@ -260,6 +269,13 @@
                     "type": "string"
                   },
                   "type": {
+                    "enum": [
+                      "issue.assigned",
+                      "issue.submitted",
+                      "issue.closed",
+                      "issue.reopened",
+                      "issue.commented"
+                    ],
                     "type": "string"
                   }
                 },
@@ -11336,6 +11352,16 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "attachmentRevisionIds": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 10,
+                    "minItems": 0,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "description": {
                     "maxLength": 10000,
                     "type": "string"
@@ -11448,8 +11474,36 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "additionalProperties": false,
                 "properties": {
+                  "allowedActions": {
+                    "items": {
+                      "enum": [
+                        "TRIAGE",
+                        "START",
+                        "SUBMIT",
+                        "VERIFY_CLOSE",
+                        "REOPEN",
+                        "REASSIGN"
+                      ],
+                      "type": "string"
+                    },
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "assigneeId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "attachmentRevisionIds": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 10,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "code": {
+                    "pattern": "^ISS-[1-9][0-9]*$",
                     "type": "string"
                   },
                   "createdAt": {
@@ -11566,7 +11620,10 @@
                   "title",
                   "assigneeId",
                   "source",
-                  "createdAt"
+                  "createdAt",
+                  "code",
+                  "allowedActions",
+                  "attachmentRevisionIds"
                 ],
                 "type": "object"
               }
@@ -17981,6 +18038,14 @@
               "type": "string"
             }
           },
+          "open:query": {
+            "in": "query",
+            "name": "open",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
           "overdue:query": {
             "in": "query",
             "name": "overdue",
@@ -18017,6 +18082,19 @@
                 "MEDIUM",
                 "HIGH",
                 "CRITICAL"
+              ],
+              "type": "string"
+            }
+          },
+          "sourceKind:query": {
+            "in": "query",
+            "name": "sourceKind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "MODEL",
+                "DOCUMENT",
+                "GENERAL"
               ],
               "type": "string"
             }
@@ -24087,8 +24165,36 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "additionalProperties": false,
                 "properties": {
+                  "allowedActions": {
+                    "items": {
+                      "enum": [
+                        "TRIAGE",
+                        "START",
+                        "SUBMIT",
+                        "VERIFY_CLOSE",
+                        "REOPEN",
+                        "REASSIGN"
+                      ],
+                      "type": "string"
+                    },
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "assigneeId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "attachmentRevisionIds": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 10,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "code": {
+                    "pattern": "^ISS-[1-9][0-9]*$",
                     "type": "string"
                   },
                   "createdAt": {
@@ -24205,7 +24311,10 @@
                   "title",
                   "assigneeId",
                   "source",
-                  "createdAt"
+                  "createdAt",
+                  "code",
+                  "allowedActions",
+                  "attachmentRevisionIds"
                 ],
                 "type": "object"
               }
@@ -24817,12 +24926,33 @@
       "request": {
         "body": null,
         "parameters": {
+          "open:query": {
+            "in": "query",
+            "name": "open",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
           "projectId:path": {
             "in": "path",
             "name": "projectId",
             "required": true,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          "sourceKind:query": {
+            "in": "query",
+            "name": "sourceKind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "MODEL",
+                "DOCUMENT",
+                "GENERAL"
+              ],
               "type": "string"
             }
           }
@@ -27352,8 +27482,17 @@
                           "format": "uuid",
                           "type": "string"
                         },
+                        "issueCode": {
+                          "pattern": "^ISS-[1-9][0-9]*$",
+                          "type": "string"
+                        },
                         "issueId": {
                           "format": "uuid",
+                          "type": "string"
+                        },
+                        "issueTitle": {
+                          "maxLength": 200,
+                          "minLength": 1,
                           "type": "string"
                         },
                         "projectId": {
@@ -27372,6 +27511,13 @@
                           "type": "string"
                         },
                         "type": {
+                          "enum": [
+                            "issue.assigned",
+                            "issue.submitted",
+                            "issue.closed",
+                            "issue.reopened",
+                            "issue.commented"
+                          ],
                           "type": "string"
                         }
                       },
@@ -36120,6 +36266,14 @@
               "type": "integer"
             }
           },
+          "open:query": {
+            "in": "query",
+            "name": "open",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
           "overdue:query": {
             "in": "query",
             "name": "overdue",
@@ -36160,6 +36314,19 @@
               "type": "string"
             }
           },
+          "sourceKind:query": {
+            "in": "query",
+            "name": "sourceKind",
+            "required": false,
+            "schema": {
+              "enum": [
+                "MODEL",
+                "DOCUMENT",
+                "GENERAL"
+              ],
+              "type": "string"
+            }
+          },
           "sourceRevisionId:query": {
             "in": "query",
             "name": "sourceRevisionId",
@@ -36194,8 +36361,36 @@
                       "$schema": "https://json-schema.org/draft/2020-12/schema",
                       "additionalProperties": false,
                       "properties": {
+                        "allowedActions": {
+                          "items": {
+                            "enum": [
+                              "TRIAGE",
+                              "START",
+                              "SUBMIT",
+                              "VERIFY_CLOSE",
+                              "REOPEN",
+                              "REASSIGN"
+                            ],
+                            "type": "string"
+                          },
+                          "type": "array",
+                          "uniqueItems": true
+                        },
                         "assigneeId": {
                           "format": "uuid",
+                          "type": "string"
+                        },
+                        "attachmentRevisionIds": {
+                          "items": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "maxItems": 10,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "code": {
+                          "pattern": "^ISS-[1-9][0-9]*$",
                           "type": "string"
                         },
                         "createdAt": {
@@ -36312,7 +36507,10 @@
                         "title",
                         "assigneeId",
                         "source",
-                        "createdAt"
+                        "createdAt",
+                        "code",
+                        "allowedActions",
+                        "attachmentRevisionIds"
                       ],
                       "type": "object"
                     },
@@ -36989,6 +37187,9 @@
                         "active": {
                           "type": "boolean"
                         },
+                        "displayName": {
+                          "type": "string"
+                        },
                         "revision": {
                           "minimum": 1,
                           "type": "integer"
@@ -37014,7 +37215,8 @@
                         "userId",
                         "roles",
                         "active",
-                        "revision"
+                        "revision",
+                        "displayName"
                       ],
                       "type": "object"
                     },
@@ -41945,6 +42147,9 @@
                         "active": {
                           "type": "boolean"
                         },
+                        "displayName": {
+                          "type": "string"
+                        },
                         "revision": {
                           "minimum": 1,
                           "type": "integer"
@@ -41970,7 +42175,8 @@
                         "userId",
                         "roles",
                         "active",
-                        "revision"
+                        "revision",
+                        "displayName"
                       ],
                       "type": "object"
                     },
@@ -51158,8 +51364,36 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "additionalProperties": false,
                 "properties": {
+                  "allowedActions": {
+                    "items": {
+                      "enum": [
+                        "TRIAGE",
+                        "START",
+                        "SUBMIT",
+                        "VERIFY_CLOSE",
+                        "REOPEN",
+                        "REASSIGN"
+                      ],
+                      "type": "string"
+                    },
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "assigneeId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "attachmentRevisionIds": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 10,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "code": {
+                    "pattern": "^ISS-[1-9][0-9]*$",
                     "type": "string"
                   },
                   "createdAt": {
@@ -51276,7 +51510,10 @@
                   "title",
                   "assigneeId",
                   "source",
-                  "createdAt"
+                  "createdAt",
+                  "code",
+                  "allowedActions",
+                  "attachmentRevisionIds"
                 ],
                 "type": "object"
               }
@@ -51975,8 +52212,36 @@
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "additionalProperties": false,
                 "properties": {
+                  "allowedActions": {
+                    "items": {
+                      "enum": [
+                        "TRIAGE",
+                        "START",
+                        "SUBMIT",
+                        "VERIFY_CLOSE",
+                        "REOPEN",
+                        "REASSIGN"
+                      ],
+                      "type": "string"
+                    },
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "assigneeId": {
                     "format": "uuid",
+                    "type": "string"
+                  },
+                  "attachmentRevisionIds": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 10,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "code": {
+                    "pattern": "^ISS-[1-9][0-9]*$",
                     "type": "string"
                   },
                   "createdAt": {
@@ -52093,7 +52358,10 @@
                   "title",
                   "assigneeId",
                   "source",
-                  "createdAt"
+                  "createdAt",
+                  "code",
+                  "allowedActions",
+                  "attachmentRevisionIds"
                 ],
                 "type": "object"
               }
