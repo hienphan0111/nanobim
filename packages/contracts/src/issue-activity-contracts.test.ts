@@ -43,39 +43,37 @@ describe("issue-activity", () => {
 });
 
 describe("issue activity and evidence bridge methods", () => {
-  it("registers the three methods with the right flags", () => {
+  it("registers the two methods with the right flags", () => {
     expect(BRIDGE_REGISTRY["shared.listIssueActivity"]).toMatchObject({
       target: "shared", operationId: "listIssueActivity",
       route: "GET /projects/{projectId}/issues/{issueId}/activity", phase: "P2", mutation: false,
     });
-    expect(BRIDGE_REGISTRY["assets.uploadIssueEvidence"]).toMatchObject({ target: "desktop", route: null, mutation: true });
+    expect(BRIDGE_REGISTRY).not.toHaveProperty("assets.uploadIssueEvidence");
     expect(BRIDGE_REGISTRY["assets.getIssueEvidenceImage"]).toMatchObject({ target: "desktop", route: null, mutation: false });
   });
-  it("gives getIssueEvidenceImage the result schema of getViewpointImage", () => {
+  it("gives getIssueEvidenceImage its own result schema and the viewpoint image status", () => {
     const bridge = JSON.parse(readFileSync(join(CONTRACTS_DIR, "desktop-bridge.json"), "utf8")) as { entries: { method: string; resultSchema: unknown; status: string }[] };
     const by = (m: string) => bridge.entries.find((e) => e.method === m);
-    expect(by("assets.getIssueEvidenceImage")?.resultSchema).toEqual(by("assets.getViewpointImage")?.resultSchema);
-    expect(by("assets.uploadIssueEvidence")?.status).toBe(by("assets.uploadViewpointImage")?.status);
+    expect(by("assets.getIssueEvidenceImage")?.resultSchema).toEqual({ $ref: "issue-evidence-image.json" });
+    expect(by("assets.getIssueEvidenceImage")?.status).toBe(by("assets.getViewpointImage")?.status);
+    expect(by("assets.uploadIssueEvidence")).toBeUndefined();
     expect(by("shared.listIssueActivity")?.status).toBe(by("shared.listIssues")?.status);
   });
   it("accepts the command and result examples", () => {
-    for (const n of ["list-issue-activity", "upload-issue-evidence", "get-issue-evidence-image"])
+    for (const n of ["list-issue-activity", "get-issue-evidence-image"])
       expect(ok("desktop-command", read(`desktop-command-${n}.json`))).toBe(true);
-    for (const n of ["list-issue-activity", "upload-issue-evidence", "upload-issue-evidence-cancelled", "get-issue-evidence-image"])
+    for (const n of ["list-issue-activity", "get-issue-evidence-image", "get-issue-evidence-image-jpeg"])
       expect(ok("desktop-result", read(`desktop-result-${n}.json`))).toBe(true);
   });
-  it("rejects an upload payload carrying path, bytes or a missing intentId", () => {
-    const cmd = read("desktop-command-upload-issue-evidence.json") as { payload: Rec };
-    expect(ok("desktop-command", read("desktop-command-upload-issue-evidence-path-invalid.json"))).toBe(false);
-    expect(ok("desktop-command", { ...cmd, payload: { ...cmd.payload, data: "AAAA" } })).toBe(false);
-    const { intentId: _i, ...noIntent } = cmd.payload;
-    expect(ok("desktop-command", { ...cmd, payload: noIntent })).toBe(false);
-  });
-  it("rejects upload results that are neither a revision nor a cancel", () => {
-    const r = read("desktop-result-upload-issue-evidence.json") as { result: Rec };
-    expect(ok("desktop-result", { ...r, result: { cancelled: false } })).toBe(false);
-    expect(ok("desktop-result", { ...r, result: { ...r.result, sizeBytes: 20 * 1048576 + 1 } })).toBe(false);
-    expect(ok("desktop-result", { ...r, result: {} })).toBe(false);
+  it("validates evidence images up to 20 MiB, png and jpeg only", () => {
+    const img = (read("desktop-result-get-issue-evidence-image-jpeg.json") as { result: Rec }).result;
+    expect(img["byteLength"]).toBe(20971520);
+    expect(ok("issue-evidence-image", img)).toBe(true);
+    expect(ok("issue-evidence-image", { ...img, byteLength: 20971521 })).toBe(false);
+    expect(ok("issue-evidence-image", { ...img, byteLength: 0 })).toBe(false);
+    expect(ok("issue-evidence-image", { ...img, mediaType: "image/gif" })).toBe(false);
+    expect(ok("issue-evidence-image", { ...img, imageUrl: "https://x/y" })).toBe(false);
+    expect(ok("issue-evidence-image", { ...img, extra: 1 })).toBe(false);
   });
   it("bounds listIssueActivity limit to 1-100 and requires projectId and issueId", () => {
     const c = read("desktop-command-list-issue-activity.json") as { payload: { path: Rec; query: Rec } };
@@ -93,7 +91,8 @@ describe("packaged expected-invalid examples (activity)", () => {
       ["issue-activity", "issue-activity-note-too-long-invalid.json"],
       ["issue-activity", "issue-activity-extra-property-invalid.json"],
       ["issue-activity", "issue-activity-changed-fields-status-invalid.json"],
-      ["desktop-command", "desktop-command-upload-issue-evidence-path-invalid.json"],
+      ["desktop-result", "desktop-result-get-issue-evidence-image-too-large-invalid.json"],
+      ["desktop-result", "desktop-result-get-issue-evidence-image-gif-invalid.json"],
     ];
     for (const [schema, file] of cases) {
       const entry = index.find((e) => e.example === file);

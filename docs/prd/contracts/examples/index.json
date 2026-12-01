@@ -1031,11 +1031,6 @@
   },
   {
     "schema": "../schemas/desktop-command.json",
-    "example": "desktop-command-upload-issue-evidence.json",
-    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
-  },
-  {
-    "schema": "../schemas/desktop-command.json",
     "example": "desktop-command-get-issue-evidence-image.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
   },
@@ -1046,17 +1041,12 @@
   },
   {
     "schema": "../schemas/desktop-result.json",
-    "example": "desktop-result-upload-issue-evidence.json",
-    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
-  },
-  {
-    "schema": "../schemas/desktop-result.json",
-    "example": "desktop-result-upload-issue-evidence-cancelled.json",
-    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
-  },
-  {
-    "schema": "../schemas/desktop-result.json",
     "example": "desktop-result-get-issue-evidence-image.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-get-issue-evidence-image-jpeg.json",
     "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
   },
   {
@@ -1084,8 +1074,14 @@
     "expect": "invalid"
   },
   {
-    "schema": "../schemas/desktop-command.json",
-    "example": "desktop-command-upload-issue-evidence-path-invalid.json",
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-get-issue-evidence-image-too-large-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-get-issue-evidence-image-gif-invalid.json",
     "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
     "expect": "invalid"
   }

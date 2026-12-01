@@ -1,0 +1,16 @@
+{
+  "bridgeVersion": 1,
+  "requestId": "00000000-0000-4000-8000-000000000604",
+  "rendererSessionId": "00000000-0000-4000-8000-000000000101",
+  "method": "assets.getIssueEvidenceImage",
+  "ok": true,
+  "statusCode": 200,
+  "result": {
+    "sourceRevisionId": "00000000-0000-4000-8000-000000000092",
+    "mediaType": "image/jpeg",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+    "byteLength": 20971521,
+    "imageUrl": "app://mach-bim/__viewpoint-image/00000000-0000-4000-8000-0000000000d2",
+    "expiresAt": "2026-11-06T08:00:00Z"
+  }
+}

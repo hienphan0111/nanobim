@@ -29,13 +29,13 @@
     "total": 96,
     "priority": 74,
     "schemaBaseline": 79,
-    "schemas": 131,
+    "schemas": 132,
     "sharedOperations": 72,
     "localOperations": 9,
     "note": "local listModels/bindModel alias shared DTOs; unique catalog IDs96, definitions80 across two profiles",
-    "examples": 213,
-    "desktopBridgeMethods": 97,
-    "desktopNativeMethods": 16,
+    "examples": 212,
+    "desktopBridgeMethods": 96,
+    "desktopNativeMethods": 15,
     "desktopApiBindings": 80
   },
   "validation": {
@@ -58,23 +58,23 @@
     },
     {
       "path": "contracts/contracts-complete.zip",
-      "bytes": 300462,
-      "sha256": "602ce099f7fd4d24c3fa258716b1e8ac62b66b8bfaf3c42099cea23259b46be8"
+      "bytes": 300096,
+      "sha256": "533523b8eb6cadcdf42d2592b7cbc4bab38d3dd672c43e22ef6eaef8b4aa6f48"
     },
     {
       "path": "contracts/counts.json",
       "bytes": 350,
-      "sha256": "98e87ccc3a8732e405326224771e43177f0bba23c552574bb980c06bf1e654c4"
+      "sha256": "bdf25e55a394442dae5302314847197bcaf4b49c9ac764f9a5c90f449a8fd40d"
     },
     {
       "path": "contracts/desktop-bridge.bundled.json",
-      "bytes": 459912,
-      "sha256": "c2d1a384c1bec0aa46b3e6460dcac19d5dd7b41516dd5c4ed789fabd8540ce0e"
+      "bytes": 457694,
+      "sha256": "08b22babdcf6a265634e19a57e97b19d404779f1ae2b0adb4ad7546142cd455c"
     },
     {
       "path": "contracts/desktop-bridge.json",
-      "bytes": 132228,
-      "sha256": "64fd4f343bfb95190c5292246630e9748044ca64c81073bb6bf241c42165e4aa"
+      "bytes": 129941,
+      "sha256": "e678045d38d028c2c2c75da2b66ba44d8a605135d31928b8f65d1b4e419c854f"
     },
     {
       "path": "contracts/examples/addin-channel-capture-result-failed.json",
@@ -598,8 +598,8 @@
     },
     {
       "path": "contracts/examples/index.json",
-      "bytes": 35970,
-      "sha256": "758e414d9239b2d2132cb4075281a88477c1ef60d2b9a9c469c2f3b580c5a405"
+      "bytes": 35832,
+      "sha256": "75dc214d13a5525480c609484daea7fc12f0cf0132c4dee28eedd64b24f92da4"
     },
     {
       "path": "contracts/examples/issue-comment-create.json",
@@ -1113,8 +1113,8 @@
     },
     {
       "path": "contracts/schemas/desktop-command.json",
-      "bytes": 185483,
-      "sha256": "3313b843c2b8177b3f622cfd1b81b4fd762cd4013b4660a391e4d64142e92c0e"
+      "bytes": 183476,
+      "sha256": "3e7bb4b599192f6af7d9d62a74183c9259bd1b799463ae22ad68a775c5605919"
     },
     {
       "path": "contracts/schemas/desktop-event.json",
@@ -1128,8 +1128,8 @@
     },
     {
       "path": "contracts/schemas/desktop-result.json",
-      "bytes": 92861,
-      "sha256": "f30c4d22b10ed3c887350f20365515053d7da1a2349ca82d709d066aa1b9231b"
+      "bytes": 91017,
+      "sha256": "9f162499ec63e1c910c2f0feb36ccf8f4abac4fdc188d8bdc7a70aa0be4c7797"
     },
     {
       "path": "contracts/schemas/document-create.json",
@@ -1854,12 +1854,12 @@
     {
       "path": "validation/report.json",
       "bytes": 5070,
-      "sha256": "5d33b12a0569815fe8377b467411d6576346f07a1fbbe8ba37b99042548f692a"
+      "sha256": "ae2074af46c109ec8070b555294affa1d9493d9e79ec0ae580ac321f5995c409"
     },
     {
       "path": "validation/report.md",
       "bytes": 2328,
-      "sha256": "66b49afce29cf8b8b99c60dad327867ecdc90180194e9c1496486d5b8c12a162"
+      "sha256": "b81073abeff2dd3e17fe51c555bbf594e75c22007a6b5a0ec0e9fbd4d4c01f61"
     },
     {
       "path": "validation/requirements.txt",
@@ -1894,7 +1894,7 @@
     {
       "path": "validation/validate_package.py",
       "bytes": 20850,
-      "sha256": "482ec0632927615bc1344acd4ae726510a4c4ded403f739a69286f94df7a1e78"
+      "sha256": "e4599342e3f467205a954df4785055e294dd90839739cf3d1fe8fd031d179499"
     },
     {
       "path": "contracts/examples/check-run-list.json",
@@ -2142,34 +2142,14 @@
       "sha256": "ec3de72eb69c5f984fea73ed5401949c2da26ce9293fee98e1322ff716ccb864"
     },
     {
-      "path": "contracts/examples/desktop-command-upload-issue-evidence-path-invalid.json",
-      "bytes": 430,
-      "sha256": "419d5dcb41aecb703315ad9a505ee34e948eeb0ac6939c70a15180240566dfca"
-    },
-    {
-      "path": "contracts/examples/desktop-command-upload-issue-evidence.json",
-      "bytes": 393,
-      "sha256": "9e42c2ab0a37cfa698793727abf32017d620d02390940b5ae49ca6f66acf514c"
-    },
-    {
       "path": "contracts/examples/desktop-result-get-issue-evidence-image.json",
-      "bytes": 563,
-      "sha256": "b6becfac63510bad99434e0c64616e7e431dabc0f64ccc801ef31964d238dfdb"
+      "bytes": 568,
+      "sha256": "61213c19f77b9776159c56ba1d7a624451e1519084150e0d38b1311018baa0f1"
     },
     {
       "path": "contracts/examples/desktop-result-list-issue-activity.json",
       "bytes": 867,
       "sha256": "12d1d3c98b7a161bb85e8ed23feca5462da43bc0aa1fcb72c6a2cf13543c0664"
-    },
-    {
-      "path": "contracts/examples/desktop-result-upload-issue-evidence-cancelled.json",
-      "bytes": 261,
-      "sha256": "477b8ad6f29914c73fcd8fee6b1f96a14b5ff982f8be8a5a18c133746b4cff9d"
-    },
-    {
-      "path": "contracts/examples/desktop-result-upload-issue-evidence.json",
-      "bytes": 366,
-      "sha256": "b601f8cdc7d73afb902ba979522ddf3dfaf674d681381ef1b0c03d6b3f110768"
     },
     {
       "path": "contracts/examples/issue-activity-changed-fields-status-invalid.json",
@@ -2255,6 +2235,26 @@
       "path": "contracts/schemas/issue-activity.json",
       "bytes": 2624,
       "sha256": "b12442e977a9b6abfd5bcbba1db895b3f421bfe8d9031423c220f462e13c2dfe"
+    },
+    {
+      "path": "contracts/examples/desktop-result-get-issue-evidence-image-gif-invalid.json",
+      "bytes": 568,
+      "sha256": "071f554732433e327e6dc28f5c52a79549a67f526b3936e9463a8519fd878bb1"
+    },
+    {
+      "path": "contracts/examples/desktop-result-get-issue-evidence-image-jpeg.json",
+      "bytes": 575,
+      "sha256": "3010ae17dcc0f97bd4a3af45ed844a9757f2db6dc21f579fd9028580b19547ba"
+    },
+    {
+      "path": "contracts/examples/desktop-result-get-issue-evidence-image-too-large-invalid.json",
+      "bytes": 575,
+      "sha256": "84bb94cc713b621e2a80325518f95256ba6bd56b5578f25279ec2b92ab77a1b5"
+    },
+    {
+      "path": "contracts/schemas/issue-evidence-image.json",
+      "bytes": 1302,
+      "sha256": "556f555cc691ce4840a2742d43bac43251d25585bb96db9cedc995941ab608bb"
     }
   ]
 }

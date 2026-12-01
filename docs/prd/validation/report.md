@@ -26,7 +26,7 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | catalog96 unique operations | PASS |  |
 | method+path unique per boundary | PASS | [] |
 | bundled refs internal only | PASS |  |
-| 131 Draft2020-12 schemas and213 examples (25 expected-invalid rejected) | PASS | [] |
+| 132 Draft2020-12 schemas and212 examples (26 expected-invalid rejected) | PASS | [] |
 | raw MCP refs resolve after unzip | PASS |  |
 | MCP bundle has no external schema refs | PASS | [] |
 | 93 malformed payloads rejected | PASS | [] |
@@ -35,7 +35,7 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | chapter19 requirement phases | PASS |  |
 | UI reference unchanged | PASS |  |
 | receipt/worksharing/version/geometry specified | PASS |  |
-| 97 unique bridge methods,80 API bindings,16 native,1 bridge-only local | PASS |  |
+| 96 unique bridge methods,80 API bindings,15 native,1 bridge-only local | PASS |  |
 | API to desktop bridge bijection | PASS |  |
 | bundled bridge refs resolved | PASS |  |
 | IPC request/result session-bound | PASS |  |

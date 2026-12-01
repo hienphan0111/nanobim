@@ -3937,7 +3937,6 @@
             "shared.getIssueCounts",
             "assets.exportIssues",
             "shared.listIssueActivity",
-            "assets.uploadIssueEvidence",
             "assets.getIssueEvidenceImage"
           ]
         },
@@ -4288,82 +4287,6 @@
           "format": "uuid"
         },
         "method": {
-          "const": "assets.uploadIssueEvidence"
-        },
-        "ok": {
-          "const": true
-        },
-        "statusCode": {
-          "const": 200
-        },
-        "result": {
-          "oneOf": [
-            {
-              "type": "object",
-              "properties": {
-                "sourceRevisionId": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "fileName": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 255
-                },
-                "sizeBytes": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 20971520
-                }
-              },
-              "required": [
-                "sourceRevisionId",
-                "fileName",
-                "sizeBytes"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "cancelled": {
-                  "const": true
-                }
-              },
-              "required": [
-                "cancelled"
-              ],
-              "additionalProperties": false
-            }
-          ]
-        }
-      },
-      "required": [
-        "bridgeVersion",
-        "requestId",
-        "rendererSessionId",
-        "method",
-        "ok",
-        "statusCode",
-        "result"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "bridgeVersion": {
-          "const": 1
-        },
-        "requestId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "rendererSessionId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "method": {
           "const": "assets.getIssueEvidenceImage"
         },
         "ok": {
@@ -4373,7 +4296,7 @@
           "const": 200
         },
         "result": {
-          "$ref": "viewpoint-image.json"
+          "$ref": "issue-evidence-image.json"
         }
       },
       "required": [

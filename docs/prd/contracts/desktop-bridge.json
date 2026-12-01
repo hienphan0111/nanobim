@@ -4852,76 +4852,6 @@
       "successStatus": 200
     },
     {
-      "method": "assets.uploadIssueEvidence",
-      "target": "desktop",
-      "operationId": null,
-      "route": null,
-      "phase": "P2",
-      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
-      "payloadSchema": {
-        "type": "object",
-        "description": "Desktop-composed mutation: main opens the file dialog, accepts png/jpg up to 20 MiB, uploads the file with purpose ISSUE_EVIDENCE and derives the Idempotency-Key from intentId (the renderer never sets it, API-8). No file path and no bytes cross IPC. Returns the sourceRevisionId to put in issue create/transition/comment attachments, or {cancelled: true} when the user closes the dialog. Errors: VALIDATION_FAILED (unsupported type or larger than 20 MiB), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
-        "properties": {
-          "projectId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "intentId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Stable UUID of one upload intent; main derives Idempotency-Key from it."
-          }
-        },
-        "required": [
-          "projectId",
-          "intentId"
-        ],
-        "additionalProperties": false
-      },
-      "resultSchema": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "sourceRevisionId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "fileName": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 255
-              },
-              "sizeBytes": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 20971520
-              }
-            },
-            "required": [
-              "sourceRevisionId",
-              "fileName",
-              "sizeBytes"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "cancelled": {
-                "const": true
-              }
-            },
-            "required": [
-              "cancelled"
-            ],
-            "additionalProperties": false
-          }
-        ]
-      },
-      "successStatus": 200
-    },
-    {
       "method": "assets.getIssueEvidenceImage",
       "target": "desktop",
       "operationId": null,
@@ -4954,7 +4884,7 @@
         "additionalProperties": false
       },
       "resultSchema": {
-        "$ref": "viewpoint-image.json"
+        "$ref": "issue-evidence-image.json"
       },
       "successStatus": 200
     }

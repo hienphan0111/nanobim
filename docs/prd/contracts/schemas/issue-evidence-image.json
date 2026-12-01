@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "issue-evidence-image",
+  "description": "Result of assets.getIssueEvidenceImage: a handle to an issue evidence image (ISSUE_EVIDENCE revision, png or jpeg). It carries no image bytes (images never cross IPC as base64; PRD 22): main serves the bytes at imageUrl from the same image registry as viewpoint-image.json. sha256 and byteLength describe the image file; byteLength is capped at the backend ISSUE_EVIDENCE limit of 20 MiB.",
+  "type": "object",
+  "properties": {
+    "sourceRevisionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "mediaType": {
+      "enum": [
+        "image/png",
+        "image/jpeg"
+      ]
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "byteLength": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20971520
+    },
+    "imageUrl": {
+      "type": "string",
+      "pattern": "^app://mach-bim/__viewpoint-image/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "sourceRevisionId",
+    "mediaType",
+    "sha256",
+    "byteLength",
+    "imageUrl",
+    "expiresAt"
+  ],
+  "additionalProperties": false
+}
