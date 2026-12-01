@@ -22,7 +22,7 @@ const base: IssueItem = {
 
 describe("issue list markup", () => {
   it("prompts to select a project, links to project-management and makes no call", () => {
-    const api = { shared: { listIssues: vi.fn(), getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+    const api = { shared: { listIssues: vi.fn(), getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
     const html = renderToStaticMarkup(
       <IssueListPage api={api} events={{ subscribe: vi.fn(), resync: vi.fn(), disposeAll: vi.fn() }} bootstrap={{ userId: "u" }} project={new CurrentProjectStore()} />,
     );

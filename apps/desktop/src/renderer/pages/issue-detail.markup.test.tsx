@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CurrentProjectStore } from "../current-project.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
 import { IssueListPage, type IssueListPageApi } from "./issue-list.js";
-import { issueCommentMessages } from "./issue-comment-messages.js";
 
 const P = "11111111-1111-4111-8111-111111111111";
 const U = "33333333-3333-4333-8333-333333333333";
@@ -29,15 +28,15 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(createIssue = vi.fn(), addIssueComment = vi.fn()) {
+async function mount(createIssue = vi.fn(), addIssueComment = vi.fn(), listIssueActivity = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } })) {
   const api: IssueListPageApi = {
     shared: {
       listIssues: vi.fn().mockResolvedValue({ result: { items: [issue], nextCursor: null } }),
       getIssueFindingStatus: vi.fn(),
       getIssue: vi.fn().mockResolvedValue({ result: issue, etag: '"2"' }),
-      createIssue, transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment,
+      createIssue, transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment, listIssueActivity,
     },
-    assets: { getViewpointImage: vi.fn() },
+    assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() },
   };
   const project = new CurrentProjectStore();
   project.select({ projectId: P, code: "P", name: "P", timezone: "UTC" });
@@ -69,20 +68,22 @@ describe("issue detail markup", () => {
     expect(detail.querySelector(".button.primary[type=submit]")).not.toBeNull();
   });
 
-  it("renders posted comments as a thread with time", async () => {
-    const add = vi.fn().mockResolvedValue({
-      result: { id: "c1", issueId: ID, authorId: U, text: "Đã xem", attachmentRevisionIds: [], createdAt: "2026-10-19T01:00:00Z" },
-    });
-    await mount(vi.fn(), add);
+  it("shows a posted comment in the timeline after the refresh", async () => {
+    const created = { id: "c1", issueId: ID, authorId: U, text: "Đã xem", attachmentRevisionIds: [], createdAt: "2026-10-19T01:00:00Z" };
+    const add = vi.fn().mockResolvedValue({ result: created });
+    const serverEntry = {
+      id: "c1", issueId: ID, at: created.createdAt, actorId: U, kind: "COMMENTED", note: "Đã xem", fromStatus: null, toStatus: null,
+      previousAssigneeId: null, newAssigneeId: null, changedFields: [], evidenceRevisionIds: [], repairRevisionId: null,
+    };
+    const list = vi.fn().mockResolvedValueOnce({ result: { items: [], nextCursor: null } }).mockResolvedValue({ result: { items: [serverEntry], nextCursor: null } });
+    await mount(vi.fn(), add, list);
     await act(async () => container.querySelector<HTMLElement>("tbody .link-button, tbody button")!.click());
-    expect(container.querySelector(".thread")).toBeNull();
-    expect(container.querySelector(".issue-section .muted")?.textContent).toBe(`${issueCommentMessages.posted}: ${issueCommentMessages.empty}`);
+    expect(container.querySelector(".issue-timeline .thread")).toBeNull();
     const ta = container.querySelector<HTMLTextAreaElement>("form[aria-label='Nội dung bình luận'] textarea")!;
     await type(ta, "Đã xem");
     await act(async () => container.querySelector<HTMLFormElement>("form[aria-label='Nội dung bình luận']")!.requestSubmit());
-    expect(container.querySelector(".thread .thread-item time")).not.toBeNull();
-    expect(container.querySelector(".thread-item p")?.textContent).toBe("Đã xem");
-    expect(container.querySelector(".issue-section .muted")).toBeNull();
+    expect(container.querySelector(".issue-timeline .thread-item time")).not.toBeNull();
+    expect(container.querySelector(".issue-timeline .thread-item p")?.textContent).toBe("Đã xem");
   });
 });
 

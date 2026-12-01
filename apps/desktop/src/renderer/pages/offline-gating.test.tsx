@@ -98,7 +98,7 @@ describe("issue detail forms offline", () => {
     const getIssue = vi.fn().mockResolvedValue({ result: issue, etag: '"1"' });
     const transitionIssue = vi.fn().mockResolvedValue({ error: { code: "x" }, statusCode: 400 });
     const addIssueComment = vi.fn().mockResolvedValue({ error: { code: "x" }, statusCode: 400 });
-    const api = { shared: { getIssue, transitionIssue, addIssueComment, updateIssue: vi.fn(), getIssueFindingStatus: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+    const api = { shared: { getIssue, transitionIssue, addIssueComment, listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn() }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
     await act(async () => root.render(
       <Gate>{(d) => <IssueDetailPanel api={api} projectId={P} issueId={I} timezone="UTC" onClose={() => {}} offlineDecision={d} />}</Gate>,
     ));
@@ -133,7 +133,7 @@ describe("issue detail forms offline", () => {
     const getIssue = vi.fn().mockResolvedValue({ result: issue, etag: '"1"' });
     const transitionIssue = vi.fn().mockReturnValue(new Promise((resolve) => { resolveTransition = resolve; }));
     const addIssueComment = vi.fn().mockReturnValue(new Promise((resolve) => { resolveComment = resolve; }));
-    const api = { shared: { getIssue, transitionIssue, addIssueComment, updateIssue: vi.fn(), getIssueFindingStatus: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+    const api = { shared: { getIssue, transitionIssue, addIssueComment, listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn() }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
     await act(async () => root.render(
       <Gate>{(d) => <IssueDetailPanel api={api} projectId={P} issueId={I} timezone="UTC" onClose={() => {}} offlineDecision={d} />}</Gate>,
     ));
@@ -145,7 +145,9 @@ describe("issue detail forms offline", () => {
       if (outcome === "success") {
         getIssue.mockResolvedValue({ result: { ...issue, status: "TRIAGED" }, etag: '"2"' });
         resolveTransition({ result: { ...issue, status: "TRIAGED" } });
-        resolveComment({ result: { id: "c1", issueId: I, authorId: U, text: "hello", attachmentRevisionIds: [], createdAt: issue.createdAt } });
+        const created = { id: "c1", issueId: I, authorId: U, text: "hello", attachmentRevisionIds: [], createdAt: issue.createdAt };
+        api.shared.listIssueActivity.mockResolvedValue({ result: { items: [{ id: "c1", issueId: I, at: issue.createdAt, actorId: U, kind: "COMMENTED", note: "hello", fromStatus: null, toStatus: null, previousAssigneeId: null, newAssigneeId: null, changedFields: [], evidenceRevisionIds: [], repairRevisionId: null }], nextCursor: null } });
+        resolveComment({ result: created });
       } else {
         resolveTransition({ error: { code: "OFFLINE_TEST_FAILURE" }, statusCode: 503 });
         resolveComment({ error: { code: "OFFLINE_TEST_FAILURE" }, statusCode: 503 });

@@ -29,7 +29,7 @@ afterEach(async () => {
 
 async function mount(issue: Record<string, unknown> = base, updateIssue = vi.fn(), onIssueChanged = vi.fn()) {
   const getIssue = vi.fn().mockResolvedValue({ result: issue, etag: '"2"' });
-  const api = { shared: { getIssue, transitionIssue: vi.fn(), addIssueComment: vi.fn(), updateIssue }, assets: { getViewpointImage: vi.fn() } };
+  const api = { shared: { getIssue, transitionIssue: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }), updateIssue }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
   await act(async () => {
     root.render(<IssueDetailPanel api={api as never} projectId={P} issueId={I} timezone="UTC" onClose={() => {}} onIssueChanged={onIssueChanged} />);
   });

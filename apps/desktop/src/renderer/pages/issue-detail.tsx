@@ -14,6 +14,8 @@ import { severityLabel, formatDueDate, SEVERITY_TONES } from "./issue-list.js";
 import { isOverdue } from "@mach-bim/issue-core";
 import { IssueCommentController, type IssueCommentApi } from "./issue-comment-controller.js";
 import { IssueCommentForm } from "./issue-comment.js";
+import { IssueTimelineController, type IssueEvidenceApi, type IssueActivityEntry, type IssueTimelineApi } from "./issue-timeline-controller.js";
+import { IssueTimelineSection } from "./issue-timeline.js";
 import { IssueImageController, type IssueImageApi, type IssueImageState } from "./issue-image-controller.js";
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
 import { FocusController, serverFocusSend, type FocusState, type ServerFocusApi } from "./focus-controller.js";
@@ -35,7 +37,7 @@ export function IssueDetailPanel({
   onIssueChanged,
   directory = EMPTY_DIRECTORY,
 }: {
-  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi & IssueFindingStatusApi;
+  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi & IssueTimelineApi & IssueEvidenceApi & IssueFindingStatusApi;
   projectId: string;
   issueId: string;
   timezone: string;
@@ -55,15 +57,27 @@ export function IssueDetailPanel({
     transition: IssueTransitionController;
     comment: IssueCommentController;
     edit: IssueEditController;
+    timeline: IssueTimelineController;
   } | null>(null);
   useEffect(() => {
     const detail = new IssueDetailController(api, projectId, issueId);
     const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit, onIssueChanged);
-    const comment = new IssueCommentController(api, detail, projectId, issueId, undefined, canSubmit);
+    const timeline = new IssueTimelineController(api, projectId, issueId);
+    const comment = new IssueCommentController(api, detail, projectId, issueId, undefined, canSubmit, (c) => {
+      const entry: IssueActivityEntry = {
+        id: c.id, issueId: c.issueId, at: c.createdAt, actorId: c.authorId, kind: "COMMENTED", note: c.text,
+        fromStatus: null, toStatus: null, previousAssigneeId: null, newAssigneeId: null,
+        changedFields: [], evidenceRevisionIds: c.attachmentRevisionIds, repairRevisionId: null,
+      };
+      timeline.append(entry);
+      void timeline.refresh();
+    });
     const edit = new IssueEditController(api, detail, () => detail.getState().issue, projectId, issueId, undefined, canSubmit, onIssueChanged);
-    setControllers({ detail, transition, comment, edit });
+    setControllers({ detail, transition, comment, edit, timeline });
     void detail.load();
+    void timeline.load();
     return () => {
+      timeline.dispose();
       edit.dispose();
       comment.dispose();
       transition.dispose();
@@ -78,6 +92,7 @@ export function IssueDetailPanel({
       transition={controllers.transition}
       comment={controllers.comment}
       edit={controllers.edit}
+      timeline={controllers.timeline}
       timezone={timezone}
       blocked={blocked}
       onClose={onClose}
@@ -94,6 +109,7 @@ function DetailContent({
   transition,
   comment,
   edit,
+  timeline,
   timezone,
   blocked,
   onClose,
@@ -101,11 +117,12 @@ function DetailContent({
   contexts,
   directory,
 }: {
-  api: IssueImageApi & IssueFindingStatusApi;
+  api: IssueImageApi & IssueFindingStatusApi & IssueEvidenceApi;
   controller: IssueDetailController;
   transition: IssueTransitionController;
   comment: IssueCommentController;
   edit: IssueEditController;
+  timeline: IssueTimelineController;
   timezone: string;
   blocked: boolean;
   onClose: () => void;
@@ -223,8 +240,20 @@ function DetailContent({
         {issue !== null && status !== "error" && (
           <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
         )}
+        {issue !== null && status !== "error" && (
+          <IssueTimelineSection
+            key={`${issue.projectId}/${issue.id}`}
+            api={api}
+            controller={timeline}
+            projectId={issue.projectId}
+            issueId={issue.id}
+            timezone={timezone}
+            person={(id) => directory.label(id)}
+            creationImages={issue.attachmentRevisionIds}
+          />
+        )}
         {issue !== null && status !== "error" && canWrite && (
-          <IssueCommentForm controller={comment} person={(id) => directory.label(id)} timezone={timezone} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
+          <IssueCommentForm controller={comment} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
         )}
       </div>
     </Panel>

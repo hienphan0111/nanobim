@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 function setup(getIssue: ReturnType<typeof vi.fn>, getIssueFindingStatus: ReturnType<typeof vi.fn>) {
-  const api = { shared: { getIssue, getIssueFindingStatus, transitionIssue: vi.fn(), addIssueComment: vi.fn(), updateIssue: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+  const api = { shared: { getIssue, getIssueFindingStatus, transitionIssue: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }), updateIssue: vi.fn() }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
   return (issueId: string) => act(async () => root.render(
     <IssueDetailPanel api={api as never} projectId={P} issueId={issueId} timezone="UTC" onClose={() => {}} />,
   ));

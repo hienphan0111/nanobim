@@ -36,9 +36,9 @@ async function mount(members: { userId: string; displayName: string; roles: stri
       listIssues: vi.fn().mockResolvedValue({ result: { items, nextCursor: null } }),
       getIssue: vi.fn().mockResolvedValue({ result: detail, etag: '"2"' }),
       listMembers: vi.fn().mockResolvedValue({ result: { items: members.map((x) => ({ ...x, revision: 1 })), nextCursor: null } }),
-      getIssueFindingStatus: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment: vi.fn(),
+      getIssueFindingStatus: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }),
     },
-    assets: { getViewpointImage: vi.fn() },
+    assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() },
   } as unknown as IssueListPageApi;
   const project = new CurrentProjectStore();
   project.select({ projectId: P, code: "P", name: "P", timezone: "UTC" });
