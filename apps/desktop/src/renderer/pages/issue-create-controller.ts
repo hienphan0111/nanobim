@@ -181,7 +181,7 @@ export class IssueCreateController {
         error = frame.error.code;
         intentEnded = frame.statusCode < 500;
         if (frame.statusCode === 422) {
-          const items: unknown = (frame.error as { fieldErrors?: unknown }).fieldErrors;
+          const items: unknown = frame.error.fieldErrors;
           for (const item of Array.isArray(items) ? items : []) {
             const path = typeof item === "object" && item !== null ? (item as { path?: unknown }).path : undefined;
             if (typeof path === "string" && /^\/(title|description|severity|assigneeId|dueDate|attachmentRevisionIds\/\d+)$/.test(path)) {

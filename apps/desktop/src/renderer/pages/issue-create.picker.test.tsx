@@ -43,7 +43,7 @@ describe("create form picker and date", () => {
     });
     const date = container.querySelector<HTMLInputElement>("input[type=date]")!;
     await set(date, "2026-12-31", HTMLInputElement.prototype, "input");
-    await set(container.querySelector("select:not(:first-of-type)") ?? container.querySelectorAll("select")[1]!, V, HTMLSelectElement.prototype, "change");
+    await set(container.querySelectorAll("select")[1]!, V, HTMLSelectElement.prototype, "change");
     await set(container.querySelector<HTMLInputElement>("form input")!, "Nứt", HTMLInputElement.prototype, "input");
     await act(async () => container.querySelector("form")!.requestSubmit());
     const body = createIssue.mock.calls[0]![0].body;
