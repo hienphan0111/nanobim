@@ -426,15 +426,12 @@ def _notify_issue(
 def _awaiting_reviewers(uow: UnitOfWork, scope: ProjectScope, issue: IssueRow) -> list[uuid.UUID]:
     """Active members for whom ``issue`` now matches the ``awaitingMyReview`` predicate."""
     roles = uow.notifications.active_member_roles(scope.tenant_id, scope.project_id)
+    # Without issue.verify the predicate is FALSE; skip the query rather than run it per member.
     return [
         user_id
         for user_id, user_roles in roles.items()
-        if uow.notifications.awaiting_review(
-            scope.tenant_id,
-            issue.id,
-            user_id,
-            ISSUE_VERIFY in capabilities_for_roles(user_roles),
-        )
+        if ISSUE_VERIFY in capabilities_for_roles(user_roles)
+        and uow.notifications.awaiting_review(scope.tenant_id, issue.id, user_id, True)
     ]
 
 

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from nanobim_backend.api.main import create_app
+from nanobim_backend.app.notifications import notify
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.contract_harness import assert_route_matches_contract
@@ -132,6 +133,20 @@ def test_assignee_is_creator_gets_one_row(client: TestClient, db_engine: Engine)
     assert len(inbox(w, w.assignee, "issue.closed")) == 1
 
 
+def test_close_without_creator_notifies_only_assignee(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w = World(client, db_engine)
+    with w.engine.begin() as conn:
+        conn.execute(text("UPDATE issues SET created_by = NULL WHERE id = :i"), {"i": w.issue})
+    to_pending(w)
+    assert (
+        w.act(w.reviewer_sub, "VERIFY_CLOSE", evidenceRevisionIds=[w.revision()]).status_code == 200
+    )
+    assert len(inbox(w, w.assignee, "issue.closed")) == 1
+    assert inbox(w, w.reviewer, "issue.closed") == []
+
+
 def test_comment_notifies_assignee_and_creator_not_author(
     client: TestClient, db_engine: Engine
 ) -> None:
@@ -193,22 +208,29 @@ def test_response_validates_against_contract(client: TestClient, db_engine: Engi
     assert_route_matches_contract(client.app, "getNotifications", resp)
 
 
-def test_failure_after_notification_rolls_everything_back(
+def test_failure_after_notification_rolls_back_status_event_and_notification(
     client: TestClient, db_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     w = World(client, db_engine)
-    comment_notifications = "SELECT count(*) FROM notifications"
+    _, closer_sub = second_reviewer(w)
+    to_pending(w)
     before = w.totals()
-    with w.engine.begin() as conn:
-        count: int = conn.execute(text(comment_notifications)).scalar_one()
+    inserted: list[uuid.UUID] = []
 
-    def fail(*args: Any, **kwargs: Any) -> None:
+    def notify_then_fail(uow: Any, **kwargs: Any) -> None:
+        notify(uow, **kwargs)
+        inserted.append(kwargs["recipient_id"])
         raise RuntimeError("after notify")
 
-    monkeypatch.setattr("nanobim_backend.app.issues.record_audit", fail)
-    resp = comment(w, w.spare_sub)
+    monkeypatch.setattr("nanobim_backend.app.issues.notify", notify_then_fail)
+    resp = w.act(closer_sub, "VERIFY_CLOSE", evidenceRevisionIds=[w.revision()])
     assert resp.status_code == 500
     monkeypatch.undo()
-    with w.engine.begin() as conn:
-        assert conn.execute(text(comment_notifications)).scalar_one() == count
+    assert inserted  # the failure happened after a notification row was written
     assert w.totals() == before
+    with w.engine.begin() as conn:
+        status: str = conn.execute(
+            text("SELECT status FROM issues WHERE id = :i"), {"i": w.issue}
+        ).scalar_one()
+    assert status == "RESOLVED_PENDING_CHECK"
+    assert inbox(w, w.assignee, "issue.closed") == []
