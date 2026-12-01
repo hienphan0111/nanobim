@@ -63,7 +63,7 @@ export function IssueTransitionForm({
             key={a}
             type="button"
             className={`button${a === action ? " primary" : ""}`}
-            disabled={disabled}
+            disabled={disabled || s.uploading}
             onClick={() => controller.choose(a)}
           >
             {m.actions[a]}

@@ -1,5 +1,6 @@
 import type { BridgeApi } from "@mach-bim/desktop-preload";
 import {
+  MAX_EVIDENCE_IDS,
   buildTransitionRequest,
   describeTransitionError,
   type TransitionErrorMessageKey,
@@ -7,7 +8,8 @@ import {
 import type { IssueDto } from "./issue-detail-controller.js";
 import { attachIssueEvidence, type IssueEvidenceApi } from "./issue-evidence-attach.js";
 
-export const MAX_TRANSITION_EVIDENCE = 10;
+/** Same cap the request builder enforces (issue-transition.json maxItems). */
+export const MAX_TRANSITION_EVIDENCE = MAX_EVIDENCE_IDS;
 
 export interface TransitionAttachment {
   revisionId: string;

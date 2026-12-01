@@ -154,6 +154,8 @@ describe("issue detail forms offline", () => {
         resolveComment({ error: { code: "OFFLINE_TEST_FAILURE" }, statusCode: 503 });
       }
     });
+    // An accepted transition closes its form; a failed one keeps its submit blocked offline.
+    if (outcome === "error") expect(button(tm.submit).disabled).toBe(true);
     expect(button(com.submit).disabled).toBe(true);
     if (outcome === "success") {
       // The accepted transition closes its form.
