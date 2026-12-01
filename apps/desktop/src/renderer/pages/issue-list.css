@@ -1,6 +1,7 @@
 /* Issues list page; shared classes come from style.css. */
 .issue-list-page .panel { margin-bottom: 18px; }
-.issue-list-page .tabs-compact { padding: 0 17px; border-bottom: 1px solid var(--line); }
+/* overflow: the tabs wrap, and the base overflow-x:auto drew a stray vertical scrollbar beside them. */
+.issue-list-page .tabs-compact { padding: 0 17px; border-bottom: 1px solid var(--line); overflow: visible; }
 .issue-list-page .issue-filter-line { justify-content: flex-start; padding-top: 4px; }
 .issue-list-page .note { margin: 12px 17px; }
 .issue-list-page .issue-table .link-button { font-size: 12px; font-weight: 600; }
