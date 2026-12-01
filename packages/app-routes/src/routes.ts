@@ -40,7 +40,7 @@ export const DISCIPLINES = Object.keys(DESIGN_TOPICS) as readonly Discipline[];
 export const TOOLS_SKILLS_SUBROUTES = ["tools", "skills"] as const;
 export type ToolsSkillsSub = (typeof TOOLS_SKILLS_SUBROUTES)[number];
 
-export type SimpleRouteId = Exclude<RouteId, "design" | "tools-skills">;
+export type SimpleRouteId = Exclude<RouteId, "design" | "tools-skills" | "issues">;
 
 type DesignRoute = {
   [D in Discipline]: { id: "design"; discipline: D; topic: (typeof DESIGN_TOPICS)[D][number] };
@@ -49,9 +49,12 @@ type DesignRoute = {
 export type Route =
   | { id: SimpleRouteId }
   | DesignRoute
-  | { id: "tools-skills"; sub?: ToolsSkillsSub };
+  | { id: "tools-skills"; sub?: ToolsSkillsSub }
+  /** `issues` opens the list of the current project; `issues/<issueId>` also opens that issue's detail. */
+  | { id: "issues"; issueId?: string };
 
 const SEGMENT = /^[a-z0-9-]+$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function includes<T extends string>(list: readonly T[], value: string): value is T {
   return list.some((item) => item === value);
@@ -82,6 +85,10 @@ export function parseRoute(path: unknown): Route | null {
     if (b !== undefined || !includes(TOOLS_SKILLS_SUBROUTES, a)) return null;
     return { id, sub: a };
   }
+  if (id === "issues") {
+    if (a === undefined) return { id };
+    return b === undefined && UUID.test(a) ? { id, issueId: a } : null;
+  }
   if (a !== undefined) return null;
   return { id };
 }
@@ -98,6 +105,8 @@ export function buildRoute(route: Route): string {
       return `design/${route.discipline}/${route.topic}`;
     case "tools-skills":
       return route.sub ? `tools-skills/${route.sub}` : "tools-skills";
+    case "issues":
+      return route.issueId === undefined ? "issues" : `issues/${route.issueId}`;
     default:
       return route.id;
   }

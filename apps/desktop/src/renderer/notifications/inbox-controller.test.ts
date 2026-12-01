@@ -25,13 +25,17 @@ const deferred = <T,>() => {
 function setup() {
   const getNotifications = vi.fn();
   const ackNotification = vi.fn();
+  const getProject = vi.fn().mockResolvedValue({ result: { name: "Tòa nhà A", code: "P-A", timezone: "Asia/Ho_Chi_Minh" } });
+  const getIssue = vi.fn();
+  const openIssue = vi.fn();
   let n = 0;
   const c = new InboxController(
-    // Test double for the two bridge methods the controller uses.
-    { shared: { getNotifications, ackNotification } },
+    // Test double for the bridge methods the controller uses.
+    { shared: { getNotifications, ackNotification, getProject, getIssue } },
     () => `intent-${++n}`,
+    { openIssue },
   );
-  return { c, getNotifications, ackNotification };
+  return { c, getNotifications, ackNotification, getProject, getIssue, openIssue };
 }
 
 describe("InboxController", () => {
@@ -183,5 +187,57 @@ describe("InboxController", () => {
     expect(c.getState()).toBe(before);
     await c.ack(IDS.a!);
     expect(ackNotification).not.toHaveBeenCalled();
+  });
+
+  it("refreshes page 1 on demand and resolves project names", async () => {
+    const { c, getNotifications, getProject } = setup();
+    getNotifications.mockResolvedValueOnce(page(["a"], null));
+    await c.open();
+    await vi.waitFor(() => expect(c.getState().projectNames[uuid("3")]).toBe("Tòa nhà A"));
+    getNotifications.mockResolvedValueOnce(page(["b", "a"], null));
+    await c.refresh();
+    expect(c.getState().inbox.items.map((i) => i.id)).toEqual([IDS.b, IDS.a]);
+    expect(unreadLoadedCount(c.getState().inbox)).toBe(2);
+    expect(getProject).toHaveBeenCalledTimes(1);
+  });
+
+  describe("openNotification", () => {
+    const issueId = uuid("9");
+    const withIssue = async (s: ReturnType<typeof setup>) => {
+      s.getNotifications.mockResolvedValueOnce({ result: { items: [{ ...note("a"), issueId }], nextCursor: null, snapshotToken: "s1" } });
+      await s.c.open();
+      s.ackNotification.mockResolvedValue({ result: { ...note("a", "2026-01-02T00:00:00Z"), issueId } });
+    };
+
+    it("acks, checks access with getIssue, then opens", async () => {
+      const s = setup();
+      await withIssue(s);
+      s.getIssue.mockResolvedValue({ result: { id: issueId } });
+      await s.c.openNotification(IDS.a!);
+      expect(s.ackNotification).toHaveBeenCalledTimes(1);
+      expect(s.getIssue).toHaveBeenCalledWith({ path: { projectId: uuid("3"), issueId } });
+      expect(s.openIssue).toHaveBeenCalledWith(expect.objectContaining({ projectId: uuid("3"), issueId }));
+      expect(s.c.getState().denied).toBe(false);
+    });
+
+    it.each([403, 404])("a %s from getIssue shows the permission message and opens nothing", async (statusCode) => {
+      const s = setup();
+      await withIssue(s);
+      s.getIssue.mockResolvedValue({ statusCode, error: { code: "X" } });
+      await s.c.openNotification(IDS.a!);
+      expect(s.ackNotification).toHaveBeenCalledTimes(1);
+      expect(s.c.getState().denied).toBe(true);
+      expect(s.openIssue).not.toHaveBeenCalled();
+    });
+
+    it("a 403 from getProject also opens nothing", async () => {
+      const s = setup();
+      await withIssue(s);
+      s.getProject.mockResolvedValue({ statusCode: 403, error: { code: "FORBIDDEN" } });
+      await s.c.openNotification(IDS.a!);
+      expect(s.c.getState().denied).toBe(true);
+      expect(s.getIssue).not.toHaveBeenCalled();
+      expect(s.openIssue).not.toHaveBeenCalled();
+    });
   });
 });
