@@ -11,7 +11,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from nanobim_backend.api.main import create_app
@@ -73,6 +73,83 @@ def test_viewer_lists_active_and_inactive_with_etag(client: TestClient, db_engin
     }
     assert by_user[str(gone)]["active"] is False
     assert [m["userId"] for m in body["items"]] == [str(uid), str(gone)]
+
+
+def _set_names(engine: Engine, uid: uuid.UUID, name: str, email: str | None) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE users SET display_name = :n, email = :e WHERE id = :u"),
+            {"n": name, "e": email, "u": uid},
+        )
+
+
+def test_display_name_fallbacks_and_inactive_keep_name(
+    client: TestClient, db_engine: Engine
+) -> None:
+    t, pid, _, sub = setup(db_engine)
+    cases: dict[str, tuple[str, str | None, str]] = {
+        "named": ("  Ada Lovelace ", "ada@x.io", "Ada Lovelace"),
+        "email": ("", "bob@x.io", "bob@x.io"),
+        "empty": ("", None, ""),
+        "blank": ("   ", "carol@x.io", "carol@x.io"),
+        "blank_none": ("  ", " ", ""),
+        "tabs": ("\t\n ", "\tdan@x.io\n", "dan@x.io"),
+    }
+    ids: dict[str, uuid.UUID] = {}
+    for key, (name, email, _) in cases.items():
+        ids[key], _ = user(db_engine, t)
+        member(db_engine, t, pid, ids[key], "VIEWER", active=False)
+        _set_names(db_engine, ids[key], name, email)
+    resp = client.get(url(pid), headers=token(sub))
+    conforms(client, resp)
+    by_user = {m["userId"]: m for m in resp.json()["items"]}
+    for key, (_, _, expected) in cases.items():
+        assert by_user[str(ids[key])]["active"] is False
+        assert by_user[str(ids[key])]["displayName"] == expected, key
+
+
+def test_manage_members_returns_trimmed_name_or_email(
+    client: TestClient, db_engine: Engine
+) -> None:
+    t, pid, _, sub = manager_setup(db_engine)
+    named, _ = user(db_engine, t)
+    mailed, _ = user(db_engine, t)
+    _set_names(db_engine, named, " Ada Lovelace ", "ada@x.io")
+    _set_names(db_engine, mailed, "\t", "bob@x.io")
+    changes = [
+        {"action": "ADD", "userId": str(u), "roles": ["VIEWER"], "reason": "r"}
+        for u in (named, mailed)
+    ]
+    resp = patch(client, pid, sub, changes, etag_of(client, pid, sub))
+    assert resp.status_code == 200, resp.text
+    assert isinstance(client.app, FastAPI)
+    assert_route_matches_contract(client.app, "manageMembers", resp)
+    names = {m["userId"]: m["displayName"] for m in resp.json()["members"]}
+    assert names == {str(named): "Ada Lovelace", str(mailed): "bob@x.io"}
+
+
+def test_list_members_statement_count_independent_of_page_size(
+    client: TestClient, db_engine: Engine
+) -> None:
+    t, pid, _, sub = setup(db_engine)
+    assert client.get(url(pid), headers=token(sub)).status_code == 200  # warm-up
+    counts: list[int] = []
+    for extra in (0, 10):
+        for _ in range(extra):
+            other, _ = user(db_engine, t)
+            member(db_engine, t, pid, other, "VIEWER")
+        selects: list[str] = []
+
+        def spy(*args: object, _sink: list[str] = selects) -> None:
+            _sink.append(str(args[2]))
+
+        event.listen(db_engine, "before_cursor_execute", spy)
+        try:
+            assert client.get(url(pid), headers=token(sub)).status_code == 200
+        finally:
+            event.remove(db_engine, "before_cursor_execute", spy)
+        counts.append(len(selects))
+    assert counts[0] == counts[1]
 
 
 def test_non_member_and_other_tenant_are_404(client: TestClient, db_engine: Engine) -> None:
