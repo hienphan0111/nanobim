@@ -8,6 +8,7 @@ import { Icon } from "../ui/icons.js";
 import { Badge, EmptyState, MetricCard, Notice, PageHeading, PersonName, type Tone } from "../ui/components.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
+import type { IssueEvidenceApi } from "./issue-evidence-attach.js";
 import { IssueDetailPanel } from "./issue-detail.js";
 import { RevitConnectionSection } from "./revit-connection.js";
 import type { RevitConnectionApi, RevitContext } from "./revit-connection-controller.js";
@@ -37,7 +38,8 @@ const LIVE_EVENT_TYPES = ["issue.created", "issue.assigned", "issue.transitioned
 
 /** The list page also opens the detail panel, so it needs both reads. */
 export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueEditApi & IssueImageApi & IssueFindingStatusApi & {
-  shared: MemberDirectoryApi["shared"];
+  shared: MemberDirectoryApi["shared"] & Partial<IssueEvidenceApi["shared"]>;
+  assets?: Partial<IssueEvidenceApi["assets"]>;
   local?: Partial<RevitConnectionApi>;
   desktop?: Partial<ServerFocusApi>;
 };
@@ -265,6 +267,7 @@ function IssueListContent({
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
   const canCreate = directory.currentUserCan("issue.manage");
+  const evidenceApi = evidenceApiOf(api);
   const [live, setLive] = useState<ProjectEventsController | null>(null);
   useEffect(() => {
     const next = new ProjectEventsController(events, projectId, LIVE_EVENT_TYPES);
@@ -365,6 +368,8 @@ function IssueListContent({
           }}
           onCancel={() => setCreating(false)}
           offlineDecision={offlineDecision}
+          directory={directory}
+          {...(evidenceApi === undefined ? {} : { evidenceApi })}
         />
       )}
       {live !== null && (
@@ -609,4 +614,13 @@ export function IssueTable({
       </table>
     </div>
   );
+}
+
+/** The upload bridge calls, or undefined when the host does not provide all of them. */
+function evidenceApiOf(api: IssueListPageApi): IssueEvidenceApi | undefined {
+  const pick = api.assets?.pick;
+  const upload = api.assets?.upload;
+  const finalizeUpload = api.shared.finalizeUpload;
+  if (pick === undefined || upload === undefined || finalizeUpload === undefined) return undefined;
+  return { assets: { pick, upload }, shared: { finalizeUpload } };
 }
