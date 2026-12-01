@@ -1746,6 +1746,8 @@ class IssueFilters:
     overdue: bool | None = None
     created_by: uuid.UUID | None = None
     awaiting_my_review: bool = False
+    source_kind: str | None = None
+    open: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -1841,8 +1843,12 @@ class IssueRepository(Protocol):
         now: datetime,
         caller_id: uuid.UUID,
         can_verify: bool,
+        filters: IssueFilters | None = None,
     ) -> IssueCounts:
-        """The four metric-card counts from one statement over the shared predicates."""
+        """The four metric-card counts from one statement over the shared predicates.
+
+        ``filters`` (sourceKind, open) narrow every count.
+        """
         ...
 
     def export(

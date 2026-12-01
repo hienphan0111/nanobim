@@ -444,3 +444,29 @@ def test_new_filters_validate_and_bind_cursor(client: TestClient, db_engine: Eng
         headers=token(sub),
     )
     assert ok.status_code == 200
+
+
+def test_source_kind_and_open_filters(client: TestClient, db_engine: Engine) -> None:
+    t, pid, uid, sub = setup(db_engine)
+    m = seed(db_engine, t, pid, uid, source_kind="MODEL", status="OPEN")
+    mc = seed(db_engine, t, pid, uid, source_kind="MODEL", status="CLOSED")
+    g = seed(db_engine, t, pid, uid, source_kind="GENERAL", status="IN_PROGRESS")
+
+    def get(**params: str) -> httpx.Response:
+        resp: httpx.Response = client.get(url(pid), params=params, headers=token(sub))
+        return resp
+
+    assert ids(get(sourceKind="MODEL")) == {str(m), str(mc)}
+    assert ids(get(open="true")) == {str(m), str(g)}
+    assert ids(get(open="false")) == {str(mc)}
+    assert ids(get(sourceKind="MODEL", open="true")) == {str(m)}
+    assert ids(get(status="CLOSED", open="true")) == set()
+    assert get(status="CLOSED", open="true").json()["nextCursor"] is None
+    for params, path in [
+        ({"sourceKind": "FOO"}, "/query/sourceKind"),
+        ({"open": "maybe"}, "/query/open"),
+    ]:
+        resp = get(**params)
+        assert resp.status_code == 422, params
+        assert resp.json()["code"] == "VALIDATION_FAILED"
+        assert resp.json()["fieldErrors"][0]["path"] == path

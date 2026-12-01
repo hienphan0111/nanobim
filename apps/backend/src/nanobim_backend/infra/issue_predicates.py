@@ -82,6 +82,14 @@ def awaiting_my_review(caller_id: uuid.UUID, can_verify: bool) -> Predicate:
     )
 
 
+def source_kind_is(source_kind: str) -> Predicate:
+    return "i.source_kind = :source_kind", {"source_kind": source_kind}
+
+
+def open_is(value: bool) -> Predicate:
+    return ("i.status <> 'CLOSED'" if value else "i.status = 'CLOSED'"), {}
+
+
 def build_where(
     filters: IssueFilters, now: datetime, caller_id: uuid.UUID, can_verify: bool
 ) -> Predicate:
@@ -103,6 +111,10 @@ def build_where(
         parts.append(created_by_is(filters.created_by))
     if filters.awaiting_my_review:
         parts.append(awaiting_my_review(caller_id, can_verify))
+    if filters.source_kind:
+        parts.append(source_kind_is(filters.source_kind))
+    if filters.open is not None:
+        parts.append(open_is(filters.open))
     params: dict[str, object] = {}
     for _, p in parts:
         params.update(p)

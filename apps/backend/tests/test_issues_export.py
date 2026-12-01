@@ -149,3 +149,26 @@ def test_invalid_params_and_archived(client: TestClient, db_engine: Engine) -> N
     arch = project(db_engine, t, archived=True)
     member(db_engine, t, arch, uid, "VIEWER")
     assert export(client, arch, sub).status_code == 200
+
+
+def test_source_kind_and_open_filters(client: TestClient, db_engine: Engine) -> None:
+    t, pid, uid, sub = setup(db_engine)
+    seed(db_engine, t, pid, uid, title="m-open", source_kind="MODEL", status="OPEN")
+    seed(db_engine, t, pid, uid, title="m-closed", source_kind="MODEL", status="CLOSED")
+    seed(db_engine, t, pid, uid, title="g-open", source_kind="GENERAL", status="OPEN")
+
+    def titles(**params: str) -> set[str]:
+        header, *body = rows(export(client, pid, sub, **params))
+        return {r[header.index("title")] for r in body}
+
+    assert titles(sourceKind="MODEL") == {"m-open", "m-closed"}
+    assert titles(open="true") == {"m-open", "g-open"}
+    assert titles(open="false") == {"m-closed"}
+    assert titles(status="CLOSED", open="true") == set()
+    for params, path in [
+        ({"sourceKind": "FOO"}, "/query/sourceKind"),
+        ({"open": "maybe"}, "/query/open"),
+    ]:
+        resp = export(client, pid, sub, **params)
+        assert resp.status_code == 422
+        assert resp.json()["fieldErrors"][0]["path"] == path

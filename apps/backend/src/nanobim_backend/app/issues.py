@@ -55,6 +55,7 @@ from nanobim_backend.domain.issues import (
 
 MAX_COMMENT_ATTACHMENTS = 20
 SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+SOURCE_KINDS = ("MODEL", "DOCUMENT", "GENERAL")
 
 
 def _iso(value: datetime) -> str:
@@ -141,6 +142,8 @@ def build_filters(
     overdue: bool | None,
     created_by: uuid.UUID | None = None,
     awaiting_my_review: bool = False,
+    source_kind: str | None = None,
+    open_: bool | None = None,
 ) -> IssueFilters:
     """Validate list filters; a ``status`` outside the enum or any ``discipline`` is 422."""
     if discipline:
@@ -156,6 +159,8 @@ def build_filters(
         overdue,
         created_by,
         awaiting_my_review,
+        source_kind,
+        open_,
     )
 
 
@@ -170,6 +175,8 @@ def filter_hash(filters: IssueFilters) -> str:
             filters.overdue,
             None if filters.created_by is None else str(filters.created_by),
             filters.awaiting_my_review,
+            filters.source_kind,
+            filters.open,
         ],
         separators=(",", ":"),
     )
@@ -210,9 +217,13 @@ def get_issue_counts(
     now: datetime,
     caller_id: uuid.UUID,
     can_verify: bool,
+    filters: IssueFilters | None = None,
 ) -> dict[str, object]:
+    """Counts; ``filters`` (sourceKind/open) narrow every count."""
     with uow:
-        counts: IssueCounts = uow.issues.counts(tenant_id, project_id, now, caller_id, can_verify)
+        counts: IssueCounts = uow.issues.counts(
+            tenant_id, project_id, now, caller_id, can_verify, filters
+        )
     return {
         "open": counts.open,
         "assignedToMe": counts.assigned_to_me,
