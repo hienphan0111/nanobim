@@ -5,7 +5,7 @@ import { isInvalidCursorError } from "../keyset-list.js";
 import type { OfflineDecision } from "../network-status.js";
 import "./issue-list.css";
 import { Icon } from "../ui/icons.js";
-import { Badge, EmptyState, MetricCard, Notice, PageHeading, type Tone } from "../ui/components.js";
+import { Badge, EmptyState, MetricCard, Notice, PageHeading, PersonName, type Tone } from "../ui/components.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
 import { IssueDetailPanel } from "./issue-detail.js";
@@ -22,6 +22,7 @@ import type { IssueDetailApi } from "./issue-detail-controller.js";
 import type { IssueTransitionApi } from "./issue-transition-controller.js";
 import type { IssueCommentApi } from "./issue-comment-controller.js";
 import type { IssueEditApi } from "./issue-edit-controller.js";
+import { EMPTY_DIRECTORY, MemberDirectory, type MemberDirectoryApi } from "./member-directory.js";
 import {
   fieldErrorMessage,
   IssueListController,
@@ -35,6 +36,7 @@ const LIVE_EVENT_TYPES = ["issue.created", "issue.assigned", "issue.transitioned
 
 /** The list page also opens the detail panel, so it needs both reads. */
 export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueEditApi & IssueImageApi & IssueFindingStatusApi & {
+  shared: MemberDirectoryApi["shared"];
   local?: Partial<RevitConnectionApi>;
   desktop?: Partial<ServerFocusApi>;
 };
@@ -73,6 +75,11 @@ export function statusIcon(status: string): string {
 /** Label text (never colour alone); unknown server codes render raw with a neutral label. */
 export function statusLabel(status: string): string {
   return Object.hasOwn(m.statuses, status) ? m.statuses[status]! : `${status} (${m.unknownStatus})`;
+}
+
+/** Source label (Mô hình / Hồ sơ / Chung); unknown kinds render raw. */
+export function sourceLabel(kind: string): string {
+  return Object.hasOwn(m.sources, kind) ? m.sources[kind]! : kind;
 }
 
 /** Date in the project's timezone (dd/mm/yyyy), never the OS zone. */
@@ -191,6 +198,13 @@ export function IssueListView({
   focusApi?: ServerFocusApi;
   contexts?: readonly RevitContext[];
 }) {
+  const [directory, setDirectory] = useState<MemberDirectory | null>(null);
+  useEffect(() => {
+    const next = new MemberDirectory(api, userId);
+    setDirectory(next);
+    void next.load(projectId);
+    return () => next.dispose();
+  }, [api, projectId, userId]);
   const [session, setSession] = useState<{
     api: IssueListPageApi;
     projectId: string;
@@ -204,13 +218,14 @@ export function IssueListView({
     void controller.load();
     return () => controller.dispose();
   }, [api, projectId, userId]);
-  if (session === null || session.api !== api || session.projectId !== projectId || session.userId !== userId) {
+  if (directory === null || session === null || session.api !== api || session.projectId !== projectId || session.userId !== userId) {
     return <p className="note">{desktopMessages.loading}</p>;
   }
   return (
     <IssueListContent
       api={api}
       controller={session.controller}
+      directory={directory}
       events={events}
       timezone={timezone}
       projectId={projectId}
@@ -225,6 +240,7 @@ export function IssueListView({
 function IssueListContent({
   api,
   controller,
+  directory,
   events,
   timezone,
   projectId,
@@ -235,6 +251,7 @@ function IssueListContent({
 }: {
   api: IssueListPageApi;
   controller: IssueListController;
+  directory: MemberDirectory;
   events: PageProps["events"];
   timezone: string;
   projectId: string;
@@ -244,6 +261,8 @@ function IssueListContent({
   contexts?: readonly RevitContext[];
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
+  const canCreate = directory.currentUserCan("issue.manage");
   const [live, setLive] = useState<ProjectEventsController | null>(null);
   useEffect(() => {
     const next = new ProjectEventsController(events, projectId, LIVE_EVENT_TYPES);
@@ -293,9 +312,11 @@ function IssueListContent({
             >
               <Icon name="download" />{m.exportCsv}
             </button>
-            <button type="button" className="button primary" disabled={creating} onClick={() => setCreating(true)}>
-              <Icon name="plus" />{issueCreateMessages.open}
-            </button>
+            {canCreate && (
+              <button type="button" className="button primary" disabled={creating} onClick={() => setCreating(true)}>
+                <Icon name="plus" />{issueCreateMessages.open}
+              </button>
+            )}
           </div>
         }
       />
@@ -312,7 +333,7 @@ function IssueListContent({
         <MetricCard label={m.metricOverdue} value={metric(shown?.overdue)} caption={m.metricCaption} icon="clock" />
       </div>
       {counts.status === "error" && <Notice tone="red">{m.countsFailed} ({counts.error})</Notice>}
-      {creating && (
+      {creating && canCreate && (
         <IssueCreateForm
           api={api}
           projectId={projectId}
@@ -420,7 +441,7 @@ function IssueListContent({
             {!list.loading && list.items.length === 0 && list.error === null ? (
               <EmptyState title={m.emptyTitle}>{m.empty}</EmptyState>
             ) : (
-              <IssueTable items={list.items} timezone={timezone} onOpen={setOpenId} />
+              <IssueTable items={list.items} timezone={timezone} onOpen={setOpenId} directory={directory} />
             )}
             {list.notice !== null && <p className="note">{list.notice}</p>}
             {list.loading && <p className="note">{desktopMessages.loading}</p>}
@@ -439,6 +460,7 @@ function IssueListContent({
           api={api}
           projectId={projectId}
           issueId={openId}
+          directory={directory}
           timezone={timezone}
           offlineDecision={offlineDecision}
           focusApi={focusApi}
@@ -469,17 +491,21 @@ export function IssueTable({
   items,
   timezone,
   onOpen,
+  directory = EMPTY_DIRECTORY,
 }: {
   items: readonly IssueItem[];
   timezone: string;
   onOpen?: (issueId: string) => void;
+  directory?: MemberDirectory;
 }) {
+  useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
   const now = new Date();
   return (
     <div className="table-scroll">
       <table className="data-table issue-table">
         <thead>
           <tr>
+            <th scope="col">{m.colCode}</th>
             <th scope="col">{m.colTitle}</th>
             <th scope="col">{m.colStatus}</th>
             <th scope="col" className="issue-priority">{m.colSeverity}</th>
@@ -492,6 +518,7 @@ export function IssueTable({
         <tbody>
           {items.map((i) => (
             <tr key={i.id}>
+              <td className="issue-code">{i.code}</td>
               <td>
                 {onOpen === undefined ? (
                   i.title
@@ -511,8 +538,8 @@ export function IssueTable({
               <td className={isOverdue({ status: i.status, dueDate: i.dueDate }, now, timezone) ? "issue-due overdue" : "issue-due"}>
                 {i.dueDate ? formatDueDate(i.dueDate) : m.noValue}
               </td>
-              <td className="issue-assignee" title={i.assigneeId}>{i.assigneeId}</td>
-              <td>{i.source.kind}</td>
+              <td className="issue-assignee"><PersonName {...directory.label(i.assigneeId)} /></td>
+              <td>{sourceLabel(i.source.kind)}</td>
               <td>{formatCreatedAt(i.createdAt, timezone)}</td>
             </tr>
           ))}

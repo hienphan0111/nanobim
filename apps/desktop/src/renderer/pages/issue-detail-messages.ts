@@ -11,6 +11,7 @@ export const issueDetailMessages = {
   noValue: "—",
   colAssignee: "Người phụ trách",
   colSource: "Nguồn",
+  colCreator: "Người tạo",
   colCreatedAt: "Ngày tạo",
   colRevision: "Phiên bản",
   editingUnavailable: "Chưa thể chỉnh sửa: máy chủ không trả về ETag.",
