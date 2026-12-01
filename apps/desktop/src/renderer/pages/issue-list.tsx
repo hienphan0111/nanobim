@@ -524,6 +524,7 @@ function IssueListContent({
           issueId={openId}
           directory={directory}
           timezone={timezone}
+          {...(evidenceApi === undefined ? {} : { evidenceApi })}
           offlineDecision={offlineDecision}
           focusApi={focusApi}
           contexts={contexts}

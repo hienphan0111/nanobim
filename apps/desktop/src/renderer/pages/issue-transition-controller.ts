@@ -5,6 +5,25 @@ import {
   type TransitionErrorMessageKey,
 } from "@mach-bim/issue-core";
 import type { IssueDto } from "./issue-detail-controller.js";
+import { attachIssueEvidence, type IssueEvidenceApi } from "./issue-evidence-attach.js";
+
+export const MAX_TRANSITION_EVIDENCE = 10;
+
+export interface TransitionAttachment {
+  revisionId: string;
+  fileName: string;
+  sizeBytes: number;
+}
+
+export type TransitionAttachMessage = "tooMany" | "unsupported-type" | "too-large" | "failed";
+
+/** Optional collaborators of the per-action forms. */
+export interface IssueTransitionExtras {
+  /** Enables image attachments (SUBMIT, VERIFY_CLOSE). */
+  evidenceApi?: IssueEvidenceApi;
+  /** Current assignee of the issue, so REASSIGN to the same person is refused early. */
+  currentAssigneeId?: () => string | null;
+}
 
 export const TRANSITION_ACTIONS = ["TRIAGE", "START", "SUBMIT", "VERIFY_CLOSE", "REOPEN", "REASSIGN"] as const;
 export type TransitionAction = (typeof TRANSITION_ACTIONS)[number];
@@ -22,6 +41,11 @@ export interface IssueTransitionState {
   action: TransitionAction;
   note: string;
   newAssigneeId: string;
+  /** A per-action form is open (START never opens one: it sends on click). */
+  open: boolean;
+  attachments: readonly TransitionAttachment[];
+  uploading: boolean;
+  attachMessage: TransitionAttachMessage | null;
   submitting: boolean;
   /** Field path -> contract error code; nothing was sent when non-empty. */
   fieldErrors: Record<string, string>;
@@ -37,6 +61,10 @@ export class IssueTransitionController {
     action: "TRIAGE",
     note: "",
     newAssigneeId: "",
+    open: false,
+    attachments: [],
+    uploading: false,
+    attachMessage: null,
     submitting: false,
     fieldErrors: {},
     failure: null,
@@ -55,7 +83,62 @@ export class IssueTransitionController {
     private readonly canSubmit: () => boolean = () => true,
     /** Called once a transition was accepted by the server (the list refreshes its counts). */
     private readonly onTransitioned: () => void = () => {},
+    private readonly extras: IssueTransitionExtras = {},
   ) {}
+
+  private attachGeneration = 0;
+
+  /** Picks an action button: START is one click and sends; the others open their form. */
+  choose(action: TransitionAction): void {
+    if (this.disposed || this.state.submitting) return;
+    this.intentId = null;
+    if (action === "START") {
+      this.set({ ...this.state, action, note: "", open: false, fieldErrors: {}, failure: null });
+      void this.submit();
+      return;
+    }
+    this.set({ ...this.state, action, open: true, fieldErrors: {}, failure: null });
+  }
+
+  cancel(): void {
+    if (this.disposed || this.state.submitting) return;
+    this.intentId = null;
+    this.set({ ...this.state, open: false, fieldErrors: {}, failure: null });
+  }
+
+  /** pick → upload → finalize one image; a result arriving after dispose is ignored. */
+  async attach(): Promise<void> {
+    const { evidenceApi } = this.extras;
+    if (this.disposed || evidenceApi === undefined || this.state.uploading || this.state.submitting) return;
+    if (this.state.attachments.length >= MAX_TRANSITION_EVIDENCE) {
+      this.set({ ...this.state, attachMessage: "tooMany" });
+      return;
+    }
+    const generation = ++this.attachGeneration;
+    this.set({ ...this.state, uploading: true, attachMessage: null });
+    const result = await attachIssueEvidence(evidenceApi, this.projectId);
+    if (this.disposed || generation !== this.attachGeneration) return;
+    if (result.ok) {
+      this.intentId = null;
+      this.set({
+        ...this.state,
+        uploading: false,
+        fieldErrors: {},
+        attachments: [...this.state.attachments, { revisionId: result.sourceRevisionId, fileName: result.fileName, sizeBytes: result.sizeBytes }],
+      });
+    } else if (result.kind === "cancelled") {
+      this.set({ ...this.state, uploading: false });
+    } else {
+      this.set({ ...this.state, uploading: false, attachMessage: result.kind });
+    }
+  }
+
+  /** Only drops the image from the request; the orphan upload is left to the upload sweeper. */
+  removeAttachment(index: number): void {
+    if (this.disposed || this.state.submitting || index < 0 || index >= this.state.attachments.length) return;
+    this.intentId = null;
+    this.set({ ...this.state, attachments: this.state.attachments.filter((_, i) => i !== index), fieldErrors: {}, attachMessage: null });
+  }
 
   getState = (): IssueTransitionState => this.state;
 
@@ -72,13 +155,19 @@ export class IssueTransitionController {
   }
 
   async submit(): Promise<void> {
-    if (this.disposed || this.state.submitting || !this.canSubmit()) return;
-    const { action, note, newAssigneeId } = this.state;
-    const built = buildTransitionRequest(this.issueId, action, {
-      note,
-      evidenceRevisionIds: [],
-      ...(action === "REASSIGN" ? { newAssigneeId } : {}),
-    });
+    if (this.disposed || this.state.submitting || this.state.uploading || !this.canSubmit()) return;
+    const { action, note, newAssigneeId, attachments } = this.state;
+    const wantsEvidence = action === "SUBMIT" || action === "VERIFY_CLOSE";
+    const built = buildTransitionRequest(
+      this.issueId,
+      action,
+      {
+        note,
+        evidenceRevisionIds: wantsEvidence ? attachments.map((a) => a.revisionId) : [],
+        ...(action === "REASSIGN" ? { newAssigneeId } : {}),
+      },
+      { currentAssigneeId: this.extras.currentAssigneeId?.() ?? null },
+    );
     if (!built.ok) {
       this.set({
         ...this.state,
@@ -94,6 +183,8 @@ export class IssueTransitionController {
     this.set({ ...this.state, submitting: true, fieldErrors: {}, failure: null });
     let failure: IssueTransitionState["failure"] = null;
     let issue: IssueDto | null = null;
+    const serverErrors: Record<string, string> = {};
+    let stale = false;
     // Only a lost reply or a 5xx may be retried under the same intent; any other verdict
     // ends it. Main binds the intent to the payload, so reusing it after a reload with a
     // new If-Match would be refused as IDEMPOTENCY_CONFLICT.
@@ -112,6 +203,13 @@ export class IssueTransitionController {
         const conflict = frame.statusCode === 409 || frame.statusCode === 428;
         failure = { messageKey: conflict ? "issue.transition.conflict" : d.messageKey, code: d.code, conflict };
         intentEnded = frame.statusCode < 500;
+        stale = frame.statusCode === 409 && frame.error.code === "PRECONDITION_FAILED_STALE";
+        if (frame.statusCode === 422) {
+          for (const e of d.fieldErrors) {
+            const path = e.path.replace(/^\/body(?=\/|$)/, "");
+            serverErrors[path] ??= "server";
+          }
+        }
       } else {
         issue = frame.result;
       }
@@ -121,7 +219,16 @@ export class IssueTransitionController {
     }
     if (this.disposed) return;
     if (intentEnded) this.intentId = null;
-    this.set({ ...this.state, submitting: false, failure });
+    const succeeded = issue !== null;
+    this.set({
+      ...this.state,
+      submitting: false,
+      failure,
+      fieldErrors: serverErrors,
+      ...(succeeded ? { open: false, note: "", newAssigneeId: "", attachments: [], attachMessage: null } : {}),
+    });
+    // A stale ETag: fetch the current issue; the draft stays as typed.
+    if (stale) await this.detail.reload();
     if (issue !== null) {
       this.detail.applyIssue(issue);
       this.onTransitioned();
@@ -138,6 +245,7 @@ export class IssueTransitionController {
 
   dispose(): void {
     this.disposed = true;
+    this.attachGeneration++;
     this.listeners.clear();
   }
 
