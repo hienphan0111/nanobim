@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import Engine, text
 
 from nanobim_backend.app.ports import IssueFilters
-from nanobim_backend.infra.issue_predicates import awaiting_my_review, build_where
+from nanobim_backend.infra.issue_predicates import awaiting_my_review, build_where, q_matches
 
 NOW = datetime(2026, 11, 29, tzinfo=UTC)
 CALLER = uuid.uuid4()
@@ -63,3 +63,11 @@ def test_filters_are_anded_with_their_params() -> None:
     assert params["q"] == "%a\\_b%"
     assert params["created_by"] == creator
     assert params["caller"] == CALLER
+
+
+def test_code_query_matches_number_exactly_and_other_queries_only_the_title() -> None:
+    sql, params = q_matches(" iss-3 ")
+    assert "i.number = :q_number" in sql and params["q_number"] == 3
+    for plain in ("ISS-3x", "ISS-", "ISS_3", "ISS-1234567890", "slab"):
+        sql, params = q_matches(plain)
+        assert "q_number" not in sql and "q_number" not in params

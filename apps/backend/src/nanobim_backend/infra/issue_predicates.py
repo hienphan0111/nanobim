@@ -5,6 +5,7 @@ Every function returns a SQL fragment over the ``issues i`` alias plus its bind 
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
@@ -25,8 +26,18 @@ def escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+_CODE_Q = re.compile(r"ISS-(\d{1,9})", re.IGNORECASE)
+
+
 def q_matches(q: str) -> Predicate:
-    return "i.title ILIKE :q ESCAPE '\\'", {"q": f"%{escape_like(q)}%"}
+    """Title contains ``q``, or ``q`` is an ``ISS-<n>`` code (any case): that exact number."""
+    title = "i.title ILIKE :q ESCAPE '\\'"
+    params: dict[str, object] = {"q": f"%{escape_like(q)}%"}
+    code = _CODE_Q.fullmatch(q.strip())
+    if code is None:
+        return title, params
+    params["q_number"] = int(code.group(1))
+    return f"({title} OR i.number = :q_number)", params
 
 
 def status_is(status: str) -> Predicate:

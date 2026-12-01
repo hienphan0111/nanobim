@@ -400,12 +400,14 @@ def test_replay_returns_same_body_and_different_body_conflicts(
     first = post(client, pid, sub, body(assignee), key)
     again = post(client, pid, sub, body(assignee), key)
     assert first.status_code == again.status_code == 201
-    assert again.json() == first.json()
+    assert again.json() == first.json() and again.json()["code"] == "ISS-1"
     assert again.headers["ETag"] == first.headers["ETag"]
     assert totals(db_engine, pid) == (1, 2, 1, 1)
     other = post(client, pid, sub, body(assignee, title="Other"), key)
     assert other.status_code == 409 and other.json()["code"] == "IDEMPOTENCY_CONFLICT"
     assert totals(db_engine, pid) == (1, 2, 1, 1)
+    # The replay took no number: the next new create gets ISS-2.
+    assert post(client, pid, sub, body(assignee, title="Next")).json()["code"] == "ISS-2"
 
 
 def _create_with_stale_scope(engine: Engine, scope: ProjectScope, assignee: uuid.UUID) -> AppError:

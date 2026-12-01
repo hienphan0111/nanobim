@@ -99,6 +99,8 @@ def test_each_filter_returns_exactly_the_matches(client: TestClient, db_engine: 
     assert ids(get(q="slab_")) == {str(a)}
     assert ids(get(q="b%")) == {str(c)}
     assert ids(get(q="%")) == {str(c)}
+    assert ids(get(q="ISS-3")) == ids(get(q=" iss-3 ")) == {str(c)}
+    assert ids(get(q="ISS-30")) == set()
     assert ids(get(sourceRevisionId=str(rev))) == {str(c)}
     assert ids(get(status="OPEN", assigneeId=str(other))) == {str(b), str(c)}
     resp = get()
