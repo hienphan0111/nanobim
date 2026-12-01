@@ -4,6 +4,8 @@ import { createFixtures, ISSUE_STATUSES, MOCK_USERS } from "./fixtures.js";
 import type { MockIssueRecord, MockUserKey } from "./fixtures.js";
 import { closeAssignedToB, makeSession, pngFile, step, uploadEvidence, userId } from "./mock-issue-test-helpers.js";
 import type { Session } from "./mock-issue-test-helpers.js";
+import type { IssueDto } from "../src/renderer/pages/issue-detail-controller.js";
+import { IssueEditController, type EditDetail } from "../src/renderer/pages/issue-edit-controller.js";
 
 const expectValid = (frame: unknown) => expect(validate("desktop-result", frame)).toEqual({ ok: true });
 
@@ -438,6 +440,38 @@ describe("mock edit conflict and user switch", () => {
     // The flag is still on, but the conflict is one-shot.
     const next = await update(retry.ok && retry.etag ? retry.etag : "", "u-3");
     expect(next).toMatchObject({ ok: true });
+  });
+
+  it("drives IssueEditController through ?mockConflict: diff after 409, then 'Lưu bản của tôi' saves with the new ETag", async () => {
+    const session = makeSession();
+    const projectId = await firstProject(session);
+    const created = await create(session, projectId);
+    const path = { projectId, issueId: created.id };
+    const opened = await session.bridge.shared.getIssue({ path });
+    if (!opened.ok || opened.etag === undefined) throw new Error("get failed");
+    let issue: IssueDto = opened.result;
+    let etag: string = opened.etag;
+    const detail: EditDetail = {
+      ifMatch: () => ({ "If-Match": etag }),
+      applyIssue: (next, nextEtag) => {
+        issue = next;
+        if (nextEtag !== undefined) etag = nextEtag;
+      },
+      reload: async () => {},
+    };
+    const edit = new IssueEditController(session.bridge, detail, () => issue, projectId, created.id);
+    edit.openForm();
+    edit.edit({ severity: "CRITICAL" });
+    session.setConflict(true);
+    await edit.submit();
+    const conflict = edit.getState().conflict;
+    expect(edit.getState()).toMatchObject({ open: true, values: { severity: "CRITICAL" } });
+    expect(conflict?.fields.map((f) => [f.field, f.changedBy])).toEqual([["title", "server"], ["severity", "local"]]);
+    await edit.keepMine();
+    expect(edit.getState()).toMatchObject({ open: false, conflict: null, message: null });
+    const saved = await session.bridge.shared.getIssue({ path });
+    expect(saved).toMatchObject({ ok: true, result: { severity: "CRITICAL", title: issue.title, revision: opened.result.revision + 2 } });
+    expect(issue.title).toContain("(sửa bởi người khác)");
   });
 
   it("signs in as the chosen user and only A, not B or V, may edit", async () => {
