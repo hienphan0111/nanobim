@@ -217,6 +217,8 @@ export function allowedActionsFor(status: IssueStatus, capabilities: ReadonlySet
 type ActivityEntry = BridgeResult<"shared.listIssueActivity">["items"][number];
 type NotificationType = NonNullable<BridgeResult<"shared.getNotifications">["items"][number]["type"]>;
 const MAX_EVIDENCE = 10;
+/** The backend's MAX_COMMENT_ATTACHMENTS (app/issues.py): a comment carries more images than a transition or a create. */
+const MAX_COMMENT_ATTACHMENTS = 20;
 type IssueAttachments = BridgeResult<"shared.getIssue">["attachmentRevisionIds"];
 /** The contract types the attachment list as a 0-10 tuple; evidenceProblem has already refused longer lists. */
 const isAttachmentList = (ids: string[]): ids is IssueAttachments => ids.length <= MAX_EVIDENCE;
@@ -752,8 +754,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
   };
 
   /** 422 pointer for the first evidence id that is not an unrejected ISSUE_EVIDENCE upload of this project, else null. */
-  const evidenceProblem = (projectId: string, field: string, ids: readonly string[]): { path: string; message: string } | null => {
-    if (ids.length > MAX_EVIDENCE) return { path: `/body/${field}`, message: `at most ${MAX_EVIDENCE} items` };
+  const evidenceProblem = (projectId: string, field: string, ids: readonly string[], max = MAX_EVIDENCE): { path: string; message: string } | null => {
+    if (ids.length > max) return { path: `/body/${field}`, message: `at most ${max} items` };
     for (const [index, id] of ids.entries()) {
       if (ids.indexOf(id) !== index) return { path: `/body/${field}/${index}`, message: "duplicate id" };
       const revision = evidenceRevisions.get(id);
@@ -875,8 +877,12 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       if (!capabilitiesOf(projectId, currentUser().id).has("member.write")) return forbidden(method);
       const rejected = checkIfMatch(method, payload.header, record);
       if (rejected) return rejected;
+      if (payload.body.attachmentRevisionIds.length > MAX_COMMENT_ATTACHMENTS) {
+        return invalidField(method, "/body/attachmentRevisionIds", `at most ${MAX_COMMENT_ATTACHMENTS} items`, "maxItems");
+      }
+      // Like the backend, a repeated id on a comment is folded, not refused.
       const attachments = [...new Set(payload.body.attachmentRevisionIds)];
-      const bad = evidenceProblem(projectId, "attachmentRevisionIds", attachments);
+      const bad = evidenceProblem(projectId, "attachmentRevisionIds", attachments, MAX_COMMENT_ATTACHMENTS);
       if (bad) return invalidField(method, bad.path, bad.message);
       commentCount += 1;
       const comment = {

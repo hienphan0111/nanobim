@@ -4,7 +4,6 @@ import { createFixtures, ISSUE_STATUSES, MOCK_USERS } from "./fixtures.js";
 import type { MockIssueRecord, MockUserKey } from "./fixtures.js";
 import { closeAssignedToB, makeSession, pngFile, step, uploadEvidence, userId } from "./mock-issue-test-helpers.js";
 import type { Session } from "./mock-issue-test-helpers.js";
-import { createMockBridge } from "./mock-bridge.js";
 
 const expectValid = (frame: unknown) => expect(validate("desktop-result", frame)).toEqual({ ok: true });
 
@@ -163,8 +162,32 @@ describe("mock issue lifecycle rules", () => {
     expect(await step(session.bridge, projectId, issue.id, { action: "REASSIGN", newAssigneeId: userId("B") })).toMatchObject({ ok: false, statusCode: 422 });
     const moved = await step(session.bridge, projectId, issue.id, { action: "REASSIGN", newAssigneeId: userId("C"), note: "C nhận" });
     expect(moved).toMatchObject({ ok: true, result: { status: "TRIAGED", assigneeId: userId("C") } });
-    await step(session.bridge, projectId, issue.id, { action: "REASSIGN", newAssigneeId: userId("B"), note: "lại" });
-    await closeAssignedToB(session, projectId, issue.id).catch(() => undefined);
+    expect(await step(session.bridge, projectId, issue.id, { action: "REASSIGN", newAssigneeId: userId("B"), note: "lại" })).toMatchObject({ ok: true, result: { status: "TRIAGED", assigneeId: userId("B") } });
+    session.as("B");
+    expect(await step(session.bridge, projectId, issue.id, { action: "START" })).toMatchObject({ ok: true });
+    expect(await step(session.bridge, projectId, issue.id, { action: "SUBMIT", evidenceRevisionIds: [await uploadEvidence(session.bridge, projectId)] })).toMatchObject({ ok: true });
+    session.as("A");
+    expect(await step(session.bridge, projectId, issue.id, { action: "VERIFY_CLOSE", evidenceRevisionIds: [await uploadEvidence(session.bridge, projectId)] })).toMatchObject({ ok: true, result: { status: "CLOSED", allowedActions: ["REOPEN"] } });
+    const closed = await step(session.bridge, projectId, issue.id, { action: "REASSIGN", newAssigneeId: userId("C"), note: "muộn" });
+    expect(closed).toMatchObject({ ok: false, statusCode: 409, error: { code: "ISSUE_TRANSITION_INVALID" } });
+  });
+
+  it("folds repeated comment attachments and accepts up to the backend's 20", async () => {
+    const session = makeSession();
+    const projectId = await firstProject(session);
+    const issue = await create(session, projectId);
+    const ids: string[] = [];
+    for (let i = 0; i < 21; i += 1) ids.push(await uploadEvidence(session.bridge, projectId));
+    const comment = async (attachmentRevisionIds: string[], intentId: string) => {
+      const got = await session.bridge.shared.getIssue({ path: { projectId, issueId: issue.id } });
+      return session.bridge.shared.addIssueComment({ path: { projectId, issueId: issue.id }, header: { "If-Match": got.ok && got.etag ? got.etag : "" }, body: { text: "ảnh", attachmentRevisionIds } }, { intentId });
+    };
+    const twenty = await comment(ids.slice(0, 20), "att-20");
+    expectValid(twenty);
+    expect(twenty.ok && twenty.result.attachmentRevisionIds).toHaveLength(20);
+    expect(await comment(ids, "att-21")).toMatchObject({ ok: false, statusCode: 422, error: { fieldErrors: [{ path: "/body/attachmentRevisionIds" }] } });
+    const folded = await comment([ids[0]!, ids[0]!], "att-dup");
+    expect(folded.ok && folded.result.attachmentRevisionIds).toEqual([ids[0]]);
   });
 
   it("numbers codes per project, finds a code by q exactly, and filters by sourceKind and open", async () => {
@@ -185,10 +208,10 @@ describe("mock issue lifecycle rules", () => {
     expect(bad).toMatchObject({ ok: false, statusCode: 422 });
     const all = await session.bridge.shared.listIssues({ path: { projectId }, query: { open: true, limit: 100 } });
     const counts = await session.bridge.shared.getIssueCounts({ path: { projectId }, query: { sourceKind: "GENERAL" } });
-    const generalCount = await session.bridge.shared.getIssueCounts({ path: { projectId } });
+    const allCounts = await session.bridge.shared.getIssueCounts({ path: { projectId } });
     expectValid(counts);
     expect(all.ok && all.result.items.every((i) => i.status !== "CLOSED")).toBe(true);
-    expect(counts.ok && generalCount.ok && counts.result.open <= generalCount.result.open).toBe(true);
+    expect(counts.ok && allCounts.ok && counts.result.open <= allCounts.result.open).toBe(true);
     expect(counts.ok && counts.result.open).toBe(general.ok ? general.result.items.filter((i) => i.status !== "CLOSED").length : -1);
     const exported = await session.bridge.assets.exportIssues({ projectId, query: { sourceKind: "NOPE" as never } });
     expect(exported).toMatchObject({ ok: false, statusCode: 422 });
@@ -457,8 +480,23 @@ describe("every mock issue result validates", () => {
       await session.bridge.assets.getIssueEvidenceImage({ projectId, issueId: issue.id, sourceRevisionId: "00000000-0000-4000-8000-0000000000ee" }),
       await step(session.bridge, projectId, issue.id, { action: "TRIAGE" }),
       await step(session.bridge, projectId, issue.id, { action: "SUBMIT" }),
+      await session.bridge.shared.createIssue({ path: { projectId }, body: { ...TRIPLE, assigneeId: userId("B"), attachmentRevisionIds: [revision] } }, { intentId: "all-create" }),
     ];
+    const etag = async () => {
+      const got = await session.bridge.shared.getIssue({ path: { projectId, issueId: issue.id } });
+      return got.ok && got.etag ? got.etag : "";
+    };
+    frames.push(await session.bridge.shared.updateIssue({ path: { projectId, issueId: issue.id }, header: { "If-Match": await etag() }, body: { severity: "HIGH" } }, { intentId: "all-update" }));
+    frames.push(await session.bridge.shared.addIssueComment({ path: { projectId, issueId: issue.id }, header: { "If-Match": await etag() }, body: { text: "c", attachmentRevisionIds: [revision] } }, { intentId: "all-comment" }));
+    session.as("B");
+    const inbox = await session.bridge.shared.getNotifications({ query: { limit: 1 } });
+    frames.push(inbox);
+    if (inbox.ok && inbox.result.items[0]) frames.push(await session.bridge.shared.ackNotification({ path: { notificationId: inbox.result.items[0].id } }));
+    const picked = await session.bridge.assets.pick({ projectId, purpose: "ISSUE_EVIDENCE" });
+    if (!picked.ok || !picked.result.file) throw new Error("pick failed");
+    const uploaded = await session.bridge.assets.upload({ projectId, handleId: picked.result.file.handleId, purpose: "ISSUE_EVIDENCE" });
+    if (!uploaded.ok) throw new Error("upload failed");
+    frames.push(await session.bridge.shared.finalizeUpload({ path: { projectId, uploadId: uploaded.result.uploadId }, body: { sha256: uploaded.result.sha256, sizeBytes: uploaded.result.sizeBytes } }, { intentId: "all-finalize" }));
     for (const frame of frames) expectValid(frame);
-    expect(createMockBridge).toBeTypeOf("function");
   });
 });
