@@ -3,6 +3,10 @@
 Usage:
     ``python -m nanobim_backend.infra.seed seed-tenant --issuer <url> [--name <text>]``
     ``python -m nanobim_backend.infra.seed seed-families --issuer <url> --file <path>``
+    ``python -m nanobim_backend.infra.seed ensure-bucket``
+
+``ensure-bucket`` creates ``NANOBIM_OBJECT_STORE_BUCKET`` when missing (exit 0 when it exists,
+1 with a message on stderr when the store is unreachable).
 
 Idempotent and safe to run concurrently: the tenant is inserted with ``ON CONFLICT (oidc_issuer)
 DO NOTHING`` and the id (existing or new) is printed to stdout. An existing tenant is left as is,
@@ -22,13 +26,16 @@ import sys
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlsplit
 
+from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from nanobim_backend.infra.config import Settings
 from nanobim_backend.infra.db import make_engine
+from nanobim_backend.infra.object_store_s3 import S3ObjectStore
 
 _INSERT = text(
     "INSERT INTO tenants (id, oidc_issuer, name) VALUES (:id, :issuer, :name) "
@@ -50,6 +57,8 @@ _INSERT_TYPE = text(
     "ON CONFLICT (id) DO NOTHING"
 )
 
+_MISSING_BUCKET = {"404", "NoSuchBucket", "NotFound"}
+_BUCKET_EXISTS = {"BucketAlreadyOwnedByYou", "BucketAlreadyExists"}
 _QA_STATES = ("PENDING", "APPROVED", "REJECTED")
 _KEYS = frozenset(
     {
@@ -259,6 +268,38 @@ def seed_tenant(url: str, issuer: str, name: str | None) -> uuid.UUID:
         engine.dispose()
 
 
+def ensure_bucket(client: Any, bucket: str) -> bool:
+    """Create ``bucket`` when missing; return True when it was created."""
+    try:
+        client.head_bucket(Bucket=bucket)
+        return False
+    except ClientError as exc:
+        if str(exc.response.get("Error", {}).get("Code")) not in _MISSING_BUCKET:
+            raise
+    try:
+        client.create_bucket(Bucket=bucket)
+    except ClientError as exc:
+        # Lost a race with a concurrent creator.
+        if str(exc.response.get("Error", {}).get("Code")) not in _BUCKET_EXISTS:
+            raise
+        return False
+    return True
+
+
+def _ensure_bucket_main(client: Any = None) -> int:
+    settings = Settings.from_env()
+    bucket = settings.object_store_bucket
+    try:
+        if client is None:
+            client = S3ObjectStore.from_settings(settings).client
+        created = ensure_bucket(client, bucket)
+    except (BotoCoreError, ClientError) as exc:
+        print(f"ensure-bucket: cannot reach the object store: {exc}", file=sys.stderr)
+        return 1
+    print(f"bucket {bucket!r} {'created' if created else 'exists'}")
+    return 0
+
+
 def _seed_families_main(args: list[str], usage: str) -> int:
     parser = argparse.ArgumentParser(prog="seed-families", add_help=False, exit_on_error=False)
     parser.add_argument("--issuer", required=True)
@@ -306,10 +347,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     usage = (
         "usage: python -m nanobim_backend.infra.seed seed-tenant --issuer <url> [--name <text>]\n"
-        "       python -m nanobim_backend.infra.seed seed-families --issuer <url> --file <path>"
+        "       python -m nanobim_backend.infra.seed seed-families --issuer <url> --file <path>\n"
+        "       python -m nanobim_backend.infra.seed ensure-bucket"
     )
     if args and args[0] == "seed-families":
         return _seed_families_main(args[1:], usage)
+    if args and args[0] == "ensure-bucket":
+        if len(args) > 1:
+            print(usage, file=sys.stderr)
+            return 2
+        return _ensure_bucket_main()
     if not args or args[0] != "seed-tenant":
         print(usage, file=sys.stderr)
         return 2

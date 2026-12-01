@@ -73,6 +73,10 @@ class S3ObjectStore:
             build(public),
         )
 
+    @property
+    def client(self) -> S3Client:
+        return self._client
+
     def __repr__(self) -> str:
         return f"S3ObjectStore(bucket={self._bucket!r})"
 

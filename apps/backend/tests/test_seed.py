@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
@@ -356,3 +357,59 @@ def test_revision_owned_by_other_tenant_is_skipped_with_its_types(
         )
     assert _seed_families(db_url, monkeypatch, _file(tmp_path, [rec])) == 0
     assert _fam_counts(db_engine) == (1, 0)
+
+
+class _StubClient:
+    def __init__(self, existing: bool, error: Exception | None = None) -> None:
+        self.existing = existing
+        self.error = error
+        self.created: list[str] = []
+
+    def head_bucket(self, Bucket: str) -> None:
+        if self.error:
+            raise self.error
+        if not self.existing:
+            raise ClientError({"Error": {"Code": "404", "Message": "x"}}, "HeadBucket")
+
+    def create_bucket(self, Bucket: str) -> None:
+        self.created.append(Bucket)
+
+
+def _bucket_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key, value in {
+        "NANOBIM_DATABASE_URL": "postgresql+psycopg://u:p@h/d",
+        "NANOBIM_OBJECT_STORE_ENDPOINT": "http://rustfs:9000",
+        "NANOBIM_OBJECT_STORE_BUCKET": "nanobim-dev",
+        "NANOBIM_OIDC_ISSUER": ISSUER,
+        "NANOBIM_OIDC_AUDIENCE": "a",
+        "NANOBIM_CURSOR_SECRET": "x" * 32,
+    }.items():
+        monkeypatch.setenv(key, value)
+
+
+def test_ensure_bucket_creates_missing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _bucket_env(monkeypatch)
+    client = _StubClient(existing=False)
+    assert seed._ensure_bucket_main(client) == 0
+    assert client.created == ["nanobim-dev"]
+
+
+def test_ensure_bucket_existing_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
+    _bucket_env(monkeypatch)
+    client = _StubClient(existing=True)
+    assert seed._ensure_bucket_main(client) == 0
+    assert client.created == []
+
+
+def test_ensure_bucket_unreachable_fails_on_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _bucket_env(monkeypatch)
+    client = _StubClient(
+        existing=False, error=EndpointConnectionError(endpoint_url="http://rustfs:9000")
+    )
+    assert seed._ensure_bucket_main(client) == 1
+    assert "ensure-bucket" in capsys.readouterr().err
+    assert client.created == []

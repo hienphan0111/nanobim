@@ -244,8 +244,50 @@ def test_api_signs_presigned_urls_for_the_public_endpoint(compose: dict[str, Any
     assert env["NANOBIM_S3_PUBLIC_ENDPOINT"] == "${NANOBIM_S3_PUBLIC_ENDPOINT}"
     assert env["NANOBIM_OBJECT_STORE_ENDPOINT"] == "http://rustfs:9000"
     lines = (DEPLOY / ".env.example").read_text(encoding="utf-8").splitlines()
-    assert "NANOBIM_S3_PUBLIC_ENDPOINT=http://localhost:9000" in lines
+    assert "NANOBIM_S3_PUBLIC_ENDPOINT=http://127.0.0.1:9000" in lines
 
 
 def test_compose_does_not_run_seed_families() -> None:
     assert "seed-families" not in (DEPLOY / "compose.yaml").read_text(encoding="utf-8")
+
+
+def _env(service: dict[str, Any]) -> dict[str, Any]:
+    return cast("dict[str, Any]", service["environment"])
+
+
+def test_keycloak_data_volume_is_writable_directory(compose: dict[str, Any]) -> None:
+    volumes = compose["services"]["keycloak"]["volumes"]
+    assert "keycloak-data:/opt/keycloak/data" in volumes
+
+
+def test_realm_client_has_basic_scope() -> None:
+    realm = json.loads((DEPLOY / "keycloak" / "realm-dev.json").read_text(encoding="utf-8"))
+    (client,) = [c for c in realm["clients"] if c["clientId"] == "nanobim-desktop"]
+    assert "basic" in client["defaultClientScopes"]
+
+
+@pytest.mark.parametrize("name", ["api", "worker"])
+def test_contracts_mounted_and_configured(compose: dict[str, Any], name: str) -> None:
+    service = compose["services"][name]
+    assert "../docs/prd/contracts:/contracts:ro" in service["volumes"]
+    assert _env(service)["NANOBIM_CONTRACTS_DIR"] == "/contracts"
+
+
+@pytest.mark.parametrize("name", ["api", "worker", "migrate"])
+def test_object_store_credentials_are_references(compose: dict[str, Any], name: str) -> None:
+    env = _env(compose["services"][name])
+    assert env["NANOBIM_OBJECT_STORE_ACCESS_KEY"] == "${RUSTFS_ACCESS_KEY}"
+    assert env["NANOBIM_OBJECT_STORE_SECRET_KEY"] == "${RUSTFS_SECRET_KEY}"
+
+
+def test_migrate_ensures_bucket_after_seed_tenant(compose: dict[str, Any]) -> None:
+    migrate = compose["services"]["migrate"]
+    script = " ".join(migrate["command"])
+    assert script.index("seed-tenant") < script.index("ensure-bucket")
+    assert migrate["depends_on"]["rustfs"]["condition"] == "service_healthy"
+
+
+@pytest.mark.parametrize("name", ["README.md", ".env.example"])
+def test_presign_endpoint_is_not_localhost(name: str) -> None:
+    text = (DEPLOY / name).read_text(encoding="utf-8")
+    assert "http://localhost:" not in text

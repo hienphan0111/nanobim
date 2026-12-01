@@ -121,3 +121,36 @@ def test_appends_serialize_per_project_in_commit_order(db_engine: Engine) -> Non
     with a:
         rows = a.events.read_after(tenant, project_p, 0, 10)
     assert [r.event_id for r in rows] == [id_a, id_b]
+
+
+def test_envelope_validated_with_configured_contracts_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    import shutil
+
+    from nanobim_backend.app.contracts import default_contracts_dir
+
+    alt = tmp_path / "elsewhere"
+    shutil.copytree(default_contracts_dir(), alt)
+    monkeypatch.setenv("NANOBIM_CONTRACTS_DIR", str(alt))
+    seen: list[Any] = []
+    from nanobim_backend.app import events
+
+    real = get_registry
+
+    def spy(*a: Any, **k: Any) -> Any:
+        reg = real(*a, **k)
+        seen.append(reg)
+        return reg
+
+    monkeypatch.setattr("nanobim_backend.app.events.get_registry", spy)
+
+    class _Events:
+        def append(self, record: Any) -> None:
+            pass
+
+    class _Uow:
+        events = _Events()
+
+    events.append_event(_Uow(), **_args())  # type: ignore[arg-type]
+    assert seen[0] is get_registry(alt)

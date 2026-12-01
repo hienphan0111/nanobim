@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import re
 import uuid
 from collections.abc import Mapping
@@ -45,6 +46,10 @@ _FIELD_CODES = {
 
 
 def default_contracts_dir() -> Path:
+    """``NANOBIM_CONTRACTS_DIR`` when set, else the in-repo contract package."""
+    configured = os.environ.get("NANOBIM_CONTRACTS_DIR", "").strip()
+    if configured:
+        return Path(configured)
     return Path(__file__).resolve().parents[5] / "docs" / "prd" / "contracts"
 
 
