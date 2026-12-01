@@ -6,7 +6,6 @@ export const issueTimelineMessages = {
   empty: "Chưa có hoạt động.",
   loadMore: "Tải thêm",
   loadingMore: "Đang tải…",
-  noNote: "",
   assigneeChange: "Người xử lý",
   assigneeNone: "chưa có",
   changedFields: "Trường đã sửa",

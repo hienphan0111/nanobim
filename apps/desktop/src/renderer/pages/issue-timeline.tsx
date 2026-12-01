@@ -6,7 +6,6 @@ import {
   IssueTimelineController,
   type IssueActivityEntry,
   type IssueEvidenceApi,
-  type IssueTimelineApi,
 } from "./issue-timeline-controller.js";
 import { issueTimelineMessages as m } from "./issue-timeline-messages.js";
 import type { PersonLabel } from "./member-directory.js";
@@ -225,5 +224,3 @@ export function IssueTimelineSection({ api, controller, projectId, issueId, ...r
   if (evidence === null) return null;
   return <IssueTimeline controller={controller} evidence={evidence} {...rest} />;
 }
-
-export type { IssueTimelineApi };

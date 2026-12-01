@@ -52,6 +52,34 @@ describe("IssueTimelineController", () => {
     await c.refresh();
     expect(c.getState().entries.map((e) => e.id)).toEqual(["e1", "e2"]);
   });
+
+  it("a failed refresh that superseded loadMore clears the loading-more flag", async () => {
+    const more = defer<unknown>();
+    const list = vi.fn()
+      .mockResolvedValueOnce(page([entry(1)], "c1"))
+      .mockReturnValueOnce(more.promise)
+      .mockResolvedValueOnce({ statusCode: 500, error: { code: "X", message: "m" } });
+    const c = new IssueTimelineController({ shared: { listIssueActivity: list } }, "p", "i");
+    await c.load();
+    const loadingMore = c.loadMore();
+    expect(c.getState().loadingMore).toBe(true);
+    await c.refresh();
+    more.resolve(page([entry(2)], null));
+    await loadingMore;
+    expect(c.getState().loadingMore).toBe(false);
+    expect(c.getState().entries.map((e) => e.id)).toEqual(["e1"]);
+  });
+
+  it("a failed refresh that superseded the first load shows the error state", async () => {
+    const first = defer<unknown>();
+    const list = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce({ statusCode: 500, error: { code: "X", message: "m" } });
+    const c = new IssueTimelineController({ shared: { listIssueActivity: list } }, "p", "i");
+    const loading = c.load();
+    await c.refresh();
+    first.resolve(page([entry(1)], null));
+    await loading;
+    expect(c.getState().status).toBe("error");
+  });
 });
 
 describe("IssueEvidenceController", () => {

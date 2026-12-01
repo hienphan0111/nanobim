@@ -101,7 +101,11 @@ export class IssueTimelineController {
     do {
       const page = await this.fetch(cursor);
       if (gen !== this.generation || this.disposed) return;
-      if (page === null) return;
+      if (page === null) {
+        // This refresh superseded any load or loadMore in flight: settle their flags so the UI is not stuck.
+        this.set({ ...this.state, status: this.state.status === "loading" ? "error" : this.state.status, loadingMore: false });
+        return;
+      }
       items.push(...page.items);
       cursor = page.next;
     } while (cursor !== null && items.length < wanted);
