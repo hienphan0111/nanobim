@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
 import { formatCreatedAt, sourceLabel, statusIcon, statusLabel, statusTone } from "./issue-list.js";
@@ -150,10 +150,23 @@ function DetailContent({
   const canWrite = directory.currentUserCan("member.write");
   const { status, issue, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const viewpointId = status === "ready" ? issue?.viewpointId : undefined;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Opening a detail moves focus to its heading.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
   return (
     <Panel
       label={m.title}
       title={m.title}
+      titleRef={headingRef}
+      // The evidence dialog stops Escape itself, so only an unhandled Escape closes the detail.
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
       actions={
         <button type="button" className="icon-button" aria-label={m.close} onClick={onClose}>
           <Icon name="close" />
