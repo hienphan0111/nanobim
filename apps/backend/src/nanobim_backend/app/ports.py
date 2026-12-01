@@ -1775,6 +1775,7 @@ class IssueRow:
     created_at: datetime
     updated_at: datetime
     finding_fingerprint: str | None = None
+    attachment_revision_ids: list[uuid.UUID] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -1966,6 +1967,7 @@ class IssueRepository(Protocol):
         finding_fingerprint: str | None = None,
         finding_id: uuid.UUID | None = None,
         source_snapshot_id: uuid.UUID | None = None,
+        attachment_revision_ids: Sequence[uuid.UUID] = (),
     ) -> IssueRow:
         """Insert an ``OPEN`` revision-1 issue and return the stored row."""
         ...

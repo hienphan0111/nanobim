@@ -30,7 +30,7 @@ _COLUMNS = (
     "i.assignee_id, i.created_by, i.due_date, i.source_kind, i.source_snapshot_id, "
     "i.source_binding_id, i.source_document_revision_id, i.source_page_index, "
     "i.viewpoint_id, i.finding_id, i.number, i.created_at, i.updated_at, "
-    "i.finding_fingerprint"
+    "i.finding_fingerprint, i.attachment_revision_ids"
 )
 _GET = f"SELECT {_COLUMNS} FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project"
 _BY_ID = text(f"{_GET} AND i.id = :id")
@@ -38,9 +38,9 @@ _LOCK = text(f"{_BY_ID.text} FOR UPDATE")
 _INSERT = text(
     "INSERT INTO issues (id, tenant_id, project_id, title, description, severity, assignee_id, "
     "created_by, due_date, source_kind, source_binding_id, viewpoint_id, finding_fingerprint, "
-    "finding_id, source_snapshot_id) "
+    "finding_id, source_snapshot_id, attachment_revision_ids) "
     "VALUES (:id, :tenant, :project, :title, :description, :severity, :assignee, :creator, :due, "
-    ":kind, :binding, :viewpoint, :fingerprint, :finding, :snapshot) RETURNING "
+    ":kind, :binding, :viewpoint, :fingerprint, :finding, :snapshot, :attachments) RETURNING "
     + _COLUMNS.replace("i.", "")
 )
 _TRANSITION = text(
@@ -205,6 +205,7 @@ class SqlIssueRepository:
         finding_fingerprint: str | None = None,
         finding_id: uuid.UUID | None = None,
         source_snapshot_id: uuid.UUID | None = None,
+        attachment_revision_ids: Sequence[uuid.UUID] = (),
     ) -> IssueRow:
         # ``number`` is assigned by the ``issues_assign_number`` trigger under the project row lock.
         row = self._session.execute(
@@ -225,6 +226,7 @@ class SqlIssueRepository:
                 "fingerprint": finding_fingerprint,
                 "finding": finding_id,
                 "snapshot": source_snapshot_id,
+                "attachments": list(attachment_revision_ids),
             },
         ).mappings()
         return IssueRow(**row.one())

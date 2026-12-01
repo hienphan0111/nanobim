@@ -16,6 +16,11 @@ from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.events import append_event
 from nanobim_backend.app.issue_csv import export_filename, render_issues_csv
+from nanobim_backend.app.issue_evidence import (
+    check_evidence_list,
+    require_issue_image,
+    require_issue_images,
+)
 from nanobim_backend.app.messages import (
     EXPORT_TOO_LARGE,
     FINDING_ALREADY_LINKED,
@@ -107,7 +112,7 @@ def to_public_issue(
         "allowedActions": list(
             allowed_actions(row.status, capabilities, actor_id == row.assignee_id, project_archived)
         ),
-        "attachmentRevisionIds": [],
+        "attachmentRevisionIds": [str(i) for i in row.attachment_revision_ids],
     }
     if row.viewpoint_id is not None:
         public["viewpointId"] = str(row.viewpoint_id)
@@ -486,6 +491,8 @@ def create_issue(
         # version when server snapshots exist.
         if viewpoint is None or (binding_id is not None and viewpoint.binding_id != binding_id):
             raise _unavailable("/body/viewpointId", "viewpoint is not available for this source")
+    attachments = [uuid.UUID(str(i)) for i in body.get("attachmentRevisionIds", [])]
+    require_issue_images(uow, scope, attachments, "/body/attachmentRevisionIds")
     assignee_id = uuid.UUID(str(body["assigneeId"]))
     if not _assignee_eligible(uow, scope, assignee_id):
         raise _invalid(
@@ -508,6 +515,7 @@ def create_issue(
         finding_fingerprint=fingerprint,
         finding_id=finding_id,
         source_snapshot_id=snapshot_id,
+        attachment_revision_ids=attachments,
     )
     uow.issue_events.append(
         scope.tenant_id,
@@ -623,6 +631,10 @@ def transition_issue(
     except TransitionInvalid as exc:
         code = "required" if exc.code == "required" else "invalid"
         raise _invalid(f"/body/{exc.field}", code, f"{exc.field} is {exc.code}") from None
+    check_evidence_list(evidence, "/body/evidenceRevisionIds")
+    require_issue_images(uow, scope, evidence, "/body/evidenceRevisionIds")
+    if repair is not None:
+        require_issue_image(uow, scope, repair, "/body/repairRevisionId")
     previous = row.assignee_id
     changed = decision.new_assignee_id is not None and decision.new_assignee_id != previous
     new_row = uow.issues.apply_transition(
@@ -699,7 +711,8 @@ def add_issue_comment(
 
     The comment does not bump the issue revision, so ``If-Match`` must equal the issue's
     current ETag and the same ETag stays valid for further comments. Attachment ids are
-    deduplicated in order and not checked for existence. The text is never audited.
+    deduplicated in order and must each be usable issue evidence of this project. The text is
+    never audited.
     ``body`` is already schema-valid. Returns the comment and the (unchanged) issue.
     """
     if len(body["attachmentRevisionIds"]) > MAX_COMMENT_ATTACHMENTS:
@@ -728,6 +741,7 @@ def add_issue_comment(
             False,
             details={"currentRevision": issue.revision},
         )
+    require_issue_images(uow, scope, attachments, "/body/attachmentRevisionIds")
     comment = uow.issues.insert_comment(
         uuid.uuid4(),
         scope.tenant_id,

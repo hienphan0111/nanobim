@@ -140,7 +140,11 @@ def decide_transition(
 
     if action in _NOTE_REQUIRED and not note.strip():
         raise TransitionInvalid("note", "required")
-    if action == "SUBMIT" and not evidence_revision_ids and repair_revision_id is None:
+    if (
+        action in ("SUBMIT", "VERIFY_CLOSE")
+        and not evidence_revision_ids
+        and (repair_revision_id is None)
+    ):
         raise TransitionInvalid("evidenceRevisionIds", "required")
 
     if action == "REASSIGN":
