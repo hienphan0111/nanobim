@@ -256,6 +256,7 @@ class SqlIssueRepository:
         now: datetime,
         caller_id: uuid.UUID,
         can_verify: bool,
+        filters: IssueFilters | None = None,
     ) -> IssueCounts:
         predicates = (
             is_open(),
@@ -264,7 +265,13 @@ class SqlIssueRepository:
             overdue(True, now),
         )
         (open_sql, _), (mine_sql, _), (review_sql, _), (overdue_sql, _) = predicates
+        scope_filters = IssueFilters(
+            source_kind=filters.source_kind if filters else None,
+            open=filters.open if filters else None,
+        )
+        narrow, narrow_params = build_where(scope_filters, now, caller_id, can_verify)
         params: dict[str, object] = {"tenant": tenant_id, "project": project_id}
+        params.update(narrow_params)
         for _, predicate_params in predicates:
             params.update(predicate_params)
         sql = (
@@ -272,7 +279,7 @@ class SqlIssueRepository:
             f"count(*) FILTER (WHERE {mine_sql} AND {open_sql}) AS assigned_to_me, "
             f"count(*) FILTER (WHERE {review_sql}) AS awaiting_my_review, "
             f"count(*) FILTER (WHERE {overdue_sql}) AS overdue "
-            "FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project"
+            "FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project" + narrow
         )
         row = self._session.execute(text(sql), params).mappings().one()
         return IssueCounts(**row)

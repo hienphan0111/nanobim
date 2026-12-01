@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session
 from nanobim_backend.app.ports import ListedMember, LockedProject, MemberRow
 
 _COLUMNS = "user_id, roles, active, revision"
-_NAME = "COALESCE(NULLIF(u.display_name, ''), u.email, '')"
+# btrim() alone strips only spaces; a tab- or newline-only name must fall through too.
+_BLANKS = r"E' \t\n\r'"
+_NAME = (
+    f"COALESCE(NULLIF(btrim(u.display_name, {_BLANKS}), ''), "
+    f"NULLIF(btrim(u.email, {_BLANKS}), ''), '')"
+)
 _JOINED = (
     "SELECT m.user_id, m.roles, m.active, m.revision, "
     f"{_NAME} AS display_name, m.created_at "

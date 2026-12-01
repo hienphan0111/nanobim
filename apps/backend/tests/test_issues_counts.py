@@ -157,3 +157,50 @@ def test_one_statement(client: TestClient, db_engine: Engine) -> None:
         event.remove(db_engine, "before_cursor_execute", record)
     assert len([s for s in statements if "count(*)" in s]) == 1
     assert len(statements) == 1
+
+
+STATUSES = ("OPEN", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "REOPENED", "CLOSED")
+KINDS = ("MODEL", "DOCUMENT", "GENERAL")
+
+
+def test_open_count_equals_open_list_for_each_actor(client: TestClient, db_engine: Engine) -> None:
+    t, pid, uid, sub = setup(db_engine)
+    other, other_sub = user(db_engine, t)
+    member(db_engine, t, pid, other, "VIEWER")
+    for status in STATUSES:
+        for kind in KINDS:
+            for who in (uid, other):
+                seed(db_engine, t, pid, who, status=status, source_kind=kind)
+    for actor_sub in (sub, other_sub):
+        at(client, NOW)
+        resp = client.get(counts_url(pid), headers=token(actor_sub))
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["open"] == paged(client, pid, actor_sub, NOW, open="true") == 24
+
+
+def test_filters_narrow_every_count(client: TestClient, db_engine: Engine) -> None:
+    t, pid, uid, sub = setup(db_engine)
+    seed_mix(db_engine, t, pid, uid)
+    seed(db_engine, t, pid, uid, status="OPEN", source_kind="MODEL", due_date=date(2026, 10, 1))
+    seed(db_engine, t, pid, uid, status="CLOSED", source_kind="MODEL")
+
+    def get(**params: str) -> Any:
+        at(client, NOW)
+        resp = client.get(counts_url(pid), params=params, headers=token(sub))
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    model = get(sourceKind="MODEL")
+    assert (model["open"], model["assignedToMe"], model["overdue"]) == (1, 1, 1)
+    assert get(sourceKind="DOCUMENT")["open"] == 0
+    closed = get(open="false")
+    assert (closed["open"], closed["assignedToMe"], closed["overdue"]) == (0, 0, 0)
+    assert get(open="true")["open"] == 7
+    assert get(sourceKind="MODEL", open="true")["open"] == 1
+    for params, path in [
+        ({"sourceKind": "FOO"}, "/query/sourceKind"),
+        ({"open": "maybe"}, "/query/open"),
+    ]:
+        resp = client.get(counts_url(pid), params=params, headers=token(sub))
+        assert resp.status_code == 422
+        assert resp.json()["fieldErrors"][0]["path"] == path

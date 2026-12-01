@@ -71,27 +71,44 @@ class TransitionInvalid(IssueTransitionError):
         self.code = code
 
 
+def is_legal_from(action: str, status: str) -> bool:
+    """Whether the transition table allows ``action`` from ``status`` (shared with the guard)."""
+    rule = TRANSITIONS.get(action)
+    return rule is not None and status in rule[0]
+
+
+def authority_denial(
+    action: str, capabilities: Collection[str], caller_is_assignee: bool
+) -> IssueTransitionError | None:
+    """The refusal for a caller lacking authority over ``action``, or None when permitted."""
+    if action in ("START", "SUBMIT"):
+        if MEMBER_WRITE not in capabilities or not caller_is_assignee:
+            return CapabilityDenied(f"{action} requires the assignee with {MEMBER_WRITE}")
+    elif action in ("VERIFY_CLOSE", "REOPEN"):
+        if ISSUE_VERIFY not in capabilities:
+            return CapabilityDenied(f"{action} requires {ISSUE_VERIFY}")
+        if caller_is_assignee:
+            return DualControlViolation(f"{action} must be done by someone other than the assignee")
+    elif ISSUE_MANAGE not in capabilities:
+        return CapabilityDenied(f"{action} requires {ISSUE_MANAGE}")
+    return None
+
+
 def allowed_actions(
-    *,
     status: str,
-    actor_id: UUID,
-    actor_capabilities: Collection[str],
-    assignee_id: UUID | None,
+    capabilities: Collection[str],
+    caller_is_assignee: bool,
+    project_archived: bool,
 ) -> tuple[str, ...]:
-    """Actions whose legality and authority checks pass now; field validation is not applied."""
-    allowed: list[str] = []
-    for action in TRANSITION_ACTIONS:
-        if status not in TRANSITIONS[action][0]:
-            continue
-        if action in ("START", "SUBMIT"):
-            ok = MEMBER_WRITE in actor_capabilities and actor_id == assignee_id
-        elif action in ("VERIFY_CLOSE", "REOPEN"):
-            ok = ISSUE_VERIFY in actor_capabilities and actor_id != assignee_id
-        else:
-            ok = ISSUE_MANAGE in actor_capabilities
-        if ok:
-            allowed.append(action)
-    return tuple(allowed)
+    """Actions the caller may take now; legality and authority only, no field validation."""
+    if project_archived:
+        return ()
+    return tuple(
+        action
+        for action in TRANSITION_ACTIONS
+        if is_legal_from(action, status)
+        and authority_denial(action, capabilities, caller_is_assignee) is None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,21 +131,12 @@ def decide_transition(
     repair_revision_id: UUID | None,
 ) -> TransitionDecision:
     """Decide a transition; order is legality (409), authority (403), then fields (422)."""
-    rule = TRANSITIONS.get(action)
-    if rule is None or status not in rule[0]:
+    if not is_legal_from(action, status):
         raise IllegalTransition(f"{action} is not allowed from {status}")
-    to_status = rule[1]
-
-    if action in ("START", "SUBMIT"):
-        if MEMBER_WRITE not in actor_capabilities or actor_id != assignee_id:
-            raise CapabilityDenied(f"{action} requires the assignee with {MEMBER_WRITE}")
-    elif action in ("VERIFY_CLOSE", "REOPEN"):
-        if ISSUE_VERIFY not in actor_capabilities:
-            raise CapabilityDenied(f"{action} requires {ISSUE_VERIFY}")
-        if actor_id == assignee_id:
-            raise DualControlViolation(f"{action} must be done by someone other than the assignee")
-    elif ISSUE_MANAGE not in actor_capabilities:
-        raise CapabilityDenied(f"{action} requires {ISSUE_MANAGE}")
+    to_status = TRANSITIONS[action][1]
+    denial = authority_denial(action, actor_capabilities, actor_id == assignee_id)
+    if denial is not None:
+        raise denial
 
     if action in _NOTE_REQUIRED and not note.strip():
         raise TransitionInvalid("note", "required")

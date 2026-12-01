@@ -11,6 +11,7 @@ from nanobim_backend.app.ports import IssueExportRow
 
 BOM = "﻿"
 COLUMNS = (
+    "code",
     "id",
     "title",
     "status",
@@ -45,6 +46,7 @@ def _timestamp(value: datetime, tz: ZoneInfo) -> str:
 def _cells(row: IssueExportRow, tz: ZoneInfo) -> list[str]:
     issue = row.issue
     return [
+        f"ISS-{issue.number}",
         str(issue.id),
         issue.title,
         issue.status,
