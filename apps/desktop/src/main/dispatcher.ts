@@ -21,6 +21,7 @@ import { createAssetsPickHandler } from "./assets-handler.js";
 import type { AssetsPickOptions } from "./assets-handler.js";
 import { createGetEventsHandler } from "./event-stream.js";
 import type { EventStreamSource } from "./event-stream.js";
+import { createIssueEvidenceImageHandler } from "./issue-evidence-image-handler.js";
 import { createViewpointImageHandler } from "./viewpoint-image-handler.js";
 import type { ViewpointImageHandlerOptions } from "./viewpoint-image-handler.js";
 import { createServerFocusHandler } from "./server-focus-handler.js";
@@ -87,6 +88,7 @@ export const FORWARDED_METHODS = [
   "shared.getCheckRun",
   "shared.listCheckRuns",
   "shared.getIssueCounts",
+  "shared.listIssueActivity",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
@@ -176,6 +178,8 @@ export interface AppDispatcherDeps {
   viewpointUploader?: Pick<ViewpointUploadOptions, "fetch" | "clock" | "newKey" | "subscribeAbort" | "log">;
   /** With `auth`, `backend` and `local.images`, registers `assets.getViewpointImage` (signed-in only). */
   viewpointImager?: Pick<ViewpointImageHandlerOptions, "fetch" | "subscribeAbort" | "log">;
+  /** With `auth`, `backend` and `local.images`, registers `assets.getIssueEvidenceImage` (signed-in only). */
+  evidenceImager?: Pick<ViewpointImageHandlerOptions, "fetch" | "subscribeAbort" | "log">;
   /** With `auth`, `backend` and `local`, registers `desktop.focusServerViewpoint` (signed in and agent link present). */
   serverFocuser?: Pick<ServerFocusHandlerOptions, "clock" | "newKey" | "subscribeAbort" | "log">;
   /** With `auth`, `backend` and `local`, registers `desktop.publishSnapshot` (signed in and agent link present). */
@@ -291,6 +295,20 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
         })
       : undefined;
+  const evidenceImageHandler =
+    forwarding && deps.evidenceImager && deps.local?.images
+      ? createIssueEvidenceImageHandler({
+          ...deps.evidenceImager,
+          images: deps.local.images,
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+        })
+      : undefined;
   const serverFocusHandler =
     forwarding && deps.local
       ? createServerFocusHandler({
@@ -335,6 +353,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     if (uploadHandler && authState === "SIGNED_IN") methods.push("assets.upload");
     if (viewpointUploadHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("assets.uploadViewpointImage");
     if (viewpointImageHandler && authState === "SIGNED_IN") methods.push("assets.getViewpointImage");
+    if (evidenceImageHandler && authState === "SIGNED_IN") methods.push("assets.getIssueEvidenceImage");
     if (serverFocusHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("desktop.focusServerViewpoint");
     if (snapshotPublishHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("desktop.publishSnapshot");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
@@ -489,6 +508,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       ...(uploadHandler ? { "assets.upload": uploadHandler } : {}),
       ...(viewpointUploadHandler ? { "assets.uploadViewpointImage": viewpointUploadHandler } : {}),
       ...(viewpointImageHandler ? { "assets.getViewpointImage": viewpointImageHandler } : {}),
+      ...(evidenceImageHandler ? { "assets.getIssueEvidenceImage": evidenceImageHandler } : {}),
       ...(serverFocusHandler ? { "desktop.focusServerViewpoint": serverFocusHandler } : {}),
       ...(snapshotPublishHandler ? { "desktop.publishSnapshot": snapshotPublishHandler } : {}),
       ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),

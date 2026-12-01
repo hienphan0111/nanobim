@@ -42,7 +42,7 @@ export const VIEWPOINT_IMAGE_HEADERS: Record<string, string> = {
 export function routeAppRequest(
   root: string,
   rawUrl: string,
-  images: { get(id: string): Uint8Array | undefined },
+  images: { get(id: string): Uint8Array | undefined; mediaTypeOf?(id: string): string | undefined },
 ): AppRoute {
   let url: URL | undefined;
   try {
@@ -54,7 +54,10 @@ export function routeAppRequest(
     const match = IMAGE_PATH.exec(url.pathname);
     if (match) {
       const bytes = images.get(match[1]!.toLowerCase());
-      return bytes ? { kind: "image", bytes, headers: { ...VIEWPOINT_IMAGE_HEADERS } } : { kind: "not-found" };
+      if (!bytes) return { kind: "not-found" };
+      const mediaType = images.mediaTypeOf?.(match[1]!.toLowerCase());
+      const headers = { ...VIEWPOINT_IMAGE_HEADERS, ...(mediaType === "image/jpeg" ? { "Content-Type": "image/jpeg" } : {}) };
+      return { kind: "image", bytes, headers };
     }
     if (url.pathname.startsWith("/__viewpoint-image")) return { kind: "not-found" };
   }
