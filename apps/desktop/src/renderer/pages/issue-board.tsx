@@ -164,7 +164,7 @@ function BoardCard({ issue, timezone, now, directory, thumb, register, onOpen }:
   useEffect(() => register(ref.current, issue), [register, issue]);
   const overdue = isOverdue({ status: issue.status, dueDate: issue.dueDate }, now, timezone);
   return (
-    <button ref={ref} type="button" className={overdue ? "issue-board-card overdue" : "issue-board-card"} onClick={() => onOpen(issue.id)}>
+    <button ref={ref} type="button" data-issue-id={issue.id} className={overdue ? "issue-board-card overdue" : "issue-board-card"} onClick={() => onOpen(issue.id)}>
       <span className="issue-board-code">{issue.code}</span>
       <span className="issue-board-title">{issue.title}</span>
       {thumb?.kind === "ready" && <img className="issue-board-thumb" src={thumb.url} alt={m.boardThumbnailAlt} />}

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { KeyboardEventHandler, ReactNode, Ref } from "react";
 import { Icon, type IconName } from "./icons.js";
 
 // Building blocks with the class names of docs/prd/reference/baseline-ui.html, styled in style.css.
@@ -8,17 +8,20 @@ export function PageHeading({
   title,
   lead,
   actions,
+  headingRef,
 }: {
   eyebrow: string;
   title: string;
   lead?: string;
   actions?: ReactNode;
+  /** Makes the heading a programmatic focus target (`tabIndex=-1`). */
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <div className="app-heading">
       <div>
         <div className="eyebrow">{eyebrow}</div>
-        <h1>{title}</h1>
+        <h1 ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1}>{title}</h1>
         {lead !== undefined && <p>{lead}</p>}
       </div>
       {actions !== undefined && <div className="button-row">{actions}</div>}
@@ -32,6 +35,8 @@ export function Panel({
   children,
   label,
   titleId,
+  titleRef,
+  onKeyDown,
 }: {
   title?: string;
   actions?: ReactNode;
@@ -39,12 +44,15 @@ export function Panel({
   label?: string;
   /** Id for the `h2`; the section is then named by it (`aria-labelledby`) instead of `label`. */
   titleId?: string;
+  /** Makes the `h2` a programmatic focus target (`tabIndex=-1`). */
+  titleRef?: Ref<HTMLHeadingElement>;
+  onKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   return (
-    <section className="panel" aria-label={titleId === undefined ? label : undefined} aria-labelledby={titleId}>
+    <section className="panel" aria-label={titleId === undefined ? label : undefined} aria-labelledby={titleId} onKeyDown={onKeyDown}>
       {(title !== undefined || actions !== undefined) && (
         <div className="panel-header">
-          {title !== undefined && <h2 id={titleId}>{title}</h2>}
+          {title !== undefined && <h2 id={titleId} ref={titleRef} tabIndex={titleRef === undefined ? undefined : -1}>{title}</h2>}
           {actions}
         </div>
       )}
