@@ -9,5 +9,7 @@
 .issue-list-page .issue-table td.overdue { color: var(--red); font-weight: 600; }
 /* Assignee is a raw id until the contract carries a display name; keep it from squeezing the title column. */
 .issue-list-page .issue-table .issue-assignee { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.issue-list-page .issue-table td:first-child { min-width: 160px; }
+/* The code stays on one line; the title keeps a readable width when the detail panel narrows the table. */
+.issue-list-page .issue-table td:first-child { white-space: nowrap; }
+.issue-list-page .issue-table td:nth-child(2) { min-width: 200px; }
 .issue-list-page .overdue-mark { display: inline-flex; align-items: center; gap: 4px; }

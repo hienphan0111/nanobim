@@ -19,6 +19,7 @@ export const issueTransitionMessages = {
   evidenceInvalid: "Ảnh bằng chứng không hợp lệ.",
   attachmentError: "Ảnh này bị từ chối.",
   noteRequired: "Cần nhập ghi chú.",
+  reasonRequired: "Cần nhập lý do.",
   assigneeRequired: "Hãy chọn người phụ trách mới.",
   assigneeUnchanged: "Người phụ trách mới phải khác người hiện tại.",
   attachMessages: {
