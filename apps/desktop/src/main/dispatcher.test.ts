@@ -89,9 +89,14 @@ function setup(
     startLoopback: async () => loopback,
   });
   const backendFetch = vi.fn<BackendFetch>(async () => new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200 }));
+  /** GET /me, answered apart from `backendFetch` so call-count assertions on other routes stay exact. */
+  const meFetch = vi.fn<BackendFetch>(
+    async () => new Response(JSON.stringify({ userId: subject, displayName: "Tester", email: "t@example.invalid" }), { status: 200 }),
+  );
+  const routedFetch: BackendFetch = (url, init) => (url.endsWith("/me") ? meFetch(url, init) : backendFetch(url, init));
   const dispatcher = createAppDispatcher(opts.enabledPhases, {
     auth: { controller, session },
-    backend: { baseUrl: config.apiBaseUrl, fetch: backendFetch },
+    backend: { baseUrl: config.apiBaseUrl, fetch: routedFetch },
     ...(opts.exporter ? { exporter: opts.exporter } : {}),
     ...(opts.uploader ? { uploader: opts.uploader } : {}),
     ...opts.extra,
@@ -106,6 +111,7 @@ function setup(
     openBrowser,
     tokenFetch,
     backendFetch,
+    meFetch,
     advanceTime: (ms: number) => { now += ms; },
     /** The IdP subject the next completed sign-in yields. */
     nextSubject: (sub: string) => { subject = sub; },
@@ -131,7 +137,7 @@ describe("app dispatcher auth flow", () => {
     expect(validate("desktop-bootstrap", boot.result).ok).toBe(true);
     for (const [i, method] of [...FORWARDED_METHODS, ...FORWARDED_MUTATIONS, "shared.getEntitlements"].entries()) {
       // shared.listDevices, listModels and bindModel are P1 operations, so a P1-only phase gate leaves them enabled.
-      if (gate === "phase" && ["shared.listDevices", "shared.listModels", "shared.bindModel"].includes(method)) continue;
+      if (gate === "phase" && ["shared.listDevices", "shared.listModels", "shared.bindModel", "shared.getCurrentUser"].includes(method)) continue;
       expect(boot.result).not.toMatchObject({ enabledMethods: expect.arrayContaining([method]) });
       expect(await t.send(method, {}, i + 3)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
     }
@@ -160,6 +166,68 @@ describe("app dispatcher auth flow", () => {
     expect((boot as { result: { enabledMethods: string[] } }).result.enabledMethods).toEqual(expect.arrayContaining([...FORWARDED_METHODS, "auth.signOut"]));
     const text = JSON.stringify([res, boot]);
     for (const secret of ["AT-secret", "RT-secret", "the-code", "id_token"]) expect(text).not.toContain(secret);
+  });
+
+  describe("backend user id in desktop.bootstrap", () => {
+    const U = "00000000-0000-4000-8000-0000000000a1";
+    const U2 = "00000000-0000-4000-8000-0000000000a2";
+    const reply = (userId: string) => new Response(JSON.stringify({ userId, displayName: "N", email: "n@example.invalid" }), { status: 200 });
+    const error500 = () =>
+      new Response(JSON.stringify({ code: "INTERNAL", message: "boom", correlationId: "c-1", retryable: true }), { status: 500 });
+    const signIn = async (t: ReturnType<typeof setup>) => {
+      await t.send("auth.signIn", {}, 1);
+      t.returnFromBrowser();
+      await tick();
+    };
+    const userIdOf = async (t: ReturnType<typeof setup>, n: number) =>
+      (await t.send("desktop.bootstrap", {}, n) as { result: { userId: string | null } }).result.userId;
+
+    it("reports the backend user id, not the IdP subject, and looks it up once", async () => {
+      const t = setup();
+      t.meFetch.mockImplementation(async () => reply(U));
+      await signIn(t);
+      expect(await userIdOf(t, 2)).toBe(U);
+      expect(await userIdOf(t, 3)).toBe(U);
+      expect(t.meFetch).toHaveBeenCalledTimes(1);
+      expect(t.meFetch.mock.calls[0]![1].headers["Authorization"]).toBe("Bearer AT-secret");
+    });
+
+    it("is null on a backend 500, keeps the session, and retries on the next bootstrap", async () => {
+      const t = setup();
+      t.meFetch.mockResolvedValueOnce(error500());
+      await signIn(t);
+      const first = (await t.send("desktop.bootstrap", {}, 2)) as { result: { authState: string; userId: string | null } };
+      expect(first.result).toMatchObject({ authState: "SIGNED_IN", userId: null });
+      t.meFetch.mockImplementation(async () => reply(U));
+      expect(await userIdOf(t, 3)).toBe(U);
+      expect(t.meFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("clears on sign-out and never shows the first user's id to a second user", async () => {
+      const t = setup();
+      t.meFetch.mockImplementation(async () => reply(U));
+      await signIn(t);
+      expect(await userIdOf(t, 2)).toBe(U);
+      expect(await t.send("auth.signOut", {}, 3)).toMatchObject({ result: { authState: "SIGNED_OUT", userId: null } });
+      expect(await userIdOf(t, 4)).toBeNull();
+      t.nextSubject("00000000-0000-4000-8000-0000000000dd");
+      t.meFetch.mockResolvedValueOnce(error500());
+      await t.send("auth.signIn", {}, 5);
+      t.returnFromBrowser();
+      await tick();
+      expect(await userIdOf(t, 6)).toBeNull();
+      t.meFetch.mockImplementation(async () => reply(U2));
+      expect(await userIdOf(t, 7)).toBe(U2);
+    });
+
+    it("forwards shared.getCurrentUser when signed in and refuses it when signed out", async () => {
+      const t = setup();
+      expect(await t.send("shared.getCurrentUser", {}, 1)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+      expect(t.meFetch).not.toHaveBeenCalled();
+      t.meFetch.mockImplementation(async () => reply(U));
+      await signIn(t);
+      expect(await t.send("shared.getCurrentUser", {}, 2)).toMatchObject({ ok: true, result: { userId: U, displayName: "N" } });
+    });
   });
 
   it("opens the browser once for two concurrent auth.signIn calls; both return AUTHENTICATING", async () => {

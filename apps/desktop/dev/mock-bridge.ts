@@ -384,6 +384,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "shared.transitionIssue",
             "shared.updateIssue",
             "shared.getIssueCounts",
+            "shared.getCurrentUser",
             "assets.exportIssues",
             "shared.addIssueComment",
             "shared.createIssue",
@@ -601,6 +602,14 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     });
   };
 
+  const getCurrentUser = async (_payload: Payload<"getCurrentUser">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getCurrentUser">> => {
+    const method = "shared.getCurrentUser";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const user = currentUser();
+    return ok(method, { userId: user.id, displayName: user.displayName, email: `${user.key.toLowerCase()}@example.invalid` });
+  };
   const getIssueCounts = async (payload: Payload<"getIssueCounts">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getIssueCounts">> => {
     const method = "shared.getIssueCounts";
     await delay();
@@ -2878,6 +2887,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       transitionIssue,
       updateIssue,
       getIssueCounts,
+      getCurrentUser,
       addIssueComment,
       createIssue,
       readAudit,

@@ -30,6 +30,32 @@ async function allProjects(bridge: ReturnType<typeof make>, limit = 50) {
   return { ids, last };
 }
 
+describe("mock current user", () => {
+  it("?mockUser=B gives the same id in desktop.bootstrap and shared.getCurrentUser, and it is B's membership.userId", async () => {
+    const bridge = make({ readUser: () => "B" });
+    const boot = await bridge.desktop.bootstrap({});
+    const me = await bridge.shared.getCurrentUser({});
+    expectValid(boot);
+    expectValid(me);
+    if (!boot.ok || !me.ok) throw new Error("unexpected error frame");
+    expect(me.result.userId).toBe(boot.result.userId);
+    expect(boot.result.enabledMethods).toContain("shared.getCurrentUser");
+    const projects = await allProjects(bridge);
+    const memberIds = new Set<string>();
+    for (const projectId of projects.ids) {
+      const members = await bridge.shared.listMembers({ path: { projectId } });
+      if (members.ok) for (const row of members.result.items) memberIds.add(row.userId);
+    }
+    expect(memberIds.has(me.result.userId)).toBe(true);
+    expect(me.result.userId).not.toBe(MOCK_USER_ID);
+  });
+
+  it("is refused when signed out", async () => {
+    const bridge = make({ signedOut: true });
+    expect(await bridge.shared.getCurrentUser({})).toMatchObject({ ok: false });
+  });
+});
+
 describe("mock bridge frames", () => {
   it("validates bootstrap, sign-in and sign-out frames and mimics the sign-in flow", async () => {
     const bridge = make({ signedOut: true });

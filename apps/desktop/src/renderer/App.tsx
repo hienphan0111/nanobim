@@ -128,10 +128,13 @@ export function AuthPanel({
   view,
   onSignIn,
   onSignOut,
+  displayName = null,
 }: {
   view: AuthViewState;
   onSignIn: () => void;
   onSignOut: () => void;
+  /** The backend display name of the signed-in user; null while loading or when the lookup failed. */
+  displayName?: string | null;
 }) {
   const { bootstrap, signingIn, error } = view;
   const canSignIn =
@@ -143,7 +146,7 @@ export function AuthPanel({
         <div className="avatar"><Icon name="user" /></div>
         <div className="profile-text">
           <strong>{desktopMessages.shell.signedIn}</strong>
-          {bootstrap.userId !== null && <small title={bootstrap.userId}>{bootstrap.userId}</small>}
+          {bootstrap.userId !== null && <small title={bootstrap.userId}>{displayName ?? bootstrap.userId}</small>}
         </div>
         {!signingIn && (
           <button type="button" className="button small ghost" onClick={onSignOut}>{desktopMessages.signOut}</button>
@@ -259,8 +262,24 @@ export function Ready({ initial, route: fullRoute, networkSource }: { initial: B
       setNetwork(null);
     };
   }, [networkSource]);
+  const signedIn = view.bootstrap.authState === "SIGNED_IN" && view.bootstrap.userId !== null;
+  const [profile, setProfile] = useState<{ userId: string; displayName: string } | null>(null);
+  useEffect(() => {
+    if (!signedIn) return;
+    let cancelled = false;
+    window.machBim.shared
+      .getCurrentUser({})
+      .then((frame) => {
+        if (!cancelled && "result" in frame) setProfile({ userId: frame.result.userId, displayName: frame.result.displayName });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, view.bootstrap.userId]);
+  const shownName = signedIn && profile?.userId === view.bootstrap.userId ? profile.displayName : null;
   const auth = (
-    <AuthPanel view={view} onSignIn={() => void controller.signIn()} onSignOut={() => void controller.signOut()} />
+    <AuthPanel displayName={shownName} view={view} onSignIn={() => void controller.signIn()} onSignOut={() => void controller.signOut()} />
   );
   if (view.bootstrap.authState !== "SIGNED_IN") return <CenteredScreen>{auth}</CenteredScreen>;
   return (

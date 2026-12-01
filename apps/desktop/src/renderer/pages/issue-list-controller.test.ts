@@ -53,6 +53,13 @@ describe("IssueListController", () => {
     expect(c.getState().view).toBe("ALL");
   });
 
+  it("a plain load with an unknown user sends no assigneeId", async () => {
+    const { c, listIssues } = setup(P, null);
+    listIssues.mockResolvedValue(ok([]));
+    await c.load();
+    expect(listIssues.mock.calls[0]![0].query).toEqual({ limit: 50 });
+  });
+
   it("CREATED sends createdBy and AWAITING_MY_REVIEW sends awaitingMyReview", async () => {
     const { c, listIssues } = setup();
     listIssues.mockResolvedValue(ok([]));

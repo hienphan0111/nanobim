@@ -52,6 +52,13 @@ describe("desktop messages", () => {
   const render = (v: AuthViewState) =>
     renderToStaticMarkup(<AuthPanel view={v} onSignIn={() => {}} onSignOut={() => {}} />);
 
+  it("shows the display name in the sidebar with the id in the title, and the id when there is no name", () => {
+    const signedIn = view("SIGNED_IN", []);
+    const named = renderToStaticMarkup(<AuthPanel view={signedIn} displayName="Nguyễn Văn An" onSignIn={() => {}} onSignOut={() => {}} />);
+    expect(named).toContain('<small title="u-1">Nguyễn Văn An</small>');
+    expect(render(signedIn)).toContain('<small title="u-1">u-1</small>');
+  });
+
   it("shows sign-in only when signed out/expired and auth.signIn is enabled", () => {
     expect(render(view("SIGNED_OUT", ["auth.signIn"]))).toContain("Đăng nhập</button>");
     expect(render(view("EXPIRED", ["auth.signIn"]))).toContain("Đăng nhập</button>");

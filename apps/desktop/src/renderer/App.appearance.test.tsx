@@ -48,6 +48,7 @@ describe("Ready appearance wiring", () => {
         desktop: { bootstrap: vi.fn().mockResolvedValue({ ok: true, statusCode: 200, result: withScope }) },
         shared: {
           getSettings,
+          getCurrentUser: vi.fn().mockResolvedValue({ error: { code: "X" } }),
           getEntitlements: vi.fn().mockResolvedValue({ error: { code: "X" } }),
           listNotifications: vi.fn().mockResolvedValue({ error: { code: "X" } }),
         },

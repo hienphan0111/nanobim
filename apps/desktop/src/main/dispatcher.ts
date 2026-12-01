@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   InFlightTracker,
   InMemoryIntentStore,
@@ -89,6 +89,7 @@ export const FORWARDED_METHODS = [
   "shared.listCheckRuns",
   "shared.getIssueCounts",
   "shared.listIssueActivity",
+  "shared.getCurrentUser",
 ] as const satisfies readonly BridgeMethod[];
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
@@ -362,28 +363,66 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     const principal = auth?.session.principalSummary();
     return { authState: principal?.authState ?? "SIGNED_OUT", userId: principal?.userId };
   });
+  // The backend user id of the signed-in subject; memory only, never persisted.
+  let backendUser: { subject: string; userId: string } | undefined;
+  let lookup: { subject: string; promise: Promise<void> } | undefined;
+  const currentSubject = (): string | undefined => {
+    const principal = auth?.session.principalSummary();
+    return principal?.authState === "SIGNED_IN" ? principal.userId : undefined;
+  };
+  const resolveBackendUser = async (rendererSessionId: string): Promise<void> => {
+    const subject = currentSubject();
+    if (subject === undefined || !forwarder) {
+      backendUser = undefined;
+      return;
+    }
+    if (backendUser?.subject === subject) return;
+    backendUser = undefined;
+    if (lookup?.subject !== subject) {
+      const promise = (async () => {
+        try {
+          const outcome = await forwarder({
+            bridgeVersion: 1,
+            requestId: randomUUID(),
+            rendererSessionId,
+            method: "shared.getCurrentUser",
+            timeoutMs: 10_000,
+            payload: {},
+          });
+          const userId = outcome.ok ? (outcome.result as { userId?: unknown }).userId : undefined;
+          // A sign-out or another account in the meantime discards the answer.
+          if (typeof userId === "string" && UUID.test(userId) && currentSubject() === subject) backendUser = { subject, userId };
+        } catch {
+          // A failed lookup never signs out; the next bootstrap retries.
+        } finally {
+          if (lookup?.subject === subject) lookup = undefined;
+        }
+      })();
+      lookup = { subject, promise };
+    }
+    await lookup.promise;
+  };
   const bootstrapOf = (rendererSessionId: string) => {
-    // The contract types userId as a UUID; an IdP subject of another shape is not exposed.
-    const subject = auth?.session.principalSummary().userId;
+    const subject = currentSubject();
     const settingsScopeIds = scopes.read();
     const agentState = deps.agentState?.() ?? "OFFLINE";
     return buildBootstrap({
       rendererSessionId,
       policy: policy(),
-      userId: subject !== undefined && UUID.test(subject) ? subject : null,
+      userId: subject !== undefined && backendUser?.subject === subject ? backendUser.userId : null,
       agentState,
       agentBuildHash: agentState === "READY" ? (deps.agentBuildHash?.() ?? null) : null,
       ...(settingsScopeIds ? { settingsScopeIds } : {}),
     });
   };
-  const bootstrap: BridgeHandler = async (command) => ({
-    ok: true,
-    statusCode: 200,
-    result: bootstrapOf(command.rendererSessionId),
-  });
+  const bootstrap: BridgeHandler = async (command) => {
+    await resolveBackendUser(command.rendererSessionId);
+    return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
+  };
   const signIn: BridgeHandler = async (command) => {
     if (!auth) throw new BridgeHandlerError(403, { code: "CAPABILITY_NOT_ENABLED", message: "Method is not enabled" });
     scopes.reset();
+    backendUser = undefined;
     const outcome = await auth.controller.signIn();
     scopes.reset();
     if (!outcome.ok) {
@@ -393,11 +432,14 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
         retryable: outcome.code === "AUTH_TIMEOUT" || outcome.code === "TOKEN_ENDPOINT_ERROR",
       });
     }
+    await resolveBackendUser(command.rendererSessionId);
     return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
   };
   let bindingsSource: ProjectBindingsSource | undefined;
   const signOut: BridgeHandler = async (command) => {
     scopes.reset();
+    backendUser = undefined;
+    lookup = undefined;
     try {
       await auth?.controller.signOut();
     } finally {
