@@ -6,7 +6,7 @@ import { createBridgeApi } from "@mach-bim/desktop-preload";
 import type { BridgeApi, BridgeCallOptions, BridgeResponse, BridgeTransport, EventApi } from "@mach-bim/desktop-preload";
 import rulesetBaseline from "../../../docs/prd/contracts/examples/ruleset-version.baseline.json";
 import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
-import { CONFIG_DEFAULTS, createFixtures, PDF_DOCUMENT_KINDS, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID, MOCK_USERS } from "./fixtures.js";
+import { CONFIG_DEFAULTS, createFixtures, MOCK_PNG_BASE64, MOCK_PNG_SHA256, MOCK_REVIT, PDF_DOCUMENT_KINDS, mockEffectiveHash, resolveConfig, MOCK_SESSION_ID, MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID, MOCK_USERS } from "./fixtures.js";
 import { ISSUE_SEVERITIES } from "./fixtures.js";
 import { countIssues, isCalendarDate, matchesIssueQuery, matchesSharedFilters, validateIssueQuery } from "./issue-queries.js";
 import type { IssueViewer } from "./issue-queries.js";
@@ -358,14 +358,15 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     },
   });
 
+  const MOCK_AGENT_BUILD_HASH = "a".repeat(64);
   const bootstrapResult = (): BridgeResult<"desktop.bootstrap"> => ({
     bridgeVersion: 1,
     specVersion: "2.2",
     rendererSessionId: sessionId,
     authState,
     userId: authState === "SIGNED_IN" ? currentUser().id : null,
-    agentState: "OFFLINE",
-    agentBuildHash: null,
+    agentState: authState === "SIGNED_IN" ? "READY" : "OFFLINE",
+    agentBuildHash: authState === "SIGNED_IN" ? MOCK_AGENT_BUILD_HASH : null,
     ...(authState === "SIGNED_IN" ? { settingsScopeIds: MOCK_SETTINGS_SCOPE_IDS } : {}),
     enabledMethods: [
       "desktop.bootstrap",
@@ -423,6 +424,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
             "assets.getIssueEvidenceImage",
             "shared.createViewpoint",
             "shared.getViewpoint",
+            "local.localHandshake",
+            "local.localContext",
             "local.captureViewpoint",
             "local.getViewpointImage",
             "desktop.focusServerViewpoint",
@@ -1484,8 +1487,8 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
 
   type MockViewpoint = BridgeResult<"shared.getViewpoint">;
   type ViewpointTarget = NonNullable<MockViewpoint["target"]>;
-  /** The one fixed in-memory PNG every mock capture returns: the PNG signature plus a few bytes, not a decodable picture. */
-  const MOCK_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+  /** The one fixed in-memory PNG every mock capture returns: a decodable 1x1 picture. */
+  const MOCK_PNG = Uint8Array.from(atob(MOCK_PNG_BASE64), (c) => c.charCodeAt(0));
   type MockImage = { sha256: string; sizeBytes: number };
   let mockImage: Promise<MockImage> | undefined;
   /** The real SHA-256 and size of MOCK_PNG, computed once. Every mock method that reports image metadata uses the recorded values. */
@@ -1630,6 +1633,19 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     });
   };
 
+  /** A `blob:` URL that paints MOCK_PNG when `blobImageUrls` is on and the page has URL.createObjectURL; else the app:// transport (verify painting in the packaged app). */
+  const viewpointImageUrl = (viewpointId: string, key = viewpointId): string => {
+    if (options.blobImageUrls === true && typeof URL.createObjectURL === "function") {
+      let url = blobUrls.get(key);
+      if (url === undefined) {
+        url = URL.createObjectURL(new Blob([MOCK_PNG], { type: "image/png" }));
+        blobUrls.set(key, url);
+      }
+      return url;
+    }
+    return `app://mach-bim/__viewpoint-image/${viewpointId}`;
+  };
+
   const getViewpointImage = async (payload: Parameters<BridgeApi["assets"]["getViewpointImage"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"assets.getViewpointImage">> => {
     const method = "assets.getViewpointImage";
     await delay();
@@ -1649,8 +1665,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       mediaType: "image/png",
       sha256: recorded.sha256,
       byteLength: recorded.sizeBytes,
-      // shortcut: the Vite mock cannot paint app:// images, verify image display in the packaged app
-      imageUrl: `app://mach-bim/__viewpoint-image/${payload.viewpointId}`,
+      imageUrl: viewpointImageUrl(payload.viewpointId),
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     });
   };
@@ -1696,10 +1711,39 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       mediaType: "image/png",
       sha256: capture.image.sha256,
       byteLength: capture.image.sizeBytes,
-      // shortcut: the Vite mock cannot paint app:// images, verify image display in the packaged app
-      imageUrl: `app://mach-bim/__viewpoint-image/${viewpointId}`,
+      imageUrl: viewpointImageUrl(viewpointId, `local-${viewpointId}`),
       expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
     });
+  };
+
+  const MOCK_LOCAL_CAPABILITIES = ["agent.ping", "snapshot.read", "viewpoint.capture", "viewpoint.focus"];
+  const localContextResult = (): BridgeResult<"local.localContext"> => ({
+    contractVersion: "2.1",
+    deviceId: MOCK_REVIT.deviceId,
+    state: "READY",
+    contexts: [{ ...MOCK_REVIT.context }],
+    capabilities: [...MOCK_LOCAL_CAPABILITIES],
+    checkedAt: new Date().toISOString(),
+    workerBuildHash: MOCK_AGENT_BUILD_HASH,
+    expectedAdapterBuildHash: MOCK_AGENT_BUILD_HASH,
+    adapterBuildHash: MOCK_AGENT_BUILD_HASH,
+    adapterContractVersion: "2.1",
+    processId: 4242,
+  });
+  const localHandshake = async (payload: Parameters<BridgeApi["local"]["localHandshake"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"local.localHandshake">> => {
+    const method = "local.localHandshake";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    const { expectedAdapterBuildHash, adapterContractVersion } = payload.body;
+    return ok(method, { ...localContextResult(), expectedAdapterBuildHash, adapterBuildHash: expectedAdapterBuildHash, adapterContractVersion });
+  };
+  const localContext = async (_payload: Parameters<BridgeApi["local"]["localContext"]>[0], _options?: BridgeCallOptions): Promise<BridgeResponse<"local.localContext">> => {
+    const method = "local.localContext";
+    await delay();
+    const denied = unauthenticated(method);
+    if (denied) return denied;
+    return ok(method, localContextResult());
   };
 
   const getJob = async (payload: Payload<"getJob">, _options?: BridgeCallOptions): Promise<BridgeResponse<"shared.getJob">> => {
@@ -2677,6 +2721,77 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
     return ok(method, { ...base, latest: { ...head, result: notFound ? "NOT_FOUND" : "NOT_EVALUATED" } });
   };
 
+  // Seeded dev walkthrough rows: one bound model, one published snapshot, one check run with a FAIL finding, one MODEL issue with its viewpoint.
+  {
+    const { projectId, context, viewpointId, imageRevisionId, snapshotId, runId } = MOCK_REVIT;
+    bindingsByProject.set(projectId, new Set([context.bindingId]));
+    evidenceRevisions.set(imageRevisionId, { projectId, sha256: MOCK_PNG_SHA256, sizeBytes: MOCK_PNG.byteLength });
+    const target: ViewpointTarget = { context: { ...context }, viewUniqueId: MOCK_REVIT.viewUniqueId, elementUniqueIds: [MOCK_REVIT.elementUniqueId] };
+    viewpoints.set(viewpointId, {
+      projectId,
+      viewpoint: { id: viewpointId, imageRevisionId, imageSha256: MOCK_PNG_SHA256, capturedAt: "2026-01-01T08:00:00.000Z", sourceKind: "REVIT_CAPTURE", target },
+    });
+    // The seeded image is ready at once; only freshly made viewpoints report SOURCE_NOT_READY first.
+    imageNotReadyServed.add(viewpointId);
+    const fields: [string, ...string[]] = ["builtin:ALL_MODEL_MARK"];
+    const scope = { kind: "ALL_MODEL" as const, elementRefs: [], includeLinks: false, scopeHash: "0".repeat(64) };
+    const element: SnapshotElement = {
+      uniqueId: MOCK_REVIT.elementUniqueId,
+      documentKey: context.documentKey,
+      linkInstancePath: [],
+      // Not ABC-123: the one FAIL finding.
+      parameters: [{ parameterIdentity: "builtin:ALL_MODEL_MARK", value: "dam-b-01" }],
+    };
+    const coverage = { expected: 1, read: 1, unsupported: 0, failed: 0 };
+    const createdAt = "2026-01-01T08:00:00.000Z";
+    publishedSnapshots.set(snapshotId, {
+      projectId,
+      resource: {
+        id: snapshotId,
+        bindingId: context.bindingId,
+        sessionId: context.sessionId,
+        documentKey: context.documentKey,
+        revitBuild: context.revitBuild,
+        epochStart: context.epoch,
+        epochEnd: context.epoch,
+        scopeHash: scope.scopeHash,
+        scope,
+        fields,
+        state: "COMPLETE",
+        coverage,
+        elementCount: 1,
+        pageCount: 1,
+        receivedPages: 1,
+        contentSha256: "1".repeat(64),
+        createdAt,
+        completedAt: createdAt,
+        createdBy: MOCK_USER_ID,
+      },
+    });
+    const run: MockCheckRun = {
+      id: runId,
+      seq: 1,
+      projectId,
+      snapshotId,
+      rulesetVersionId: rulesetBaseline.id,
+      scopeHash: scope.scopeHash,
+      createdAt,
+      completedAt: createdAt,
+      state: "SUCCEEDED",
+      revision: 2,
+      polls: scanPolls,
+      progress: 1,
+      fails: false,
+      snapshotState: "COMPLETE",
+      fields,
+      snapshotCoverage: coverage,
+      elements: [element],
+      results: null,
+    };
+    run.results = computeCheckResults(run);
+    checkRuns.set(run.id, run);
+  }
+
   // Settings per scope id, in memory. Provider keys are never stored: only a credentialRefs indicator.
   interface MockSettingsRecord { scope: "USER" | "TENANT"; revision: number; values: Map<string, string | number | boolean | null>; credentialRefs: string[] }
   const settingsByScope = new Map<string, MockSettingsRecord>([
@@ -2806,7 +2921,7 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
       getSettings,
       saveSettings,
     },
-    local: { ...fallback.local, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage: localGetViewpointImage },
+    local: { ...fallback.local, localHandshake, localContext, startSnapshot, getSnapshotPage, captureViewpoint, getViewpointImage: localGetViewpointImage },
     assets: { ...fallback.assets, export: exportAsset, exportIssues, pick: pickAsset, upload: uploadAsset, uploadViewpointImage, getViewpointImage, getIssueEvidenceImage },
     events,
   } satisfies Window["machBim"];

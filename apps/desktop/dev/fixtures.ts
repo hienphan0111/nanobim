@@ -177,6 +177,26 @@ const dueDateFor = (roll: number): string | null => {
 };
 const iso = (offsetMinutes: number): string => new Date(BASE_TIME + offsetMinutes * 60_000).toISOString();
 
+/** The fake local Revit session and the server rows seeded around it, so capture, "Mở trong Revit" and finding -> issue work in the dev mock. */
+const SEED = (n: number): string => `00000000-0000-4000-8000-${(0xe0000000 + n).toString(16).padStart(12, "0")}`;
+export const MOCK_REVIT = {
+  /** The first fixture project, where the seeded rows live. */
+  projectId: uuid(0x1000, 0),
+  deviceId: SEED(1),
+  context: { bindingId: SEED(2), sessionId: SEED(3), documentKey: "cong-trinh-mau.rvt", epoch: 1, revitBuild: "2025" },
+  viewUniqueId: "mock-view-3d",
+  elementUniqueId: "mock-element-0001",
+  viewpointId: SEED(4),
+  imageRevisionId: SEED(5),
+  snapshotId: SEED(6),
+  runId: SEED(7),
+  findingId: SEED(8),
+  issueId: SEED(9),
+} as const;
+/** A decodable 1x1 PNG, bundled so a mock capture can paint. */
+export const MOCK_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+export const MOCK_PNG_SHA256 = "b26679c9006f519b516401e0a0d2351bac2d3377ca99d83ad56135e1c4f9970d";
+
 export function createFixtures(seed = 143): Fixtures {
   const rand = prng(seed);
   const pick = <T,>(list: readonly T[]): T => list[Math.floor(rand() * list.length)]!;
@@ -231,6 +251,32 @@ export function createFixtures(seed = 143): Fixtures {
           findingId: null,
         },
         discipline: pick(DISCIPLINES),
+      });
+    }
+    if (i === 0) {
+      // Newest first: the seeded MODEL issue backed by the seeded viewpoint.
+      issues.unshift({
+        issue: {
+          id: MOCK_REVIT.issueId,
+          projectId: id,
+          revision: 1,
+          code: `ISS-${count + 1}`,
+          allowedActions: [],
+          attachmentRevisionIds: [],
+          status: "OPEN",
+          title: "Lệch cao độ dầm tại trục B (mẫu Revit)",
+          assigneeId: MOCK_USERS[1]!.id,
+          source: { kind: "MODEL", bindingId: MOCK_REVIT.context.bindingId },
+          viewpointId: MOCK_REVIT.viewpointId,
+          createdAt: iso(10),
+          description: "Vấn đề mẫu có ảnh chụp từ Revit để thử \"Mở trong Revit\".",
+          severity: "MEDIUM",
+          dueDate: null,
+          createdBy: MOCK_USER_ID,
+          updatedAt: iso(10),
+          findingId: null,
+        },
+        discipline: "ARCH",
       });
     }
     issuesByProject.set(id, issues);
