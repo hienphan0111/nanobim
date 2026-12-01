@@ -5762,6 +5762,32 @@ paths:
             application/json:
               schema:
                 $ref: ./schemas/error.json
+  /me:
+    get:
+      operationId: getCurrentUser
+      summary: getCurrentUser
+      x-phase: P1
+      description: The caller's own backend user (users.id) and display name; no project scope. Roles and capabilities are per project (listMembers). Provisioned on first use.
+      responses:
+        '200':
+          description: Success; the caller's backend user.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/current-user.json
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Always no-store.
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /me/entitlements:
     get:
       operationId: getEntitlements
@@ -7472,6 +7498,8 @@ components:
       $ref: ./schemas/viewpoint-create.json
     worker-lease:
       $ref: ./schemas/worker-lease.json
+    current-user:
+      $ref: ./schemas/current-user.json
     entitlement-policy:
       $ref: ./schemas/entitlement-policy.json
     entitlement-summary:

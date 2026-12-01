@@ -4197,6 +4197,24 @@
       "successStatus": 200
     },
     {
+      "method": "shared.getCurrentUser",
+      "target": "shared",
+      "operationId": "getCurrentUser",
+      "route": "GET /me",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "current-user.json"
+      },
+      "successStatus": 200
+    },
+    {
       "method": "shared.createViewpoint",
       "target": "shared",
       "operationId": "createViewpoint",

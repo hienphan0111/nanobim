@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from nanobim_backend.app.auth import Principal
 from nanobim_backend.app.errors import AppError
 from nanobim_backend.app.messages import UNAUTHENTICATED
@@ -64,6 +66,7 @@ def resolve_caller(uow: UnitOfWork, principal: Principal) -> UserRecord:
         raise _unauthenticated("inactive user")
     if user.display_name != name or user.email != email:
         uow.scopes.refresh_user_profile(user.user_id, name, email)
+        user = replace(user, display_name=name, email=email)
     return user
 
 

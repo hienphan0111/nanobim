@@ -1100,5 +1100,26 @@
     "example": "desktop-command-list-open-documents-payload-invalid.json",
     "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
     "expect": "invalid"
+  },
+  {
+    "schema": "../schemas/current-user.json",
+    "example": "current-user.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-command.json",
+    "example": "desktop-command-get-current-user.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/desktop-result.json",
+    "example": "desktop-result-get-current-user.json",
+    "purpose": "SYNTHETIC_CONTRACT_FIXTURE_NOT_DOMAIN_ORACLE"
+  },
+  {
+    "schema": "../schemas/current-user.json",
+    "example": "current-user-missing-email-invalid.json",
+    "purpose": "SYNTHETIC_NEGATIVE_FIXTURE_MUST_BE_REJECTED",
+    "expect": "invalid"
   }
 ]

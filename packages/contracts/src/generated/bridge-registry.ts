@@ -83,6 +83,7 @@ export type BridgeMethod =
   | "drafts.save"
   | "drafts.get"
   | "shared.getEntitlements"
+  | "shared.getCurrentUser"
   | "shared.createViewpoint"
   | "shared.getViewpoint"
   | "assets.uploadViewpointImage"
@@ -191,6 +192,7 @@ export const BRIDGE_REGISTRY: Readonly<Record<BridgeMethod, BridgeRegistryEntry>
   "drafts.save": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
   "drafts.get": { target: "desktop", operationId: null, route: null, phase: "P1", successStatus: 200, mutation: false },
   "shared.getEntitlements": { target: "shared", operationId: "getEntitlements", route: "GET /me/entitlements", phase: "P2", successStatus: 200, mutation: false },
+  "shared.getCurrentUser": { target: "shared", operationId: "getCurrentUser", route: "GET /me", phase: "P1", successStatus: 200, mutation: false },
   "shared.createViewpoint": { target: "shared", operationId: "createViewpoint", route: "POST /projects/{projectId}/viewpoints", phase: "P3", successStatus: 201, mutation: true },
   "shared.getViewpoint": { target: "shared", operationId: "getViewpoint", route: "GET /projects/{projectId}/viewpoints/{viewpointId}", phase: "P3", successStatus: 200, mutation: false },
   "assets.uploadViewpointImage": { target: "desktop", operationId: null, route: null, phase: "P3", successStatus: 200, mutation: false },
@@ -296,21 +298,22 @@ interface BridgePayloads {
   "drafts.save": Payload78;
   "drafts.get": Payload79;
   "shared.getEntitlements": Payload80;
-  "shared.createViewpoint": Payload81;
-  "shared.getViewpoint": Payload82;
-  "assets.uploadViewpointImage": Payload83;
-  "assets.getViewpointImage": Payload84;
-  "desktop.focusServerViewpoint": Payload85;
-  "shared.createModelSnapshot": Payload86;
-  "shared.putModelSnapshotPage": Payload87;
-  "shared.completeModelSnapshot": Payload88;
-  "shared.getModelSnapshot": Payload89;
-  "shared.listRulesetVersions": Payload90;
-  "desktop.publishSnapshot": Payload91;
-  "shared.getCheckRun": Payload92;
-  "shared.listCheckRuns": Payload93;
-  "shared.listIssueActivity": Payload94;
-  "assets.getIssueEvidenceImage": Payload95;
+  "shared.getCurrentUser": Payload81;
+  "shared.createViewpoint": Payload82;
+  "shared.getViewpoint": Payload83;
+  "assets.uploadViewpointImage": Payload84;
+  "assets.getViewpointImage": Payload85;
+  "desktop.focusServerViewpoint": Payload86;
+  "shared.createModelSnapshot": Payload87;
+  "shared.putModelSnapshotPage": Payload88;
+  "shared.completeModelSnapshot": Payload89;
+  "shared.getModelSnapshot": Payload90;
+  "shared.listRulesetVersions": Payload91;
+  "desktop.publishSnapshot": Payload92;
+  "shared.getCheckRun": Payload93;
+  "shared.listCheckRuns": Payload94;
+  "shared.listIssueActivity": Payload95;
+  "assets.getIssueEvidenceImage": Payload96;
 }
 
 interface BridgeResults {
@@ -395,21 +398,22 @@ interface BridgeResults {
   "drafts.save": Result78;
   "drafts.get": Result79;
   "shared.getEntitlements": Result80;
-  "shared.createViewpoint": Result81;
-  "shared.getViewpoint": Result82;
-  "assets.uploadViewpointImage": Result83;
-  "assets.getViewpointImage": Result84;
-  "desktop.focusServerViewpoint": Result85;
-  "shared.createModelSnapshot": Result86;
-  "shared.putModelSnapshotPage": Result87;
-  "shared.completeModelSnapshot": Result88;
-  "shared.getModelSnapshot": Result89;
-  "shared.listRulesetVersions": Result90;
-  "desktop.publishSnapshot": Result91;
-  "shared.getCheckRun": Result92;
-  "shared.listCheckRuns": Result93;
-  "shared.listIssueActivity": Result94;
-  "assets.getIssueEvidenceImage": Result95;
+  "shared.getCurrentUser": Result81;
+  "shared.createViewpoint": Result82;
+  "shared.getViewpoint": Result83;
+  "assets.uploadViewpointImage": Result84;
+  "assets.getViewpointImage": Result85;
+  "desktop.focusServerViewpoint": Result86;
+  "shared.createModelSnapshot": Result87;
+  "shared.putModelSnapshotPage": Result88;
+  "shared.completeModelSnapshot": Result89;
+  "shared.getModelSnapshot": Result90;
+  "shared.listRulesetVersions": Result91;
+  "desktop.publishSnapshot": Result92;
+  "shared.getCheckRun": Result93;
+  "shared.listCheckRuns": Result94;
+  "shared.listIssueActivity": Result95;
+  "assets.getIssueEvidenceImage": Result96;
 }
 
 export type BridgeCommandPayload<M extends BridgeMethod> = BridgePayloads[M];
@@ -3314,7 +3318,22 @@ export interface Result80 {
    */
   interim: true;
 }
-export interface Payload81 {
+export type Payload81 = Record<string, never>;
+/**
+ * The caller's own backend user (users.id), distinct from the IdP subject reported by desktop.bootstrap. Carries no roles or capabilities: those are per project (listMembers).
+ */
+export interface Result81 {
+  /**
+   * Backend user id: the value used by membership.userId, issue.assigneeId and project.ownerId.
+   */
+  userId: string;
+  /**
+   * Same value and fallback as membership.displayName: the user's display name, else their email, else empty.
+   */
+  displayName: string;
+  email: string;
+}
+export interface Payload82 {
   path: {
     projectId: string;
   };
@@ -3361,60 +3380,6 @@ export interface Payload81 {
         unit: "m";
       };
     };
-  };
-}
-export interface Result81 {
-  id: string;
-  imageRevisionId: string;
-  imageSha256: string;
-  capturedAt: string;
-  sourceKind: "REVIT_CAPTURE" | "DOCUMENT_CROP" | "MANUAL_UPLOAD";
-  target?: {
-    context: {
-      bindingId: string;
-      sessionId: string;
-      documentKey: string;
-      epoch: number;
-      revitBuild: string;
-    };
-    viewUniqueId: string;
-    sheetUniqueId?: string;
-    viewportUniqueId?: string;
-    elementUniqueIds: string[];
-    camera?: {
-      eye: {
-        x: number;
-        y: number;
-        z: number;
-      };
-      forward: {
-        x: number;
-        y: number;
-        z: number;
-      };
-      up: {
-        x: number;
-        y: number;
-        z: number;
-      };
-      coordinateSystem: "REVIT_INTERNAL";
-      unit: "m";
-    };
-  };
-  pageAnchor?: {
-    documentRevisionId: string;
-    pageIndex: number;
-    coordinateSpace: "UNROTATED_CROP_NORMALIZED_TOP_LEFT";
-    point: {
-      x: number;
-      y: number;
-    };
-  };
-}
-export interface Payload82 {
-  path: {
-    projectId: string;
-    viewpointId: string;
   };
 }
 export interface Result82 {
@@ -3465,17 +3430,71 @@ export interface Result82 {
     };
   };
 }
+export interface Payload83 {
+  path: {
+    projectId: string;
+    viewpointId: string;
+  };
+}
+export interface Result83 {
+  id: string;
+  imageRevisionId: string;
+  imageSha256: string;
+  capturedAt: string;
+  sourceKind: "REVIT_CAPTURE" | "DOCUMENT_CROP" | "MANUAL_UPLOAD";
+  target?: {
+    context: {
+      bindingId: string;
+      sessionId: string;
+      documentKey: string;
+      epoch: number;
+      revitBuild: string;
+    };
+    viewUniqueId: string;
+    sheetUniqueId?: string;
+    viewportUniqueId?: string;
+    elementUniqueIds: string[];
+    camera?: {
+      eye: {
+        x: number;
+        y: number;
+        z: number;
+      };
+      forward: {
+        x: number;
+        y: number;
+        z: number;
+      };
+      up: {
+        x: number;
+        y: number;
+        z: number;
+      };
+      coordinateSystem: "REVIT_INTERNAL";
+      unit: "m";
+    };
+  };
+  pageAnchor?: {
+    documentRevisionId: string;
+    pageIndex: number;
+    coordinateSpace: "UNROTATED_CROP_NORMALIZED_TOP_LEFT";
+    point: {
+      x: number;
+      y: number;
+    };
+  };
+}
 /**
  * Uploads the PNG of a local capture held by the agent as an ISSUE_EVIDENCE asset without base64 over IPC; viewpointId is the LOCAL capture id (local.captureViewpoint), not a server id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.
  */
-export interface Payload83 {
+export interface Payload84 {
   projectId: string;
   /**
    * LOCAL capture id returned by local.captureViewpoint.
    */
   viewpointId: string;
 }
-export interface Result83 {
+export interface Result84 {
   uploadId: string;
   sha256: string;
   sizeBytes: number;
@@ -3483,7 +3502,7 @@ export interface Result83 {
 /**
  * Fetches the PNG of a server viewpoint (getViewpoint, then getSourceDownload of its image revision) and returns an app:// handle; viewpointId is the SERVER id returned by createViewpoint, not a local capture id. Errors: NOT_FOUND (expired capture or unknown viewpoint), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.
  */
-export interface Payload84 {
+export interface Payload85 {
   projectId: string;
   /**
    * SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint).
@@ -3493,7 +3512,7 @@ export interface Payload84 {
 /**
  * Result of local.getViewpointImage: a handle to the PNG of a local viewpoint captured by local.captureViewpoint. It carries no image bytes (images never cross IPC as base64; PRD 22): main serves the bytes at imageUrl, reading them from the agent in chunks of at most 512 KiB through the pipe-only agent.readViewpointImage. sha256 and byteLength describe the PNG. Local only; not uploaded.
  */
-export interface Result84 {
+export interface Result85 {
   viewpointId: string;
   mediaType: "image/png";
   sha256: string;
@@ -3504,7 +3523,7 @@ export interface Result84 {
 /**
  * Focuses a SERVER viewpoint in Revit on this machine: main reads the target with shared.getViewpoint and sends it to the agent with agent.focusTarget; the renderer never supplies a target. viewpointId is the SERVER id (shared.createViewpoint / shared.getViewpoint), not a local capture id. Errors: NOT_FOUND (unknown viewpoint), SCOPE_UNSUPPORTED (no target, or a sheet/viewport target), CONTEXT_MISMATCH, SNAPSHOT_STALE, REVIT_BUSY, DEADLINE_EXCEEDED, FOCUS_FAILED, IDEMPOTENCY_CONFLICT, LOCAL_HANDSHAKE_REQUIRED, DEVICE_NOT_ENROLLED, plus the forwarded backend codes.
  */
-export interface Payload85 {
+export interface Payload86 {
   projectId: string;
   /**
    * SERVER viewpoint id (shared.createViewpoint / shared.getViewpoint), not a local capture id.
@@ -3521,7 +3540,7 @@ export interface Payload85 {
 /**
  * Applied ACK of local.focusViewpoint. In this feature the warnings strings are CAMERA_NOT_RESTORED, ELEMENTS_NOT_FOUND and MODEL_CHANGED_SINCE_CAPTURE.
  */
-export interface Result85 {
+export interface Result86 {
   operationId: string;
   state: "APPLIED";
   actualContext: {
@@ -3538,7 +3557,7 @@ export interface Result85 {
 /**
  * Creates a RECEIVING model snapshot. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.
  */
-export interface Payload86 {
+export interface Payload87 {
   path: {
     projectId: string;
   };
@@ -3589,7 +3608,7 @@ export interface Payload86 {
 /**
  * A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.
  */
-export interface Result86 {
+export interface Result87 {
   id: string;
   bindingId: string;
   sessionId: string;
@@ -3633,7 +3652,7 @@ export interface Result86 {
 /**
  * Stores one snapshot page; idempotent by content, so it carries no Idempotency-Key. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent.
  */
-export interface Payload87 {
+export interface Payload88 {
   path: {
     projectId: string;
     snapshotId: string;
@@ -3660,62 +3679,6 @@ export interface Payload87 {
         unit?: string;
       }[];
     }[];
-  };
-}
-/**
- * A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.
- */
-export interface Result87 {
-  id: string;
-  bindingId: string;
-  sessionId: string;
-  documentKey: string;
-  revitBuild: string;
-  epochStart: number;
-  epochEnd: number;
-  scopeHash: string;
-  scope: {
-    kind: "SELECTED_ELEMENTS" | "ACTIVE_VIEW" | "EXPLICIT_IDS" | "ALL_MODEL" | "LEVEL" | "SYSTEM";
-    /**
-     * @maxItems 10000
-     */
-    elementRefs: string[];
-    viewUniqueId?: string;
-    includeLinks: boolean;
-    scopeHash: string;
-    levelUniqueId?: string;
-    systemUniqueId?: string;
-  };
-  /**
-   * @minItems 1
-   * @maxItems 100
-   */
-  fields: [string, ...string[]];
-  state: "RECEIVING" | "COMPLETE" | "PARTIAL";
-  coverage: {
-    expected: number;
-    read: number;
-    unsupported: number;
-    failed: number;
-  };
-  elementCount: number;
-  pageCount: number;
-  receivedPages: number;
-  contentSha256: string | null;
-  createdAt: string;
-  completedAt: string | null;
-  createdBy: string;
-}
-/**
- * Seals a RECEIVING snapshot; empty body. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.
- */
-export interface Payload88 {
-  path: {
-    projectId: string;
-    snapshotId: string;
-  };
-  header: {
-    "Idempotency-Key": string;
   };
 }
 /**
@@ -3762,10 +3725,16 @@ export interface Result88 {
   completedAt: string | null;
   createdBy: string;
 }
+/**
+ * Seals a RECEIVING snapshot; empty body. Main-only: desktop main calls it while publishing a snapshot (desktop.publishSnapshot); it is not forwarded from the renderer, like shared.createUploadIntent, and main derives the Idempotency-Key.
+ */
 export interface Payload89 {
   path: {
     projectId: string;
     snapshotId: string;
+  };
+  header: {
+    "Idempotency-Key": string;
   };
 }
 /**
@@ -3815,6 +3784,56 @@ export interface Result89 {
 export interface Payload90 {
   path: {
     projectId: string;
+    snapshotId: string;
+  };
+}
+/**
+ * A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.
+ */
+export interface Result90 {
+  id: string;
+  bindingId: string;
+  sessionId: string;
+  documentKey: string;
+  revitBuild: string;
+  epochStart: number;
+  epochEnd: number;
+  scopeHash: string;
+  scope: {
+    kind: "SELECTED_ELEMENTS" | "ACTIVE_VIEW" | "EXPLICIT_IDS" | "ALL_MODEL" | "LEVEL" | "SYSTEM";
+    /**
+     * @maxItems 10000
+     */
+    elementRefs: string[];
+    viewUniqueId?: string;
+    includeLinks: boolean;
+    scopeHash: string;
+    levelUniqueId?: string;
+    systemUniqueId?: string;
+  };
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  fields: [string, ...string[]];
+  state: "RECEIVING" | "COMPLETE" | "PARTIAL";
+  coverage: {
+    expected: number;
+    read: number;
+    unsupported: number;
+    failed: number;
+  };
+  elementCount: number;
+  pageCount: number;
+  receivedPages: number;
+  contentSha256: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  createdBy: string;
+}
+export interface Payload91 {
+  path: {
+    projectId: string;
   };
   query?: {
     cursor?: string;
@@ -3824,7 +3843,7 @@ export interface Payload90 {
 /**
  * Page of listRulesetVersions: newest first, keyset cursor (opaque), nextCursor null on the last page.
  */
-export interface Result90 {
+export interface Result91 {
   /**
    * Items: An immutable ruleset version (resource of listRulesetVersions). Each rule mirrors packages/check-core/src/rules/types.ts RuleVersion plus the server-assigned ruleVersionId; when and check are strict unions with the same discriminants, enums and bounds as check-core rules/validate.ts (at most 5 predicates, 1..200 values, 1..100 rules, pattern at most 200 characters). ruleId values are unique within a version (not expressible in JSON Schema; enforced by the server and by check-core validateRuleset). source SYSTEM_BASELINE is the only source today.
    */
@@ -4828,7 +4847,7 @@ export interface Result90 {
 /**
  * Publishes an AGENT snapshot to the server: desktop main reads the agent snapshot pages (local.getSnapshotPage) and sends them with shared.createModelSnapshot, shared.putModelSnapshotPage and shared.completeModelSnapshot, then returns the sealed model snapshot; the renderer never supplies elements, and the shared writes are not renderer-callable. snapshotId is the AGENT snapshot id (local.startSnapshot), not the server id; expectedContext, scope and fields are those the snapshot was started with. Errors: NOT_FOUND (agent snapshot unknown or expired), SNAPSHOT_STALE (agent snapshot stale, or the server snapshot is no longer RECEIVING), VALIDATION_FAILED, LOCAL_HANDSHAKE_REQUIRED, DEVICE_NOT_ENROLLED, DEADLINE_EXCEEDED, plus the forwarded backend codes.
  */
-export interface Payload91 {
+export interface Payload92 {
   projectId: string;
   /**
    * AGENT snapshot id (local.startSnapshot), not the server model snapshot id.
@@ -4862,7 +4881,7 @@ export interface Payload91 {
 /**
  * A server-side model snapshot (resource of createModelSnapshot, putModelSnapshotPage, completeModelSnapshot and getModelSnapshot). It is RECEIVING while pages arrive and immutable once COMPLETE or PARTIAL. Errors of these operations are named in the operation descriptions only. contentSha256 is server-owned and canonical: the lowercase hex SHA-256 of the UTF-8 bytes of the element lines joined by a single LF (\n, no trailing newline), in page order then position within the page. Each line is the compact JSON of one element as the server stores it, with keys in exactly this order: uniqueId, documentKey, linkInstancePath, parameters; each parameter has keys in the order parameterIdentity, value, unit (unit only when present). Compact JSON means no whitespace outside strings; non-ASCII characters are emitted as-is, not as \uXXXX escapes (equivalent to Python json.dumps(separators=(',', ':'), ensure_ascii=False)); strings use the standard JSON escapes for the double quote, the backslash and control characters. It is computed over the server's stored form of each element and the client never computes it. It is null until the snapshot is COMPLETE or PARTIAL.
  */
-export interface Result91 {
+export interface Result92 {
   id: string;
   bindingId: string;
   sessionId: string;
@@ -4903,7 +4922,7 @@ export interface Result91 {
   completedAt: string | null;
   createdBy: string;
 }
-export interface Payload92 {
+export interface Payload93 {
   path: {
     projectId: string;
     runId: string;
@@ -4912,7 +4931,7 @@ export interface Payload92 {
 /**
  * A server check run over one model snapshot. runId is the jobId of the check job returned by startCheck (202), so a client that holds a job id can call getCheckRun with it; there is no separate run id. state is the job state (reused by $ref); a run is read-only and its findings are read with listFindings (runId). coverage, ruleSummaries and findingCount are null until the run has produced results (QUEUED/RUNNING/CANCEL_REQUESTED, and FAILED/CANCELLED without results); a PARTIAL run reports non-null coverage, and unsupported/failed elements or notEvaluatedRows are not pass. ruleSummaries follow the ruleset order.
  */
-export interface Result92 {
+export interface Result93 {
   /**
    * Run id; equals the jobId of the check job.
    */
@@ -4951,7 +4970,7 @@ export interface Result92 {
       }[];
   findingCount: number | null;
 }
-export interface Payload93 {
+export interface Payload94 {
   path: {
     projectId: string;
   };
@@ -4964,7 +4983,7 @@ export interface Payload93 {
 /**
  * Page of listCheckRuns: newest first, keyset (createdAt desc, id desc) with an opaque cursor, nextCursor null on the last page; no total count.
  */
-export interface Result93 {
+export interface Result94 {
   /**
    * Items: A server check run over one model snapshot. runId is the jobId of the check job returned by startCheck (202), so a client that holds a job id can call getCheckRun with it; there is no separate run id. state is the job state (reused by $ref); a run is read-only and its findings are read with listFindings (runId). coverage, ruleSummaries and findingCount are null until the run has produced results (QUEUED/RUNNING/CANCEL_REQUESTED, and FAILED/CANCELLED without results); a PARTIAL run reports non-null coverage, and unsupported/failed elements or notEvaluatedRows are not pass. ruleSummaries follow the ruleset order.
    */
@@ -5009,7 +5028,7 @@ export interface Result93 {
   }[];
   nextCursor: string | null;
 }
-export interface Payload94 {
+export interface Payload95 {
   path: {
     projectId: string;
     issueId: string;
@@ -5019,7 +5038,7 @@ export interface Payload94 {
     limit?: number;
   };
 }
-export interface Result94 {
+export interface Result95 {
   /**
    * Items: One append-only timeline entry of an issue (create, transition, edit or comment), oldest first by (at, id).
    */
@@ -5051,7 +5070,7 @@ export interface Result94 {
 /**
  * Fetches an issue evidence image (an ISSUE_EVIDENCE revision attached to the issue: creation attachment, submit/close evidence or comment attachment; getSourceDownload of sourceRevisionId) and returns an app:// handle, same transport as assets.getViewpointImage. Presigned URLs stay in main. Errors: NOT_FOUND (unknown issue or revision), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.
  */
-export interface Payload95 {
+export interface Payload96 {
   projectId: string;
   issueId: string;
   /**
@@ -5062,7 +5081,7 @@ export interface Payload95 {
 /**
  * Result of assets.getIssueEvidenceImage: a handle to an issue evidence image (ISSUE_EVIDENCE revision, png or jpeg). It carries no image bytes (images never cross IPC as base64; PRD 22): main serves the bytes at imageUrl from the same image registry as viewpoint-image.json. sha256 and byteLength describe the image file; byteLength is capped at the backend ISSUE_EVIDENCE limit of 20 MiB.
  */
-export interface Result95 {
+export interface Result96 {
   sourceRevisionId: string;
   mediaType: "image/png" | "image/jpeg";
   sha256: string;

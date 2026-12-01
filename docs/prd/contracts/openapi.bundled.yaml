@@ -5943,6 +5943,32 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+  /me:
+    get:
+      operationId: getCurrentUser
+      summary: getCurrentUser
+      x-phase: P1
+      description: The caller's own backend user (users.id) and display name; no project scope. Roles and capabilities are per project (listMembers). Provisioned on first use.
+      responses:
+        '200':
+          description: Success; the caller's backend user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/current-user'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Always no-store.
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /me/entitlements:
     get:
       operationId: getEntitlements
@@ -11496,6 +11522,40 @@ components:
           requestId:
             type: string
             format: uuid
+          intentId:
+            type: string
+            format: uuid
+            description: UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key,
+              renderer không đặt header
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
+            const: shared.getCurrentUser
+          timeoutMs:
+            type: integer
+            minimum: 100
+            maximum: 60000
+          payload:
+            type: object
+            properties: {}
+            required: []
+            additionalProperties: false
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - timeoutMs
+        - payload
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
           rendererSessionId:
             type: string
             format: uuid
@@ -14464,6 +14524,33 @@ components:
             type: string
             format: uuid
           method:
+            const: shared.getCurrentUser
+          ok:
+            const: true
+          statusCode:
+            const: 200
+          result:
+            $ref: '#/components/schemas/current-user'
+        required:
+        - bridgeVersion
+        - requestId
+        - rendererSessionId
+        - method
+        - ok
+        - statusCode
+        - result
+        additionalProperties: false
+      - type: object
+        properties:
+          bridgeVersion:
+            const: 1
+          requestId:
+            type: string
+            format: uuid
+          rendererSessionId:
+            type: string
+            format: uuid
+          method:
             const: shared.enrollDevice
           ok:
             const: true
@@ -15250,6 +15337,7 @@ components:
             - shared.revokeDevice
             - shared.listDevices
             - shared.getEntitlements
+            - shared.getCurrentUser
             - local.localHandshake
             - local.localContext
             - local.startSnapshot
@@ -18840,6 +18928,33 @@ components:
       required:
       - items
       - nextCursor
+      additionalProperties: false
+    current-user:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      description: 'The caller''s own backend user (users.id), distinct from the IdP subject
+        reported by desktop.bootstrap. Carries no roles or capabilities: those are per project
+        (listMembers).'
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+          description: 'Backend user id: the value used by membership.userId, issue.assigneeId
+            and project.ownerId.'
+        displayName:
+          type: string
+          minLength: 0
+          maxLength: 200
+          description: 'Same value and fallback as membership.displayName: the user''s display
+            name, else their email, else empty.'
+        email:
+          type: string
+          minLength: 0
+          maxLength: 320
+      required:
+      - userId
+      - displayName
+      - email
       additionalProperties: false
     entitlement-policy:
       $schema: https://json-schema.org/draft/2020-12/schema
