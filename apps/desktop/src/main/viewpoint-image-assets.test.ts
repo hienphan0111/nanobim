@@ -38,4 +38,13 @@ describe("ViewpointImageAssets", () => {
     assets.clear();
     expect(assets.get(id)).toBeUndefined();
   });
+
+  it("keeps the media type per entry, defaulting to image/png", () => {
+    const a = new ViewpointImageAssets();
+    const png = a.register(new Uint8Array([1]));
+    const jpg = a.register(new Uint8Array([2]), "image/jpeg");
+    expect(a.mediaTypeOf(png.id)).toBe("image/png");
+    expect(a.mediaTypeOf(jpg.id)).toBe("image/jpeg");
+    expect(a.mediaTypeOf("unknown")).toBeUndefined();
+  });
 });

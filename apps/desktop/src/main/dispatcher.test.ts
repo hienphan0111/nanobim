@@ -284,6 +284,19 @@ describe("app dispatcher auth flow", () => {
     expect(init.headers["Idempotency-Key"]).toBeUndefined();
   });
 
+  it("assets.getIssueEvidenceImage is registered only when signed in", async () => {
+    const images = new ViewpointImageAssets();
+    const t = setup({ extra: { local: { agentState: () => "OFFLINE", channel: () => undefined, images }, evidenceImager: { fetch: vi.fn() } } });
+    const METHOD = "assets.getIssueEvidenceImage";
+    const payload = { projectId: ID, issueId: SUB, sourceRevisionId: SUB };
+    expect(await t.send("desktop.bootstrap", {}, 1)).not.toMatchObject({ result: { enabledMethods: expect.arrayContaining([METHOD]) } });
+    expect(await t.send(METHOD, payload, 2)).toMatchObject({ ok: false, error: { code: "CAPABILITY_NOT_ENABLED" } });
+    await t.send("auth.signIn", {}, 3);
+    t.returnFromBrowser();
+    await tick();
+    expect(await t.send("desktop.bootstrap", {}, 4)).toMatchObject({ result: { enabledMethods: expect.arrayContaining([METHOD]) } });
+  });
+
   it("desktop.focusServerViewpoint is advertised only when signed in with an agent link, and needs no intentId", async () => {
     const example = (name: string) => JSON.parse(readFileSync(new URL(`../../../../docs/prd/contracts/examples/${name}.json`, import.meta.url), "utf8"));
     const bridge = example("desktop-focus-server-viewpoint");
@@ -429,6 +442,7 @@ describe("app dispatcher auth flow", () => {
     "shared.listCheckRuns": { payload: { path: { projectId: U1 }, query: { snapshotId: U2, cursor: "abc", limit: 5 } }, path: `/projects/${U1}/checks?snapshotId=${U2}&cursor=abc&limit=5` },
     "shared.getIssueCounts": { payload: { path: { projectId: U1 } }, path: `/projects/${U1}/issue-counts` },
     "shared.getIssueFindingStatus": { payload: { path: { projectId: U1, issueId: U2 } }, path: `/projects/${U1}/issues/${U2}/finding-status` },
+    "shared.listIssueActivity": { payload: { path: { projectId: U1, issueId: U2 }, query: { limit: 5 } }, path: `/projects/${U1}/issues/${U2}/activity?limit=5` },
   };
 
   it.each(Object.entries(NEW_READS))("signed in: %s issues one GET to its route", async (method, { payload, path }) => {

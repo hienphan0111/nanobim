@@ -53,7 +53,7 @@ const cancelled = () => fail(499, "CANCELLED", "Request was cancelled");
 type BackendCall = { kind: "ok"; body: unknown } | { kind: "error"; outcome: HandlerOutcome };
 
 /** Reads the body, aborting at the first byte over `maxBytes`. */
-async function readCapped(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array | undefined> {
+export async function readCapped(body: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array | undefined> {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;

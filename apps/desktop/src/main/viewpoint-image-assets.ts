@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 export const VIEWPOINT_IMAGE_MAX_ENTRIES = 4;
 export const VIEWPOINT_IMAGE_TTL_MS = 10 * 60_000;
 
+export type ImageMediaType = "image/png" | "image/jpeg";
+
 interface Entry {
   bytes: Uint8Array;
+  mediaType: ImageMediaType;
   expiresAtMs: number;
 }
 
@@ -15,7 +18,7 @@ export interface ViewpointImageAssetsOptions {
   ttlMs?: number;
 }
 
-/** In-memory PNG handles served over app://mach-bim/__viewpoint-image/<id>; bounded, expiring, never persisted. */
+/** In-memory PNG/JPEG handles (media type from magic bytes) served over app://mach-bim/__viewpoint-image/<id>; bounded, expiring, never persisted. */
 export class ViewpointImageAssets {
   private readonly entries = new Map<string, Entry>();
   private readonly now: () => number;
@@ -31,11 +34,11 @@ export class ViewpointImageAssets {
   }
 
   /** Stores the bytes under a fresh random id, evicting the oldest entries beyond the limit. */
-  register(bytes: Uint8Array): { id: string; expiresAt: string } {
+  register(bytes: Uint8Array, mediaType: ImageMediaType = "image/png"): { id: string; expiresAt: string } {
     this.prune();
     const id = this.newId();
     const expiresAtMs = this.now() + this.ttlMs;
-    this.entries.set(id, { bytes, expiresAtMs });
+    this.entries.set(id, { bytes, mediaType, expiresAtMs });
     while (this.entries.size > this.maxEntries) {
       const oldest = this.entries.keys().next();
       if (oldest.done) break;
@@ -53,6 +56,11 @@ export class ViewpointImageAssets {
       return undefined;
     }
     return entry.bytes;
+  }
+
+  /** Media type of a live entry (decided at registration from magic bytes), or undefined. */
+  mediaTypeOf(id: string): ImageMediaType | undefined {
+    return this.get(id) === undefined ? undefined : this.entries.get(id)?.mediaType;
   }
 
   clear(): void {
