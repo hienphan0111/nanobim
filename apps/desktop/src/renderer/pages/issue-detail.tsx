@@ -105,6 +105,7 @@ export function IssueDetailPanel({
       comment={controllers.comment}
       edit={controllers.edit}
       timeline={controllers.timeline}
+      issueId={issueId}
       timezone={timezone}
       blocked={blocked}
       onClose={onClose}
@@ -123,6 +124,7 @@ function DetailContent({
   comment,
   edit,
   timeline,
+  issueId,
   timezone,
   blocked,
   onClose,
@@ -137,6 +139,7 @@ function DetailContent({
   comment: IssueCommentController;
   edit: IssueEditController;
   timeline: IssueTimelineController;
+  issueId: string;
   timezone: string;
   blocked: boolean;
   onClose: () => void;
@@ -151,18 +154,19 @@ function DetailContent({
   const { status, issue, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const viewpointId = status === "ready" ? issue?.viewpointId : undefined;
   const headingRef = useRef<HTMLHeadingElement>(null);
-  // Opening a detail moves focus to its heading.
+  // Opening a detail, or switching it to another issue, moves focus to its heading.
   useEffect(() => {
     headingRef.current?.focus();
-  }, []);
+  }, [issueId]);
   return (
     <Panel
       label={m.title}
       title={m.title}
       titleRef={headingRef}
       // The evidence dialog stops Escape itself, so only an unhandled Escape closes the detail.
+      // An Escape that cancels an IME composition (Vietnamese input) must not close it.
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.defaultPrevented) {
+        if (e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229) {
           e.stopPropagation();
           onClose();
         }

@@ -60,6 +60,28 @@ describe("issue keyboard access", () => {
     expect(document.activeElement).toBe(rowButton("b"));
   });
 
+  it("opening another row while a detail is open moves focus to the detail heading again", async () => {
+    const { user } = await setup(() => [issue("a"), issue("b")]);
+    rowButton("a").focus();
+    await user.keyboard("{Enter}");
+    rowButton("b").focus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(heading("h2", "Chi tiết issue"));
+    await user.keyboard("{Escape}");
+    expect(document.activeElement).toBe(rowButton("b"));
+  });
+
+  it("an Escape that ends an IME composition does not close the detail", async () => {
+    const { user } = await setup(() => [issue("a")]);
+    rowButton("a").focus();
+    await user.keyboard("{Enter}");
+    const h = heading("h2", "Chi tiết issue");
+    act(() => {
+      h.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing: true }));
+    });
+    expect(container.querySelector("section[aria-label='Chi tiết issue']")).not.toBeNull();
+  });
+
   it("'Đóng' returns focus to the row", async () => {
     const { user } = await setup(() => [issue("a")]);
     rowButton("a").focus();
