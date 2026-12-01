@@ -1799,11 +1799,63 @@ class IssueCommentRow:
 
 
 @dataclass(frozen=True)
+class IssueEventRow:
+    """One ``issue_events`` row."""
+
+    id: uuid.UUID
+    issue_id: uuid.UUID
+    at: datetime
+    actor_id: uuid.UUID | None
+    kind: str
+    note: str
+    from_status: str | None
+    to_status: str | None
+    previous_assignee_id: uuid.UUID | None
+    new_assignee_id: uuid.UUID | None
+    changed_fields: list[str]
+    evidence_revision_ids: list[uuid.UUID]
+    repair_revision_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
 class IssueCounts:
     open: int
     assigned_to_me: int
     awaiting_my_review: int
     overdue: int
+
+
+class IssueEventRepository(Protocol):
+    """Append-only: there is deliberately no way to change or remove a row."""
+
+    def append(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        *,
+        actor_id: uuid.UUID | None,
+        kind: str,
+        note: str = "",
+        from_status: str | None = None,
+        to_status: str | None = None,
+        previous_assignee_id: uuid.UUID | None = None,
+        new_assignee_id: uuid.UUID | None = None,
+        changed_fields: Sequence[str] = (),
+        evidence_revision_ids: Sequence[uuid.UUID] = (),
+        repair_revision_id: uuid.UUID | None = None,
+    ) -> None: ...
+
+    def page(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[IssueEventRow]:
+        """Oldest first by ``(at, id)``, strictly after the keyset position."""
+        ...
 
 
 class IssueRepository(Protocol):
@@ -1989,6 +2041,9 @@ class UnitOfWork(Protocol):
 
     @property
     def issues(self) -> IssueRepository: ...
+
+    @property
+    def issue_events(self) -> IssueEventRepository: ...
 
     @property
     def settings_scopes(self) -> SettingsScopeRepository: ...

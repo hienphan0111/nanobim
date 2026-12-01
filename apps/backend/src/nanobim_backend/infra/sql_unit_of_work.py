@@ -17,6 +17,7 @@ from nanobim_backend.infra.documents_repo import SqlDocumentsRepository
 from nanobim_backend.infra.events_repo import SqlEventRepository
 from nanobim_backend.infra.families_repo import SqlFamilyRepository
 from nanobim_backend.infra.idempotency_repo import SqlIdempotencyRepository
+from nanobim_backend.infra.issue_events_repo import SqlIssueEventRepository
 from nanobim_backend.infra.issues_repo import SqlIssueRepository
 from nanobim_backend.infra.jobs_repo import SqlJobRepository, SqlOutboxRepository
 from nanobim_backend.infra.leases import SqlLeaseRepository
@@ -118,6 +119,10 @@ class SqlUnitOfWork:
     @property
     def issues(self) -> SqlIssueRepository:
         return SqlIssueRepository(self.session)
+
+    @property
+    def issue_events(self) -> SqlIssueEventRepository:
+        return SqlIssueEventRepository(self.session)
 
     @property
     def settings_scopes(self) -> SqlSettingsScopeRepository:

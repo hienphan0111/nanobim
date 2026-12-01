@@ -32,6 +32,7 @@ from nanobim_backend.app.notifications import notify
 from nanobim_backend.app.ports import (
     IssueCommentRow,
     IssueCounts,
+    IssueEventRow,
     IssueFilters,
     IssueRow,
     UnitOfWork,
@@ -56,6 +57,15 @@ from nanobim_backend.domain.issues import (
 MAX_COMMENT_ATTACHMENTS = 20
 SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
 SOURCE_KINDS = ("MODEL", "DOCUMENT", "GENERAL")
+_EDITABLE_FIELDS = ("title", "description", "severity", "dueDate")
+_TRANSITION_KINDS = {
+    "TRIAGE": "TRIAGED",
+    "START": "STARTED",
+    "SUBMIT": "SUBMITTED",
+    "VERIFY_CLOSE": "CLOSED",
+    "REOPEN": "REOPENED",
+    "REASSIGN": "REASSIGNED",
+}
 
 
 def _iso(value: datetime) -> str:
@@ -297,6 +307,48 @@ def get_issue(
     return row
 
 
+def list_issue_activity(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    issue_id: uuid.UUID,
+    after: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> tuple[list[IssueEventRow], tuple[datetime, uuid.UUID] | None]:
+    """One page of the issue timeline, oldest first; 404 exactly like ``get_issue``."""
+    with uow:
+        if uow.issues.get(tenant_id, project_id, issue_id) is None:
+            raise AppError(404, NOT_FOUND, "issue not found", False)
+        rows = uow.issue_events.page(tenant_id, project_id, issue_id, after, limit + 1)
+    if len(rows) <= limit:
+        return rows, None
+    page = rows[:limit]
+    return page, (page[-1].at, page[-1].id)
+
+
+def to_public_activity(row: IssueEventRow) -> dict[str, object]:
+    """Project a row to exactly the ``issue-activity.json`` properties."""
+
+    def opt(value: uuid.UUID | None) -> str | None:
+        return None if value is None else str(value)
+
+    return {
+        "id": str(row.id),
+        "issueId": str(row.issue_id),
+        "at": _iso(row.at),
+        "actorId": opt(row.actor_id),
+        "kind": row.kind,
+        "note": row.note,
+        "fromStatus": row.from_status,
+        "toStatus": row.to_status,
+        "previousAssigneeId": opt(row.previous_assignee_id),
+        "newAssigneeId": opt(row.new_assignee_id),
+        "changedFields": list(row.changed_fields),
+        "evidenceRevisionIds": [str(i) for i in row.evidence_revision_ids],
+        "repairRevisionId": opt(row.repair_revision_id),
+    }
+
+
 def _lock_caller(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
     """Lock the project, then decide the caller's membership and the archive state from the
     locked state and return the caller's capabilities. The route's earlier authorization may
@@ -457,6 +509,15 @@ def create_issue(
         finding_id=finding_id,
         source_snapshot_id=snapshot_id,
     )
+    uow.issue_events.append(
+        scope.tenant_id,
+        scope.project_id,
+        row.id,
+        actor_id=scope.user_id,
+        kind="CREATED",
+        to_status=row.status,
+        new_assignee_id=assignee_id,
+    )
     payload: dict[str, Any] = {"issueId": str(row.id)}
     append_event(
         uow,
@@ -533,7 +594,9 @@ def transition_issue(
     raw_new = body.get("newAssigneeId")
     new_assignee = None if raw_new is None else uuid.UUID(str(raw_new))
     eligible = new_assignee is not None and _assignee_eligible(uow, scope, new_assignee)
-    repair = body.get("repairRevisionId")
+    raw_repair = body.get("repairRevisionId")
+    repair = None if raw_repair is None else uuid.UUID(str(raw_repair))
+    evidence = [uuid.UUID(str(i)) for i in body["evidenceRevisionIds"]]
     try:
         decision = decide_transition(
             status=row.status,
@@ -544,8 +607,8 @@ def transition_issue(
             new_assignee_id=new_assignee,
             new_assignee_eligible=eligible,
             note=note,
-            evidence_revision_ids=[uuid.UUID(str(i)) for i in body["evidenceRevisionIds"]],
-            repair_revision_id=None if repair is None else uuid.UUID(str(repair)),
+            evidence_revision_ids=evidence,
+            repair_revision_id=repair,
         )
     except IllegalTransition:
         raise AppError(
@@ -568,6 +631,20 @@ def transition_issue(
         issue_id,
         status=decision.to_status,
         assignee_id=decision.new_assignee_id if changed else None,
+    )
+    uow.issue_events.append(
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        actor_id=scope.user_id,
+        kind=_TRANSITION_KINDS[action],
+        note=note,
+        from_status=row.status,
+        to_status=new_row.status,
+        previous_assignee_id=previous if changed else None,
+        new_assignee_id=new_row.assignee_id if changed else None,
+        evidence_revision_ids=evidence,
+        repair_revision_id=repair,
     )
     common: dict[str, Any] = {
         "tenant_id": scope.tenant_id,
@@ -660,6 +737,15 @@ def add_issue_comment(
         text=str(body["text"]),
         attachment_revision_ids=attachments,
     )
+    uow.issue_events.append(
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        actor_id=scope.user_id,
+        kind="COMMENTED",
+        note=comment.text,
+        evidence_revision_ids=attachments,
+    )
     record_audit(
         uow,
         scope_or_ids=scope,
@@ -731,6 +817,14 @@ def update_issue(
     if not changes:
         return row
     new_row = uow.issues.apply_update(scope.tenant_id, scope.project_id, issue_id, changes, now)
+    uow.issue_events.append(
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        actor_id=scope.user_id,
+        kind="EDITED",
+        changed_fields=[f for f in _EDITABLE_FIELDS if f in changes],
+    )
     record_audit(
         uow,
         scope_or_ids=scope,
