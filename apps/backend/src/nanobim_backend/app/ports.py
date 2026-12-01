@@ -470,6 +470,7 @@ class MemberRow:
     roles: tuple[str, ...]
     active: bool
     revision: int
+    display_name: str
 
 
 @dataclass(frozen=True)
@@ -524,6 +525,12 @@ class MemberRepository(Protocol):
         self, tenant_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
     ) -> set[uuid.UUID]:
         """The subset of ``user_ids`` that are active users of the tenant."""
+        ...
+
+    def display_names(
+        self, tenant_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        """Display name, else e-mail, else empty, for each of ``user_ids`` found in the tenant."""
         ...
 
     def save(
@@ -1762,6 +1769,7 @@ class IssueRow:
     source_page_index: int | None
     viewpoint_id: uuid.UUID | None
     finding_id: uuid.UUID | None
+    number: int
     created_at: datetime
     updated_at: datetime
     finding_fingerprint: str | None = None

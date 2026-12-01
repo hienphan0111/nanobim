@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
@@ -49,6 +49,7 @@ from nanobim_backend.domain.issues import (
     DualControlViolation,
     IllegalTransition,
     TransitionInvalid,
+    allowed_actions,
     decide_transition,
 )
 
@@ -60,7 +61,9 @@ def _iso(value: datetime) -> str:
     return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def to_public_issue(row: IssueRow) -> dict[str, object]:
+def to_public_issue(
+    row: IssueRow, actor_id: uuid.UUID, capabilities: Collection[str]
+) -> dict[str, object]:
     """Project a row to exactly the ``issue.json`` properties; NULL optional ids are omitted."""
     source: dict[str, object] = {"kind": row.source_kind}
     if row.source_snapshot_id is not None:
@@ -86,6 +89,16 @@ def to_public_issue(row: IssueRow) -> dict[str, object]:
         "source": source,
         "createdAt": _iso(row.created_at),
         "updatedAt": _iso(row.updated_at),
+        "code": f"ISS-{row.number}",
+        "allowedActions": list(
+            allowed_actions(
+                status=row.status,
+                actor_id=actor_id,
+                actor_capabilities=capabilities,
+                assignee_id=row.assignee_id,
+            )
+        ),
+        "attachmentRevisionIds": [],
     }
     if row.viewpoint_id is not None:
         public["viewpointId"] = str(row.viewpoint_id)

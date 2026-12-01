@@ -71,6 +71,29 @@ class TransitionInvalid(IssueTransitionError):
         self.code = code
 
 
+def allowed_actions(
+    *,
+    status: str,
+    actor_id: UUID,
+    actor_capabilities: Collection[str],
+    assignee_id: UUID | None,
+) -> tuple[str, ...]:
+    """Actions whose legality and authority checks pass now; field validation is not applied."""
+    allowed: list[str] = []
+    for action in TRANSITION_ACTIONS:
+        if status not in TRANSITIONS[action][0]:
+            continue
+        if action in ("START", "SUBMIT"):
+            ok = MEMBER_WRITE in actor_capabilities and actor_id == assignee_id
+        elif action in ("VERIFY_CLOSE", "REOPEN"):
+            ok = ISSUE_VERIFY in actor_capabilities and actor_id != assignee_id
+        else:
+            ok = ISSUE_MANAGE in actor_capabilities
+        if ok:
+            allowed.append(action)
+    return tuple(allowed)
+
+
 @dataclass(frozen=True, slots=True)
 class TransitionDecision:
     to_status: str

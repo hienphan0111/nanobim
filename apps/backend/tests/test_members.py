@@ -69,6 +69,7 @@ def test_viewer_lists_active_and_inactive_with_etag(client: TestClient, db_engin
         "roles": ["VIEWER"],
         "active": True,
         "revision": 1,
+        "displayName": by_user[str(uid)]["displayName"],
     }
     assert by_user[str(gone)]["active"] is False
     assert [m["userId"] for m in body["items"]] == [str(uid), str(gone)]
@@ -387,7 +388,13 @@ def test_add_update_remove_bump_once_with_audit(client: TestClient, db_engine: E
     assert resp2.status_code == 200, resp2.text
     assert resp2.json()["revision"] == 3
     assert resp2.json()["members"] == [
-        {"userId": str(b), "roles": ["REVIEWER"], "active": False, "revision": 3}
+        {
+            "userId": str(b),
+            "roles": ["REVIEWER"],
+            "active": False,
+            "revision": 3,
+            "displayName": members[str(b)]["displayName"],
+        }
     ]
     assert len(audit_rows(db_engine, pid)) == 3
 
@@ -416,6 +423,7 @@ def test_readd_inactive_reactivates(client: TestClient, db_engine: Engine) -> No
         "roles": ["ENGINEER"],
         "active": True,
         "revision": 2,
+        "displayName": resp.json()["members"][0]["displayName"],
     }
 
 

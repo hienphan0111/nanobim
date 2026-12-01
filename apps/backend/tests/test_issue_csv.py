@@ -40,6 +40,7 @@ def row(title: str = "t", name: str = "An", due: date | None = None) -> IssueExp
         source_page_index=None,
         viewpoint_id=None,
         finding_id=None,
+        number=1,
         created_at=AT,
         updated_at=AT,
     )

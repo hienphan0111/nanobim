@@ -36,7 +36,7 @@ from nanobim_backend.app.issues import (
     update_issue,
 )
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
-from nanobim_backend.app.ports import IssueFilters
+from nanobim_backend.app.ports import IssueFilters, IssueRow
 from nanobim_backend.domain.capabilities import (
     ISSUE_MANAGE,
     ISSUE_VERIFY,
@@ -117,6 +117,10 @@ def _parse_filters(
     )
 
 
+def _public(row: IssueRow, scope: ProjectScope) -> dict[str, object]:
+    return to_public_issue(row, scope.user_id, scope.capabilities)
+
+
 @router.get("/projects/{projectId}/issues", operation_id="listIssues")
 def list_issues_route(
     request: Request,
@@ -177,7 +181,10 @@ def list_issues_route(
     if page.next_position is not None:
         created_at, issue_id = page.next_position
         next_cursor = encode_cursor(secret, binding, (created_at.isoformat(), str(issue_id)))
-    return {"items": [to_public_issue(r) for r in page.rows], "nextCursor": next_cursor}
+    return {
+        "items": [_public(r, scope) for r in page.rows],
+        "nextCursor": next_cursor,
+    }
 
 
 @router.get("/projects/{projectId}/issue-counts", operation_id="getIssueCounts")
@@ -264,7 +271,7 @@ def get_issue_route(
         raise AssertionError("path parameter is always present")
     row = get_issue(request.app.state.uow_factory(), scope.tenant_id, scope.project_id, issue_id)
     response.headers["ETag"] = make_etag("issue", str(row.id), row.revision)
-    return to_public_issue(row)
+    return _public(row, scope)
 
 
 @router.get(
@@ -308,7 +315,9 @@ async def create_issue_route(
     def execute() -> StoredResponse:
         row = create_issue(uow, scope, body, correlation_id)
         return StoredResponse(
-            201, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+            201,
+            _public(row, scope),
+            {"ETag": make_etag("issue", str(row.id), row.revision)},
         )
 
     stored = await run_in_threadpool(
@@ -355,7 +364,9 @@ async def transition_issue_route(
     def execute() -> StoredResponse:
         row = transition_issue(uow, scope, issue_id, if_match, body, correlation_id)
         return StoredResponse(
-            200, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+            200,
+            _public(row, scope),
+            {"ETag": make_etag("issue", str(row.id), row.revision)},
         )
 
     stored = await run_in_threadpool(
@@ -463,7 +474,9 @@ async def update_issue_route(
             lambda candidate: registry.validate(schema, candidate),
         )
         return StoredResponse(
-            200, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+            200,
+            _public(row, scope),
+            {"ETag": make_etag("issue", str(row.id), row.revision)},
         )
 
     stored = await run_in_threadpool(

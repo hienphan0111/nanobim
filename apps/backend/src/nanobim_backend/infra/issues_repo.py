@@ -29,7 +29,7 @@ _COLUMNS = (
     "i.id, i.project_id, i.revision, i.status, i.title, i.description, i.severity, "
     "i.assignee_id, i.created_by, i.due_date, i.source_kind, i.source_snapshot_id, "
     "i.source_binding_id, i.source_document_revision_id, i.source_page_index, "
-    "i.viewpoint_id, i.finding_id, i.created_at, i.updated_at, "
+    "i.viewpoint_id, i.finding_id, i.number, i.created_at, i.updated_at, "
     "i.finding_fingerprint"
 )
 _GET = f"SELECT {_COLUMNS} FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project"
@@ -206,6 +206,7 @@ class SqlIssueRepository:
         finding_id: uuid.UUID | None = None,
         source_snapshot_id: uuid.UUID | None = None,
     ) -> IssueRow:
+        # ``number`` is assigned by the ``issues_assign_number`` trigger under the project row lock.
         row = self._session.execute(
             _INSERT,
             {
