@@ -58,26 +58,27 @@ def test_bom_crlf_header_and_timezone_offset() -> None:
     assert text.count("\r\n") == 2 and text.replace("\r\n", "").count("\n") == 0
     header, data = parse(body)
     assert tuple(header) == COLUMNS
-    assert data[6] == "2026-11-01" and data[7] == "true"
-    assert data[9] == "2026-11-30T00:30:00.000000+07:00"
+    assert COLUMNS[0] == "code" and data[0] == "ISS-1"
+    assert data[7] == "2026-11-01" and data[8] == "true"
+    assert data[10] == "2026-11-30T00:30:00.000000+07:00"
     assert "secret" not in text
 
 
 def test_quoting_round_trips() -> None:
     title = 'He said "hi", ok\r\nnext'
-    assert parse(render_issues_csv([row(title)], ZoneInfo("UTC")))[1][1] == title
+    assert parse(render_issues_csv([row(title)], ZoneInfo("UTC")))[1][2] == title
 
 
 @pytest.mark.parametrize("lead", ["=", "+", "-", "@", "\t", "\r"])
 def test_formula_guard(lead: str) -> None:
     cell = lead + "HYPERLINK(1)"
     assert guard_cell(cell) == "'" + cell
-    assert parse(render_issues_csv([row(cell)], ZoneInfo("UTC")))[1][1] == "'" + cell
+    assert parse(render_issues_csv([row(cell)], ZoneInfo("UTC")))[1][2] == "'" + cell
 
 
 def test_plain_cells_untouched_and_empty_dates() -> None:
     data = parse(render_issues_csv([row("Plain")], ZoneInfo("UTC")))[1]
-    assert data[1] == "Plain" and data[6] == ""
+    assert data[2] == "Plain" and data[7] == ""
 
 
 @pytest.mark.parametrize(
