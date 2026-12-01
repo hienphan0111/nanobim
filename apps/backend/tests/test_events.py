@@ -1,11 +1,14 @@
+import shutil
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from nanobim_backend.app.contracts import get_registry
+from nanobim_backend.app import events
+from nanobim_backend.app.contracts import ContractRegistry, default_contracts_dir, get_registry
 from nanobim_backend.app.events import InvalidEvent, append_event, to_envelope
 from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 
@@ -121,3 +124,33 @@ def test_appends_serialize_per_project_in_commit_order(db_engine: Engine) -> Non
     with a:
         rows = a.events.read_after(tenant, project_p, 0, 10)
     assert [r.event_id for r in rows] == [id_a, id_b]
+
+
+def test_envelope_validated_with_configured_contracts_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    repo = default_contracts_dir()
+    alt = tmp_path / "elsewhere"
+    shutil.copytree(repo, alt)
+    monkeypatch.setenv("NANOBIM_CONTRACTS_DIR", str(alt))
+    seen: list[ContractRegistry] = []
+    real = get_registry
+
+    def spy(contracts_dir: str | Path | None = None) -> ContractRegistry:
+        registry = real(contracts_dir)
+        seen.append(registry)
+        return registry
+
+    monkeypatch.setattr(events, "get_registry", spy)
+
+    class _Events:
+        def append(self, record: object) -> None:
+            pass
+
+    class _Uow:
+        events = _Events()
+
+    # _Uow stubs only the `events` repository append_event touches, not the whole UnitOfWork.
+    append_event(_Uow(), **_args())  # type: ignore[arg-type]
+    assert seen == [get_registry(alt)]
+    assert seen[0] is not get_registry(repo)

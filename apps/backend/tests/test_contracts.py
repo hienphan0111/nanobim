@@ -1,5 +1,6 @@
 import csv
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -107,3 +108,11 @@ def test_operation_is_immutable() -> None:
     with pytest.raises(AttributeError):
         op.path = "/x"  # type: ignore[misc]  # asserting frozen dataclass rejects assignment
     assert get_registry().operation("getJob").response_schemas[200] == "job"
+
+
+def test_default_contracts_dir_honours_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("NANOBIM_CONTRACTS_DIR", raising=False)
+    repo = default_contracts_dir()
+    assert repo.name == "contracts"
+    monkeypatch.setenv("NANOBIM_CONTRACTS_DIR", str(tmp_path))
+    assert default_contracts_dir() == tmp_path
