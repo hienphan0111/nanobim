@@ -13,7 +13,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from nanobim_backend.api.main import create_app
 from nanobim_backend.infra.config import Settings
@@ -222,6 +222,7 @@ def test_full_journey(client: TestClient, db_engine: Engine, role: str) -> None:
     j.assert_inboxes(b=["issue.assigned"])
 
     assert j.ok(j.b, "START", "starting")["status"] == "IN_PROGRESS"
+    j.assert_inboxes(b=["issue.assigned"])
     assert j.comment(j.b, "working on it").status_code == 201
     j.get(j.b)
     j.assert_inboxes(b=["issue.assigned"], a=["issue.commented"])
@@ -248,9 +249,16 @@ def test_full_journey(client: TestClient, db_engine: Engine, role: str) -> None:
     assert j.ok(j.b, "SUBMIT", "fixed again", evidenceRevisionIds=[second_fix])["status"] == (
         "RESOLVED_PENDING_CHECK"
     )
+    after_resubmit = {
+        "b": ["issue.assigned", "issue.reopened"],
+        "a": ["issue.commented", "issue.submitted", "issue.submitted"],
+    }
+    j.assert_inboxes(**after_resubmit)
     assert "VERIFY_CLOSE" not in j.allowed(j.b)
     forbidden = j.act(j.b, "VERIFY_CLOSE", "self close", evidenceRevisionIds=[second_fix])
     assert forbidden.status_code == 403, forbidden.text
+    assert forbidden.json()["code"] == "FORBIDDEN"
+    j.assert_inboxes(**after_resubmit)
     assert "VERIFY_CLOSE" in j.allowed(j.a)
 
     close_evidence = j.evidence(j.a)
@@ -306,6 +314,7 @@ def test_reassign_in_progress_and_refused_when_closed(
     j.ok(j.a, "VERIFY_CLOSE", "ok", evidenceRevisionIds=[j.evidence(j.a)])
     refused = j.act(j.a, "REASSIGN", "late", newAssigneeId=str(j.b.id))
     assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "ISSUE_TRANSITION_INVALID"
 
 
 def test_two_updates_with_one_etag_race(client: TestClient, db_engine: Engine) -> None:
@@ -341,11 +350,16 @@ def test_viewer_reads_but_cannot_act(client: TestClient, db_engine: Engine) -> N
     assert [i["kind"] for i in j.activity(j.v)] == ["CREATED"]
     denied = j.comment(j.v, "hello")
     assert denied.status_code == 403, denied.text
+    assert denied.json()["code"] == "FORBIDDEN"
     j.assert_inboxes(b=["issue.assigned"])
 
 
 def test_export_has_code_column_and_names(client: TestClient, db_engine: Engine) -> None:
     j = Journey(client, db_engine)
+    with db_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE users SET display_name = 'Bao Nguyen' WHERE id = :u"), {"u": j.b.id}
+        )
     j.create(j.b, [])
     resp = client.get(j.url("/export"), headers=token(j.a.sub))
     assert resp.status_code == 200, resp.text
@@ -353,5 +367,7 @@ def test_export_has_code_column_and_names(client: TestClient, db_engine: Engine)
     rows = list(csv.reader(io.StringIO(resp.content.decode("utf-8-sig"), newline="")))
     assert len(rows) == 2
     header, row = rows
-    assert "Code" in header or "code" in [h.lower() for h in header]
-    assert "ISS-1" in row and "Crack at C3" in row
+    exported = dict(zip(header, row, strict=True))
+    assert header[0] == "code" and exported["code"] == "ISS-1"
+    assert exported["title"] == "Crack at C3"
+    assert exported["assigneeId"] == str(j.b.id) and exported["assigneeName"] == "Bao Nguyen"
