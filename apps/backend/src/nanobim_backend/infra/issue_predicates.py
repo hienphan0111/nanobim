@@ -26,7 +26,7 @@ def escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-_CODE_Q = re.compile(r"ISS-(\d{1,9})", re.IGNORECASE)
+_CODE_Q = re.compile(r"ISS-(\d{1,9})", re.IGNORECASE | re.ASCII)
 
 
 def q_matches(q: str) -> Predicate:

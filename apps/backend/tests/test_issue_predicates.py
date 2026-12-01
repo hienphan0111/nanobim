@@ -68,6 +68,6 @@ def test_filters_are_anded_with_their_params() -> None:
 def test_code_query_matches_number_exactly_and_other_queries_only_the_title() -> None:
     sql, params = q_matches(" iss-3 ")
     assert "i.number = :q_number" in sql and params["q_number"] == 3
-    for plain in ("ISS-3x", "ISS-", "ISS_3", "ISS-1234567890", "slab"):
+    for plain in ("ISS-3x", "ISS-", "ISS_3", "ISS-1234567890", "slab", "\u0131ss-3", "ISS-\u0663"):
         sql, params = q_matches(plain)
         assert "q_number" not in sql and "q_number" not in params
