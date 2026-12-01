@@ -93,6 +93,7 @@ def test_display_name_fallbacks_and_inactive_keep_name(
         "empty": ("", None, ""),
         "blank": ("   ", "carol@x.io", "carol@x.io"),
         "blank_none": ("  ", " ", ""),
+        "tabs": ("\t\n ", "\tdan@x.io\n", "dan@x.io"),
     }
     ids: dict[str, uuid.UUID] = {}
     for key, (name, email, _) in cases.items():
@@ -105,6 +106,26 @@ def test_display_name_fallbacks_and_inactive_keep_name(
     for key, (_, _, expected) in cases.items():
         assert by_user[str(ids[key])]["active"] is False
         assert by_user[str(ids[key])]["displayName"] == expected, key
+
+
+def test_manage_members_returns_trimmed_name_or_email(
+    client: TestClient, db_engine: Engine
+) -> None:
+    t, pid, _, sub = manager_setup(db_engine)
+    named, _ = user(db_engine, t)
+    mailed, _ = user(db_engine, t)
+    _set_names(db_engine, named, " Ada Lovelace ", "ada@x.io")
+    _set_names(db_engine, mailed, "\t", "bob@x.io")
+    changes = [
+        {"action": "ADD", "userId": str(u), "roles": ["VIEWER"], "reason": "r"}
+        for u in (named, mailed)
+    ]
+    resp = patch(client, pid, sub, changes, etag_of(client, pid, sub))
+    assert resp.status_code == 200, resp.text
+    assert isinstance(client.app, FastAPI)
+    assert_route_matches_contract(client.app, "manageMembers", resp)
+    names = {m["userId"]: m["displayName"] for m in resp.json()["members"]}
+    assert names == {str(named): "Ada Lovelace", str(mailed): "bob@x.io"}
 
 
 def test_list_members_statement_count_independent_of_page_size(
