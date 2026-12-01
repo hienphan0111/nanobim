@@ -19,6 +19,7 @@ class ProjectScope:
     project_id: uuid.UUID
     user_id: uuid.UUID
     capabilities: frozenset[str]
+    project_archived: bool = False
 
 
 def authorize_project(
@@ -44,4 +45,6 @@ def authorize_project(
     capabilities = effective_capabilities(membership.roles, membership.granted)
     if capability not in capabilities:
         raise AppError(403, FORBIDDEN, "capability denied", False)
-    return ProjectScope(user.tenant_id, project_id, user.user_id, capabilities)
+    return ProjectScope(
+        user.tenant_id, project_id, user.user_id, capabilities, membership.project_archived
+    )
