@@ -24,6 +24,7 @@ import type { DeviceAgentSync } from "./device-agent-sync.js";
 import { createDeviceEnrollment } from "./device-enrollment.js";
 import { createCloseLifecycle } from "./close-lifecycle.js";
 import { createBridgeHandler } from "./bridge-handler.js";
+import { openUploadSource } from "./upload-source.js";
 import { createAuthController } from "./auth.js";
 import { createSafeStorageVault } from "./credential-vault.js";
 import { cspHeadersListener } from "./csp.js";
@@ -294,14 +295,7 @@ if (!app.requestSingleInstanceLock()) {
         registry: fileHandles,
         fetch: (url, init) => net.fetch(url, init),
         fs: {
-          open: async (file) => {
-            const handle = await open(file, "r");
-            return {
-              fstat: () => handle.stat(),
-              read: () => handle.createReadStream({ start: 0, autoClose: false }),
-              close: () => handle.close(),
-            };
-          },
+          open: openUploadSource,
         },
         log: (line) => console.warn(line),
         subscribeAbort: (abort) => {
