@@ -202,6 +202,7 @@ export const inboxMessages = {
     "issue.closed": { full: (t: string) => `${t} đã được đóng`, bare: "Một issue đã được đóng" },
     "issue.reopened": { full: (t: string) => `${t} đã được mở lại`, bare: "Một issue đã được mở lại" },
     "issue.commented": { full: (t: string) => `${t} có bình luận mới`, bare: "Một issue có bình luận mới" },
+    "issue.unassigned": { full: (t: string) => `${t} đã được giao cho người khác`, bare: "Một issue của bạn đã được giao cho người khác" },
   },
 } as const;
 

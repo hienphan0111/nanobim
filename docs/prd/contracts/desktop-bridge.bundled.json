@@ -8009,7 +8009,8 @@
                     "issue.submitted",
                     "issue.closed",
                     "issue.reopened",
-                    "issue.commented"
+                    "issue.commented",
+                    "issue.unassigned"
                   ]
                 },
                 "createdAt": {
@@ -8138,7 +8139,8 @@
               "issue.submitted",
               "issue.closed",
               "issue.reopened",
-              "issue.commented"
+              "issue.commented",
+              "issue.unassigned"
             ]
           },
           "createdAt": {

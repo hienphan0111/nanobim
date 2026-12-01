@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createInbox } from "@mach-bim/settings-core";
 import { Ready } from "../App.js";
 import { fakeEvents } from "../project-events.test-helpers.js";
+import { inboxMessages } from "../messages.js";
 import { InboxView, refreshOnIssueEvents } from "./InboxPanel.js";
 import type { InboxViewState } from "./inbox-controller.js";
 
@@ -110,14 +111,22 @@ describe("notification sentences", () => {
         onLoadMore={noop}
         onReload={noop}
         onAck={noop}
+        onOpen={noop}
       />,
     );
+  it("offers to open the issue of an issue.unassigned row", () => {
+    const issueId = "00000000-0000-4000-8000-000000000009";
+    const html = view([{ ...note("a", null), type: "issue.unassigned", issueCode: "ISS-12", issueTitle: "Rò rỉ ống", issueId }], {});
+    expect(html).toContain("ISS-12 “Rò rỉ ống” đã được giao cho người khác");
+    expect(html).toContain(inboxMessages.open);
+  });
   it.each([
     ["issue.assigned", "ISS-12 “Rò rỉ ống” được giao cho bạn"],
     ["issue.submitted", "ISS-12 “Rò rỉ ống” đã được gửi chờ duyệt"],
     ["issue.closed", "ISS-12 “Rò rỉ ống” đã được đóng"],
     ["issue.reopened", "ISS-12 “Rò rỉ ống” đã được mở lại"],
     ["issue.commented", "ISS-12 “Rò rỉ ống” có bình luận mới"],
+    ["issue.unassigned", "ISS-12 “Rò rỉ ống” đã được giao cho người khác"],
   ])("renders %s with code, title and project name", (type, sentence) => {
     const html = view([rich(type)], { "proj-a": "Tòa nhà A" });
     expect(html).toContain(sentence);

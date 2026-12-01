@@ -63,11 +63,12 @@ describe("membership displayName", () => {
 
 describe("notification type and issue snapshot", () => {
   const n = read("notification.json");
-  it.each(["issue.assigned", "issue.submitted", "issue.closed", "issue.reopened", "issue.commented"])("accepts %s", (type) =>
+  it.each(["issue.assigned", "issue.submitted", "issue.closed", "issue.reopened", "issue.commented", "issue.unassigned"])("accepts %s", (type) =>
     expect(ok("notification", { ...n, type })).toBe(true));
   it("rejects the legacy dev-mock type and bad snapshots; issueCode/issueTitle are optional", () => {
     expect(ok("notification", { ...n, type: "ISSUE_TRANSITIONED" })).toBe(false);
     expect(ok("notification", read("notification-issue-submitted.json"))).toBe(true);
+    expect(ok("notification", read("notification-issue-unassigned.json"))).toBe(true);
     expect(ok("notification", { ...n, issueCode: "ISS-12", issueTitle: "t" })).toBe(true);
     expect(ok("notification", { ...n, issueCode: "ISS-0" })).toBe(false);
     expect(ok("notification", { ...n, issueTitle: "" })).toBe(false);

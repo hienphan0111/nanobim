@@ -279,7 +279,8 @@
                       "issue.submitted",
                       "issue.closed",
                       "issue.reopened",
-                      "issue.commented"
+                      "issue.commented",
+                      "issue.unassigned"
                     ],
                     "type": "string"
                   }
@@ -27633,7 +27634,8 @@
                             "issue.submitted",
                             "issue.closed",
                             "issue.reopened",
-                            "issue.commented"
+                            "issue.commented",
+                            "issue.unassigned"
                           ],
                           "type": "string"
                         }

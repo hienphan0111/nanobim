@@ -181,7 +181,11 @@ def test_reassign_notifies_new_and_previous_assignee(client: TestClient, db_engi
         "AND aggregate_revision = 2)"
     )
     assert {n.recipient_id for n in notes} == {w.spare, w.assignee} and len(notes) == 2
-    assert all(n.event_id == assigned.event_id and n.type == "issue.assigned" for n in notes)
+    assert all(n.event_id == assigned.event_id for n in notes)
+    assert {n.recipient_id: n.type for n in notes} == {
+        w.spare: "issue.assigned",
+        w.assignee: "issue.unassigned",
+    }
     assert w.totals() == (before[0], before[1] + 2, before[2] + 2, before[3] + 1)
 
 
@@ -194,6 +198,26 @@ def test_actor_is_not_notified_about_own_reassignment(
     assert resp.status_code == 200, resp.text
     recipients = w.rows("SELECT recipient_id FROM notifications WHERE issue_id = :i")
     assert [r.recipient_id for r in recipients if r.recipient_id == w.reviewer] == []
+
+
+def test_actor_reassigning_own_issue_away_gets_no_notification(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w = World(client, db_engine)
+    with w.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE issues SET assignee_id = :u WHERE id = :i"),
+            {"u": w.reviewer, "i": w.issue},
+        )
+    w.etag = w.get_etag()
+    resp = w.act(w.reviewer_sub, "REASSIGN", "away", newAssigneeId=str(w.spare))
+    assert resp.status_code == 200, resp.text
+    notes = w.rows(
+        "SELECT recipient_id, type FROM notifications WHERE issue_id = :i "
+        "AND event_id IN (SELECT event_id FROM events WHERE type = 'issue.assigned' "
+        "AND aggregate_revision = 2)"
+    )
+    assert [(n.recipient_id, n.type) for n in notes] == [(w.spare, "issue.assigned")]
 
 
 def test_reassign_from_closed_is_illegal(client: TestClient, db_engine: Engine) -> None:

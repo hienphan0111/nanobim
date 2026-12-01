@@ -304,7 +304,7 @@ def test_reassign_in_progress_and_refused_when_closed(
     j.assert_inboxes(b=["issue.assigned"])
     reassigned = j.ok(j.a, "REASSIGN", "b is busy", newAssigneeId=str(j.c.id))
     assert reassigned["status"] == "TRIAGED" and reassigned["assigneeId"] == str(j.c.id)
-    j.assert_inboxes(b=["issue.assigned", "issue.assigned"], c=["issue.assigned"])
+    j.assert_inboxes(b=["issue.assigned", "issue.unassigned"], c=["issue.assigned"])
     last = j.activity(j.a)[-1]
     assert last["kind"] == "REASSIGNED" and last["note"] == "b is busy"
     assert last["previousAssigneeId"] == str(j.b.id) and last["newAssigneeId"] == str(j.c.id)

@@ -742,7 +742,10 @@ def transition_issue(
         assigned_id = append_event(
             uow, type="issue.assigned", payload={"issueId": str(new_row.id)}, **common
         )
-        for recipient in (new_row.assignee_id, previous):
+        for recipient, notice in (
+            (new_row.assignee_id, "issue.assigned"),
+            (previous, "issue.unassigned"),
+        ):
             if recipient != scope.user_id:
                 notify(
                     uow,
@@ -750,7 +753,7 @@ def transition_issue(
                     recipient_id=recipient,
                     project_id=scope.project_id,
                     event_id=assigned_id,
-                    type="issue.assigned",
+                    type=notice,
                     issue_id=new_row.id,
                     issue_code=f"ISS-{new_row.number}",
                     issue_title=new_row.title,

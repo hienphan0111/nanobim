@@ -10322,6 +10322,7 @@ components:
           - issue.closed
           - issue.reopened
           - issue.commented
+          - issue.unassigned
         createdAt:
           type: string
           format: date-time

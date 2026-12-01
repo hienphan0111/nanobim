@@ -311,8 +311,8 @@ describe("mock notifications", () => {
     const issue = await create(session, projectId);
     await step(session.bridge, projectId, issue.id, { action: "REASSIGN", newAssigneeId: userId("C"), note: "đổi" });
     const typesFor = async (key: MockUserKey) => (await unread(session, projectId, key)).filter((n) => n.issueId === issue.id).map((n) => n.type);
-    // B was assigned at creation and is told again as the previous assignee; C is the new assignee.
-    expect(await typesFor("B")).toEqual(["issue.assigned", "issue.assigned"]);
+    // B was assigned at creation; as the previous assignee B is told the issue went to someone else (newest first).
+    expect(await typesFor("B")).toEqual(["issue.unassigned", "issue.assigned"]);
     expect(await typesFor("C")).toEqual(["issue.assigned"]);
     session.as("C");
     const got = await session.bridge.shared.getIssue({ path: { projectId, issueId: issue.id } });
@@ -328,7 +328,7 @@ describe("mock notifications", () => {
     await closeAssignedToB(session, projectId, issue.id);
     const types = new Set<string>();
     for (const u of MOCK_USERS) for (const n of await unread(session, projectId, u.key)) types.add(n.type ?? "");
-    const allowed = ["issue.assigned", "issue.submitted", "issue.closed", "issue.reopened", "issue.commented"];
+    const allowed = ["issue.assigned", "issue.submitted", "issue.closed", "issue.reopened", "issue.commented", "issue.unassigned"];
     expect([...types].every((t) => allowed.includes(t))).toBe(true);
     // The seeded fixtures use the same strings.
     for (const n of createFixtures().notifications) expect(allowed).toContain(n.type);

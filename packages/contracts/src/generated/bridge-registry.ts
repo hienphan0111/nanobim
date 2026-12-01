@@ -2427,7 +2427,8 @@ export interface Result50 {
     recipientId: string;
     projectId: string;
     issueId?: string;
-    type: "issue.assigned" | "issue.submitted" | "issue.closed" | "issue.reopened" | "issue.commented";
+    type:
+      "issue.assigned" | "issue.submitted" | "issue.closed" | "issue.reopened" | "issue.commented" | "issue.unassigned";
     createdAt: string;
     readAt: string | null;
     /**
@@ -2456,7 +2457,8 @@ export interface Result51 {
   recipientId: string;
   projectId: string;
   issueId?: string;
-  type: "issue.assigned" | "issue.submitted" | "issue.closed" | "issue.reopened" | "issue.commented";
+  type:
+    "issue.assigned" | "issue.submitted" | "issue.closed" | "issue.reopened" | "issue.commented" | "issue.unassigned";
   createdAt: string;
   readAt: string | null;
   /**

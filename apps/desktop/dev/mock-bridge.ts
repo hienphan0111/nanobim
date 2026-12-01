@@ -864,7 +864,10 @@ export function createMockBridge(options: MockBridgeOptions = {}) {
         evidenceRevisionIds: [...evidenceRevisionIds],
         repairRevisionId: repairRevisionId ?? null,
       });
-      if (reassigned) notify("issue.assigned", [newAssigneeId, previousAssignee], record);
+      if (reassigned) {
+        notify("issue.assigned", [newAssigneeId], record);
+        notify("issue.unassigned", [previousAssignee], record);
+      }
       if (action === "SUBMIT") {
         const reviewers = (membersByProject.get(projectId)?.rows ?? [])
           .filter((r) => r.member.userId !== record.issue.assigneeId && capabilitiesOf(projectId, r.member.userId).has("issue.verify"))

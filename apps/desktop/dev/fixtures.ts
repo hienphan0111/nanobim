@@ -148,7 +148,7 @@ const REFERENCE_CATEGORIES = ["standard", "bim", "guide", "other"] as const;
 const DISCIPLINES = ["ARCH", "STRUCT", "MEP", "CIVIL"] as const;
 const PHASES = ["Concept", "Schematic", "Detailed", "Construction"] as const;
 const ZONES = ["Asia/Ho_Chi_Minh", "Asia/Bangkok", "UTC"] as const;
-const NOTIFICATION_TYPES = ["issue.assigned", "issue.commented", "issue.submitted", "issue.closed", "issue.reopened"] as const;
+const NOTIFICATION_TYPES = ["issue.assigned", "issue.commented", "issue.submitted", "issue.closed", "issue.reopened", "issue.unassigned"] as const;
 const BASE_TIME = Date.UTC(2026, 0, 1, 8, 0, 0);
 
 /** mulberry32: small seeded PRNG so the data is identical on every run. */
