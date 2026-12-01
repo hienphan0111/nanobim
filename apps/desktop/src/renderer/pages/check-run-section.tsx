@@ -71,7 +71,7 @@ function openIssue(issueId: string): void {
   window.location.hash = "#/issues";
 }
 
-function FindingIssuePanel({ api, projectId, userId, finding, run, bindingId, directory, onCreated, onClose }: {
+interface FindingIssuePanelProps {
   directory: MemberDirectory;
   api: IssueFromFindingApi;
   projectId: string;
@@ -81,8 +81,24 @@ function FindingIssuePanel({ api, projectId, userId, finding, run, bindingId, di
   bindingId: string;
   onCreated: () => void;
   onClose: () => void;
+}
+
+function FindingIssuePanel(props: FindingIssuePanelProps) {
+  const [controller, setController] = useState<IssueFromFindingController | null>(null);
+  const first = useRef(props);
+  useEffect(() => {
+    // Created in the effect so StrictMode's setup replay gets a fresh, undisposed controller.
+    const { api, projectId, finding, run, bindingId } = first.current;
+    const next = new IssueFromFindingController(api, projectId, finding, run, bindingId);
+    setController(next);
+    return () => next.dispose();
+  }, []);
+  return controller === null ? null : <FindingIssueBody {...props} controller={controller} />;
+}
+
+function FindingIssueBody({ api, projectId, userId, finding, run, directory, onCreated, onClose, controller }: FindingIssuePanelProps & {
+  controller: IssueFromFindingController;
 }) {
-  const [controller] = useState(() => new IssueFromFindingController(api, projectId, finding, run, bindingId));
   const [initial] = useState(() => ({ ...findingIssuePrefill(finding, run), assigneeId: userId ?? "" }));
   const [reason, setReason] = useState("");
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
@@ -93,7 +109,6 @@ function FindingIssuePanel({ api, projectId, userId, finding, run, bindingId, di
   useEffect(() => {
     if (doneId !== null) onCreatedRef.current();
   }, [doneId]);
-  useEffect(() => () => controller.dispose(), [controller]);
   const busy = state.kind === "submitting" || state.kind === "duplicate";
   const trimmed = reason.trim();
   return (
