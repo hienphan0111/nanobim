@@ -29,11 +29,12 @@ afterEach(async () => {
 
 async function mount(issue: Record<string, unknown> = base, updateIssue = vi.fn(), onIssueChanged = vi.fn()) {
   const getIssue = vi.fn().mockResolvedValue({ result: issue, etag: '"2"' });
-  const api = { shared: { getIssue, transitionIssue: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }), updateIssue }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
+  const listIssueActivity = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
+  const api = { shared: { getIssue, transitionIssue: vi.fn(), addIssueComment: vi.fn(), listIssueActivity, updateIssue }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
   await act(async () => {
     root.render(<IssueDetailPanel api={api as never} projectId={P} issueId={I} timezone="UTC" onClose={() => {}} onIssueChanged={onIssueChanged} />);
   });
-  return { getIssue, updateIssue, onIssueChanged };
+  return { getIssue, updateIssue, onIssueChanged, listIssueActivity };
 }
 const btn = (t: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
 const select = async (el: HTMLSelectElement, v: string) => {
@@ -80,7 +81,7 @@ describe("issue detail edit", () => {
   it("sends only severity, blocks double submit, and adopts the returned DTO and ETag", async () => {
     let resolve!: (v: unknown) => void;
     const updateIssue = vi.fn().mockReturnValue(new Promise((r) => { resolve = r; }));
-    const { onIssueChanged, getIssue } = await mount(base, updateIssue);
+    const { onIssueChanged, getIssue, listIssueActivity } = await mount(base, updateIssue);
     await act(async () => btn(m.open)!.click());
     await select(editForm()!.querySelector("select")!, "LOW");
     await submit();
@@ -90,6 +91,8 @@ describe("issue detail edit", () => {
     expect(editForm()!.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(true);
     await act(async () => resolve({ ok: true, result: { ...base, severity: "LOW", revision: 3 }, etag: 'W/"updated"' }));
     expect(onIssueChanged).toHaveBeenCalledTimes(1);
+    // The edit is a new activity entry, so the timeline reloads.
+    expect(listIssueActivity).toHaveBeenCalledTimes(2);
     expect(getIssue).toHaveBeenCalledTimes(1);
     expect(container.querySelectorAll(".issue-meta dd")[2]!.textContent).toBe("Thấp");
     await act(async () => btn(m.open)!.click());

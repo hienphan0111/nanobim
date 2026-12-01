@@ -65,11 +65,16 @@ export function IssueDetailPanel({
   } | null>(null);
   useEffect(() => {
     const detail = new IssueDetailController(api, projectId, issueId);
-    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit, onIssueChanged, {
+    const timeline = new IssueTimelineController(api, projectId, issueId);
+    // A transition or an edit adds an activity entry: reload the timeline as well as the list counts.
+    const changed = (): void => {
+      onIssueChanged?.();
+      void timeline.refresh();
+    };
+    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit, changed, {
       ...(evidenceApi === undefined ? {} : { evidenceApi }),
       currentAssigneeId: () => detail.getState().issue?.assigneeId ?? null,
     });
-    const timeline = new IssueTimelineController(api, projectId, issueId);
     const comment = new IssueCommentController(api, detail, projectId, issueId, undefined, canSubmit, (c) => {
       const entry: IssueActivityEntry = {
         id: c.id, issueId: c.issueId, at: c.createdAt, actorId: c.authorId, kind: "COMMENTED", note: c.text,
@@ -79,7 +84,7 @@ export function IssueDetailPanel({
       timeline.append(entry);
       void timeline.refresh();
     });
-    const edit = new IssueEditController(api, detail, () => detail.getState().issue, projectId, issueId, undefined, canSubmit, onIssueChanged);
+    const edit = new IssueEditController(api, detail, () => detail.getState().issue, projectId, issueId, undefined, canSubmit, changed);
     setControllers({ detail, transition, comment, edit, timeline });
     void detail.load();
     void timeline.load();
