@@ -147,3 +147,17 @@ def test_triage_and_start_note_optional_and_triage_assignee() -> None:
     assert call("OPEN", "TRIAGE", new_assignee_id=NEW).new_assignee_id == NEW
     with pytest.raises(TransitionInvalid):
         call("OPEN", "TRIAGE", new_assignee_id=NEW, new_assignee_eligible=False)
+
+
+def test_verify_close_needs_evidence_or_repair() -> None:
+    with pytest.raises(TransitionInvalid) as exc:
+        call("RESOLVED_PENDING_CHECK", "VERIFY_CLOSE", evidence_revision_ids=[])
+    assert exc.value.field == "evidenceRevisionIds"
+    repaired = call(
+        "RESOLVED_PENDING_CHECK",
+        "VERIFY_CLOSE",
+        evidence_revision_ids=[],
+        repair_revision_id=uuid4(),
+    )
+    assert repaired.to_status == "CLOSED"
+    assert call("RESOLVED_PENDING_CHECK", "VERIFY_CLOSE").to_status == "CLOSED"

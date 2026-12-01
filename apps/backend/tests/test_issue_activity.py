@@ -59,7 +59,7 @@ def edit(w: World, body: dict[str, Any], key: str | None = None) -> httpx.Respon
 
 def journey(w: World) -> uuid.UUID:
     """create → triage → start → comment → submit → reopen → reassign → edit; returns evidence."""
-    evidence = uuid.uuid4()
+    evidence = uuid.UUID(w.revision())
     assert w.act(w.reviewer_sub, "TRIAGE", "triaged").status_code == 200
     assert w.act(w.assignee_sub, "START", "").status_code == 200
     assert (

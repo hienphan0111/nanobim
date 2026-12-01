@@ -137,11 +137,11 @@ def test_body_validation(client: TestClient, db_engine: Engine) -> None:
         resp = comment(w, w.assignee_sub, body=bad)
         assert resp.status_code == 400
         conforms(w, resp)
-    many = [str(uuid.uuid4()) for _ in range(21)]
+    many = [str(uuid.uuid4()) for _ in range(21)]  # too many: refused before any lookup
     resp = comment(w, w.assignee_sub, body={"text": "x", "attachmentRevisionIds": many})
     assert resp.status_code == 422
     conforms(w, resp)
-    dup = many[0]
+    dup = w.revision()
     resp = comment(w, w.assignee_sub, body={"text": "x", "attachmentRevisionIds": [dup, dup]})
     assert resp.status_code == 201 and resp.json()["attachmentRevisionIds"] == [dup]
     assert count(w, "issue_comments") == 1
@@ -169,7 +169,7 @@ def test_attachment_limit_counts_entries_before_deduplication(
     client: TestClient, db_engine: Engine
 ) -> None:
     w = World(client, db_engine)
-    ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+    ids = [w.revision(), w.revision()]
     before = count(w, "audit_records")
     resp = comment(
         w, w.assignee_sub, body={"text": "x", "attachmentRevisionIds": ids * 10 + ids[:1]}
@@ -188,10 +188,10 @@ def test_comment_on_closed_issue_preserves_text(client: TestClient, db_engine: E
     w = World(client, db_engine)
     assert w.act(w.reviewer_sub, "TRIAGE").status_code == 200
     assert w.act(w.assignee_sub, "START").status_code == 200
+    assert w.act(w.assignee_sub, "SUBMIT", evidenceRevisionIds=[w.revision()]).status_code == 200
     assert (
-        w.act(w.assignee_sub, "SUBMIT", evidenceRevisionIds=[str(uuid.uuid4())]).status_code == 200
+        w.act(w.reviewer_sub, "VERIFY_CLOSE", evidenceRevisionIds=[w.revision()]).status_code == 200
     )
-    assert w.act(w.reviewer_sub, "VERIFY_CLOSE").status_code == 200
     raw = "  <b>Nội dung</b>\n "
     resp = comment(w, w.spare_sub, body={"text": raw, "attachmentRevisionIds": []})
     assert resp.status_code == 201
