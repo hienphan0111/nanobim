@@ -311,7 +311,7 @@ public sealed class FocusTargetMethodTests
     // ---- hello and logging ----
 
     [Fact]
-    public void Hello_capabilities_do_not_include_focus_target() => Assert.DoesNotContain(FocusTargetMethod.Name, HelloHandler.SupportedCapabilities);
+    public void Hello_capabilities_include_focus_target() => Assert.Contains(FocusTargetMethod.Name, HelloHandler.SupportedCapabilities);
 
     [Fact]
     public async Task No_console_output_contains_target_values()
