@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -11,19 +12,35 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
+from nanobim_backend.infra.sql_unit_of_work import SqlUnitOfWork
 from tests.test_authorization import project, token
 from tests.test_issues_comment import client as client
 from tests.test_issues_comment import comment
 from tests.test_issues_create import body as create_body
 from tests.test_issues_create import post as create_post
 from tests.test_issues_transition import World
+from tests.test_sources_repo import SHA, _intent
 
-KINDS = ("unknown", "other_project", "wrong_purpose", "rejected")
+KINDS = ("unknown", "not_finalized", "other_project", "wrong_purpose", "rejected")
+
+
+def pending_upload(w: World) -> str:
+    """An ISSUE_EVIDENCE upload intent that was never finalized, so it has no source revision."""
+    intent = replace(
+        _intent(w.tenant, w.project, w.reviewer, sha256=SHA),
+        purpose="ISSUE_EVIDENCE",
+        mime_type="image/png",
+    )
+    with SqlUnitOfWork(w.engine) as uow:
+        uow.sources.insert_intent(intent)
+    return str(intent.id)
 
 
 def bad_id(w: World, kind: str) -> str:
-    if kind == "unknown":  # also what an upload that is not finalized looks like
+    if kind == "unknown":
         return str(uuid.uuid4())
+    if kind == "not_finalized":
+        return pending_upload(w)
     if kind == "other_project":
         return w.revision(project=project(w.engine, w.tenant))
     if kind == "wrong_purpose":
@@ -59,7 +76,7 @@ def check(w: World, resp: httpx.Response, pointer: str, before: tuple[Any, ...])
 
 
 def uniform(w: World, send: Callable[[str], httpx.Response], pointer: str) -> None:
-    """All four kinds answer byte-for-byte alike apart from the correlation id."""
+    """Every kind answers byte-for-byte alike apart from the correlation id."""
     answers = set()
     for kind in KINDS:
         before = snapshot(w)
