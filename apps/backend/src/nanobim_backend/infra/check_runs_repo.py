@@ -12,7 +12,14 @@ from sqlalchemy import Row, bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from nanobim_backend.app.ports import CheckFindingRow, CheckRunRow, CheckRunWithState, JsonValue
+from nanobim_backend.app.ports import (
+    CheckFindingRow,
+    CheckRunRow,
+    CheckRunWithState,
+    FindingContext,
+    FindingIssueLink,
+    JsonValue,
+)
 
 _BATCH = 500
 _RUN_NAMES = [f.name for f in dc_fields(CheckRunRow)]
@@ -135,6 +142,30 @@ class SqlCheckRunRepository:
             is not None
         )
 
+    def get_finding_by_id(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, finding_id: uuid.UUID
+    ) -> FindingContext | None:
+        columns = ", ".join(f"f.{n}" for n in _FINDING_NAMES)
+        row = self._session.execute(
+            text(
+                f"SELECT {columns}, r.snapshot_id AS ctx_snapshot_id, "
+                "s.binding_id AS ctx_binding_id FROM check_findings f "
+                "JOIN check_runs r ON r.tenant_id = f.tenant_id AND r.project_id = f.project_id "
+                "AND r.id = f.run_id "
+                "JOIN model_snapshots s ON s.tenant_id = r.tenant_id "
+                "AND s.project_id = r.project_id AND s.id = r.snapshot_id "
+                "WHERE f.tenant_id = :tenant AND f.project_id = :project AND f.id = :id"
+            ),
+            {"tenant": tenant_id, "project": project_id, "id": finding_id},
+        ).first()
+        if row is None:
+            return None
+        return FindingContext(
+            finding=CheckFindingRow(**{n: getattr(row, n) for n in _FINDING_NAMES}),
+            snapshot_id=row.ctx_snapshot_id,
+            binding_id=row.ctx_binding_id,
+        )
+
     def list_findings(
         self,
         tenant_id: uuid.UUID,
@@ -169,3 +200,59 @@ class SqlCheckRunRepository:
             CheckFindingRow(**{n: getattr(r, n) for n in _FINDING_NAMES})
             for r in self._session.execute(text(sql), params).all()
         ]
+
+    def latest_terminal_run(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        binding_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID],
+    ) -> CheckRunWithState | None:
+        r = self._session.execute(
+            text(
+                _SELECT_JOINED
+                + " AND j.state IN ('SUCCEEDED', 'PARTIAL') AND r.completed_at IS NOT NULL"
+                " AND (r.created_at, r.id) > (:after_created, :after_id)"
+                " AND EXISTS (SELECT 1 FROM model_snapshots s WHERE s.tenant_id = r.tenant_id"
+                " AND s.project_id = r.project_id AND s.id = r.snapshot_id"
+                " AND s.binding_id = :binding)"
+                " ORDER BY r.created_at DESC, r.id DESC LIMIT 1"
+            ),
+            {
+                "tenant": tenant_id,
+                "project": project_id,
+                "binding": binding_id,
+                "after_created": after[0],
+                "after_id": after[1],
+            },
+        ).first()
+        return None if r is None else _with_state(r)
+
+    def get_finding_by_fingerprint(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, run_id: uuid.UUID, fingerprint: str
+    ) -> CheckFindingRow | None:
+        r = self._session.execute(
+            text(
+                f"SELECT {_FINDING_COLUMNS} FROM check_findings "
+                "WHERE tenant_id = :tenant AND project_id = :project AND run_id = :run "
+                "AND fingerprint = :fp ORDER BY ordinal LIMIT 1"
+            ),
+            {"tenant": tenant_id, "project": project_id, "run": run_id, "fp": fingerprint},
+        ).first()
+        return None if r is None else CheckFindingRow(**{n: getattr(r, n) for n in _FINDING_NAMES})
+
+    def issue_links(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, fingerprints: Sequence[str]
+    ) -> dict[str, FindingIssueLink]:
+        if not fingerprints:
+            return {}
+        rows = self._session.execute(
+            text(
+                "SELECT DISTINCT ON (finding_fingerprint) finding_fingerprint, id, status "
+                "FROM issues WHERE tenant_id = :tenant AND project_id = :project "
+                "AND finding_fingerprint = ANY(:fingerprints) "
+                "ORDER BY finding_fingerprint, (status = 'CLOSED'), created_at DESC, id DESC"
+            ),
+            {"tenant": tenant_id, "project": project_id, "fingerprints": list(set(fingerprints))},
+        ).all()
+        return {r.finding_fingerprint: FindingIssueLink(r.id, r.status) for r in rows}

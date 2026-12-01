@@ -18,6 +18,7 @@ from nanobim_backend.app.events import append_event
 from nanobim_backend.app.issue_csv import export_filename, render_issues_csv
 from nanobim_backend.app.messages import (
     EXPORT_TOO_LARGE,
+    FINDING_ALREADY_LINKED,
     FORBIDDEN,
     ISSUE_CLOSED,
     ISSUE_SOURCE_UNAVAILABLE,
@@ -81,6 +82,7 @@ def to_public_issue(row: IssueRow) -> dict[str, object]:
         "severity": row.severity,
         "dueDate": None if row.due_date is None else row.due_date.isoformat(),
         "createdBy": None if row.created_by is None else str(row.created_by),
+        "findingId": None if row.finding_id is None else str(row.finding_id),
         "source": source,
         "createdAt": _iso(row.created_at),
         "updatedAt": _iso(row.updated_at),
@@ -309,6 +311,24 @@ def _assignee_eligible(uow: UnitOfWork, scope: ProjectScope, user_id: uuid.UUID)
     return uow.scopes.lock_active_user(scope.tenant_id, user_id)
 
 
+def _create_audit_reason(
+    viewpoint_id: uuid.UUID | None,
+    finding_id: uuid.UUID | None,
+    duplicate_reason: object,
+    duplicate_of: uuid.UUID | None,
+) -> str | None:
+    parts = []
+    if viewpoint_id is not None:
+        parts.append(f"viewpointId={viewpoint_id}")
+    if finding_id is not None:
+        parts.append(f"findingId={finding_id}")
+    if duplicate_reason is not None:
+        parts.append(f"duplicateReason={duplicate_reason}")
+    if duplicate_of is not None:
+        parts.append(f"duplicateOf={duplicate_of}")
+    return "; ".join(parts) or None
+
+
 def create_issue(
     uow: UnitOfWork,
     scope: ProjectScope,
@@ -318,30 +338,70 @@ def create_issue(
     """Create an ``OPEN`` GENERAL or MODEL issue with its events, assignee notification and audit.
 
     Call inside the caller's ``with uow:``; any exception rolls everything back. ``body`` is
-    already schema-valid. DOCUMENT sources, finding ids and MODEL snapshot/document fields are
-    422 until they can be verified; a MODEL source needs a project binding and a viewpoint of
-    that binding. A GENERAL source's other source fields are ignored, as before.
+    already schema-valid. DOCUMENT sources and MODEL document fields are 422 until they can be
+    verified; a MODEL source needs a project binding and a viewpoint of that binding. A
+    ``findingId`` (a non-NOT_EVALUATED finding of this project) needs a MODEL source on the
+    finding's snapshot and binding, makes the viewpoint optional, and is 409
+    ``FINDING_ALREADY_LINKED`` while a non-CLOSED issue shares its fingerprint unless
+    ``duplicateReason`` is given; the fingerprint check runs under the project lock.
+    A GENERAL source's other source fields are ignored, as before.
     Self-assignment appends ``issue.assigned`` but creates no notification.
     """
     source = body["source"]
     kind = str(source["kind"])
     if kind == "DOCUMENT":
         raise _unavailable("/body/source/kind", "only GENERAL and MODEL sources are supported")
-    if body.get("findingId") is not None:
-        raise _unavailable("/body/findingId", "findingId cannot be verified yet")
+    raw_finding = body.get("findingId")
+    finding_id = None if raw_finding is None else uuid.UUID(str(raw_finding))
+    duplicate_reason = body.get("duplicateReason")
+    if duplicate_reason is not None and finding_id is None:
+        raise _invalid("/body/duplicateReason", "invalid", "duplicateReason needs a findingId")
     raw_viewpoint = body.get("viewpointId")
     viewpoint_id = None if raw_viewpoint is None else uuid.UUID(str(raw_viewpoint))
     binding_id: uuid.UUID | None = None
     if kind == "MODEL":
-        for field in ("snapshotId", "documentRevisionId", "pageIndex"):
+        unverifiable = ["documentRevisionId", "pageIndex"]
+        if finding_id is None:
+            unverifiable.insert(0, "snapshotId")
+        for field in unverifiable:
             if source.get(field) is not None:
                 raise _unavailable(f"/body/source/{field}", f"{field} cannot be verified yet")
         if source.get("bindingId") is None:
             raise _invalid("/body/source/bindingId", "required", "a MODEL source needs a binding")
         binding_id = uuid.UUID(str(source["bindingId"]))
-        if viewpoint_id is None:
+        if viewpoint_id is None and finding_id is None:
             raise _invalid("/body/viewpointId", "required", "a review source needs a viewpoint")
     _lock_for_issue_manage(uow, scope)
+    fingerprint: str | None = None
+    snapshot_id: uuid.UUID | None = None
+    duplicate_of: uuid.UUID | None = None
+    if finding_id is not None:
+        context = uow.check_runs.get_finding_by_id(scope.tenant_id, scope.project_id, finding_id)
+        if context is None or context.finding.status == "NOT_EVALUATED":
+            raise _unavailable("/body/findingId", "finding is not available for an issue")
+        if kind != "MODEL":
+            raise _unavailable("/body/source/kind", "a finding issue needs a MODEL source")
+        if source.get("snapshotId") is not None and (
+            uuid.UUID(str(source["snapshotId"])) != context.snapshot_id
+        ):
+            raise _unavailable("/body/source/snapshotId", "snapshot is not the finding's")
+        if binding_id != context.binding_id:
+            raise _unavailable("/body/source/bindingId", "binding is not the finding's")
+        fingerprint = context.finding.fingerprint
+        snapshot_id = context.snapshot_id
+        existing = uow.issues.find_open_by_fingerprint(
+            scope.tenant_id, scope.project_id, fingerprint
+        )
+        if existing is not None:
+            if duplicate_reason is None:
+                raise AppError(
+                    409,
+                    FINDING_ALREADY_LINKED,
+                    "finding already has an open issue",
+                    False,
+                    details={"issueId": str(existing.id)},
+                )
+            duplicate_of = existing.id
     if binding_id is not None and (
         uow.model_bindings.get(scope.tenant_id, scope.project_id, binding_id) is None
     ):
@@ -371,6 +431,9 @@ def create_issue(
         source_kind=kind,
         source_binding_id=binding_id,
         viewpoint_id=viewpoint_id,
+        finding_fingerprint=fingerprint,
+        finding_id=finding_id,
+        source_snapshot_id=snapshot_id,
     )
     payload: dict[str, Any] = {"issueId": str(row.id)}
     append_event(
@@ -412,7 +475,7 @@ def create_issue(
         entity_id=row.id,
         entity_revision=row.revision,
         correlation_id=correlation_id,
-        reason=None if viewpoint_id is None else f"viewpointId={viewpoint_id}",
+        reason=_create_audit_reason(viewpoint_id, finding_id, duplicate_reason, duplicate_of),
     )
     return row
 

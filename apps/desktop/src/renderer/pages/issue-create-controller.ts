@@ -24,7 +24,7 @@ export interface IssueCreateState {
 }
 
 /** Body of createIssue for a form; `source` and `viewpointId` come from the caller. */
-export function buildIssueCreateBody<S extends object>(values: IssueCreateValues, source: S, extra: { viewpointId?: string } = {}) {
+export function buildIssueCreateBody<S extends object>(values: IssueCreateValues, source: S, extra: { viewpointId?: string; findingId?: string; duplicateReason?: string } = {}) {
   return {
     title: values.title,
     description: values.description,
@@ -56,9 +56,11 @@ export class IssueCreateController {
     private readonly canSubmit: () => boolean = () => true,
     /** Fixed-source mode: receives the validated values instead of posting createIssue. */
     private readonly onSubmit?: (values: IssueCreateValues) => void | Promise<void>,
+    /** Prefill for the form; read once at construction. */
+    initialValues?: Partial<IssueCreateValues>,
   ) {
     this.state = {
-      values: { title: "", description: "", severity: "MEDIUM", assigneeId: userId ?? "", dueDate: "" },
+      values: { title: "", description: "", severity: "MEDIUM", assigneeId: userId ?? "", dueDate: "", ...initialValues },
       fieldErrors: {},
       submitting: false,
       error: null,

@@ -17,3 +17,6 @@
 .model-check-capture-issue { display: grid; gap: 10px; margin-top: 12px; }
 .model-check-capture-issue p { margin: 0; font-size: 12px; color: var(--muted); }
 .model-check-capture-live p { margin: 6px 0 0; font-size: 12px; }
+.model-check-finding-issue { display: grid; gap: 10px; margin-top: 12px; }
+.model-check-finding-issue textarea { width: 100%; min-height: 64px; }
+.model-check-finding-issue .counter { font-size: 12px; color: var(--muted); }

@@ -198,7 +198,9 @@ def list_findings_route(
     if page.next_ordinal is not None:
         next_cursor = encode_cursor(secret, binding, (str(page.next_ordinal),))
     return {
-        "items": [to_public_finding(r, page.snapshot_id) for r in page.rows],
+        "items": [
+            to_public_finding(r, page.snapshot_id, page.links.get(r.fingerprint)) for r in page.rows
+        ],
         "nextCursor": next_cursor,
     }
 

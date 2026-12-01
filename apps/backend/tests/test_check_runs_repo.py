@@ -74,6 +74,7 @@ class Ctx(SnapCtx):
             expected="non-empty",
             reason=None,
             related_unique_ids=[],
+            fingerprint="f" * 64,
         )
         return replace(row, **overrides)  # type: ignore[arg-type]
 

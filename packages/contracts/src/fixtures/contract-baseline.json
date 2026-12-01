@@ -57,6 +57,7 @@
     "shared.getEvents": "getEvents",
     "shared.getIssue": "getIssue",
     "shared.getIssueCounts": "getIssueCounts",
+    "shared.getIssueFindingStatus": "getIssueFindingStatus",
     "shared.getJob": "getJob",
     "shared.getModelSnapshot": "getModelSnapshot",
     "shared.getNotifications": "getNotifications",
@@ -134,6 +135,7 @@
     "getEvents": "SCHEMA_BASELINE",
     "getIssue": "SCHEMA_BASELINE",
     "getIssueCounts": "SCHEMA_BASELINE",
+    "getIssueFindingStatus": "SCHEMA_BASELINE",
     "getJob": "SCHEMA_BASELINE",
     "getModelSnapshot": "SCHEMA_BASELINE",
     "getNotifications": "SCHEMA_BASELINE",
@@ -11342,6 +11344,11 @@
                     "format": "date",
                     "type": "string"
                   },
+                  "duplicateReason": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "findingId": {
                     "format": "uuid",
                     "type": "string"
@@ -11462,6 +11469,13 @@
                   },
                   "dueDate": {
                     "format": "date",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "findingId": {
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"
@@ -24099,6 +24113,13 @@
                       "null"
                     ]
                   },
+                  "findingId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -24843,6 +24864,503 @@
                   "awaitingMyReview",
                   "overdue",
                   "asOf"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "429": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/error.json -> common.json#/$defs/error",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "correlationId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "details": {
+                    "type": "object"
+                  },
+                  "fieldErrors": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "code",
+                        "message"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "correlationId",
+                  "retryable"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "getIssueFindingStatus": {
+      "method": "GET",
+      "path": "/projects/{projectId}/issues/{issueId}/finding-status",
+      "request": {
+        "body": null,
+        "parameters": {
+          "issueId:path": {
+            "in": "path",
+            "name": "issueId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "projectId:path": {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./schemas/issue-finding-status.json",
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "additionalProperties": false,
+                "properties": {
+                  "elementUniqueId": {
+                    "type": "string"
+                  },
+                  "findingId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "issueId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "latest": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "actual": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "completedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "expected": {
+                            "type": [
+                              "string",
+                              "number",
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "findingId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "result": {
+                            "enum": [
+                              "STILL_FAILING",
+                              "NOT_FOUND",
+                              "NOT_EVALUATED"
+                            ],
+                            "type": "string"
+                          },
+                          "runId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "state": {
+                            "$ref": "job.json#/properties/state",
+                            "enum": [
+                              "QUEUED",
+                              "RUNNING",
+                              "SUCCEEDED",
+                              "PARTIAL",
+                              "FAILED",
+                              "CANCEL_REQUESTED",
+                              "CANCELLED"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "runId",
+                          "state",
+                          "completedAt",
+                          "result"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "originRunId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "ruleId": {
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                    "type": "string"
+                  },
+                  "ruleVersion": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "issueId",
+                  "findingId",
+                  "originRunId",
+                  "ruleId",
+                  "ruleVersion",
+                  "elementUniqueId",
+                  "latest"
                 ],
                 "type": "object"
               }
@@ -34828,6 +35346,25 @@
                             "null"
                           ]
                         },
+                        "issueStatus": {
+                          "oneOf": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "$ref": "issue.json#/properties/status",
+                              "enum": [
+                                "OPEN",
+                                "TRIAGED",
+                                "IN_PROGRESS",
+                                "RESOLVED_PENDING_CHECK",
+                                "CLOSED",
+                                "REOPENED"
+                              ],
+                              "type": "string"
+                            }
+                          ]
+                        },
                         "reason": {
                           "enum": [
                             "RULE_INVALID",
@@ -35678,6 +36215,13 @@
                         },
                         "dueDate": {
                           "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "findingId": {
+                          "format": "uuid",
                           "type": [
                             "string",
                             "null"
@@ -50640,6 +51184,13 @@
                       "null"
                     ]
                   },
+                  "findingId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "id": {
                     "format": "uuid",
                     "type": "string"
@@ -51445,6 +51996,13 @@
                   },
                   "dueDate": {
                     "format": "date",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "findingId": {
+                    "format": "uuid",
                     "type": [
                       "string",
                       "null"

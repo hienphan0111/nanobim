@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "description": "Whether the check run that follows the origin run of an issue's finding still reports that finding (getIssueFindingStatus). latest is null when no later SUCCEEDED/PARTIAL run of a snapshot of the same binding exists. NOT_FOUND is reported only for a SUCCEEDED run with the same scope hash whose rule summaries contain the same rule id and version; otherwise the result is NOT_EVALUATED (a missing row in a partial scan is not resolved). Read-only: never changes the issue status.",
+  "properties": {
+    "issueId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "findingId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "originRunId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ruleId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "ruleVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "elementUniqueId": {
+      "type": "string"
+    },
+    "latest": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "runId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "state": {
+              "$ref": "job.json#/properties/state"
+            },
+            "completedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "result": {
+              "type": "string",
+              "enum": [
+                "STILL_FAILING",
+                "NOT_FOUND",
+                "NOT_EVALUATED"
+              ]
+            },
+            "findingId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "actual": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "description": "null when reason is PARAMETER_ABSENT."
+            },
+            "expected": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ],
+              "description": "Scalar. Model rules: REQUIRED, UNIQUE, ENUM: a, b, c or PATTERN: <pattern>."
+            }
+          },
+          "required": [
+            "runId",
+            "state",
+            "completedAt",
+            "result"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "issueId",
+    "findingId",
+    "originRunId",
+    "ruleId",
+    "ruleVersion",
+    "elementUniqueId",
+    "latest"
+  ],
+  "additionalProperties": false
+}

@@ -33,6 +33,7 @@ async function mount(createIssue = vi.fn(), addIssueComment = vi.fn()) {
   const api: IssueListPageApi = {
     shared: {
       listIssues: vi.fn().mockResolvedValue({ result: { items: [issue], nextCursor: null } }),
+      getIssueFindingStatus: vi.fn(),
       getIssue: vi.fn().mockResolvedValue({ result: issue, etag: '"2"' }),
       createIssue, transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment,
     },

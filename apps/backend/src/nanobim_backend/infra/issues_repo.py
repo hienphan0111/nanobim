@@ -29,16 +29,19 @@ _COLUMNS = (
     "i.id, i.project_id, i.revision, i.status, i.title, i.description, i.severity, "
     "i.assignee_id, i.created_by, i.due_date, i.source_kind, i.source_snapshot_id, "
     "i.source_binding_id, i.source_document_revision_id, i.source_page_index, "
-    "i.viewpoint_id, i.finding_id, i.created_at, i.updated_at"
+    "i.viewpoint_id, i.finding_id, i.created_at, i.updated_at, "
+    "i.finding_fingerprint"
 )
 _GET = f"SELECT {_COLUMNS} FROM issues i WHERE i.tenant_id = :tenant AND i.project_id = :project"
 _BY_ID = text(f"{_GET} AND i.id = :id")
 _LOCK = text(f"{_BY_ID.text} FOR UPDATE")
 _INSERT = text(
     "INSERT INTO issues (id, tenant_id, project_id, title, description, severity, assignee_id, "
-    "created_by, due_date, source_kind, source_binding_id, viewpoint_id) VALUES (:id, :tenant, "
-    ":project, :title, :description, :severity, :assignee, :creator, :due, :kind, :binding, "
-    ":viewpoint) RETURNING " + _COLUMNS.replace("i.", "")
+    "created_by, due_date, source_kind, source_binding_id, viewpoint_id, finding_fingerprint, "
+    "finding_id, source_snapshot_id) "
+    "VALUES (:id, :tenant, :project, :title, :description, :severity, :assignee, :creator, :due, "
+    ":kind, :binding, :viewpoint, :fingerprint, :finding, :snapshot) RETURNING "
+    + _COLUMNS.replace("i.", "")
 )
 _TRANSITION = text(
     "UPDATE issues SET status = :status, assignee_id = coalesce(:assignee, assignee_id), "
@@ -86,6 +89,19 @@ class SqlIssueRepository:
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
     ) -> IssueRow | None:
         return self._one(_SHARE, tenant_id, project_id, issue_id)
+
+    def find_open_by_fingerprint(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, fingerprint: str
+    ) -> IssueRow | None:
+        row = self._session.execute(
+            text(
+                f"{_GET} AND i.finding_fingerprint = :fingerprint AND i.status <> 'CLOSED' "
+                "ORDER BY i.created_at DESC, i.id DESC LIMIT 1"
+            ),
+            {"tenant": tenant_id, "project": project_id, "fingerprint": fingerprint},
+        ).mappings()
+        found = row.one_or_none()
+        return None if found is None else IssueRow(**found)
 
     def insert_comment(
         self,
@@ -186,6 +202,9 @@ class SqlIssueRepository:
         source_kind: str,
         source_binding_id: uuid.UUID | None = None,
         viewpoint_id: uuid.UUID | None = None,
+        finding_fingerprint: str | None = None,
+        finding_id: uuid.UUID | None = None,
+        source_snapshot_id: uuid.UUID | None = None,
     ) -> IssueRow:
         row = self._session.execute(
             _INSERT,
@@ -202,6 +221,9 @@ class SqlIssueRepository:
                 "kind": source_kind,
                 "binding": source_binding_id,
                 "viewpoint": viewpoint_id,
+                "fingerprint": finding_fingerprint,
+                "finding": finding_id,
+                "snapshot": source_snapshot_id,
             },
         ).mappings()
         return IssueRow(**row.one())

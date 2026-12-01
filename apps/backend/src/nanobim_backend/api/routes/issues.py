@@ -19,6 +19,7 @@ from nanobim_backend.api.paging import PageParams, decode_page_cursor, page_para
 from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, run_idempotent
+from nanobim_backend.app.issue_finding_status import get_issue_finding_status
 from nanobim_backend.app.issues import (
     SEVERITIES,
     add_issue_comment,
@@ -264,6 +265,24 @@ def get_issue_route(
     row = get_issue(request.app.state.uow_factory(), scope.tenant_id, scope.project_id, issue_id)
     response.headers["ETag"] = make_etag("issue", str(row.id), row.revision)
     return to_public_issue(row)
+
+
+@router.get(
+    "/projects/{projectId}/issues/{issueId}/finding-status", operation_id="getIssueFindingStatus"
+)
+def get_issue_finding_status_route(
+    issueId: str,
+    request: Request,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+) -> dict[str, object]:
+    issue_id = _uuid(issueId, "/path/issueId")
+    if issue_id is None:
+        raise AssertionError("path parameter is always present")
+    return get_issue_finding_status(
+        request.app.state.uow_factory(), scope.tenant_id, scope.project_id, issue_id
+    )
 
 
 @router.post("/projects/{projectId}/issues", operation_id="createIssue", status_code=201)

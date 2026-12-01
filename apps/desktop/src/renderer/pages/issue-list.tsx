@@ -13,6 +13,7 @@ import { RevitConnectionSection } from "./revit-connection.js";
 import type { RevitConnectionApi, RevitContext } from "./revit-connection-controller.js";
 import type { ServerFocusApi } from "./focus-controller.js";
 import type { IssueImageApi } from "./issue-image-controller.js";
+import type { IssueFindingStatusApi } from "./issue-finding-status-controller.js";
 import { pendingIssueOpen } from "./pending-issue-open.js";
 import { IssueCreateForm } from "./issue-create.js";
 import type { IssueCreateApi } from "./issue-create-controller.js";
@@ -33,7 +34,7 @@ const m = desktopMessages.issueList;
 const LIVE_EVENT_TYPES = ["issue.created", "issue.assigned", "issue.transitioned"] as const;
 
 /** The list page also opens the detail panel, so it needs both reads. */
-export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueEditApi & IssueImageApi & {
+export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueEditApi & IssueImageApi & IssueFindingStatusApi & {
   local?: Partial<RevitConnectionApi>;
   desktop?: Partial<ServerFocusApi>;
 };

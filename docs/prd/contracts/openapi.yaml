@@ -15,9 +15,14 @@ paths:
       operationId: createIssue
       summary: createIssue
       x-phase: P2
-      description: Membership/capability checks at current resource boundary. Idempotency
+      description: 'Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. When findingId is set the issue is created from a model-check
+        finding: viewpointId is optional, and source.snapshotId is accepted only with
+        findingId. If the finding already has a non-CLOSED issue the call returns 409
+        FINDING_ALREADY_LINKED with details.issueId (uuid of the existing issue); a caller
+        creates a second issue on purpose by resending with duplicateReason (1-500 chars,
+        only honoured together with findingId).'
       parameters:
       - name: projectId
         in: path
@@ -66,7 +71,7 @@ paths:
               schema:
                 $ref: ./schemas/error.json
         '409':
-          description: Revision/idempotency/context conflict
+          description: Revision/idempotency/context conflict; FINDING_ALREADY_LINKED with details.issueId (uuid of the existing non-CLOSED issue) when findingId already has an open issue and duplicateReason is absent
           content:
             application/json:
               schema:
@@ -645,6 +650,71 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/issue-update.json
+  /projects/{projectId}/issues/{issueId}/finding-status:
+    get:
+      operationId: getIssueFindingStatus
+      summary: getIssueFindingStatus
+      x-phase: P3
+      description: 'Reads whether the finding an issue was created from is still reported. latest
+          is the newest SUCCEEDED or PARTIAL run of a snapshot of the same binding created
+          after the origin run, or null when there is none. result is NOT_FOUND only for
+          a SUCCEEDED run with the same scope hash whose rule summaries contain the same
+          rule id and version; STILL_FAILING when that run has a matching FAIL row; otherwise
+          NOT_EVALUATED. Never changes the issue status. Requires capability project.read.
+          Errors: 401/403 (membership or capability); 404 NOT_FOUND (issue missing or
+          the issue has no finding, same code as getIssue).'
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: issueId
+        in: path
+        required: true
+        schema: *id001
+      responses:
+        '200':
+          description: Success. The finding status of the issue.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/issue-finding-status.json
+        '400':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: NOT_FOUND (issue missing in this project or the issue has no finding)
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '429':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '503':
+          description: Dependency/capability unavailable
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /projects/{projectId}/issues/{issueId}/transitions:
     post:
       operationId: transitionIssue

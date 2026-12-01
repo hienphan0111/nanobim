@@ -1,0 +1,17 @@
+{
+  "id": "00000000-0000-4000-8000-000000000061",
+  "runId": "00000000-0000-4000-8000-000000000013",
+  "ruleVersionId": "00000000-0000-4000-8000-0000000005a1",
+  "status": "FAIL",
+  "severity": "HIGH",
+  "snapshotId": "00000000-0000-4000-8000-000000000021",
+  "elementUniqueId": "a1b2c3d4-0000-4000-8000-000000000001-0001f2",
+  "actual": null,
+  "expected": "REQUIRED",
+  "evidenceRevisionIds": [],
+  "issueId": "00000000-0000-4000-8000-000000000006",
+  "issueStatus": "OPEN",
+  "ruleId": "mark-bat-buoc",
+  "ruleVersion": 1,
+  "reason": "PARAMETER_ABSENT"
+}

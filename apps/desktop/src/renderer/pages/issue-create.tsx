@@ -21,6 +21,7 @@ export function IssueCreateForm({
   fixedSource,
   onSubmit,
   busy = false,
+  initialValues,
 }: {
   api: IssueCreateApi;
   projectId: string;
@@ -33,15 +34,18 @@ export function IssueCreateForm({
   onSubmit?: (values: IssueCreateValues) => void | Promise<void>;
   /** Disables submit while the caller's own run is in progress. */
   busy?: boolean;
+  /** Prefill, read only when the form mounts. */
+  initialValues?: Partial<IssueCreateValues>;
 }) {
   const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
   const fixed = fixedSource !== undefined;
+  const initialRef = useRef(initialValues);
   const [controller, setController] = useState<IssueCreateController | null>(null);
   useEffect(() => {
     const c = new IssueCreateController(api, projectId, userId, onCreated, undefined, canSubmit,
-      fixed ? (values) => onSubmitRef.current?.(values) : undefined,
+      fixed ? (values) => onSubmitRef.current?.(values) : undefined, initialRef.current,
     );
     setController(c);
     return () => c.dispose();

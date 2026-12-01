@@ -25,3 +25,5 @@
 .issue-inspector .issue-meta .issue-description { white-space: pre-wrap; }
 .issue-inspector .issue-meta dd.overdue { color: var(--red); font-weight: 600; }
 .issue-inspector .field-error { margin: 0; font-size: 11px; color: var(--red); }
+
+.issue-finding-status { display: grid; gap: 8px; }

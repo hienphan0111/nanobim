@@ -44,7 +44,7 @@ afterEach(async () => {
 function setup() {
   const listIssues = vi.fn();
   const getIssue = vi.fn();
-  const api = { shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+  const api = { shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
   const project = new CurrentProjectStore();
   const events = fakeEvents();
   const mount = () => act(async () => {
@@ -245,7 +245,7 @@ describe("issue list Revit mount", () => {
     const localContext = vi.fn().mockResolvedValue(connection([rctx]));
     const focusServerViewpoint = vi.fn().mockResolvedValue(applied);
     const api = {
-      shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment: vi.fn() },
+      shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() },
       assets: { getViewpointImage: vi.fn().mockResolvedValue({ result: { imageUrl: "app://x" } }) },
       ...(withLocal ? { local: { localHandshake, localContext } } : {}),
       desktop: { focusServerViewpoint },
@@ -313,7 +313,7 @@ describe("issue list Revit mount", () => {
       const getIssueCounts = vi.fn();
       const exportIssues = vi.fn();
       const api = {
-        shared: { listIssues, getIssueCounts, getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), addIssueComment: vi.fn() },
+        shared: { listIssues, getIssueCounts, getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() },
         assets: { getViewpointImage: vi.fn(), exportIssues },
       };
       const project = new CurrentProjectStore();

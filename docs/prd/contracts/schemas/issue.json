@@ -104,6 +104,14 @@
     "updatedAt": {
       "type": "string",
       "format": "date-time"
+    },
+    "findingId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "Model-check finding the issue was created from; absent or null for issues not created from a finding."
     }
   },
   "required": [

@@ -68,6 +68,12 @@
     "findingId": {
       "type": "string",
       "format": "uuid"
+    },
+    "duplicateReason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "description": "Only honoured together with findingId: the reason a second issue is created on purpose for a finding that already has a non-CLOSED issue (createIssue otherwise answers 409 FINDING_ALREADY_LINKED)."
     }
   },
   "required": [

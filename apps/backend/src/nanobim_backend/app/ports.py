@@ -1289,9 +1289,31 @@ class CheckFindingRow:
     expected: str
     reason: str | None
     related_unique_ids: JsonValue
+    fingerprint: str  # server-internal; never exposed in a DTO
+
+
+@dataclass(frozen=True)
+class FindingIssueLink:
+    issue_id: uuid.UUID
+    status: str
+
+
+@dataclass(frozen=True)
+class FindingContext:
+    """A finding with its run's snapshot and that snapshot's binding."""
+
+    finding: CheckFindingRow
+    snapshot_id: uuid.UUID
+    binding_id: uuid.UUID
 
 
 class CheckRunRepository(Protocol):
+    def get_finding_by_id(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, finding_id: uuid.UUID
+    ) -> FindingContext | None:
+        """The finding in this tenant and project with its run snapshot and binding."""
+        ...
+
     def insert_run(self, row: CheckRunRow) -> None: ...
 
     def get_run(
@@ -1343,6 +1365,29 @@ class CheckRunRepository(Protocol):
         q: str | None = None,
     ) -> list[CheckFindingRow]:
         """By ordinal ascending; ``q`` is a literal substring of element_unique_id or rule_id."""
+        ...
+
+    def latest_terminal_run(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        binding_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID],
+    ) -> CheckRunWithState | None:
+        """Newest SUCCEEDED/PARTIAL run of a snapshot of the binding created strictly after the
+        ``(created_at, id)`` position; one statement."""
+        ...
+
+    def get_finding_by_fingerprint(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, run_id: uuid.UUID, fingerprint: str
+    ) -> CheckFindingRow | None:
+        """The run's finding with this fingerprint (lowest ordinal); one statement."""
+        ...
+
+    def issue_links(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, fingerprints: Sequence[str]
+    ) -> dict[str, FindingIssueLink]:
+        """One query: per fingerprint the newest non-CLOSED issue, else the newest CLOSED one."""
         ...
 
 
@@ -1719,6 +1764,7 @@ class IssueRow:
     finding_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
+    finding_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1751,6 +1797,12 @@ class IssueCounts:
 
 
 class IssueRepository(Protocol):
+    def find_open_by_fingerprint(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID, fingerprint: str
+    ) -> IssueRow | None:
+        """The newest non-CLOSED issue (``created_at``, then ``id`` DESC) with this fingerprint."""
+        ...
+
     def get(
         self, tenant_id: uuid.UUID, project_id: uuid.UUID, issue_id: uuid.UUID
     ) -> IssueRow | None:
@@ -1845,6 +1897,9 @@ class IssueRepository(Protocol):
         source_kind: str,
         source_binding_id: uuid.UUID | None = None,
         viewpoint_id: uuid.UUID | None = None,
+        finding_fingerprint: str | None = None,
+        finding_id: uuid.UUID | None = None,
+        source_snapshot_id: uuid.UUID | None = None,
     ) -> IssueRow:
         """Insert an ``OPEN`` revision-1 issue and return the stored row."""
         ...

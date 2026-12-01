@@ -14,12 +14,22 @@ import {
   type CheckSnapshot,
   type StatusFilter,
 } from "./check-run-controller.js";
+import { statusLabel, statusTone } from "./issue-list.js";
+import { pendingIssueOpen } from "./pending-issue-open.js";
+import { IssueCreateForm } from "./issue-create.js";
+import {
+  IssueFromFindingController,
+  findingIssuePrefill,
+  REASON_MAX,
+  type IssueFromFindingApi,
+} from "./issue-from-finding-controller.js";
+import { issueFromFindingErrorMessage, issueFromFindingMessages as fm } from "./issue-from-finding-messages.js";
 import { checkRunMessages, checkRunSectionMessages as m, findingReasonText } from "./check-run-messages.js";
 
 type RulesetVersion = BridgeResult<"shared.listRulesetVersions">["items"][number];
 
 export interface CheckRunSectionProps {
-  api: { shared: CheckRunApi["shared"] & Pick<BridgeApi["shared"], "listRulesetVersions"> };
+  api: { shared: CheckRunApi["shared"] & IssueFromFindingApi["shared"] & Pick<BridgeApi["shared"], "listRulesetVersions"> };
   projectId: string;
   timezone: string;
   /** Published server snapshot; null until publish succeeded. */
@@ -29,6 +39,8 @@ export interface CheckRunSectionProps {
   rulesetEnabled: boolean;
   /** Changes with the picked model: drops the shown run. */
   modelKey: string | null;
+  /** Signed-in user; the default assignee of an issue made from a finding. */
+  userId: string | null;
 }
 
 // Run state -> badge tone: done green, in progress blue, partial/cancelling amber, failed/cancelled red.
@@ -49,7 +61,132 @@ function actualText(f: CheckFinding): string {
 
 const short = (id: string): string => (id.length > 12 ? `${id.slice(0, 12)}…` : id);
 
-export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabled, resumeEnabled, rulesetEnabled, modelKey }: CheckRunSectionProps) {
+const FIXED_SOURCE = { kind: "MODEL" } as const;
+
+function openIssue(issueId: string): void {
+  pendingIssueOpen.request(issueId);
+  window.location.hash = "#/issues";
+}
+
+function FindingIssuePanel({ api, projectId, userId, finding, run, bindingId, onCreated, onClose }: {
+  api: IssueFromFindingApi;
+  projectId: string;
+  userId: string | null;
+  finding: CheckFinding;
+  run: CheckRun;
+  bindingId: string;
+  onCreated: () => void;
+  onClose: () => void;
+}) {
+  const [controller] = useState(() => new IssueFromFindingController(api, projectId, finding, run, bindingId));
+  const [initial] = useState(() => ({ ...findingIssuePrefill(finding, run), assigneeId: userId ?? "" }));
+  const [reason, setReason] = useState("");
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  const fieldErrors = useSyncExternalStore(controller.subscribe, controller.getFieldErrors, controller.getFieldErrors);
+  const onCreatedRef = useRef(onCreated);
+  onCreatedRef.current = onCreated;
+  const doneId = state.kind === "done" ? state.issue.id : null;
+  useEffect(() => {
+    if (doneId !== null) onCreatedRef.current();
+  }, [doneId]);
+  useEffect(() => () => controller.dispose(), [controller]);
+  const busy = state.kind === "submitting" || state.kind === "duplicate";
+  const trimmed = reason.trim();
+  return (
+    <div className="model-check-finding-issue">
+      {state.kind !== "done" && (
+        <IssueCreateForm
+          api={api}
+          projectId={projectId}
+          userId={userId}
+          onCreated={() => undefined}
+          onCancel={onClose}
+          fixedSource={FIXED_SOURCE}
+          busy={busy}
+          initialValues={initial}
+          onSubmit={(values) => controller.submit(values)}
+        />
+      )}
+      {state.kind === "failed" && <Notice tone="red">{issueFromFindingErrorMessage(state.errorKind)}</Notice>}
+      {state.kind === "duplicate" && (
+        <>
+          <Notice tone="amber">
+            {fm.duplicateNotice}{" "}
+            <a
+              className="link-button"
+              href="#/issues"
+              onClick={(e) => {
+                e.preventDefault();
+                openIssue(state.existingIssueId);
+              }}
+            >
+              {fm.openExisting}
+            </a>
+          </Notice>
+          <div className="field">
+            <label htmlFor="finding-issue-reason">{fm.fieldReason}</label>
+            <textarea
+              id="finding-issue-reason"
+              value={reason}
+              maxLength={REASON_MAX}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            <span className="counter">{fm.reasonCounter(reason.length, REASON_MAX)}</span>
+          </div>
+          {fieldErrors["/duplicateReason"] !== undefined && <Notice tone="red">{fm.reasonInvalid}</Notice>}
+          <button
+            type="button"
+            className="button primary"
+            disabled={trimmed.length < 1}
+            onClick={() => void controller.resendWithReason(reason)}
+          >
+            {fm.resendSecond}
+          </button>
+        </>
+      )}
+      {state.kind === "done" && (
+        <Notice tone="green">
+          {fm.created(state.issue.title)}{" "}
+          <a
+            className="link-button"
+            href="#/issues"
+            onClick={(e) => {
+              e.preventDefault();
+              openIssue(state.issue.id);
+            }}
+          >
+            {fm.openCreated}
+          </a>
+        </Notice>
+      )}
+      <div>
+        <button type="button" className="button small ghost" onClick={onClose}>{fm.close}</button>
+      </div>
+    </div>
+  );
+}
+
+function IssueLink({ issueId, status }: { issueId: string; status: string | null | undefined }) {
+  return (
+    <>
+      <a
+        className="link-button"
+        href="#/issues"
+        title={issueId}
+        aria-label={m.issueLinkLabel(issueId)}
+        onClick={(e) => {
+          e.preventDefault();
+          openIssue(issueId);
+        }}
+      >
+        <code>{short(issueId)}</code>
+      </a>
+      {status !== undefined && status !== null && <> <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge></>}
+    </>
+  );
+}
+
+export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabled, resumeEnabled, rulesetEnabled, modelKey, userId }: CheckRunSectionProps) {
   const apiRef = useRef(api);
   apiRef.current = api;
   const snapshotRef = useRef(snapshot);
@@ -112,6 +249,14 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
     controller?.getState ?? empty.getState,
     controller?.getState ?? empty.getState,
   );
+
+  // The finding itself is kept (not looked up in the shown page), so the panel survives the findings reload after a create.
+  const [issueTarget, setIssueTarget] = useState<CheckFinding | null>(null);
+  useEffect(() => setIssueTarget(null), [projectId, modelKey, view.runId]);
+  // Stable identity: IssueCreateForm rebuilds its controller (dropping typed values) when `api` changes.
+  const [issueApi] = useState<IssueFromFindingApi>(() => ({
+    shared: { createIssue: (...a) => apiRef.current.shared.createIssue(...a) },
+  }));
 
   const busy = view.starting || view.loadingRuns || (view.jobState !== null && !(view.display?.terminal ?? false));
   const canStart = startEnabled && snapshot !== null && ruleset !== null && controller !== null && !busy;
@@ -244,6 +389,26 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
                             <code key={u} title={u}>{short(u)} </code>
                           ))}
                         </td>
+                        <td>
+                          {f.issueId === null || f.issueId === undefined ? (
+                            m.absent
+                          ) : (
+                            <IssueLink issueId={f.issueId} status={f.issueStatus} />
+                          )}
+                          {f.status === "FAIL" && snapshot !== null && (
+                            <>
+                              {" "}
+                              <button
+                                type="button"
+                                className="button small"
+                                aria-label={fm.buttonLabel(f.ruleId ?? f.ruleVersionId)}
+                                onClick={() => setIssueTarget(f)}
+                              >
+                                {fm.button}
+                              </button>
+                            </>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -251,6 +416,21 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
               </div>
             ) : (
               !view.loadingFindings && <EmptyState title={m.noFindings} />
+            )}
+            {issueTarget !== null && run !== null && snapshot !== null && (
+              <Panel title={fm.panelTitle}>
+                <FindingIssuePanel
+                  key={issueTarget.id}
+                  api={issueApi}
+                  projectId={projectId}
+                  userId={userId}
+                  finding={issueTarget}
+                  run={run}
+                  bindingId={snapshot.bindingId}
+                  onCreated={() => void controller?.reloadFindings()}
+                  onClose={() => setIssueTarget(null)}
+                />
+              </Panel>
             )}
             {view.loadingFindings && <p role="status">{m.loading}</p>}
             {view.nextCursor !== null && (
