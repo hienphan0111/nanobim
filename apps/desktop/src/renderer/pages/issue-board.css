@@ -1,0 +1,11 @@
+/* Issues board; shared classes come from style.css. */
+.issue-board { display: grid; grid-template-columns: repeat(6, minmax(220px, 1fr)); gap: 12px; padding: 12px 17px; overflow-x: auto; align-items: start; }
+.issue-board-column { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.issue-board-column h3 { margin: 0; font-size: 13px; }
+.issue-board-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, #fff); cursor: pointer; font: inherit; color: inherit; }
+.issue-board-card.overdue .issue-board-due { color: var(--red); font-weight: 600; }
+.issue-board-code { font-size: 11px; font-weight: 600; }
+.issue-board-title { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.issue-board-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px; }
+.issue-board-thumb { width: 100%; height: 90px; object-fit: cover; border-radius: 4px; background: var(--line); }
+.issue-board-thumb-slot { min-height: 0; }
