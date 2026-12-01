@@ -136,3 +136,39 @@ describe("isOverdue", () => {
     }
   });
 });
+
+import { BOARD_STATUS_ORDER, buildBoardColumnQuery, buildIssueCountsQuery, toExportQuery as toExportQ } from "./views.js";
+
+describe("new filters, counts and board queries", () => {
+  const combos = [undefined, "MODEL", "GENERAL"].flatMap((sourceKind) =>
+    [undefined, true, false].map((open) => ({
+      ...(sourceKind ? { sourceKind: sourceKind as "MODEL" | "GENERAL" } : {}),
+      ...(open === undefined ? {} : { open }),
+    })));
+  it("list, counts and export agree apart from paging", () => {
+    for (const f of combos) {
+      const r = buildIssueQuery("ALL", f, {});
+      const c = buildIssueCountsQuery("ALL", f, {});
+      if (!r.ok || !c.ok) throw new Error("expected ok");
+      expect(r.query.sourceKind).toBe(f.sourceKind);
+      expect(r.query.open).toBe(f.open);
+      expect(c.query).toEqual(toExportQ({ ...r.query, cursor: "x", limit: 5 }));
+      expect(toExportQ(r.query)).toEqual(c.query);
+    }
+  });
+  it("board column carries status and user filters", () => {
+    for (const s of BOARD_STATUS_ORDER) {
+      const r = buildBoardColumnQuery({ q: "a", sourceKind: "MODEL" }, "ALL", s);
+      expect(r).toEqual({ ok: true, query: { q: "a", sourceKind: "MODEL", status: s } });
+    }
+  });
+  it("status filter leaves only its own column", () => {
+    const results = BOARD_STATUS_ORDER.map((s) => buildBoardColumnQuery({ status: "CLOSED" }, "ALL", s));
+    expect(results.filter((r) => !("empty" in r))).toHaveLength(1);
+    expect(buildBoardColumnQuery({ status: "CLOSED" }, "ALL", "CLOSED")).toMatchObject({ ok: true, query: { status: "CLOSED" } });
+  });
+  it("open filter empties the contradicting columns", () => {
+    expect(buildBoardColumnQuery({ open: true }, "ALL", "CLOSED")).toEqual({ ok: true, empty: true });
+    expect(buildBoardColumnQuery({ open: false }, "ALL", "OPEN")).toEqual({ ok: true, empty: true });
+  });
+});
