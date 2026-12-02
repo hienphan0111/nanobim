@@ -136,6 +136,13 @@ def test_realm_desktop_client_is_public_with_pkce() -> None:
             assert re.fullmatch(r"\$\{[A-Z_]+\}", cred["value"])
 
 
+def test_realm_access_token_outlives_a_working_session() -> None:
+    # The desktop does not renew its access token yet: Keycloak's 5-minute default ends the session.
+    realm = json.loads((DEPLOY / "keycloak" / "realm-dev.json").read_text(encoding="utf-8"))
+    assert realm["accessTokenLifespan"] >= 8 * 3600
+    assert realm["ssoSessionIdleTimeout"] >= realm["accessTokenLifespan"]
+
+
 def keycloak_tls_problems(compose: dict[str, Any]) -> list[str]:
     service = compose["services"]["keycloak"]
     env = service.get("environment") or {}

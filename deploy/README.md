@@ -64,6 +64,11 @@ Realm `nanobim-dev` is imported from `deploy/keycloak/realm-dev.json`: public cl
 `nanobim-org-admin`, which grants `org.admin`; it grants no project membership or project
 capabilities. The client's default `roles` scope includes realm roles in access tokens.
 
+Dev only: the realm sets a 10-hour access token (`accessTokenLifespan`). The desktop does not renew
+its access token yet, so with Keycloak's 5-minute default the app stops calling the API five minutes
+after sign-in. A realm that was imported before this setting keeps the old value until it is
+re-imported (`down -v`) or changed in the Keycloak admin console (Realm settings, Tokens).
+
 ## Tenant bootstrap
 
 The API resolves the tenant from the token `iss`; an issuer with no tenant row gets **401**. The
