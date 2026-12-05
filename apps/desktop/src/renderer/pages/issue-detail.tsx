@@ -1,25 +1,29 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useActionGate, type OfflineDecision } from "../network-status.js";
 import { desktopMessages } from "../messages.js";
-import { formatCreatedAt, statusIcon, statusLabel, statusTone } from "./issue-list.js";
-import { Badge, EmptyState, Notice, Panel } from "../ui/components.js";
+import { formatCreatedAt, sourceLabel, statusIcon, statusLabel, statusTone } from "./issue-list.js";
+import { Badge, EmptyState, Notice, Panel, PersonName } from "../ui/components.js";
 import { Icon } from "../ui/icons.js";
 import "./issue-detail.css";
 import { IssueDetailController, type IssueDetailApi } from "./issue-detail-controller.js";
 import { IssueTransitionController, type IssueTransitionApi } from "./issue-transition-controller.js";
 import { IssueTransitionForm } from "./issue-transition.js";
+import type { IssueEvidenceApi } from "./issue-evidence-attach.js";
 import { IssueEditController, type IssueEditApi } from "./issue-edit-controller.js";
 import { IssueEditForm } from "./issue-edit.js";
 import { severityLabel, formatDueDate, SEVERITY_TONES } from "./issue-list.js";
 import { isOverdue } from "@mach-bim/issue-core";
 import { IssueCommentController, type IssueCommentApi } from "./issue-comment-controller.js";
 import { IssueCommentForm } from "./issue-comment.js";
+import { IssueTimelineController, type IssueEvidenceApi as IssueEvidenceImageApi, type IssueActivityEntry, type IssueTimelineApi } from "./issue-timeline-controller.js";
+import { IssueTimelineSection } from "./issue-timeline.js";
 import { IssueImageController, type IssueImageApi, type IssueImageState } from "./issue-image-controller.js";
 import { issueDetailMessages as m } from "./issue-detail-messages.js";
 import { FocusController, serverFocusSend, type FocusState, type ServerFocusApi } from "./focus-controller.js";
 import { focusMessages } from "./focus-messages.js";
 import { IssueFindingStatusController, type IssueFindingStatus, type IssueFindingStatusApi } from "./issue-finding-status-controller.js";
 import { issueFindingStatusMessages as fm } from "./issue-finding-status-messages.js";
+import { EMPTY_DIRECTORY, type MemberDirectory } from "./member-directory.js";
 import type { RevitContext } from "./revit-connection-controller.js";
 
 export function IssueDetailPanel({
@@ -32,8 +36,10 @@ export function IssueDetailPanel({
   focusApi,
   contexts = [],
   onIssueChanged,
+  directory = EMPTY_DIRECTORY,
+  evidenceApi,
 }: {
-  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi & IssueFindingStatusApi;
+  api: IssueDetailApi & IssueTransitionApi & IssueCommentApi & IssueImageApi & IssueEditApi & IssueTimelineApi & IssueEvidenceImageApi & IssueFindingStatusApi;
   projectId: string;
   issueId: string;
   timezone: string;
@@ -45,6 +51,9 @@ export function IssueDetailPanel({
   contexts?: readonly RevitContext[];
   /** Called after a transition succeeded, so the list can refresh its counts. */
   onIssueChanged?: () => void;
+  directory?: MemberDirectory;
+  /** Enables image attachments on SUBMIT / VERIFY_CLOSE. */
+  evidenceApi?: IssueEvidenceApi;
 }) {
   const { blocked, canSubmit } = useActionGate(offlineDecision, "ISSUE_MUTATION");
   const [controllers, setControllers] = useState<{
@@ -52,21 +61,41 @@ export function IssueDetailPanel({
     transition: IssueTransitionController;
     comment: IssueCommentController;
     edit: IssueEditController;
+    timeline: IssueTimelineController;
   } | null>(null);
   useEffect(() => {
     const detail = new IssueDetailController(api, projectId, issueId);
-    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit, onIssueChanged);
-    const comment = new IssueCommentController(api, detail, projectId, issueId, undefined, canSubmit);
-    const edit = new IssueEditController(api, detail, () => detail.getState().issue, projectId, issueId, undefined, canSubmit, onIssueChanged);
-    setControllers({ detail, transition, comment, edit });
+    const timeline = new IssueTimelineController(api, projectId, issueId);
+    // A transition or an edit adds an activity entry: reload the timeline as well as the list counts.
+    const changed = (): void => {
+      onIssueChanged?.();
+      void timeline.refresh();
+    };
+    const transition = new IssueTransitionController(api, detail, projectId, issueId, undefined, canSubmit, changed, {
+      ...(evidenceApi === undefined ? {} : { evidenceApi }),
+      currentAssigneeId: () => detail.getState().issue?.assigneeId ?? null,
+    });
+    const comment = new IssueCommentController(api, detail, projectId, issueId, undefined, canSubmit, (c) => {
+      const entry: IssueActivityEntry = {
+        id: c.id, issueId: c.issueId, at: c.createdAt, actorId: c.authorId, kind: "COMMENTED", note: c.text,
+        fromStatus: null, toStatus: null, previousAssigneeId: null, newAssigneeId: null,
+        changedFields: [], evidenceRevisionIds: c.attachmentRevisionIds, repairRevisionId: null,
+      };
+      timeline.append(entry);
+      void timeline.refresh();
+    });
+    const edit = new IssueEditController(api, detail, () => detail.getState().issue, projectId, issueId, undefined, canSubmit, changed);
+    setControllers({ detail, transition, comment, edit, timeline });
     void detail.load();
+    void timeline.load();
     return () => {
+      timeline.dispose();
       edit.dispose();
       comment.dispose();
       transition.dispose();
       detail.dispose();
     };
-  }, [api, projectId, issueId, canSubmit, onIssueChanged]);
+  }, [api, projectId, issueId, canSubmit, onIssueChanged, evidenceApi]);
   if (controllers === null) return <p className="muted">{desktopMessages.loading}</p>;
   return (
     <DetailContent
@@ -75,11 +104,15 @@ export function IssueDetailPanel({
       transition={controllers.transition}
       comment={controllers.comment}
       edit={controllers.edit}
+      timeline={controllers.timeline}
+      issueId={issueId}
       timezone={timezone}
       blocked={blocked}
       onClose={onClose}
       focusApi={focusApi}
       contexts={contexts}
+      directory={directory}
+      hasEvidence={evidenceApi !== undefined}
     />
   );
 }
@@ -90,29 +123,54 @@ function DetailContent({
   transition,
   comment,
   edit,
+  timeline,
+  issueId,
   timezone,
   blocked,
   onClose,
   focusApi,
   contexts,
+  directory,
+  hasEvidence,
 }: {
-  api: IssueImageApi & IssueFindingStatusApi;
+  api: IssueImageApi & IssueFindingStatusApi & IssueEvidenceImageApi;
   controller: IssueDetailController;
   transition: IssueTransitionController;
   comment: IssueCommentController;
   edit: IssueEditController;
+  timeline: IssueTimelineController;
+  issueId: string;
   timezone: string;
   blocked: boolean;
   onClose: () => void;
   focusApi?: ServerFocusApi;
   contexts: readonly RevitContext[];
+  directory: MemberDirectory;
+  hasEvidence: boolean;
 }) {
+  useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
+  const canManage = directory.currentUserCan("issue.manage");
+  const canWrite = directory.currentUserCan("member.write");
   const { status, issue, error } = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const viewpointId = status === "ready" ? issue?.viewpointId : undefined;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Opening a detail, or switching it to another issue, moves focus to its heading.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, [issueId]);
   return (
     <Panel
       label={m.title}
       title={m.title}
+      titleRef={headingRef}
+      // The evidence dialog stops Escape itself, so only an unhandled Escape closes the detail.
+      // An Escape that cancels an IME composition (Vietnamese input) must not close it.
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
       actions={
         <button type="button" className="icon-button" aria-label={m.close} onClick={onClose}>
           <Icon name="close" />
@@ -132,7 +190,7 @@ function DetailContent({
             <dl className="issue-meta">
               <div className="issue-meta-wide">
                 <dt>{m.colTitle}</dt>
-                <dd><strong>{issue.title}</strong></dd>
+                <dd><strong>{issue.code}</strong> <strong>{issue.title}</strong></dd>
               </div>
               <div>
                 <dt>{m.colStatus}</dt>
@@ -159,12 +217,18 @@ function DetailContent({
               </div>
               <div>
                 <dt>{m.colAssignee}</dt>
-                <dd>{issue.assigneeId}</dd>
+                <dd><PersonName {...directory.label(issue.assigneeId)} /></dd>
               </div>
               <div>
                 <dt>{m.colSource}</dt>
-                <dd>{issue.source.kind}</dd>
+                <dd>{sourceLabel(issue.source.kind)}</dd>
               </div>
+              {issue.createdBy != null && (
+                <div>
+                  <dt>{m.colCreator}</dt>
+                  <dd><PersonName {...directory.label(issue.createdBy)} /></dd>
+                </div>
+              )}
               <div>
                 <dt>{m.colCreatedAt}</dt>
                 <dd>{formatCreatedAt(issue.createdAt, timezone)}</dd>
@@ -198,7 +262,7 @@ function DetailContent({
             {controller.ifMatch() === undefined && <p className="muted">{m.editingUnavailable}</p>}
           </>
         )}
-        {issue !== null && status !== "error" && (
+        {issue !== null && status !== "error" && canManage && (
           <IssueEditForm
             controller={edit}
             canEdit={status === "ready" && issue.status !== "CLOSED" && controller.ifMatch() !== undefined}
@@ -206,10 +270,22 @@ function DetailContent({
           />
         )}
         {issue !== null && status !== "error" && (
-          <IssueTransitionForm controller={transition} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
+          <IssueTransitionForm controller={transition} issue={issue} directory={directory} hasEvidence={hasEvidence} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
         )}
         {issue !== null && status !== "error" && (
-          <IssueCommentForm controller={comment} timezone={timezone} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
+          <IssueTimelineSection
+            key={`${issue.projectId}/${issue.id}`}
+            api={api}
+            controller={timeline}
+            projectId={issue.projectId}
+            issueId={issue.id}
+            timezone={timezone}
+            person={(id) => directory.label(id)}
+            creationImages={issue.attachmentRevisionIds}
+          />
+        )}
+        {issue !== null && status !== "error" && canWrite && (
+          <IssueCommentForm controller={comment} canSubmit={status === "ready" && controller.ifMatch() !== undefined} blocked={blocked} />
         )}
       </div>
     </Panel>

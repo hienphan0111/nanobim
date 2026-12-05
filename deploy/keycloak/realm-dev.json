@@ -2,6 +2,8 @@
   "realm": "nanobim-dev",
   "enabled": true,
   "sslRequired": "external",
+  "accessTokenLifespan": 36000,
+  "ssoSessionIdleTimeout": 36000,
   "roles": {
     "realm": [
       {
@@ -15,7 +17,7 @@
       "clientId": "nanobim-desktop",
       "name": "NanoBIM desktop",
       "enabled": true,
-      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "email"],
+      "defaultClientScopes": ["web-origins", "acr", "basic", "profile", "roles", "email"],
       "publicClient": true,
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,

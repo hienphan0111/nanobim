@@ -115,3 +115,16 @@ describe("route table", () => {
     expect(parseRoute(42)).toBeNull();
   });
 });
+
+describe("issue deep link route", () => {
+  const issueId = "00000000-0000-4000-8000-000000000101";
+  it("round-trips issues/<uuid>", () => {
+    expect(parseRoute(`issues/${issueId}`)).toEqual({ id: "issues", issueId });
+    expect(buildRoute({ id: "issues", issueId })).toBe(`issues/${issueId}`);
+    expect(buildRoute({ id: "issues" })).toBe("issues");
+  });
+
+  it.each(["issues/abc", `issues/${issueId}/x`, "issues/0000000A-0000-4000-8000-00000000010B", "issues/"])("rejects %s", (path) => {
+    expect(parseRoute(path)).toBeNull();
+  });
+});

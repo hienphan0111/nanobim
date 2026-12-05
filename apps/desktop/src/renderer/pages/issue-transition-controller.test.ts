@@ -6,7 +6,7 @@ const P = "p1";
 const I = "i1";
 const UUID = "123e4567-e89b-42d3-a456-426614174000";
 const dto = (status = "TRIAGED"): IssueDto => ({
-  id: I, projectId: P, revision: 4, status: status as IssueDto["status"], title: "t", assigneeId: "u",
+  id: I, projectId: P, revision: 4, code: "ISS-1", allowedActions: [], attachmentRevisionIds: [], status: status as IssueDto["status"], title: "t", assigneeId: "u",
   source: { kind: "MODEL" }, createdAt: "2026-10-18T23:30:00Z",
 });
 const errFrame = (statusCode: number, code: string) => ({ ok: false, statusCode, error: { code, message: "m" } });
@@ -144,5 +144,89 @@ describe("IssueTransitionController", () => {
     await p;
     expect(detail.applyIssue).not.toHaveBeenCalled();
     expect(detail.reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("IssueTransitionController per-action forms", () => {
+  const REV = "123e4567-e89b-42d3-a456-426614174111";
+  const OTHER = "123e4567-e89b-42d3-a456-426614174222";
+  function withEvidence(currentAssigneeId: string | null = null) {
+    const transitionIssue = vi.fn();
+    const detail = { ifMatch: () => ({ "If-Match": 'W/"e1"' }), applyIssue: vi.fn(), reload: vi.fn(async () => {}) } satisfies TransitionDetail;
+    const api = {
+      assets: {
+        pick: vi.fn().mockResolvedValue({ result: { cancelled: false, file: { handleId: "h", name: "a.png", mimeType: "image/png", sizeBytes: 100 } } }),
+        upload: vi.fn().mockResolvedValue({ result: { uploadId: "u", sha256: "a".repeat(64), sizeBytes: 100 } }),
+      },
+      shared: { finalizeUpload: vi.fn().mockResolvedValue({ result: { state: "READY", sourceRevisionId: REV } }) },
+    };
+    let n = 0;
+    const c = new IssueTransitionController({ shared: { transitionIssue } }, detail, P, I, () => `intent-${++n}`, undefined, undefined,
+      { evidenceApi: api as never, currentAssigneeId: () => currentAssigneeId });
+    return { c, transitionIssue, detail };
+  }
+
+  it("refuses SUBMIT without an image, then sends the evidence id", async () => {
+    const { c, transitionIssue } = withEvidence();
+    c.choose("SUBMIT");
+    c.edit({ note: "done" });
+    await c.submit();
+    expect(transitionIssue).not.toHaveBeenCalled();
+    expect(c.getState().fieldErrors).toHaveProperty("/evidenceRevisionIds");
+    await c.attach();
+    expect(c.getState().attachments).toHaveLength(1);
+    transitionIssue.mockResolvedValue({ result: dto() });
+    await c.submit();
+    expect(transitionIssue.mock.calls[0]![0].body).toMatchObject({ action: "SUBMIT", note: "done", evidenceRevisionIds: [REV] });
+  });
+
+  it("removes an image before submit", async () => {
+    const { c } = withEvidence();
+    c.choose("SUBMIT");
+    await c.attach();
+    c.removeAttachment(0);
+    expect(c.getState().attachments).toHaveLength(0);
+  });
+
+  it("START sends on a single click with no note", async () => {
+    const { c, transitionIssue } = withEvidence();
+    transitionIssue.mockResolvedValue({ result: dto() });
+    c.choose("START");
+    await vi.waitFor(() => expect(transitionIssue).toHaveBeenCalledTimes(1));
+    expect(transitionIssue.mock.calls[0]![0].body).toMatchObject({ action: "START", evidenceRevisionIds: [] });
+  });
+
+  it("rejects REASSIGN to the current assignee and sends newAssigneeId + note otherwise", async () => {
+    const { c, transitionIssue } = withEvidence(OTHER);
+    c.choose("REASSIGN");
+    c.edit({ note: "why", newAssigneeId: OTHER });
+    await c.submit();
+    expect(transitionIssue).not.toHaveBeenCalled();
+    expect(c.getState().fieldErrors).toHaveProperty("/newAssigneeId");
+    transitionIssue.mockResolvedValue({ result: dto() });
+    c.edit({ newAssigneeId: UUID });
+    await c.submit();
+    expect(transitionIssue.mock.calls[0]![0].body).toMatchObject({ action: "REASSIGN", note: "why", newAssigneeId: UUID });
+  });
+
+  it("keeps 422 pointers, including the image index", async () => {
+    const { c, transitionIssue } = withEvidence();
+    c.choose("SUBMIT");
+    c.edit({ note: "x" });
+    await c.attach();
+    transitionIssue.mockResolvedValue({ statusCode: 422, error: { code: "VALIDATION", fieldErrors: [{ path: "/evidenceRevisionIds/0", code: "bad" }] } });
+    await c.submit();
+    expect(Object.keys(c.getState().fieldErrors)).toEqual(["/evidenceRevisionIds/0"]);
+    expect(c.getState().note).toBe("x");
+  });
+
+  it("reloads the issue on a stale 409 and keeps the draft note", async () => {
+    const { c, transitionIssue, detail } = withEvidence();
+    c.choose("REOPEN");
+    c.edit({ note: "draft" });
+    transitionIssue.mockResolvedValue(errFrame(409, "PRECONDITION_FAILED_STALE"));
+    await c.submit();
+    expect(detail.reload).toHaveBeenCalledTimes(1);
+    expect(c.getState().note).toBe("draft");
   });
 });

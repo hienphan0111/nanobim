@@ -39,6 +39,10 @@ export const desktopMessages = {
     notSupported: "Chưa hỗ trợ",
     filterStatus: "Trạng thái",
     filterSeverity: "Mức độ",
+    filterAssignee: "Người phụ trách",
+    filterSource: "Nguồn",
+    clearFilters: "Xóa bộ lọc",
+    overdueMark: "Quá hạn",
     anyOption: "Tất cả",
     overdue: "Quá hạn",
     search: "Tìm kiếm",
@@ -49,6 +53,9 @@ export const desktopMessages = {
     colStatus: "Trạng thái",
     colAssignee: "Người phụ trách",
     colSource: "Nguồn",
+    colCode: "Mã",
+    unknownPerson: "Người dùng đã rời dự án",
+    sources: { MODEL: "Mô hình", DOCUMENT: "Hồ sơ", GENERAL: "Chung" } as Readonly<Record<string, string>>,
     colCreatedAt: "Ngày tạo",
     colSeverity: "Mức độ",
     colDueDate: "Hạn xử lý",
@@ -65,6 +72,11 @@ export const desktopMessages = {
     exportFailed: "Không xuất được file CSV.",
     loadMore: "Tải thêm",
     reload: "Tải lại",
+    displayMode: "Kiểu hiển thị",
+    modeList: "Danh sách",
+    modeBoard: "Bảng",
+    boardColumnEmpty: "Không có issue.",
+    boardThumbnailAlt: "Ảnh minh họa của issue",
     empty: "Không có issue nào.",
     loadFailed: "Không tải được danh sách issue.",
     searchTooLong: "Từ khóa tìm kiếm quá dài (tối đa 200 ký tự).",
@@ -179,4 +191,26 @@ export const inboxMessages = {
   type: "Loại",
   project: "Dự án",
   createdAt: "Thời gian",
+  open: "Mở issue",
+  denied: "Bạn không còn quyền xem issue này.",
+  unknownType: "Bạn có một thông báo mới.",
+  inProject: (name: string) => `Dự án: ${name}`,
+  /** Sentence per notification type; `{c}` is the issue code and title, absent on old rows. */
+  sentence: {
+    "issue.assigned": { full: (t: string) => `${t} được giao cho bạn`, bare: "Một issue được giao cho bạn" },
+    "issue.submitted": { full: (t: string) => `${t} đã được gửi chờ duyệt`, bare: "Một issue đã được gửi chờ duyệt" },
+    "issue.closed": { full: (t: string) => `${t} đã được đóng`, bare: "Một issue đã được đóng" },
+    "issue.reopened": { full: (t: string) => `${t} đã được mở lại`, bare: "Một issue đã được mở lại" },
+    "issue.commented": { full: (t: string) => `${t} có bình luận mới`, bare: "Một issue có bình luận mới" },
+    "issue.unassigned": { full: (t: string) => `${t} đã được giao cho người khác`, bare: "Một issue của bạn đã được giao cho người khác" },
+  },
 } as const;
+
+/** One readable sentence for a notification; an unknown type never shows its raw code. */
+export function notificationSentence(n: { type: string; issueCode?: string; issueTitle?: string }): string {
+  if (!Object.hasOwn(inboxMessages.sentence, n.type)) return inboxMessages.unknownType;
+  const entry = inboxMessages.sentence[n.type as keyof typeof inboxMessages.sentence];
+  return n.issueCode !== undefined && n.issueTitle !== undefined
+    ? entry.full(`${n.issueCode} “${n.issueTitle}”`)
+    : entry.bare;
+}

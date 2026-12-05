@@ -6,7 +6,7 @@ export type IssueStatus = string;
 
 export type IssueFilters = Readonly<Pick<
   NonNullable<BridgeCommandPayload<"shared.listIssues">["query"]>,
-  "q" | "status" | "discipline" | "assigneeId" | "severity" | "overdue" | "sourceRevisionId"
+  "q" | "status" | "discipline" | "assigneeId" | "severity" | "overdue" | "sourceRevisionId" | "sourceKind" | "open"
 >>;
 
 /** Full `listIssues` query, including the view-derived `createdBy` / `awaitingMyReview` and paging. */
@@ -46,6 +46,8 @@ export function buildIssueQuery(
   if (filters.severity !== undefined) query.severity = filters.severity;
   if (filters.overdue !== undefined) query.overdue = filters.overdue;
   if (filters.sourceRevisionId !== undefined) query.sourceRevisionId = filters.sourceRevisionId;
+  if (filters.sourceKind !== undefined) query.sourceKind = filters.sourceKind;
+  if (filters.open !== undefined) query.open = filters.open;
   if (view === "MINE") {
     if (!userId) return { ok: false, code: "VIEW_NOT_SUPPORTED" };
     if (filters.assigneeId !== undefined && filters.assigneeId !== userId) {
@@ -67,6 +69,51 @@ export type ExportIssuesQuery = BridgeCommandPayload<"assets.exportIssues">["que
 export function toExportQuery(query: ListIssuesQuery): ExportIssuesQuery {
   const { cursor: _cursor, limit: _limit, ...rest } = query;
   return rest;
+}
+
+/** Query accepted by `getIssueCounts`. */
+export type IssueCountsQuery = Readonly<NonNullable<BridgeCommandPayload<"shared.getIssueCounts">["query"]>>;
+
+/**
+ * Query for `getIssueCounts`, taken from the list filters. The counts are fixed
+ * aggregates, so the contract accepts only `sourceKind` and `open`; the other
+ * filters and the view are not sent.
+ */
+export function buildIssueCountsQuery(filters: IssueFilters): IssueCountsQuery {
+  return {
+    ...(filters.sourceKind !== undefined ? { sourceKind: filters.sourceKind } : {}),
+    ...(filters.open !== undefined ? { open: filters.open } : {}),
+  };
+}
+
+/** Board columns, in the status order of the PRD issue-state diagram (05-issue-state.svg). */
+export const BOARD_STATUS_ORDER = [
+  "OPEN",
+  "TRIAGED",
+  "IN_PROGRESS",
+  "RESOLVED_PENDING_CHECK",
+  "REOPENED",
+  "CLOSED",
+] as const;
+
+export type BoardStatus = (typeof BOARD_STATUS_ORDER)[number];
+
+export type BoardColumnQueryResult = IssueQueryResult | { readonly ok: true; readonly empty: true };
+
+/**
+ * List query for one board column: the shared list query plus that column's
+ * status. Filters that exclude the column yield `{ ok: true, empty: true }`
+ * so the caller issues no request.
+ */
+export function buildBoardColumnQuery(
+  filters: IssueFilters,
+  view: IssueView,
+  status: BoardStatus,
+  ctx: { readonly userId?: string | null } = {},
+): BoardColumnQueryResult {
+  if (filters.status !== undefined && filters.status !== status) return { ok: true, empty: true };
+  if (filters.open !== undefined && filters.open !== (status !== "CLOSED")) return { ok: true, empty: true };
+  return buildIssueQuery(view, { ...filters, status }, ctx);
 }
 
 export interface OverdueIssue {

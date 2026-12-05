@@ -111,6 +111,15 @@ export class KeysetListController<Item extends { id: string }, Payload> {
     this.set({ items: this.state.items.map((i) => (i.id === item.id ? item : i)) });
   }
 
+  /** Back to the empty state without a request; any reply still in flight is dropped. */
+  clear(): void {
+    if (this.disposed) return;
+    this.epoch += 1;
+    this.started = false;
+    this.inFlight = false;
+    this.set({ items: [], nextCursor: null, loading: false, exhausted: false, capped: false, notice: null, error: null });
+  }
+
   dispose(): void {
     this.disposed = true;
     this.epoch += 1;

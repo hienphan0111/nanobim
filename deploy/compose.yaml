@@ -6,6 +6,10 @@ x-backend-env: &backend-env
   NANOBIM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
   NANOBIM_OBJECT_STORE_ENDPOINT: http://rustfs:9000
   NANOBIM_OBJECT_STORE_BUCKET: ${OBJECT_STORE_BUCKET}
+  NANOBIM_OBJECT_STORE_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+  NANOBIM_OBJECT_STORE_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+  # The contract package is mounted (not copied into the image) at /contracts.
+  NANOBIM_CONTRACTS_DIR: /contracts
   NANOBIM_OIDC_ISSUER: ${OIDC_ISSUER}
   NANOBIM_OIDC_AUDIENCE: ${OIDC_AUDIENCE}
   NANOBIM_CURSOR_SECRET: ${CURSOR_SECRET}
@@ -68,7 +72,7 @@ services:
       - ./keycloak/realm-dev.json:/opt/keycloak/data/import/realm-dev.json:ro
       # mkcert certificate written by deploy/dev-certs.sh / dev-certs.ps1 (git-ignored).
       - ./certs:/opt/keycloak/certs:ro
-      - keycloak-data:/opt/keycloak/data/h2
+      - keycloak-data:/opt/keycloak/data
     ports:
       - "127.0.0.1:8443:8443"
     healthcheck:
@@ -87,17 +91,21 @@ services:
   migrate:
     build:
       context: ../apps/backend
-    # One-shot: migrate, then ensure the tenant for OIDC_ISSUER exists (idempotent). `&&` keeps a
-    # failed upgrade from seeding, and the shell's exit code is what api/worker wait on.
+    # One-shot: migrate, ensure the tenant for OIDC_ISSUER exists, then ensure the object store
+    # bucket exists (each idempotent). `&&` stops at the first failure, and the shell's exit code is
+    # what api/worker wait on.
     command:
       - sh
       - -c
       - >-
         python -m nanobim_backend.infra.migrate upgrade &&
-        python -m nanobim_backend.infra.seed seed-tenant --issuer "$${NANOBIM_OIDC_ISSUER}"
+        python -m nanobim_backend.infra.seed seed-tenant --issuer "$${NANOBIM_OIDC_ISSUER}" &&
+        python -m nanobim_backend.infra.seed ensure-bucket
     environment: *backend-env
     depends_on:
       postgres:
+        condition: service_healthy
+      rustfs:
         condition: service_healthy
     restart: "no"
 
@@ -117,6 +125,7 @@ services:
       NANOBIM_CREDENTIAL_KEK: ${CREDENTIAL_KEK:-}
     volumes:
       - ./certs/rootCA.pem:/certs/rootCA.pem:ro
+      - ../docs/prd/contracts:/contracts:ro
       - ./certs/license-signing-key.pem:/run/license/license-signing-key.pem:ro
     ports:
       - "127.0.0.1:8000:8000"
@@ -135,6 +144,7 @@ services:
     environment: *backend-env
     volumes:
       - ./certs/rootCA.pem:/certs/rootCA.pem:ro
+      - ../docs/prd/contracts:/contracts:ro
     depends_on:
       migrate:
         condition: service_completed_successfully

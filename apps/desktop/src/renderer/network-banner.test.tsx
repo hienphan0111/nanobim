@@ -23,7 +23,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("machBim", {
-    shared: { getNotifications: vi.fn(() => new Promise(() => {})) },
+    shared: { getNotifications: vi.fn(() => new Promise(() => {})), getCurrentUser: vi.fn(() => new Promise(() => {})) },
     events: { subscribe: vi.fn(() => () => {}) },
   });
   container = document.createElement("div");

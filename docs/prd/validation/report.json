@@ -6,9 +6,9 @@
     "requirements": 110,
     "tasks": 404,
     "testDesigns": 247,
-    "priorityApis": 73,
-    "schemas": 129,
-    "desktopMethods": 94
+    "priorityApis": 75,
+    "schemas": 133,
+    "desktopMethods": 97
   },
   "checks": [
     {
@@ -102,12 +102,12 @@
       "detail": "[]"
     },
     {
-      "name": "all73 P1-P3 APIs complete",
+      "name": "all75 P1-P3 APIs complete",
       "passed": true,
       "detail": "[]"
     },
     {
-      "name": "catalog95 unique operations",
+      "name": "catalog97 unique operations",
       "passed": true,
       "detail": ""
     },
@@ -122,7 +122,7 @@
       "detail": ""
     },
     {
-      "name": "129 Draft2020-12 schemas and173 examples (11 expected-invalid rejected)",
+      "name": "133 Draft2020-12 schemas and220 examples (28 expected-invalid rejected)",
       "passed": true,
       "detail": "[]"
     },
@@ -167,7 +167,7 @@
       "detail": ""
     },
     {
-      "name": "94 unique bridge methods,79 API bindings,14 native,1 bridge-only local",
+      "name": "97 unique bridge methods,81 API bindings,15 native,1 bridge-only local",
       "passed": true,
       "detail": ""
     },
@@ -180,6 +180,11 @@
       "name": "bundled bridge refs resolved",
       "passed": true,
       "detail": ""
+    },
+    {
+      "name": "every desktop-bridge entry has one command branch, one success branch and an error-branch method",
+      "passed": true,
+      "detail": "[]"
     },
     {
       "name": "IPC request/result session-bound",

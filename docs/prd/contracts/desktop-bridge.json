@@ -132,6 +132,18 @@
               },
               "awaitingMyReview": {
                 "type": "boolean"
+              },
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "MODEL",
+                  "DOCUMENT",
+                  "GENERAL"
+                ]
+              },
+              "open": {
+                "type": "boolean",
+                "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
               }
             },
             "required": [],
@@ -371,6 +383,25 @@
             "required": [
               "projectId"
             ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "MODEL",
+                  "DOCUMENT",
+                  "GENERAL"
+                ]
+              },
+              "open": {
+                "type": "boolean",
+                "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
+              }
+            },
+            "required": [],
             "additionalProperties": false
           }
         },
@@ -3911,6 +3942,18 @@
               },
               "awaitingMyReview": {
                 "type": "boolean"
+              },
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "MODEL",
+                  "DOCUMENT",
+                  "GENERAL"
+                ]
+              },
+              "open": {
+                "type": "boolean",
+                "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
               }
             },
             "required": [],
@@ -4150,6 +4193,24 @@
       },
       "resultSchema": {
         "$ref": "entitlement-summary.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getCurrentUser",
+      "target": "shared",
+      "operationId": "getCurrentUser",
+      "route": "GET /me",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "current-user.json"
       },
       "successStatus": 200
     },
@@ -4750,6 +4811,98 @@
       },
       "resultSchema": {
         "$ref": "check-run-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listIssueActivity",
+      "target": "shared",
+      "operationId": "listIssueActivity",
+      "route": "GET /projects/{projectId}/issues/{issueId}/activity",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "issueId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "issueId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue-activity-list.json"
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "assets.getIssueEvidenceImage",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Fetches an issue evidence image (an ISSUE_EVIDENCE revision attached to the issue: creation attachment, submit/close evidence or comment attachment; getSourceDownload of sourceRevisionId) and returns an app:// handle, same transport as assets.getViewpointImage. Presigned URLs stay in main. Errors: NOT_FOUND (unknown issue or revision), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issueId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceRevisionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "sourceRevisionId of the evidence upload."
+          }
+        },
+        "required": [
+          "projectId",
+          "issueId",
+          "sourceRevisionId"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "$ref": "issue-evidence-image.json"
       },
       "successStatus": 200
     }

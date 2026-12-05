@@ -1,22 +1,18 @@
 import { useSyncExternalStore } from "react";
 import type { IssueCommentController } from "./issue-comment-controller.js";
 import { Notice } from "../ui/components.js";
-import { formatCreatedAt } from "./issue-list.js";
 import { issueCommentMessages as m } from "./issue-comment-messages.js";
 
 export function IssueCommentForm({
   controller,
   canSubmit,
   blocked = false,
-  timezone,
 }: {
   controller: IssueCommentController;
   /** False while the detail is loading or its last read carried no ETag. */
   canSubmit: boolean;
   /** Offline decision for ISSUE_MUTATION is "not allowed". */
   blocked?: boolean;
-  /** Project timezone for comment times; the ISO instant is shown when absent. */
-  timezone?: string;
 }) {
   const s = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   return (
@@ -48,24 +44,6 @@ export function IssueCommentForm({
           <button type="button" className="button small" onClick={() => void controller.reload()}>{m.reload}</button>
         )}
       </form>
-      {s.comments.length === 0 ? (
-        <p className="muted">{m.posted}: {m.empty}</p>
-      ) : (
-        <div className="thread" role="list" aria-label={m.posted}>
-          {s.comments.map((c) => (
-            <div className="thread-item" role="listitem" key={c.id}>
-              <span className="thread-dot" />
-              <div>
-                <div className="thread-meta">
-                  <strong>{c.authorId}</strong>
-                  <time dateTime={c.createdAt}>{timezone === undefined ? c.createdAt : formatCreatedAt(c.createdAt, timezone)}</time>
-                </div>
-                <p>{c.text}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
     </section>
   );
 }

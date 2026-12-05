@@ -27,3 +27,13 @@
 .issue-inspector .field-error { margin: 0; font-size: 11px; color: var(--red); }
 
 .issue-finding-status { display: grid; gap: 8px; }
+
+.issue-inspector .issue-evidence { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.issue-inspector .issue-evidence-thumb { width: 88px; height: 66px; padding: 0; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; display: grid; place-items: center; overflow: hidden; }
+.issue-inspector .issue-evidence-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.issue-image-dialog { max-width: 90vw; max-height: 90vh; overflow: auto; padding: 16px; background: var(--surface, #fff); display: grid; gap: 10px; }
+.issue-image-dialog img { max-width: 100%; height: auto; }
+
+.issue-inspector .issue-triage-confirm { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 10px; font-size: 12px; }
+.issue-inspector .issue-triage-confirm dt { color: var(--muted); }
+.issue-inspector .issue-triage-confirm dd { margin: 0; }

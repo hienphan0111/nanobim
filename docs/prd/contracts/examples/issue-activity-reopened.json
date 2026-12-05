@@ -1,0 +1,15 @@
+{
+  "id": "00000000-0000-4000-8000-000000000506",
+  "issueId": "00000000-0000-4000-8000-000000000006",
+  "at": "2026-10-16T09:10:00Z",
+  "actorId": "00000000-0000-4000-8000-000000000003",
+  "kind": "REOPENED",
+  "note": "Vẫn lệch 20 mm.",
+  "fromStatus": "RESOLVED_PENDING_CHECK",
+  "toStatus": "REOPENED",
+  "previousAssigneeId": null,
+  "newAssigneeId": null,
+  "changedFields": [],
+  "evidenceRevisionIds": [],
+  "repairRevisionId": null
+}

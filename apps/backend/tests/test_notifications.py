@@ -37,7 +37,7 @@ def conforms(client: TestClient, op: str, resp: httpx.Response) -> None:
 
 
 def seed(
-    engine: Engine, t: uuid.UUID, uid: uuid.UUID, pid: uuid.UUID, kind: str = "ISSUE_ASSIGNED"
+    engine: Engine, t: uuid.UUID, uid: uuid.UUID, pid: uuid.UUID, kind: str = "issue.assigned"
 ) -> uuid.UUID:
     nid = uuid.uuid4()
     with engine.begin() as conn:
@@ -115,7 +115,8 @@ def test_paging_120_rows_newest_first(client: TestClient, db_engine: Engine) -> 
         conn.execute(
             text(
                 "INSERT INTO notifications (id, tenant_id, recipient_id, project_id, event_id, "
-                "type, created_at) SELECT gen_random_uuid(), :t, :u, :p, gen_random_uuid(), 'X', "
+                "type, created_at) SELECT gen_random_uuid(), :t, :u, :p, gen_random_uuid(), "
+                "'issue.assigned', "
                 "now() - (n / 10) * interval '1 second' FROM generate_series(1, 120) n"
             ),
             {"t": t, "u": uid, "p": pid},
@@ -163,8 +164,8 @@ def test_cursor_is_bound_to_caller_and_filters(client: TestClient, db_engine: En
 
 def test_filters(client: TestClient, db_engine: Engine) -> None:
     t, uid, sub, pid = setup(db_engine)
-    unread = seed(db_engine, t, uid, pid, "ISSUE_ASSIGNED")
-    done = seed(db_engine, t, uid, pid, "ISSUE_COMMENTED")
+    unread = seed(db_engine, t, uid, pid, "issue.assigned")
+    done = seed(db_engine, t, uid, pid, "issue.commented")
     assert ack(client, sub, done).status_code == 200
 
     def ids(**params: str) -> list[str]:

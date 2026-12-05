@@ -6,7 +6,8 @@
         "PROJECT_MANAGER"
       ],
       "active": true,
-      "revision": 3
+      "revision": 3,
+      "displayName": "Nguyễn Văn A"
     },
     {
       "userId": "00000000-0000-4000-8000-0000000000a2",
@@ -14,7 +15,8 @@
         "VIEWER"
       ],
       "active": false,
-      "revision": 2
+      "revision": 2,
+      "displayName": ""
     }
   ],
   "nextCursor": null,

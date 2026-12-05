@@ -17,6 +17,7 @@ import {
 import { statusLabel, statusTone } from "./issue-list.js";
 import { pendingIssueOpen } from "./pending-issue-open.js";
 import { IssueCreateForm } from "./issue-create.js";
+import { EMPTY_DIRECTORY, type MemberDirectory } from "./member-directory.js";
 import {
   IssueFromFindingController,
   findingIssuePrefill,
@@ -41,6 +42,8 @@ export interface CheckRunSectionProps {
   modelKey: string | null;
   /** Signed-in user; the default assignee of an issue made from a finding. */
   userId: string | null;
+  /** Project members: assignee names in the issue form, and whether this user may create an issue. */
+  directory?: MemberDirectory;
 }
 
 // Run state -> badge tone: done green, in progress blue, partial/cancelling amber, failed/cancelled red.
@@ -68,7 +71,8 @@ function openIssue(issueId: string): void {
   window.location.hash = "#/issues";
 }
 
-function FindingIssuePanel({ api, projectId, userId, finding, run, bindingId, onCreated, onClose }: {
+interface FindingIssuePanelProps {
+  directory: MemberDirectory;
   api: IssueFromFindingApi;
   projectId: string;
   userId: string | null;
@@ -77,8 +81,24 @@ function FindingIssuePanel({ api, projectId, userId, finding, run, bindingId, on
   bindingId: string;
   onCreated: () => void;
   onClose: () => void;
+}
+
+function FindingIssuePanel(props: FindingIssuePanelProps) {
+  const [controller, setController] = useState<IssueFromFindingController | null>(null);
+  const first = useRef(props);
+  useEffect(() => {
+    // Created in the effect so StrictMode's setup replay gets a fresh, undisposed controller.
+    const { api, projectId, finding, run, bindingId } = first.current;
+    const next = new IssueFromFindingController(api, projectId, finding, run, bindingId);
+    setController(next);
+    return () => next.dispose();
+  }, []);
+  return controller === null ? null : <FindingIssueBody {...props} controller={controller} />;
+}
+
+function FindingIssueBody({ api, projectId, userId, finding, run, directory, onCreated, onClose, controller }: FindingIssuePanelProps & {
+  controller: IssueFromFindingController;
 }) {
-  const [controller] = useState(() => new IssueFromFindingController(api, projectId, finding, run, bindingId));
   const [initial] = useState(() => ({ ...findingIssuePrefill(finding, run), assigneeId: userId ?? "" }));
   const [reason, setReason] = useState("");
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
@@ -89,7 +109,6 @@ function FindingIssuePanel({ api, projectId, userId, finding, run, bindingId, on
   useEffect(() => {
     if (doneId !== null) onCreatedRef.current();
   }, [doneId]);
-  useEffect(() => () => controller.dispose(), [controller]);
   const busy = state.kind === "submitting" || state.kind === "duplicate";
   const trimmed = reason.trim();
   return (
@@ -102,6 +121,7 @@ function FindingIssuePanel({ api, projectId, userId, finding, run, bindingId, on
           onCreated={() => undefined}
           onCancel={onClose}
           fixedSource={FIXED_SOURCE}
+          directory={directory}
           busy={busy}
           initialValues={initial}
           onSubmit={(values) => controller.submit(values)}
@@ -186,7 +206,9 @@ function IssueLink({ issueId, status }: { issueId: string; status: string | null
   );
 }
 
-export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabled, resumeEnabled, rulesetEnabled, modelKey, userId }: CheckRunSectionProps) {
+export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabled, resumeEnabled, rulesetEnabled, modelKey, userId, directory = EMPTY_DIRECTORY }: CheckRunSectionProps) {
+  useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
+  const canCreateIssue = directory.currentUserCan("issue.manage");
   const apiRef = useRef(api);
   apiRef.current = api;
   const snapshotRef = useRef(snapshot);
@@ -395,7 +417,7 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
                           ) : (
                             <IssueLink issueId={f.issueId} status={f.issueStatus} />
                           )}
-                          {f.status === "FAIL" && snapshot !== null && (
+                          {f.status === "FAIL" && snapshot !== null && canCreateIssue && (
                             <>
                               {" "}
                               <button
@@ -427,6 +449,7 @@ export function CheckRunSection({ api, projectId, timezone, snapshot, startEnabl
                   finding={issueTarget}
                   run={run}
                   bindingId={snapshot.bindingId}
+                  directory={directory}
                   onCreated={() => void controller?.reloadFindings()}
                   onClose={() => setIssueTarget(null)}
                 />

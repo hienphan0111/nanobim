@@ -17,6 +17,9 @@ const issue = (title: string, projectId = P): IssueItem => ({
   id: projectId,
   projectId,
   revision: 1,
+  code: "ISS-1",
+  allowedActions: [],
+  attachmentRevisionIds: [],
   status: "OPEN",
   title,
   assigneeId: U,
@@ -44,7 +47,7 @@ afterEach(async () => {
 function setup() {
   const listIssues = vi.fn();
   const getIssue = vi.fn();
-  const api = { shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+  const api = { shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
   const project = new CurrentProjectStore();
   const events = fakeEvents();
   const mount = () => act(async () => {
@@ -245,7 +248,7 @@ describe("issue list Revit mount", () => {
     const localContext = vi.fn().mockResolvedValue(connection([rctx]));
     const focusServerViewpoint = vi.fn().mockResolvedValue(applied);
     const api = {
-      shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() },
+      shared: { listIssues, getIssue, createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) },
       assets: { getViewpointImage: vi.fn().mockResolvedValue({ result: { imageUrl: "app://x" } }) },
       ...(withLocal ? { local: { localHandshake, localContext } } : {}),
       desktop: { focusServerViewpoint },
@@ -313,8 +316,8 @@ describe("issue list Revit mount", () => {
       const getIssueCounts = vi.fn();
       const exportIssues = vi.fn();
       const api = {
-        shared: { listIssues, getIssueCounts, getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() },
-        assets: { getViewpointImage: vi.fn(), exportIssues },
+        shared: { listIssues, getIssueCounts, getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) },
+        assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn(), exportIssues },
       };
       const project = new CurrentProjectStore();
       select(project, P);
@@ -323,6 +326,32 @@ describe("issue list Revit mount", () => {
       });
       return { listIssues, getIssueCounts, exportIssues, mount };
     }
+
+    it("reloads the rows and the counts after a transition made in the detail panel", async () => {
+      const open = { ...issue("Nứt tường"), status: "TRIAGED" as const, allowedActions: ["START" as const] };
+      const started = { ...open, status: "IN_PROGRESS" as const, allowedActions: [], revision: 2 };
+      const listIssues = vi.fn().mockResolvedValueOnce(ok([open])).mockResolvedValue(ok([started]));
+      const getIssueCounts = vi.fn().mockResolvedValue({ result: counts });
+      const api = {
+        shared: {
+          listIssues, getIssueCounts, getIssue: vi.fn().mockResolvedValue({ result: open, etag: '"1"' }), createIssue: vi.fn(),
+          transitionIssue: vi.fn().mockResolvedValue({ result: started, etag: '"2"' }), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(),
+          addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }),
+        },
+        assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() },
+      };
+      const project = new CurrentProjectStore();
+      select(project, P);
+      await act(async () => {
+        root.render(<IssueListPage api={api} events={fakeEvents()} bootstrap={{ userId: U }} project={project} />);
+      });
+      await act(async () => button("Nứt tường").click());
+      await act(async () => button("Bắt đầu").click());
+      expect(api.shared.transitionIssue).toHaveBeenCalledTimes(1);
+      expect(listIssues).toHaveBeenCalledTimes(2);
+      expect(getIssueCounts).toHaveBeenCalledTimes(2);
+      expect(container.querySelector("table.issue-table tbody")!.textContent).toContain("Đang xử lý");
+    });
 
     it("renders the four numbers after one counts call", async () => {
       const { getIssueCounts, mount } = setupAll();

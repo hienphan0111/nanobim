@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The caller's own backend user (users.id), distinct from the IdP subject reported by desktop.bootstrap. Carries no roles or capabilities: those are per project (listMembers).",
+  "type": "object",
+  "properties": {
+    "userId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Backend user id: the value used by membership.userId, issue.assigneeId and project.ownerId."
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 200,
+      "description": "Same value and fallback as membership.displayName: the user's display name, else their email, else empty."
+    },
+    "email": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 320
+    }
+  },
+  "required": [
+    "userId",
+    "displayName",
+    "email"
+  ],
+  "additionalProperties": false
+}

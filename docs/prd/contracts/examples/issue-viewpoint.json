@@ -10,5 +10,8 @@
     "bindingId": "00000000-0000-4000-8000-000000000001"
   },
   "createdAt": "2026-10-14T10:00:00Z",
-  "viewpointId": "00000000-0000-4000-8000-000000000005"
+  "viewpointId": "00000000-0000-4000-8000-000000000005",
+  "code": "ISS-3",
+  "allowedActions": [],
+  "attachmentRevisionIds": []
 }

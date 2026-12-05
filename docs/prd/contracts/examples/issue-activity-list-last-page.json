@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000505",
+      "issueId": "00000000-0000-4000-8000-000000000006",
+      "at": "2026-10-16T09:00:00Z",
+      "actorId": "00000000-0000-4000-8000-000000000003",
+      "kind": "CLOSED",
+      "note": "Đã kiểm tra, đạt.",
+      "fromStatus": "RESOLVED_PENDING_CHECK",
+      "toStatus": "CLOSED",
+      "previousAssigneeId": null,
+      "newAssigneeId": null,
+      "changedFields": [],
+      "evidenceRevisionIds": [
+        "00000000-0000-4000-8000-000000000094"
+      ],
+      "repairRevisionId": null
+    }
+  ],
+  "nextCursor": null
+}

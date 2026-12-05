@@ -120,6 +120,17 @@
                 "minLength": 1,
                 "maxLength": 500,
                 "description": "Only honoured together with findingId: the reason a second issue is created on purpose for a finding that already has a non-CLOSED issue (createIssue otherwise answers 409 FINDING_ALREADY_LINKED)."
+              },
+              "attachmentRevisionIds": {
+                "type": "array",
+                "minItems": 0,
+                "maxItems": 10,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "Optional ISSUE_EVIDENCE uploads of the same project, not REJECTED, attached at creation."
               }
             },
             "required": [
@@ -252,6 +263,37 @@
             ],
             "format": "uuid",
             "description": "Model-check finding the issue was created from; absent or null for issues not created from a finding."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^ISS-[1-9][0-9]*$",
+            "description": "Human-readable issue code, unique in the project, assigned at create and immutable."
+          },
+          "allowedActions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "TRIAGE",
+                "START",
+                "SUBMIT",
+                "VERIFY_CLOSE",
+                "REOPEN",
+                "REASSIGN"
+              ]
+            },
+            "description": "The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it."
+          },
+          "attachmentRevisionIds": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "ISSUE_EVIDENCE uploads attached at creation, possibly empty."
           }
         },
         "required": [
@@ -262,7 +304,10 @@
           "title",
           "assigneeId",
           "source",
-          "createdAt"
+          "createdAt",
+          "code",
+          "allowedActions",
+          "attachmentRevisionIds"
         ],
         "additionalProperties": false
       },
@@ -339,6 +384,18 @@
               },
               "awaitingMyReview": {
                 "type": "boolean"
+              },
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "MODEL",
+                  "DOCUMENT",
+                  "GENERAL"
+                ]
+              },
+              "open": {
+                "type": "boolean",
+                "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
               }
             },
             "required": [],
@@ -468,6 +525,37 @@
                   ],
                   "format": "uuid",
                   "description": "Model-check finding the issue was created from; absent or null for issues not created from a finding."
+                },
+                "code": {
+                  "type": "string",
+                  "pattern": "^ISS-[1-9][0-9]*$",
+                  "description": "Human-readable issue code, unique in the project, assigned at create and immutable."
+                },
+                "allowedActions": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "TRIAGE",
+                      "START",
+                      "SUBMIT",
+                      "VERIFY_CLOSE",
+                      "REOPEN",
+                      "REASSIGN"
+                    ]
+                  },
+                  "description": "The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it."
+                },
+                "attachmentRevisionIds": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "maxItems": 10,
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "description": "ISSUE_EVIDENCE uploads attached at creation, possibly empty."
                 }
               },
               "required": [
@@ -478,7 +566,10 @@
                 "title",
                 "assigneeId",
                 "source",
-                "createdAt"
+                "createdAt",
+                "code",
+                "allowedActions",
+                "attachmentRevisionIds"
               ],
               "additionalProperties": false
             }
@@ -648,6 +739,37 @@
             ],
             "format": "uuid",
             "description": "Model-check finding the issue was created from; absent or null for issues not created from a finding."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^ISS-[1-9][0-9]*$",
+            "description": "Human-readable issue code, unique in the project, assigned at create and immutable."
+          },
+          "allowedActions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "TRIAGE",
+                "START",
+                "SUBMIT",
+                "VERIFY_CLOSE",
+                "REOPEN",
+                "REASSIGN"
+              ]
+            },
+            "description": "The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it."
+          },
+          "attachmentRevisionIds": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "ISSUE_EVIDENCE uploads attached at creation, possibly empty."
           }
         },
         "required": [
@@ -658,7 +780,10 @@
           "title",
           "assigneeId",
           "source",
-          "createdAt"
+          "createdAt",
+          "code",
+          "allowedActions",
+          "attachmentRevisionIds"
         ],
         "additionalProperties": false
       },
@@ -893,7 +1018,8 @@
               "note",
               "evidenceRevisionIds"
             ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "Per-action rules enforced by the server. TRIAGE and START accept an empty note. SUBMIT needs a non-empty note and at least one evidence id. VERIFY_CLOSE needs a non-empty note and at least one evidence id or a repairRevisionId. REOPEN and REASSIGN need the reason in note (REASSIGN also newAssigneeId). Every evidence id must be an ISSUE_EVIDENCE upload of the same project that is not REJECTED, else 422 VALIDATION_FAILED with a pointer to the item. The list has no maxItems in the schema; the server rejects more than 10 ids or duplicate ids with 422."
           }
         },
         "required": [
@@ -1016,6 +1142,37 @@
             ],
             "format": "uuid",
             "description": "Model-check finding the issue was created from; absent or null for issues not created from a finding."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^ISS-[1-9][0-9]*$",
+            "description": "Human-readable issue code, unique in the project, assigned at create and immutable."
+          },
+          "allowedActions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "TRIAGE",
+                "START",
+                "SUBMIT",
+                "VERIFY_CLOSE",
+                "REOPEN",
+                "REASSIGN"
+              ]
+            },
+            "description": "The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it."
+          },
+          "attachmentRevisionIds": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "ISSUE_EVIDENCE uploads attached at creation, possibly empty."
           }
         },
         "required": [
@@ -1026,7 +1183,10 @@
           "title",
           "assigneeId",
           "source",
-          "createdAt"
+          "createdAt",
+          "code",
+          "allowedActions",
+          "attachmentRevisionIds"
         ],
         "additionalProperties": false
       },
@@ -1231,6 +1391,37 @@
             ],
             "format": "uuid",
             "description": "Model-check finding the issue was created from; absent or null for issues not created from a finding."
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^ISS-[1-9][0-9]*$",
+            "description": "Human-readable issue code, unique in the project, assigned at create and immutable."
+          },
+          "allowedActions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "TRIAGE",
+                "START",
+                "SUBMIT",
+                "VERIFY_CLOSE",
+                "REOPEN",
+                "REASSIGN"
+              ]
+            },
+            "description": "The issue-transition actions the caller may take now, possibly empty. Computed by the server from status, caller capabilities and assignee; the client must not derive it."
+          },
+          "attachmentRevisionIds": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "ISSUE_EVIDENCE uploads attached at creation, possibly empty."
           }
         },
         "required": [
@@ -1241,7 +1432,10 @@
           "title",
           "assigneeId",
           "source",
-          "createdAt"
+          "createdAt",
+          "code",
+          "allowedActions",
+          "attachmentRevisionIds"
         ],
         "additionalProperties": false
       },
@@ -1268,6 +1462,25 @@
             "required": [
               "projectId"
             ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "MODEL",
+                  "DOCUMENT",
+                  "GENERAL"
+                ]
+              },
+              "open": {
+                "type": "boolean",
+                "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
+              }
+            },
+            "required": [],
             "additionalProperties": false
           }
         },
@@ -3352,13 +3565,18 @@
                 "revision": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "displayName": {
+                  "type": "string",
+                  "description": "The user's display name, else their email, else empty."
                 }
               },
               "required": [
                 "userId",
                 "roles",
                 "active",
-                "revision"
+                "revision",
+                "displayName"
               ],
               "additionalProperties": false
             }
@@ -3545,13 +3763,18 @@
                 "revision": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "displayName": {
+                  "type": "string",
+                  "description": "The user's display name, else their email, else empty."
                 }
               },
               "required": [
                 "userId",
                 "roles",
                 "active",
-                "revision"
+                "revision",
+                "displayName"
               ],
               "additionalProperties": false
             }
@@ -7780,7 +8003,15 @@
                   "format": "uuid"
                 },
                 "type": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "issue.assigned",
+                    "issue.submitted",
+                    "issue.closed",
+                    "issue.reopened",
+                    "issue.commented",
+                    "issue.unassigned"
+                  ]
                 },
                 "createdAt": {
                   "type": "string",
@@ -7792,6 +8023,17 @@
                     "null"
                   ],
                   "format": "date-time"
+                },
+                "issueCode": {
+                  "type": "string",
+                  "pattern": "^ISS-[1-9][0-9]*$",
+                  "description": "Issue code when the event happened."
+                },
+                "issueTitle": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "Issue title when the event happened."
                 }
               },
               "required": [
@@ -7891,7 +8133,15 @@
             "format": "uuid"
           },
           "type": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "issue.assigned",
+              "issue.submitted",
+              "issue.closed",
+              "issue.reopened",
+              "issue.commented",
+              "issue.unassigned"
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -7903,6 +8153,17 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "issueCode": {
+            "type": "string",
+            "pattern": "^ISS-[1-9][0-9]*$",
+            "description": "Issue code when the event happened."
+          },
+          "issueTitle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Issue title when the event happened."
           }
         },
         "required": [
@@ -11380,6 +11641,18 @@
               },
               "awaitingMyReview": {
                 "type": "boolean"
+              },
+              "sourceKind": {
+                "type": "string",
+                "enum": [
+                  "MODEL",
+                  "DOCUMENT",
+                  "GENERAL"
+                ]
+              },
+              "open": {
+                "type": "boolean",
+                "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
               }
             },
             "required": [],
@@ -11721,6 +11994,49 @@
           "exp",
           "checkedAt",
           "interim"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.getCurrentUser",
+      "target": "shared",
+      "operationId": "getCurrentUser",
+      "route": "GET /me",
+      "phase": "P1",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "description": "The caller's own backend user (users.id), distinct from the IdP subject reported by desktop.bootstrap. Carries no roles or capabilities: those are per project (listMembers).",
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Backend user id: the value used by membership.userId, issue.assigneeId and project.ownerId."
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 200,
+            "description": "Same value and fallback as membership.displayName: the user's display name, else their email, else empty."
+          },
+          "email": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 320
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "email"
         ],
         "additionalProperties": false
       },
@@ -15427,6 +15743,290 @@
         "required": [
           "items",
           "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "shared.listIssueActivity",
+      "target": "shared",
+      "operationId": "listIssueActivity",
+      "route": "GET /projects/{projectId}/issues/{issueId}/activity",
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "issueId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "projectId",
+              "issueId"
+            ],
+            "additionalProperties": false
+          },
+          "query": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 50
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "title": "IssueActivity",
+              "description": "One append-only timeline entry of an issue (create, transition, edit or comment), oldest first by (at, id).",
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "issueId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "actorId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "CREATED",
+                    "TRIAGED",
+                    "STARTED",
+                    "SUBMITTED",
+                    "CLOSED",
+                    "REOPENED",
+                    "REASSIGNED",
+                    "EDITED",
+                    "COMMENTED"
+                  ]
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "description": "Full note, may be empty: the transition note, the reopen or reassign reason, or the comment text."
+                },
+                "fromStatus": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "OPEN",
+                    "TRIAGED",
+                    "IN_PROGRESS",
+                    "RESOLVED_PENDING_CHECK",
+                    "CLOSED",
+                    "REOPENED",
+                    null
+                  ]
+                },
+                "toStatus": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "OPEN",
+                    "TRIAGED",
+                    "IN_PROGRESS",
+                    "RESOLVED_PENDING_CHECK",
+                    "CLOSED",
+                    "REOPENED",
+                    null
+                  ]
+                },
+                "previousAssigneeId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "newAssigneeId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "changedFields": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "title",
+                      "description",
+                      "severity",
+                      "dueDate"
+                    ]
+                  }
+                },
+                "evidenceRevisionIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "description": "sourceRevisionId of the SUBMIT and VERIFY_CLOSE evidence and of comment attachments."
+                },
+                "repairRevisionId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "id",
+                "issueId",
+                "at",
+                "actorId",
+                "kind",
+                "note",
+                "fromStatus",
+                "toStatus",
+                "previousAssigneeId",
+                "newAssigneeId",
+                "changedFields",
+                "evidenceRevisionIds",
+                "repairRevisionId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "snapshotToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "successStatus": 200
+    },
+    {
+      "method": "assets.getIssueEvidenceImage",
+      "target": "desktop",
+      "operationId": null,
+      "route": null,
+      "phase": "P2",
+      "status": "SCHEMA_BASELINE_NOT_IMPLEMENTED",
+      "payloadSchema": {
+        "type": "object",
+        "description": "Fetches an issue evidence image (an ISSUE_EVIDENCE revision attached to the issue: creation attachment, submit/close evidence or comment attachment; getSourceDownload of sourceRevisionId) and returns an app:// handle, same transport as assets.getViewpointImage. Presigned URLs stay in main. Errors: NOT_FOUND (unknown issue or revision), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issueId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceRevisionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "sourceRevisionId of the evidence upload."
+          }
+        },
+        "required": [
+          "projectId",
+          "issueId",
+          "sourceRevisionId"
+        ],
+        "additionalProperties": false
+      },
+      "resultSchema": {
+        "title": "issue-evidence-image",
+        "description": "Result of assets.getIssueEvidenceImage: a handle to an issue evidence image (ISSUE_EVIDENCE revision, png or jpeg). It carries no image bytes (images never cross IPC as base64; PRD 22): main serves the bytes at imageUrl from the same image registry as viewpoint-image.json. sha256 and byteLength describe the image file; byteLength is capped at the backend ISSUE_EVIDENCE limit of 20 MiB.",
+        "type": "object",
+        "properties": {
+          "sourceRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mediaType": {
+            "enum": [
+              "image/png",
+              "image/jpeg"
+            ]
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20971520
+          },
+          "imageUrl": {
+            "type": "string",
+            "pattern": "^app://mach-bim/__viewpoint-image/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "sourceRevisionId",
+          "mediaType",
+          "sha256",
+          "byteLength",
+          "imageUrl",
+          "expiresAt"
         ],
         "additionalProperties": false
       },

@@ -1,0 +1,30 @@
+{
+  "bridgeVersion": 1,
+  "requestId": "00000000-0000-4000-8000-000000000601",
+  "rendererSessionId": "00000000-0000-4000-8000-000000000101",
+  "method": "shared.listIssueActivity",
+  "ok": true,
+  "statusCode": 200,
+  "result": {
+    "items": [
+      {
+        "id": "00000000-0000-4000-8000-000000000501",
+        "issueId": "00000000-0000-4000-8000-000000000006",
+        "at": "2026-10-14T10:00:00Z",
+        "actorId": "00000000-0000-4000-8000-000000000003",
+        "kind": "CREATED",
+        "note": "",
+        "fromStatus": null,
+        "toStatus": "OPEN",
+        "previousAssigneeId": null,
+        "newAssigneeId": "00000000-0000-4000-8000-000000000005",
+        "changedFields": [],
+        "evidenceRevisionIds": [
+          "00000000-0000-4000-8000-000000000091"
+        ],
+        "repairRevisionId": null
+      }
+    ],
+    "nextCursor": null
+  }
+}

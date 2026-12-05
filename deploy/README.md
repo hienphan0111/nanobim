@@ -33,7 +33,7 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env down -v     # stop 
 Ports are bound to `127.0.0.1`: API 8000, Keycloak 8443 (HTTPS only, HTTP disabled), RustFS 9000, PostgreSQL 5432.
 If 5432 or 9000 is already taken on the machine (another project's stack), set `POSTGRES_HOST_PORT` /
 `RUSTFS_HOST_PORT` in `deploy/.env` (for example `15432` / `19000`) and use the same RustFS port in
-`NANOBIM_S3_PUBLIC_ENDPOINT` (`http://localhost:19000`). Containers still talk to each other on 5432/9000.
+`NANOBIM_S3_PUBLIC_ENDPOINT` (`http://127.0.0.1:19000`). Containers still talk to each other on 5432/9000.
 
 ## Image tags
 
@@ -51,7 +51,7 @@ current stable release if not) when first running the stack. `compose.yaml` is t
 
 The `api` presigns S3 `PUT`/`GET` URLs for the desktop app, which runs on the host. SigV4 signs the
 `Host` header, so the URLs must be signed for an address the host can reach: set
-`NANOBIM_S3_PUBLIC_ENDPOINT` (`http://localhost:9000` in `.env.example`). The api still talks to
+`NANOBIM_S3_PUBLIC_ENDPOINT` (`http://127.0.0.1:9000` in `.env.example`). The api still talks to
 RustFS at `http://rustfs:9000` internally, the same split as the Keycloak issuer. Left empty, the
 internal endpoint is used; a value that is not an absolute `http(s)` URL stops the api at startup.
 
@@ -64,11 +64,19 @@ Realm `nanobim-dev` is imported from `deploy/keycloak/realm-dev.json`: public cl
 `nanobim-org-admin`, which grants `org.admin`; it grants no project membership or project
 capabilities. The client's default `roles` scope includes realm roles in access tokens.
 
+Dev only: the realm sets a 10-hour access token (`accessTokenLifespan`). The desktop does not renew
+its access token yet, so with Keycloak's 5-minute default the app stops calling the API five minutes
+after sign-in. A realm that was imported before this setting keeps the old value until it is
+re-imported (`down -v`) or changed in the Keycloak admin console (Realm settings, Tokens).
+
 ## Tenant bootstrap
 
 The API resolves the tenant from the token `iss`; an issuer with no tenant row gets **401**. The
 one-shot `migrate` service therefore runs `upgrade` and then
 `python -m nanobim_backend.infra.seed seed-tenant --issuer "$OIDC_ISSUER"`, so a fresh stack can sign in.
+It then runs `python -m nanobim_backend.infra.seed ensure-bucket`, which creates
+`OBJECT_STORE_BUCKET` with the api's own object store settings when missing (exit 0 when it exists,
+1 with a message on stderr when RustFS is unreachable or refuses the request).
 
 `seed-tenant` inserts the tenant with `ON CONFLICT (oidc_issuer) DO NOTHING` and prints the tenant id
 (existing or new) to stdout. It is idempotent and safe to run concurrently; an existing tenant keeps
@@ -139,9 +147,19 @@ docker compose -f deploy/compose.yaml --env-file deploy/.env run --rm \
 The API may stay on `http://127.0.0.1:8000` for an unpackaged dev desktop (the config loader allows
 exactly the `127.0.0.1` loopback); a packaged app needs an HTTPS `apiBaseUrl`.
 
-## Verification status
+## What works
 
-`docker compose up` bringing every service healthy is **NOT_RUN** (no Docker in the authoring
-sandbox); the owner OPS runs it. Only `apps/backend/tests/test_compose_static.py` is automated.
-Signing in from the unpackaged desktop against `https://localhost:8443/realms/nanobim-dev` is also
-**NOT_RUN** until OPS has run the certificate script and the stack.
+Checked by hand on Docker Desktop with Keycloak 26.4.0 (issue #619); only
+`apps/backend/tests/test_compose_static.py` runs automatically.
+
+`docker compose up --build` brings every service up (Keycloak, PostgreSQL, RustFS, migrate, api,
+worker). The one-shot `migrate` service applies migrations, seeds the tenant and creates the object
+store bucket. A desktop signed in against `https://localhost:8443/realms/nanobim-dev` can call the
+API, create issues, upload images and download presigned files.
+
+Two things to know:
+
+- The mkcert root CA must be trusted by Windows (`mkcert -install`, run by the dev-certs script),
+  otherwise the desktop cannot reach Keycloak.
+- An antivirus that inspects HTTPS may block `https://localhost:8443` until the mkcert root is
+  trusted.

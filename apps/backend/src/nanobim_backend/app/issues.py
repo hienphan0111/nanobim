@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
@@ -16,6 +16,11 @@ from nanobim_backend.app.authorization import ProjectScope
 from nanobim_backend.app.errors import AppError, FieldError
 from nanobim_backend.app.events import append_event
 from nanobim_backend.app.issue_csv import export_filename, render_issues_csv
+from nanobim_backend.app.issue_evidence import (
+    check_evidence_list,
+    require_issue_image,
+    require_issue_images,
+)
 from nanobim_backend.app.messages import (
     EXPORT_TOO_LARGE,
     FINDING_ALREADY_LINKED,
@@ -32,12 +37,14 @@ from nanobim_backend.app.notifications import notify
 from nanobim_backend.app.ports import (
     IssueCommentRow,
     IssueCounts,
+    IssueEventRow,
     IssueFilters,
     IssueRow,
     UnitOfWork,
 )
 from nanobim_backend.domain.capabilities import (
     ISSUE_MANAGE,
+    ISSUE_VERIFY,
     MEMBER_WRITE,
     capabilities_for_roles,
     effective_capabilities,
@@ -49,18 +56,34 @@ from nanobim_backend.domain.issues import (
     DualControlViolation,
     IllegalTransition,
     TransitionInvalid,
+    allowed_actions,
     decide_transition,
 )
 
 MAX_COMMENT_ATTACHMENTS = 20
 SEVERITIES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+SOURCE_KINDS = ("MODEL", "DOCUMENT", "GENERAL")
+_EDITABLE_FIELDS = ("title", "description", "severity", "dueDate")
+_TRANSITION_KINDS = {
+    "TRIAGE": "TRIAGED",
+    "START": "STARTED",
+    "SUBMIT": "SUBMITTED",
+    "VERIFY_CLOSE": "CLOSED",
+    "REOPEN": "REOPENED",
+    "REASSIGN": "REASSIGNED",
+}
 
 
 def _iso(value: datetime) -> str:
     return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def to_public_issue(row: IssueRow) -> dict[str, object]:
+def to_public_issue(
+    row: IssueRow,
+    actor_id: uuid.UUID,
+    capabilities: Collection[str],
+    project_archived: bool = False,
+) -> dict[str, object]:
     """Project a row to exactly the ``issue.json`` properties; NULL optional ids are omitted."""
     source: dict[str, object] = {"kind": row.source_kind}
     if row.source_snapshot_id is not None:
@@ -86,6 +109,11 @@ def to_public_issue(row: IssueRow) -> dict[str, object]:
         "source": source,
         "createdAt": _iso(row.created_at),
         "updatedAt": _iso(row.updated_at),
+        "code": f"ISS-{row.number}",
+        "allowedActions": list(
+            allowed_actions(row.status, capabilities, actor_id == row.assignee_id, project_archived)
+        ),
+        "attachmentRevisionIds": [str(i) for i in row.attachment_revision_ids],
     }
     if row.viewpoint_id is not None:
         public["viewpointId"] = str(row.viewpoint_id)
@@ -128,6 +156,8 @@ def build_filters(
     overdue: bool | None,
     created_by: uuid.UUID | None = None,
     awaiting_my_review: bool = False,
+    source_kind: str | None = None,
+    open_: bool | None = None,
 ) -> IssueFilters:
     """Validate list filters; a ``status`` outside the enum or any ``discipline`` is 422."""
     if discipline:
@@ -143,6 +173,8 @@ def build_filters(
         overdue,
         created_by,
         awaiting_my_review,
+        source_kind,
+        open_,
     )
 
 
@@ -157,6 +189,8 @@ def filter_hash(filters: IssueFilters) -> str:
             filters.overdue,
             None if filters.created_by is None else str(filters.created_by),
             filters.awaiting_my_review,
+            filters.source_kind,
+            filters.open,
         ],
         separators=(",", ":"),
     )
@@ -197,9 +231,13 @@ def get_issue_counts(
     now: datetime,
     caller_id: uuid.UUID,
     can_verify: bool,
+    filters: IssueFilters | None = None,
 ) -> dict[str, object]:
+    """Counts; ``filters`` (sourceKind/open) narrow every count."""
     with uow:
-        counts: IssueCounts = uow.issues.counts(tenant_id, project_id, now, caller_id, can_verify)
+        counts: IssueCounts = uow.issues.counts(
+            tenant_id, project_id, now, caller_id, can_verify, filters
+        )
     return {
         "open": counts.open,
         "assignedToMe": counts.assigned_to_me,
@@ -275,6 +313,48 @@ def get_issue(
     return row
 
 
+def list_issue_activity(
+    uow: UnitOfWork,
+    tenant_id: uuid.UUID,
+    project_id: uuid.UUID,
+    issue_id: uuid.UUID,
+    after: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> tuple[list[IssueEventRow], tuple[datetime, uuid.UUID] | None]:
+    """One page of the issue timeline, oldest first; 404 exactly like ``get_issue``."""
+    with uow:
+        if uow.issues.get(tenant_id, project_id, issue_id) is None:
+            raise AppError(404, NOT_FOUND, "issue not found", False)
+        rows = uow.issue_events.page(tenant_id, project_id, issue_id, after, limit + 1)
+    if len(rows) <= limit:
+        return rows, None
+    page = rows[:limit]
+    return page, (page[-1].at, page[-1].id)
+
+
+def to_public_activity(row: IssueEventRow) -> dict[str, object]:
+    """Project a row to exactly the ``issue-activity.json`` properties."""
+
+    def opt(value: uuid.UUID | None) -> str | None:
+        return None if value is None else str(value)
+
+    return {
+        "id": str(row.id),
+        "issueId": str(row.issue_id),
+        "at": _iso(row.at),
+        "actorId": opt(row.actor_id),
+        "kind": row.kind,
+        "note": row.note,
+        "fromStatus": row.from_status,
+        "toStatus": row.to_status,
+        "previousAssigneeId": opt(row.previous_assignee_id),
+        "newAssigneeId": opt(row.new_assignee_id),
+        "changedFields": list(row.changed_fields),
+        "evidenceRevisionIds": [str(i) for i in row.evidence_revision_ids],
+        "repairRevisionId": opt(row.repair_revision_id),
+    }
+
+
 def _lock_caller(uow: UnitOfWork, scope: ProjectScope) -> frozenset[str]:
     """Lock the project, then decide the caller's membership and the archive state from the
     locked state and return the caller's capabilities. The route's earlier authorization may
@@ -309,6 +389,50 @@ def _assignee_eligible(uow: UnitOfWork, scope: ProjectScope, user_id: uuid.UUID)
     ):
         return False
     return uow.scopes.lock_active_user(scope.tenant_id, user_id)
+
+
+_TRANSITION_NOTICES = {"VERIFY_CLOSE": "issue.closed", "REOPEN": "issue.reopened"}
+
+
+def _notify_issue(
+    uow: UnitOfWork,
+    scope: ProjectScope,
+    issue: IssueRow,
+    event_id: uuid.UUID,
+    type: str,
+    recipients: Iterable[uuid.UUID | None],
+) -> None:
+    """Notify each distinct active project member in ``recipients`` except the actor.
+
+    Carries the issue code and the title as of now (after the mutation).
+    """
+    active = uow.notifications.active_member_roles(scope.tenant_id, scope.project_id)
+    for recipient in dict.fromkeys(r for r in recipients if r is not None):
+        if recipient == scope.user_id or recipient not in active:
+            continue
+        notify(
+            uow,
+            tenant_id=scope.tenant_id,
+            recipient_id=recipient,
+            project_id=scope.project_id,
+            event_id=event_id,
+            type=type,
+            issue_id=issue.id,
+            issue_code=f"ISS-{issue.number}",
+            issue_title=issue.title,
+        )
+
+
+def _awaiting_reviewers(uow: UnitOfWork, scope: ProjectScope, issue: IssueRow) -> list[uuid.UUID]:
+    """Active members for whom ``issue`` now matches the ``awaitingMyReview`` predicate."""
+    roles = uow.notifications.active_member_roles(scope.tenant_id, scope.project_id)
+    # Without issue.verify the predicate is FALSE; skip the query rather than run it per member.
+    return [
+        user_id
+        for user_id, user_roles in roles.items()
+        if ISSUE_VERIFY in capabilities_for_roles(user_roles)
+        and uow.notifications.awaiting_review(scope.tenant_id, issue.id, user_id, True)
+    ]
 
 
 def _create_audit_reason(
@@ -412,6 +536,8 @@ def create_issue(
         # version when server snapshots exist.
         if viewpoint is None or (binding_id is not None and viewpoint.binding_id != binding_id):
             raise _unavailable("/body/viewpointId", "viewpoint is not available for this source")
+    attachments = [uuid.UUID(str(i)) for i in body.get("attachmentRevisionIds", [])]
+    require_issue_images(uow, scope, attachments, "/body/attachmentRevisionIds")
     assignee_id = uuid.UUID(str(body["assigneeId"]))
     if not _assignee_eligible(uow, scope, assignee_id):
         raise _invalid(
@@ -434,6 +560,16 @@ def create_issue(
         finding_fingerprint=fingerprint,
         finding_id=finding_id,
         source_snapshot_id=snapshot_id,
+        attachment_revision_ids=attachments,
+    )
+    uow.issue_events.append(
+        scope.tenant_id,
+        scope.project_id,
+        row.id,
+        actor_id=scope.user_id,
+        kind="CREATED",
+        to_status=row.status,
+        new_assignee_id=assignee_id,
     )
     payload: dict[str, Any] = {"issueId": str(row.id)}
     append_event(
@@ -467,6 +603,8 @@ def create_issue(
             event_id=assigned_id,
             type="issue.assigned",
             issue_id=row.id,
+            issue_code=f"ISS-{row.number}",
+            issue_title=row.title,
         )
     record_audit(
         uow,
@@ -511,7 +649,9 @@ def transition_issue(
     raw_new = body.get("newAssigneeId")
     new_assignee = None if raw_new is None else uuid.UUID(str(raw_new))
     eligible = new_assignee is not None and _assignee_eligible(uow, scope, new_assignee)
-    repair = body.get("repairRevisionId")
+    raw_repair = body.get("repairRevisionId")
+    repair = None if raw_repair is None else uuid.UUID(str(raw_repair))
+    evidence = [uuid.UUID(str(i)) for i in body["evidenceRevisionIds"]]
     try:
         decision = decide_transition(
             status=row.status,
@@ -522,8 +662,8 @@ def transition_issue(
             new_assignee_id=new_assignee,
             new_assignee_eligible=eligible,
             note=note,
-            evidence_revision_ids=[uuid.UUID(str(i)) for i in body["evidenceRevisionIds"]],
-            repair_revision_id=None if repair is None else uuid.UUID(str(repair)),
+            evidence_revision_ids=evidence,
+            repair_revision_id=repair,
         )
     except IllegalTransition:
         raise AppError(
@@ -538,6 +678,10 @@ def transition_issue(
     except TransitionInvalid as exc:
         code = "required" if exc.code == "required" else "invalid"
         raise _invalid(f"/body/{exc.field}", code, f"{exc.field} is {exc.code}") from None
+    check_evidence_list(evidence, "/body/evidenceRevisionIds")
+    require_issue_images(uow, scope, evidence, "/body/evidenceRevisionIds")
+    if repair is not None:
+        require_issue_image(uow, scope, repair, "/body/repairRevisionId")
     previous = row.assignee_id
     changed = decision.new_assignee_id is not None and decision.new_assignee_id != previous
     new_row = uow.issues.apply_transition(
@@ -547,6 +691,20 @@ def transition_issue(
         status=decision.to_status,
         assignee_id=decision.new_assignee_id if changed else None,
     )
+    uow.issue_events.append(
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        actor_id=scope.user_id,
+        kind=_TRANSITION_KINDS[action],
+        note=note,
+        from_status=row.status,
+        to_status=new_row.status,
+        previous_assignee_id=previous if changed else None,
+        new_assignee_id=new_row.assignee_id if changed else None,
+        evidence_revision_ids=evidence,
+        repair_revision_id=repair,
+    )
     common: dict[str, Any] = {
         "tenant_id": scope.tenant_id,
         "project_id": scope.project_id,
@@ -555,17 +713,39 @@ def transition_issue(
         "correlation_id": correlation_id,
         "causation_id": None,
     }
-    append_event(
+    transitioned_id = append_event(
         uow,
         type="issue.transitioned",
         payload={"issueId": str(new_row.id), "status": new_row.status},
         **common,
     )
+    # The envelope enum has no submit/close/reopen type, so these share the transition event.
+    if action == "SUBMIT":
+        _notify_issue(
+            uow,
+            scope,
+            new_row,
+            transitioned_id,
+            "issue.submitted",
+            _awaiting_reviewers(uow, scope, new_row),
+        )
+    elif action in _TRANSITION_NOTICES:
+        _notify_issue(
+            uow,
+            scope,
+            new_row,
+            transitioned_id,
+            _TRANSITION_NOTICES[action],
+            (new_row.assignee_id, new_row.created_by),
+        )
     if changed:
         assigned_id = append_event(
             uow, type="issue.assigned", payload={"issueId": str(new_row.id)}, **common
         )
-        for recipient in (new_row.assignee_id, previous):
+        for recipient, notice in (
+            (new_row.assignee_id, "issue.assigned"),
+            (previous, "issue.unassigned"),
+        ):
             if recipient != scope.user_id:
                 notify(
                     uow,
@@ -573,8 +753,10 @@ def transition_issue(
                     recipient_id=recipient,
                     project_id=scope.project_id,
                     event_id=assigned_id,
-                    type="issue.assigned",
+                    type=notice,
                     issue_id=new_row.id,
+                    issue_code=f"ISS-{new_row.number}",
+                    issue_title=new_row.title,
                 )
     record_audit(
         uow,
@@ -600,7 +782,8 @@ def add_issue_comment(
 
     The comment does not bump the issue revision, so ``If-Match`` must equal the issue's
     current ETag and the same ETag stays valid for further comments. Attachment ids are
-    deduplicated in order and not checked for existence. The text is never audited.
+    deduplicated in order and must each be usable issue evidence of this project. The text is
+    never audited.
     ``body`` is already schema-valid. Returns the comment and the (unchanged) issue.
     """
     if len(body["attachmentRevisionIds"]) > MAX_COMMENT_ATTACHMENTS:
@@ -629,6 +812,7 @@ def add_issue_comment(
             False,
             details={"currentRevision": issue.revision},
         )
+    require_issue_images(uow, scope, attachments, "/body/attachmentRevisionIds")
     comment = uow.issues.insert_comment(
         uuid.uuid4(),
         scope.tenant_id,
@@ -637,6 +821,19 @@ def add_issue_comment(
         author_id=scope.user_id,
         text=str(body["text"]),
         attachment_revision_ids=attachments,
+    )
+    uow.issue_events.append(
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        actor_id=scope.user_id,
+        kind="COMMENTED",
+        note=comment.text,
+        evidence_revision_ids=attachments,
+    )
+    # Comments have no event row; the comment id is the unique event key per recipient.
+    _notify_issue(
+        uow, scope, issue, comment.id, "issue.commented", (issue.assignee_id, issue.created_by)
     )
     record_audit(
         uow,
@@ -709,6 +906,14 @@ def update_issue(
     if not changes:
         return row
     new_row = uow.issues.apply_update(scope.tenant_id, scope.project_id, issue_id, changes, now)
+    uow.issue_events.append(
+        scope.tenant_id,
+        scope.project_id,
+        issue_id,
+        actor_id=scope.user_id,
+        kind="EDITED",
+        changed_fields=[f for f in _EDITABLE_FIELDS if f in changes],
+    )
     record_audit(
         uow,
         scope_or_ids=scope,

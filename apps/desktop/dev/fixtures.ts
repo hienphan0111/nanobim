@@ -13,6 +13,24 @@ export type MockDevice = BridgeResult<"shared.listDevices">["items"][number];
 
 /** Fixed so "Việc của tôi" works on every run. */
 export const MOCK_USER_ID = "00000000-0000-4000-8000-00000000a001";
+export type MockUserKey = "A" | "B" | "C" | "V";
+export interface MockUser {
+  key: MockUserKey;
+  id: string;
+  displayName: string;
+  roles: MockMember["roles"];
+}
+/** The four switchable mock users: A manages and reviews (the sole project manager, so the last-manager rule applies to A), B and C are engineers, V only reads. */
+export const MOCK_USERS: readonly MockUser[] = [
+  { key: "A", id: MOCK_USER_ID, displayName: "An (Reviewer)", roles: ["PROJECT_MANAGER", "REVIEWER"] },
+  { key: "B", id: "00000000-0000-4000-8000-00000000a002", displayName: "Bình (Kỹ sư)", roles: ["ENGINEER"] },
+  { key: "C", id: "00000000-0000-4000-8000-00000000a003", displayName: "Chi (Kỹ sư)", roles: ["ENGINEER"] },
+  { key: "V", id: "00000000-0000-4000-8000-00000000a004", displayName: "Việt (Chỉ xem)", roles: ["VIEWER"] },
+];
+export const MOCK_USER_B_ID = MOCK_USERS[1]!.id;
+export const MOCK_USER_C_ID = MOCK_USERS[2]!.id;
+export const MOCK_USER_V_ID = MOCK_USERS[3]!.id;
+
 export const MOCK_SETTINGS_SCOPE_IDS = {
   user: "00000000-0000-4000-8000-00000000c001",
   tenant: "00000000-0000-4000-8000-00000000c002",
@@ -130,7 +148,7 @@ const REFERENCE_CATEGORIES = ["standard", "bim", "guide", "other"] as const;
 const DISCIPLINES = ["ARCH", "STRUCT", "MEP", "CIVIL"] as const;
 const PHASES = ["Concept", "Schematic", "Detailed", "Construction"] as const;
 const ZONES = ["Asia/Ho_Chi_Minh", "Asia/Bangkok", "UTC"] as const;
-const NOTIFICATION_TYPES = ["ISSUE_ASSIGNED", "ISSUE_COMMENTED", "ISSUE_TRANSITIONED", "ISSUE_OVERDUE"] as const;
+const NOTIFICATION_TYPES = ["issue.assigned", "issue.commented", "issue.submitted", "issue.closed", "issue.reopened", "issue.unassigned"] as const;
 const BASE_TIME = Date.UTC(2026, 0, 1, 8, 0, 0);
 
 /** mulberry32: small seeded PRNG so the data is identical on every run. */
@@ -158,6 +176,25 @@ const dueDateFor = (roll: number): string | null => {
   return null;
 };
 const iso = (offsetMinutes: number): string => new Date(BASE_TIME + offsetMinutes * 60_000).toISOString();
+
+/** The fake local Revit session and the server rows seeded around it, so capture, "Mở trong Revit" and finding -> issue work in the dev mock. */
+const SEED = (n: number): string => `00000000-0000-4000-8000-${(0xe0000000 + n).toString(16).padStart(12, "0")}`;
+export const MOCK_REVIT = {
+  /** The first fixture project, where the seeded rows live. */
+  projectId: uuid(0x1000, 0),
+  deviceId: SEED(1),
+  context: { bindingId: SEED(2), sessionId: SEED(3), documentKey: "cong-trinh-mau.rvt", epoch: 1, revitBuild: "2025" },
+  viewUniqueId: "mock-view-3d",
+  elementUniqueId: "mock-element-0001",
+  viewpointId: SEED(4),
+  imageRevisionId: SEED(5),
+  snapshotId: SEED(6),
+  runId: SEED(7),
+  issueId: SEED(9),
+} as const;
+/** A decodable 1x1 PNG, bundled so a mock capture can paint. */
+export const MOCK_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+export const MOCK_PNG_SHA256 = "b26679c9006f519b516401e0a0d2351bac2d3377ca99d83ad56135e1c4f9970d";
 
 export function createFixtures(seed = 143): Fixtures {
   const rand = prng(seed);
@@ -197,6 +234,9 @@ export function createFixtures(seed = 143): Fixtures {
           id: uuid(0x3000 + i, k),
           projectId: id,
           revision: 1 + Math.floor(rand() * 5),
+          code: `ISS-${k + 1}`,
+          allowedActions: [],
+          attachmentRevisionIds: [],
           status,
           title: `Vấn đề mẫu ${i + 1}-${k + 1}`,
           assigneeId: mine ? MOCK_USER_ID : uuid(0x2000, Math.floor(rand() * 7)),
@@ -212,6 +252,32 @@ export function createFixtures(seed = 143): Fixtures {
         discipline: pick(DISCIPLINES),
       });
     }
+    if (i === 0) {
+      // Newest first: the seeded MODEL issue backed by the seeded viewpoint.
+      issues.unshift({
+        issue: {
+          id: MOCK_REVIT.issueId,
+          projectId: id,
+          revision: 1,
+          code: `ISS-${count + 1}`,
+          allowedActions: [],
+          attachmentRevisionIds: [],
+          status: "OPEN",
+          title: "Lệch cao độ dầm tại trục B (mẫu Revit)",
+          assigneeId: MOCK_USERS[1]!.id,
+          source: { kind: "MODEL", bindingId: MOCK_REVIT.context.bindingId },
+          viewpointId: MOCK_REVIT.viewpointId,
+          createdAt: iso(10),
+          description: "Vấn đề mẫu có ảnh chụp từ Revit để thử \"Mở trong Revit\".",
+          severity: "MEDIUM",
+          dueDate: null,
+          createdBy: MOCK_USER_ID,
+          updatedAt: iso(10),
+          findingId: null,
+        },
+        discipline: "ARCH",
+      });
+    }
     issuesByProject.set(id, issues);
   }
 
@@ -225,7 +291,7 @@ export function createFixtures(seed = 143): Fixtures {
       eventId: uuid(0x6000, n),
       recipientId: MOCK_USER_ID,
       projectId,
-      ...(issue ? { issueId: issue.id } : {}),
+      ...(issue ? { issueId: issue.id, issueCode: issue.code, issueTitle: issue.title } : {}),
       type: pick(NOTIFICATION_TYPES),
       createdAt: iso(-n * 45),
       readAt: n % 3 === 2 ? iso(-n * 45 + 20) : null,
@@ -388,15 +454,21 @@ export function createFixtures(seed = 143): Fixtures {
     );
   });
 
-  // The mock user is the sole manager; the member at index 1 holds open work so removal needs a handover.
+  // Users A, B, C and V are members; B holds open work so removal needs a handover.
   const membersByProject = new Map<string, readonly MockMemberRecord[]>();
   projects.forEach(({ project }) => {
+    const row = (userId: string, roles: MockMember["roles"], displayName: string, openIssueCount = 0, pendingApprovalCount = 0): MockMemberRecord => ({
+      member: { userId, roles, active: true, revision: 1, displayName },
+      openIssueCount,
+      pendingApprovalCount,
+    });
+    const [a, b, c, v] = MOCK_USERS;
     const rows: MockMemberRecord[] = [
-      { member: { userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
-      { member: { userId: uuid(0x2000, 1), roles: ["ENGINEER"], active: true, revision: 1 }, openIssueCount: 3, pendingApprovalCount: 1 },
-      { member: { userId: uuid(0x2000, 2), roles: ["REVIEWER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
-      { member: { userId: uuid(0x2000, 3), roles: ["ENGINEER", "REVIEWER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
-      { member: { userId: uuid(0x2000, 4), roles: ["VIEWER"], active: true, revision: 1 }, openIssueCount: 0, pendingApprovalCount: 0 },
+      row(a!.id, a!.roles, a!.displayName),
+      row(b!.id, b!.roles, b!.displayName, 3, 1),
+      row(c!.id, c!.roles, c!.displayName),
+      row(v!.id, v!.roles, v!.displayName),
+      row(uuid(0x2000, 2), ["REVIEWER"], "Dũng (Reviewer)"),
     ];
     membersByProject.set(project.id, rows.sort((a, b) => (a.member.userId < b.member.userId ? -1 : 1)));
   });

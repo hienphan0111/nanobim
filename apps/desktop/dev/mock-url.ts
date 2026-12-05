@@ -23,3 +23,13 @@ export function readMockErrorOptions(): Pick<MockBridgeOptions, "errorStatus" | 
     ...(errorMethod !== undefined ? { errorMethod } : {}),
   };
 }
+
+/** `?mockUser=A|B|C|V`: who is signed in. Read at request time, so a reload with another value switches user. */
+export function readMockUser(): string | null {
+  return new URLSearchParams(window.location.search).get("mockUser");
+}
+
+/** `?mockConflict=1`: the next updateIssue answers 409 after changing the stored issue. */
+export function readMockConflict(): boolean {
+  return new URLSearchParams(window.location.search).get("mockConflict") === "1";
+}

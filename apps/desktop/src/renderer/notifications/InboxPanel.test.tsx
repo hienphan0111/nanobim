@@ -2,7 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { createInbox } from "@mach-bim/settings-core";
 import { Ready } from "../App.js";
-import { InboxView } from "./InboxPanel.js";
+import { fakeEvents } from "../project-events.test-helpers.js";
+import { inboxMessages } from "../messages.js";
+import { InboxView, refreshOnIssueEvents } from "./InboxPanel.js";
 import type { InboxViewState } from "./inbox-controller.js";
 
 const note = (id: string, readAt: string | null) => ({
@@ -10,7 +12,7 @@ const note = (id: string, readAt: string | null) => ({
   eventId: `e-${id}`,
   recipientId: "u1",
   projectId: `proj-${id}`,
-  type: "ISSUE_ASSIGNED",
+  type: "issue.assigned" as const,
   createdAt: "2026-01-01T00:00:00Z",
   readAt,
 });
@@ -18,7 +20,7 @@ const noop = () => undefined;
 const render = (view: Partial<InboxViewState["inbox"]>, open = true, error: string | null = null, timeZone = "Asia/Ho_Chi_Minh") =>
   renderToStaticMarkup(
     <InboxView
-      view={{ inbox: { ...createInbox(), ...view }, loading: false, acking: [], error }}
+      view={{ inbox: { ...createInbox(), ...view }, projectNames: {}, denied: false, loading: false, acking: [], error }}
       timeZone={timeZone}
       open={open}
       onToggle={noop}
@@ -53,8 +55,8 @@ describe("InboxView", () => {
   it("shows the unread count, items, per-item action and load more", () => {
     const html = render({ items: [note("a", null), note("b", "2026-01-02T00:00:00Z")], nextCursor: "c" });
     expect(html).toContain("Thông báo (1 chưa đọc)");
-    expect(html).toContain("proj-a");
-    expect(html).toContain("ISSUE_ASSIGNED");
+    expect(html).not.toContain("proj-a");
+    expect(html).not.toContain("issue.assigned");
     expect(html).toContain("Chưa đọc");
     expect(html).toContain("Đã đọc");
     expect(html.match(/Đánh dấu đã đọc/g)).toHaveLength(1);
@@ -63,7 +65,7 @@ describe("InboxView", () => {
 
   it("hides load more when nextCursor is null and renders nothing when closed", () => {
     expect(render({ items: [note("a", null)], nextCursor: null })).not.toContain("Tải thêm");
-    expect(render({ items: [note("a", null)] }, false)).not.toContain("proj-a");
+    expect(render({ items: [note("a", null)] }, false)).not.toContain("Một issue");
   });
 
   it("renders the reload button instead of load more when a reload is needed", () => {
@@ -94,5 +96,72 @@ describe("signed-out shell", () => {
     vi.unstubAllGlobals();
     expect(html).not.toContain("Thông báo");
     expect(getNotifications).not.toHaveBeenCalled();
+  });
+});
+
+describe("notification sentences", () => {
+  const rich = (type: string) => ({ ...note("a", null), type, issueCode: "ISS-12", issueTitle: "Rò rỉ ống" }) as never;
+  const view = (items: unknown[], projectNames: Record<string, string>) =>
+    renderToStaticMarkup(
+      <InboxView
+        view={{ inbox: { ...createInbox(), items: items as never }, projectNames, denied: false, loading: false, acking: [], error: null }}
+        timeZone="Asia/Ho_Chi_Minh"
+        open
+        onToggle={noop}
+        onLoadMore={noop}
+        onReload={noop}
+        onAck={noop}
+        onOpen={noop}
+      />,
+    );
+  it("offers to open the issue of an issue.unassigned row", () => {
+    const issueId = "00000000-0000-4000-8000-000000000009";
+    const html = view([{ ...note("a", null), type: "issue.unassigned", issueCode: "ISS-12", issueTitle: "Rò rỉ ống", issueId }], {});
+    expect(html).toContain("ISS-12 “Rò rỉ ống” đã được giao cho người khác");
+    expect(html).toContain(inboxMessages.open);
+  });
+  it.each([
+    ["issue.assigned", "ISS-12 “Rò rỉ ống” được giao cho bạn"],
+    ["issue.submitted", "ISS-12 “Rò rỉ ống” đã được gửi chờ duyệt"],
+    ["issue.closed", "ISS-12 “Rò rỉ ống” đã được đóng"],
+    ["issue.reopened", "ISS-12 “Rò rỉ ống” đã được mở lại"],
+    ["issue.commented", "ISS-12 “Rò rỉ ống” có bình luận mới"],
+    ["issue.unassigned", "ISS-12 “Rò rỉ ống” đã được giao cho người khác"],
+  ])("renders %s with code, title and project name", (type, sentence) => {
+    const html = view([rich(type)], { "proj-a": "Tòa nhà A" });
+    expect(html).toContain(sentence);
+    expect(html).toContain("Dự án: Tòa nhà A");
+    expect(html).not.toContain(type);
+  });
+
+  it("never renders the raw code of an unknown type", () => {
+    const html = view([{ ...note("a", null), type: "issue.exploded" }], {});
+    expect(html).toContain("Bạn có một thông báo mới.");
+    expect(html).not.toContain("issue.exploded");
+  });
+});
+
+describe("refreshOnIssueEvents", () => {
+  const P = "00000000-0000-4000-8000-000000000003";
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it("refreshes on an issue event of the project, and resubscribes and refreshes after a gap", async () => {
+    const events = fakeEvents();
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const dispose = refreshOnIssueEvents(events, P, { refresh });
+    await flush();
+    events.emit({ eventId: "a", type: "document.updated", projectId: P });
+    expect(refresh).not.toHaveBeenCalled();
+    events.emit({ eventId: "b", type: "issue.assigned", projectId: P });
+    events.emit({ eventId: "c", type: "issue.commented", projectId: P });
+    expect(refresh).toHaveBeenCalledTimes(2);
+    events.gap();
+    expect(refresh).toHaveBeenCalledTimes(3);
+    await flush();
+    expect(events.subscribe).toHaveBeenCalledTimes(2);
+    events.emit({ eventId: "d", type: "issue.transitioned", projectId: P });
+    expect(refresh).toHaveBeenCalledTimes(4);
+    dispose();
+    expect(events.unsubscribes[1]).toHaveBeenCalledTimes(1);
   });
 });

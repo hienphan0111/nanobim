@@ -6,7 +6,7 @@ import { issueEditMessages as m } from "./issue-edit-messages.js";
 const P = "p1";
 const I = "i1";
 const dto = (over: Partial<IssueDto> = {}): IssueDto => ({
-  id: I, projectId: P, revision: 4, status: "OPEN", title: "Nứt dầm", assigneeId: "u",
+  id: I, projectId: P, revision: 4, code: "ISS-1", allowedActions: [], attachmentRevisionIds: [], status: "OPEN", title: "Nứt dầm", assigneeId: "u",
   source: { kind: "GENERAL" }, createdAt: "2026-10-18T23:30:00Z", severity: "LOW", description: "mô tả", dueDate: "2026-12-01", ...over,
 });
 const err = (statusCode: number, code: string, fieldErrors?: { path: string; code: string; message: string }[]) => ({
@@ -15,6 +15,7 @@ const err = (statusCode: number, code: string, fieldErrors?: { path: string; cod
 
 function make(issue: IssueDto = dto(), etag: string | null = 'W/"e1"', canSubmit?: () => boolean) {
   const updateIssue = vi.fn();
+  const getIssue = vi.fn();
   const onUpdated = vi.fn();
   const detail = {
     ifMatch: vi.fn(() => (etag === null ? undefined : { "If-Match": etag })),
@@ -22,9 +23,9 @@ function make(issue: IssueDto = dto(), etag: string | null = 'W/"e1"', canSubmit
     reload: vi.fn(async () => {}),
   } satisfies EditDetail;
   const newIntentId = vi.fn().mockReturnValueOnce("intent-1").mockReturnValue("intent-2");
-  const c = new IssueEditController({ shared: { updateIssue } }, detail, () => issue, P, I, newIntentId, canSubmit, onUpdated);
+  const c = new IssueEditController({ shared: { updateIssue, getIssue } }, detail, () => issue, P, I, newIntentId, canSubmit, onUpdated);
   c.openForm();
-  return { c, updateIssue, detail, onUpdated };
+  return { c, updateIssue, getIssue, detail, onUpdated };
 }
 
 describe("IssueEditController", () => {
@@ -96,23 +97,83 @@ describe("IssueEditController", () => {
     await first;
   });
 
-  it("stale 409: message, one reload, form closed, no resend", async () => {
-    const { c, updateIssue, detail } = make();
+  it("stale 409 keeps the form and draft and lists the differing fields", async () => {
+    const { c, updateIssue, getIssue, detail } = make();
     updateIssue.mockResolvedValue(err(409, "PRECONDITION_FAILED_STALE"));
-    c.edit({ severity: "HIGH" });
+    getIssue.mockResolvedValue({ ok: true, result: dto({ title: "Server", severity: "HIGH", revision: 5 }), etag: '"5"' });
+    c.edit({ severity: "CRITICAL" });
     await c.submit();
-    expect(c.getState()).toMatchObject({ open: false, message: m.stale });
-    expect(detail.reload).toHaveBeenCalledTimes(1);
+    const s = c.getState();
+    expect(s).toMatchObject({ open: true, submitting: false, message: null });
+    expect(s.values.severity).toBe("CRITICAL");
+    expect(s.conflict).toEqual({
+      closed: false,
+      fields: [
+        { field: "title", changedBy: "server", local: "Nứt dầm", server: "Server" },
+        { field: "severity", changedBy: "both", local: "CRITICAL", server: "HIGH" },
+      ],
+    });
+    expect(detail.reload).not.toHaveBeenCalled();
     expect(updateIssue).toHaveBeenCalledTimes(1);
   });
 
-  it("ISSUE_CLOSED 409 shows the server message and reloads", async () => {
+  it("'Dùng bản mới' replaces the draft with the server values", async () => {
+    const { c, updateIssue, getIssue } = make();
+    updateIssue.mockResolvedValue(err(409, "PRECONDITION_FAILED_STALE"));
+    getIssue.mockResolvedValue({ ok: true, result: dto({ title: "Server", severity: "HIGH" }), etag: '"5"' });
+    c.edit({ severity: "CRITICAL" });
+    await c.submit();
+    c.useServer();
+    expect(c.getState()).toMatchObject({ open: true, conflict: null, values: { title: "Server", severity: "HIGH" } });
+  });
+
+  it("'Lưu bản của tôi' sends the new ETag and a new intent id; a second conflict shows the diff again", async () => {
+    const { c, updateIssue, getIssue, detail } = make();
+    updateIssue.mockResolvedValueOnce(err(409, "PRECONDITION_FAILED_STALE"));
+    getIssue.mockResolvedValueOnce({ ok: true, result: dto({ title: "Server" }), etag: '"5"' });
+    c.edit({ severity: "CRITICAL" });
+    await c.submit();
+    updateIssue.mockResolvedValueOnce(err(409, "PRECONDITION_FAILED_STALE"));
+    getIssue.mockResolvedValueOnce({ ok: true, result: dto({ title: "Server2" }), etag: '"6"' });
+    await c.keepMine();
+    expect(updateIssue).toHaveBeenCalledTimes(2);
+    expect(updateIssue.mock.calls[1]).toEqual([
+      { path: { projectId: P, issueId: I }, header: { "If-Match": '"5"' }, body: { severity: "CRITICAL" } },
+      { intentId: "intent-2" },
+    ]);
+    expect(c.getState().conflict?.fields).toEqual([
+      { field: "title", changedBy: "server", local: "Server", server: "Server2" },
+      { field: "severity", changedBy: "local", local: "CRITICAL", server: "LOW" },
+    ]);
+    expect(updateIssue).toHaveBeenCalledTimes(2);
+    const next = dto({ title: "Server2", severity: "CRITICAL" });
+    updateIssue.mockResolvedValueOnce({ ok: true, result: next, etag: '"7"' });
+    await c.keepMine();
+    expect(updateIssue.mock.calls[2]![0].header).toEqual({ "If-Match": '"6"' });
+    expect(updateIssue.mock.calls[2]![1]).toEqual({ intentId: "intent-2" });
+    expect(detail.applyIssue).toHaveBeenCalledWith(next, '"7"');
+    expect(c.getState().open).toBe(false);
+  });
+
+  it.each([[403, m.conflictForbidden], [404, m.conflictNotFound]])("%i loading the current issue keeps the draft", async (status, text) => {
+    const { c, updateIssue, getIssue } = make();
+    updateIssue.mockResolvedValue(err(409, "PRECONDITION_FAILED_STALE"));
+    getIssue.mockResolvedValue(err(status, "X"));
+    c.edit({ severity: "CRITICAL" });
+    await c.submit();
+    expect(c.getState()).toMatchObject({ open: true, message: text, conflict: null, values: { severity: "CRITICAL" } });
+  });
+
+  it("ISSUE_CLOSED 409 keeps the draft read-only with no save action", async () => {
     const { c, updateIssue, detail } = make();
     updateIssue.mockResolvedValue(err(409, "ISSUE_CLOSED"));
     c.edit({ severity: "HIGH" });
     await c.submit();
-    expect(c.getState().message).toBe("server says");
+    expect(c.getState()).toMatchObject({ open: true, conflict: { closed: true }, values: { severity: "HIGH" } });
     expect(detail.reload).toHaveBeenCalledTimes(1);
+    await c.keepMine();
+    await c.submit();
+    expect(updateIssue).toHaveBeenCalledTimes(1);
   });
 
   it("403 shows the permission message and keeps the form", async () => {

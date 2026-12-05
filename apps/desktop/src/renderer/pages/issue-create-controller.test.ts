@@ -150,3 +150,93 @@ describe("IssueCreateController canSubmit guard", () => {
     expect(createIssue).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("IssueCreateController attachments and assignee", () => {
+  const rev = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  function withEvidence(assignable: string[] | null = null) {
+    const createIssue = vi.fn();
+    let n = 0;
+    const pick = vi.fn();
+    const upload = vi.fn();
+    const finalizeUpload = vi.fn();
+    const evidenceApi = { assets: { pick, upload }, shared: { finalizeUpload } };
+    const c = new IssueCreateController({ shared: { createIssue } }, P, U, vi.fn(), () => `intent-${++n}`, () => true, undefined, undefined,
+      { evidenceApi, ...(assignable === null ? {} : { assignableIds: () => assignable }) });
+    let k = 0;
+    const okPick = () => {
+      k++;
+      pick.mockResolvedValueOnce({ result: { cancelled: false, file: { handleId: `h${k}`, name: `a${k}.png`, mimeType: "image/png", sizeBytes: 2048 } } });
+      upload.mockResolvedValueOnce({ result: { uploadId: `u${k}`, sha256: "s", sizeBytes: 2048 } });
+      finalizeUpload.mockResolvedValueOnce({ result: { state: "READY", sourceRevisionId: rev(k) } });
+    };
+    return { c, createIssue, pick, okPick };
+  }
+
+  it("refuses the 11th image, removes one, and sends the remaining ids in order", async () => {
+    const { c, createIssue, pick, okPick } = withEvidence();
+    for (let i = 0; i < 10; i++) { okPick(); await c.attach(); }
+    expect(c.getState().attachments).toHaveLength(10);
+    await c.attach();
+    expect(c.getState().attachMessage).toBe("tooMany");
+    expect(pick).toHaveBeenCalledTimes(10);
+    c.removeAttachment(0);
+    fill(c);
+    createIssue.mockResolvedValue({ result: {} });
+    await c.submit();
+    expect(createIssue.mock.calls[0]![0].body.attachmentRevisionIds).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10].map(rev));
+  });
+
+  it("leaves the list unchanged on cancel and reports unsupported/failed uploads", async () => {
+    const { c, pick, okPick } = withEvidence();
+    okPick(); await c.attach();
+    pick.mockResolvedValueOnce({ result: { cancelled: true, file: null } });
+    await c.attach();
+    expect(c.getState().attachments).toHaveLength(1);
+    expect(c.getState().attachMessage).toBeNull();
+    pick.mockResolvedValueOnce({ result: { cancelled: false, file: { handleId: "h", name: "x.gif", mimeType: "image/gif", sizeBytes: 5 } } });
+    await c.attach();
+    expect(c.getState().attachMessage).toBe("unsupported-type");
+    pick.mockRejectedValueOnce(new Error("boom"));
+    await c.attach();
+    expect(c.getState().attachMessage).toBe("failed");
+  });
+
+  it("blocks submit while uploading and ignores a result after dispose", async () => {
+    const { c, createIssue, pick } = withEvidence();
+    let release!: (v: unknown) => void;
+    pick.mockReturnValueOnce(new Promise((r) => (release = r)));
+    const p = c.attach();
+    expect(c.getState().uploading).toBe(true);
+    fill(c);
+    await c.submit();
+    expect(createIssue).not.toHaveBeenCalled();
+    c.dispose();
+    release({ result: { cancelled: true, file: null } });
+    await p;
+    expect(c.getState().attachments).toHaveLength(0);
+  });
+
+  it("maps a 422 pointer to the attachment and refuses an unassignable assignee", async () => {
+    const { c, createIssue, okPick } = withEvidence([V]);
+    okPick(); await c.attach();
+    okPick(); await c.attach();
+    fill(c);
+    await c.submit();
+    expect(c.getState().fieldErrors["/assigneeId"]).toBe("notAssignable");
+    expect(createIssue).not.toHaveBeenCalled();
+    c.setField("assigneeId", V);
+    createIssue.mockResolvedValue({ statusCode: 422, error: { code: "VALIDATION_FAILED", fieldErrors: [{ path: "/attachmentRevisionIds/1" }] } });
+    await c.submit();
+    expect(c.getState().fieldErrors["/attachmentRevisionIds/1"]).toBeDefined();
+    expect(c.getState().fieldErrors["/attachmentRevisionIds/0"]).toBeUndefined();
+  });
+
+  it("omits dueDate when empty", async () => {
+    const { c, createIssue } = withEvidence();
+    createIssue.mockResolvedValue({ result: {} });
+    fill(c);
+    await c.submit();
+    expect(createIssue.mock.calls[0]![0].body).not.toHaveProperty("dueDate");
+    expect(createIssue.mock.calls[0]![0].body).not.toHaveProperty("attachmentRevisionIds");
+  });
+});

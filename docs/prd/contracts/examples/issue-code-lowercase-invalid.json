@@ -1,0 +1,19 @@
+{
+  "id": "00000000-0000-4000-8000-000000000006",
+  "projectId": "00000000-0000-4000-8000-000000000007",
+  "revision": 1,
+  "status": "OPEN",
+  "title": "Issue fixture",
+  "assigneeId": "00000000-0000-4000-8000-000000000003",
+  "source": {
+    "kind": "MODEL",
+    "snapshotId": "00000000-0000-4000-8000-000000000004",
+    "bindingId": "00000000-0000-4000-8000-000000000001"
+  },
+  "createdAt": "2026-10-14T10:00:00Z",
+  "code": "iss-1",
+  "allowedActions": [
+    "TRIAGE"
+  ],
+  "attachmentRevisionIds": []
+}

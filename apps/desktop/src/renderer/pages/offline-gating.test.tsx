@@ -93,15 +93,16 @@ describe("issue create form offline", () => {
 });
 
 describe("issue detail forms offline", () => {
-  const issue = { id: I, projectId: P, revision: 1, status: "OPEN", title: "t", assigneeId: "u", source: { kind: "MODEL" }, createdAt: "2026-10-18T23:30:00Z" };
+  const issue = { id: I, projectId: P, revision: 1, allowedActions: ["REOPEN"], status: "OPEN", title: "t", assigneeId: "u", source: { kind: "MODEL" }, createdAt: "2026-10-18T23:30:00Z" };
   it("blocks transition and comment submits, then allows one call each online", async () => {
     const getIssue = vi.fn().mockResolvedValue({ result: issue, etag: '"1"' });
     const transitionIssue = vi.fn().mockResolvedValue({ error: { code: "x" }, statusCode: 400 });
     const addIssueComment = vi.fn().mockResolvedValue({ error: { code: "x" }, statusCode: 400 });
-    const api = { shared: { getIssue, transitionIssue, addIssueComment, updateIssue: vi.fn(), getIssueFindingStatus: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+    const api = { shared: { getIssue, transitionIssue, addIssueComment, listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn() }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
     await act(async () => root.render(
       <Gate>{(d) => <IssueDetailPanel api={api} projectId={P} issueId={I} timezone="UTC" onClose={() => {}} offlineDecision={d} />}</Gate>,
     ));
+    await act(async () => button(tm.actions.REOPEN).click());
     await setNet("offline");
     expect(container.textContent).toContain(tm.offline);
     expect(container.textContent).toContain(com.offline);
@@ -133,10 +134,12 @@ describe("issue detail forms offline", () => {
     const getIssue = vi.fn().mockResolvedValue({ result: issue, etag: '"1"' });
     const transitionIssue = vi.fn().mockReturnValue(new Promise((resolve) => { resolveTransition = resolve; }));
     const addIssueComment = vi.fn().mockReturnValue(new Promise((resolve) => { resolveComment = resolve; }));
-    const api = { shared: { getIssue, transitionIssue, addIssueComment, updateIssue: vi.fn(), getIssueFindingStatus: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+    const api = { shared: { getIssue, transitionIssue, addIssueComment, listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn() }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
     await act(async () => root.render(
       <Gate>{(d) => <IssueDetailPanel api={api} projectId={P} issueId={I} timezone="UTC" onClose={() => {}} offlineDecision={d} />}</Gate>,
     ));
+    await act(async () => button(tm.actions.REOPEN).click());
+    await type(container.querySelectorAll("textarea")[0]!, "why");
     await type(container.querySelectorAll("textarea")[1]!, "hello");
     for (const form of container.querySelectorAll("form")) await submit(form);
     await setNet("offline");
@@ -145,17 +148,22 @@ describe("issue detail forms offline", () => {
       if (outcome === "success") {
         getIssue.mockResolvedValue({ result: { ...issue, status: "TRIAGED" }, etag: '"2"' });
         resolveTransition({ result: { ...issue, status: "TRIAGED" } });
-        resolveComment({ result: { id: "c1", issueId: I, authorId: U, text: "hello", attachmentRevisionIds: [], createdAt: issue.createdAt } });
+        const created = { id: "c1", issueId: I, authorId: U, text: "hello", attachmentRevisionIds: [], createdAt: issue.createdAt };
+        api.shared.listIssueActivity.mockResolvedValue({ result: { items: [{ id: "c1", issueId: I, at: issue.createdAt, actorId: U, kind: "COMMENTED", note: "hello", fromStatus: null, toStatus: null, previousAssigneeId: null, newAssigneeId: null, changedFields: [], evidenceRevisionIds: [], repairRevisionId: null }], nextCursor: null } });
+        resolveComment({ result: created });
       } else {
         resolveTransition({ error: { code: "OFFLINE_TEST_FAILURE" }, statusCode: 503 });
         resolveComment({ error: { code: "OFFLINE_TEST_FAILURE" }, statusCode: 503 });
       }
     });
-    expect(button(tm.submit).disabled).toBe(true);
+    // An accepted transition closes its form; a failed one keeps its submit blocked offline.
+    if (outcome === "error") expect(button(tm.submit).disabled).toBe(true);
     expect(button(com.submit).disabled).toBe(true);
     if (outcome === "success") {
+      // The accepted transition closes its form.
+      expect(container.textContent).not.toContain(tm.offline);
       expect(container.querySelector(".thread-item p")?.textContent).toBe("hello");
-      expect(container.querySelectorAll("textarea")[1]!.value).toBe("");
+      expect(container.querySelectorAll("textarea")[0]!.value).toBe("");
       expect(getIssue).toHaveBeenCalledTimes(3);
     } else {
       expect([...container.querySelectorAll('[role="alert"]')].map((el) => el.textContent)).toEqual([
@@ -165,7 +173,7 @@ describe("issue detail forms offline", () => {
       expect(container.querySelectorAll("textarea")[1]!.value).toBe("hello");
     }
     await setNet("online");
-    expect(button(tm.submit).disabled).toBe(false);
+    if (outcome === "error") expect(button(tm.submit).disabled).toBe(false);
     expect(button(com.submit).disabled).toBe(false);
     expect(transitionIssue).toHaveBeenCalledTimes(1);
     expect(addIssueComment).toHaveBeenCalledTimes(1);

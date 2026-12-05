@@ -22,6 +22,7 @@ from nanobim_backend.app.idempotency import IdempotencyScope, StoredResponse, ru
 from nanobim_backend.app.issue_finding_status import get_issue_finding_status
 from nanobim_backend.app.issues import (
     SEVERITIES,
+    SOURCE_KINDS,
     add_issue_comment,
     build_filters,
     create_issue,
@@ -29,14 +30,16 @@ from nanobim_backend.app.issues import (
     filter_hash,
     get_issue,
     get_issue_counts,
+    list_issue_activity,
     list_issues,
+    to_public_activity,
     to_public_comment,
     to_public_issue,
     transition_issue,
     update_issue,
 )
 from nanobim_backend.app.messages import CURSOR_INVALID, VALIDATION_FAILED
-from nanobim_backend.app.ports import IssueFilters
+from nanobim_backend.app.ports import IssueFilters, IssueRow
 from nanobim_backend.domain.capabilities import (
     ISSUE_MANAGE,
     ISSUE_VERIFY,
@@ -93,6 +96,8 @@ def _parse_filters(
     createdBy: str | None,
     awaitingMyReview: str | None,
     sourceRevisionId: str | None,
+    sourceKind: str | None = None,
+    open: str | None = None,
 ) -> IssueFilters:
     if q is not None and len(q) > MAX_QUERY_LENGTH:
         raise _bad("/query/q", "maxLength", "q must be at most 200 characters")
@@ -104,6 +109,12 @@ def _parse_filters(
         raise _unprocessable(
             "/query/awaitingMyReview", "type", "awaitingMyReview must be true or false"
         )
+    if sourceKind is not None and sourceKind not in SOURCE_KINDS:
+        raise _unprocessable(
+            "/query/sourceKind", "enum", "sourceKind must be MODEL, DOCUMENT or GENERAL"
+        )
+    if open is not None and open not in _BOOLEANS:
+        raise _unprocessable("/query/open", "type", "open must be true or false")
     return build_filters(
         q,
         status,
@@ -114,7 +125,13 @@ def _parse_filters(
         None if overdue is None else _BOOLEANS[overdue],
         _uuid(createdBy, "/query/createdBy", _unprocessable),
         awaitingMyReview is not None and _BOOLEANS[awaitingMyReview],
+        sourceKind,
+        None if open is None else _BOOLEANS[open],
     )
+
+
+def _public(row: IssueRow, scope: ProjectScope) -> dict[str, object]:
+    return to_public_issue(row, scope.user_id, scope.capabilities, scope.project_archived)
 
 
 @router.get("/projects/{projectId}/issues", operation_id="listIssues")
@@ -134,6 +151,8 @@ def list_issues_route(
     createdBy: str | None = None,
     awaitingMyReview: str | None = None,
     sourceRevisionId: str | None = None,
+    sourceKind: str | None = None,
+    open: str | None = None,
 ) -> dict[str, object]:
     filters = _parse_filters(
         q,
@@ -145,6 +164,8 @@ def list_issues_route(
         createdBy,
         awaitingMyReview,
         sourceRevisionId,
+        sourceKind,
+        open,
     )
     binding = CursorBinding(
         "listIssues",
@@ -177,7 +198,10 @@ def list_issues_route(
     if page.next_position is not None:
         created_at, issue_id = page.next_position
         next_cursor = encode_cursor(secret, binding, (created_at.isoformat(), str(issue_id)))
-    return {"items": [to_public_issue(r) for r in page.rows], "nextCursor": next_cursor}
+    return {
+        "items": [_public(r, scope) for r in page.rows],
+        "nextCursor": next_cursor,
+    }
 
 
 @router.get("/projects/{projectId}/issue-counts", operation_id="getIssueCounts")
@@ -186,7 +210,12 @@ def get_issue_counts_route(
     scope: Annotated[
         ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
     ],
+    sourceKind: str | None = None,
+    open: str | None = None,
 ) -> dict[str, object]:
+    filters = _parse_filters(
+        None, None, None, None, None, None, None, None, None, sourceKind=sourceKind, open=open
+    )
     clock = getattr(request.app.state, "clock", None)
     now = datetime.now(UTC) if clock is None else clock()
     return get_issue_counts(
@@ -196,6 +225,7 @@ def get_issue_counts_route(
         now,
         scope.user_id,
         ISSUE_VERIFY in scope.capabilities,
+        filters,
     )
 
 
@@ -214,6 +244,8 @@ def export_issues_route(
     createdBy: str | None = None,
     awaitingMyReview: str | None = None,
     sourceRevisionId: str | None = None,
+    sourceKind: str | None = None,
+    open: str | None = None,
 ) -> Response:
     errors = tuple(
         FieldError(f"/query/{name}", "additionalProperties", f"{name} is not accepted")
@@ -232,6 +264,8 @@ def export_issues_route(
         createdBy,
         awaitingMyReview,
         sourceRevisionId,
+        sourceKind,
+        open,
     )
     clock = getattr(request.app.state, "clock", None)
     now = datetime.now(UTC) if clock is None else clock()
@@ -264,7 +298,52 @@ def get_issue_route(
         raise AssertionError("path parameter is always present")
     row = get_issue(request.app.state.uow_factory(), scope.tenant_id, scope.project_id, issue_id)
     response.headers["ETag"] = make_etag("issue", str(row.id), row.revision)
-    return to_public_issue(row)
+    return _public(row, scope)
+
+
+def _activity_limit(raw: str) -> int:
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if not 1 <= value <= 100:
+        raise _unprocessable("/query/limit", "range", "limit must be an integer between 1 and 100")
+    return value
+
+
+@router.get("/projects/{projectId}/issues/{issueId}/activity", operation_id="listIssueActivity")
+def list_issue_activity_route(
+    issueId: str,
+    request: Request,
+    scope: Annotated[
+        ProjectScope, Depends(require_project_capability(PROJECT_READ, allow_archived=True))
+    ],
+    limit: str = "50",
+    cursor: str | None = None,
+) -> dict[str, object]:
+    issue_id = _uuid(issueId, "/path/issueId")
+    if issue_id is None:
+        raise AssertionError("path parameter is always present")
+    size = _activity_limit(limit)
+    binding = CursorBinding(
+        "listIssueActivity",
+        str(scope.tenant_id),
+        str(scope.user_id),
+        str(issue_id),
+        "",
+        None,
+    )
+    secret = request.app.state.settings.cursor_secret
+    position = decode_page_cursor(secret, PageParams(size, cursor), binding)
+    after = None if position is None else _after(position)
+    rows, next_position = list_issue_activity(
+        request.app.state.uow_factory(), scope.tenant_id, scope.project_id, issue_id, after, size
+    )
+    next_cursor = None
+    if next_position is not None:
+        at, event_id = next_position
+        next_cursor = encode_cursor(secret, binding, (at.isoformat(), str(event_id)))
+    return {"items": [to_public_activity(r) for r in rows], "nextCursor": next_cursor}
 
 
 @router.get(
@@ -308,7 +387,9 @@ async def create_issue_route(
     def execute() -> StoredResponse:
         row = create_issue(uow, scope, body, correlation_id)
         return StoredResponse(
-            201, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+            201,
+            _public(row, scope),
+            {"ETag": make_etag("issue", str(row.id), row.revision)},
         )
 
     stored = await run_in_threadpool(
@@ -355,7 +436,9 @@ async def transition_issue_route(
     def execute() -> StoredResponse:
         row = transition_issue(uow, scope, issue_id, if_match, body, correlation_id)
         return StoredResponse(
-            200, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+            200,
+            _public(row, scope),
+            {"ETag": make_etag("issue", str(row.id), row.revision)},
         )
 
     stored = await run_in_threadpool(
@@ -463,7 +546,9 @@ async def update_issue_route(
             lambda candidate: registry.validate(schema, candidate),
         )
         return StoredResponse(
-            200, to_public_issue(row), {"ETag": make_etag("issue", str(row.id), row.revision)}
+            200,
+            _public(row, scope),
+            {"ETag": make_etag("issue", str(row.id), row.revision)},
         )
 
     stored = await run_in_threadpool(

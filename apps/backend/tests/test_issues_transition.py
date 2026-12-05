@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -25,6 +26,7 @@ from tests.test_authorization import ISSUER, NOW, Keys, member, project, tenant,
 from tests.test_issues_create import body as create_body
 from tests.test_issues_create import post as create_post
 from tests.test_issues_create import totals
+from tests.test_sources_repo import SHA, _asset, _intent, _revision
 
 
 @pytest.fixture
@@ -55,6 +57,26 @@ class World:
         uid, sub = user(self.engine, self.tenant)
         member(self.engine, self.tenant, self.project, uid, role)
         return uid, sub
+
+    def revision(
+        self,
+        *,
+        project: uuid.UUID | None = None,
+        purpose: str = "ISSUE_EVIDENCE",
+        state: str = "READY",
+    ) -> str:
+        """A finalized upload (source revision) the caller could point an issue at."""
+        intent = replace(
+            _intent(self.tenant, project or self.project, self.reviewer, sha256=SHA),
+            purpose=purpose,
+            mime_type="image/png",
+        )
+        asset = _asset(intent, intent.id)
+        rev = replace(_revision(intent, asset.id), state=state)
+        with SqlUnitOfWork(self.engine) as uow:
+            uow.sources.insert_intent(intent)
+            uow.sources.insert_asset_with_revision(asset, rev)
+        return str(rev.id)
 
     def get_etag(self) -> str:
         resp = self.client.get(
@@ -101,12 +123,12 @@ def conforms(client: TestClient, resp: httpx.Response) -> None:
 
 def test_full_lifecycle(client: TestClient, db_engine: Engine) -> None:
     w = World(client, db_engine)
-    evidence = [str(uuid.uuid4())]
+    evidence = [w.revision()]
     steps: list[tuple[str, str, dict[str, Any], str]] = [
         (w.reviewer_sub, "TRIAGE", {}, "TRIAGED"),
         (w.assignee_sub, "START", {}, "IN_PROGRESS"),
         (w.assignee_sub, "SUBMIT", {"evidenceRevisionIds": evidence}, "RESOLVED_PENDING_CHECK"),
-        (w.reviewer_sub, "VERIFY_CLOSE", {}, "CLOSED"),
+        (w.reviewer_sub, "VERIFY_CLOSE", {"evidenceRevisionIds": [w.revision()]}, "CLOSED"),
         (w.reviewer_sub, "REOPEN", {}, "REOPENED"),
         (w.assignee_sub, "START", {}, "IN_PROGRESS"),
     ]
@@ -159,7 +181,11 @@ def test_reassign_notifies_new_and_previous_assignee(client: TestClient, db_engi
         "AND aggregate_revision = 2)"
     )
     assert {n.recipient_id for n in notes} == {w.spare, w.assignee} and len(notes) == 2
-    assert all(n.event_id == assigned.event_id and n.type == "issue.assigned" for n in notes)
+    assert all(n.event_id == assigned.event_id for n in notes)
+    assert {n.recipient_id: n.type for n in notes} == {
+        w.spare: "issue.assigned",
+        w.assignee: "issue.unassigned",
+    }
     assert w.totals() == (before[0], before[1] + 2, before[2] + 2, before[3] + 1)
 
 
@@ -174,13 +200,33 @@ def test_actor_is_not_notified_about_own_reassignment(
     assert [r.recipient_id for r in recipients if r.recipient_id == w.reviewer] == []
 
 
+def test_actor_reassigning_own_issue_away_gets_no_notification(
+    client: TestClient, db_engine: Engine
+) -> None:
+    w = World(client, db_engine)
+    with w.engine.begin() as conn:
+        conn.execute(
+            text("UPDATE issues SET assignee_id = :u WHERE id = :i"),
+            {"u": w.reviewer, "i": w.issue},
+        )
+    w.etag = w.get_etag()
+    resp = w.act(w.reviewer_sub, "REASSIGN", "away", newAssigneeId=str(w.spare))
+    assert resp.status_code == 200, resp.text
+    notes = w.rows(
+        "SELECT recipient_id, type FROM notifications WHERE issue_id = :i "
+        "AND event_id IN (SELECT event_id FROM events WHERE type = 'issue.assigned' "
+        "AND aggregate_revision = 2)"
+    )
+    assert [(n.recipient_id, n.type) for n in notes] == [(w.spare, "issue.assigned")]
+
+
 def test_reassign_from_closed_is_illegal(client: TestClient, db_engine: Engine) -> None:
     w = World(client, db_engine)
     path: list[tuple[str, str, dict[str, Any]]] = [
         (w.reviewer_sub, "TRIAGE", {}),
         (w.assignee_sub, "START", {}),
-        (w.assignee_sub, "SUBMIT", {"evidenceRevisionIds": [str(uuid.uuid4())]}),
-        (w.reviewer_sub, "VERIFY_CLOSE", {}),
+        (w.assignee_sub, "SUBMIT", {"evidenceRevisionIds": [w.revision()]}),
+        (w.reviewer_sub, "VERIFY_CLOSE", {"evidenceRevisionIds": [w.revision()]}),
     ]
     for sub, action, extra in path:
         assert w.act(sub, action, **extra).status_code == 200
@@ -199,9 +245,7 @@ def test_authority_errors_change_nothing(client: TestClient, db_engine: Engine) 
     _viewer, viewer_sub = w._member("VIEWER")
     assert w.act(viewer_sub, "START").status_code == 403
     assert w.act(w.assignee_sub, "START").status_code == 200
-    assert (
-        w.act(w.assignee_sub, "SUBMIT", evidenceRevisionIds=[str(uuid.uuid4())]).status_code == 200
-    )
+    assert w.act(w.assignee_sub, "SUBMIT", evidenceRevisionIds=[w.revision()]).status_code == 200
     # An assignee who also holds issue.verify cannot close their own issue.
     with db_engine.begin() as conn:
         conn.execute(

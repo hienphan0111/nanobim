@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useSyncExternalStore, useState, type ReactNode } from "react";
-import { ROUTE_IDS, type RouteId } from "@mach-bim/app-routes";
+import { parseRoute, ROUTE_IDS, type RouteId } from "@mach-bim/app-routes";
 import { AuthController, type AuthViewState, type Bootstrap } from "./auth-controller.js";
 import { applyAppearance } from "./appearance.js";
 import { CurrentProjectStore } from "./current-project.js";
 import { PreferencesStore } from "./preferences-store.js";
 import { InboxPanel } from "./notifications/InboxPanel.js";
+import { pendingIssueOpen } from "./pages/pending-issue-open.js";
 import { PageOutlet } from "./pages/registry.js";
 import { NetworkStatusStore, useOfflineDecision, type NetworkSource } from "./network-status.js";
 import { bootstrapErrorMessage, desktopMessages } from "./messages.js";
@@ -127,10 +128,13 @@ export function AuthPanel({
   view,
   onSignIn,
   onSignOut,
+  displayName = null,
 }: {
   view: AuthViewState;
   onSignIn: () => void;
   onSignOut: () => void;
+  /** The backend display name of the signed-in user; null while loading or when the lookup failed. */
+  displayName?: string | null;
 }) {
   const { bootstrap, signingIn, error } = view;
   const canSignIn =
@@ -142,7 +146,7 @@ export function AuthPanel({
         <div className="avatar"><Icon name="user" /></div>
         <div className="profile-text">
           <strong>{desktopMessages.shell.signedIn}</strong>
-          {bootstrap.userId !== null && <small title={bootstrap.userId}>{bootstrap.userId}</small>}
+          {bootstrap.userId !== null && <small title={bootstrap.userId}>{displayName ?? bootstrap.userId}</small>}
         </div>
         {!signingIn && (
           <button type="button" className="button small ghost" onClick={onSignOut}>{desktopMessages.signOut}</button>
@@ -209,7 +213,21 @@ function NetworkPageOutlet({
   );
 }
 
-export function Ready({ initial, route, networkSource }: { initial: Bootstrap; route: string; networkSource?: NetworkSource }) {
+/**
+ * `issues/<issueId>` is the issues page plus a one-shot request to open that issue. The request is
+ * made before the page renders, and the page is keyed by the full route so a new link remounts it.
+ */
+function useRouteTarget(route: string): string {
+  return useMemo(() => {
+    const parsed = parseRoute(route);
+    if (parsed?.id !== "issues" || parsed.issueId === undefined) return route;
+    pendingIssueOpen.request(parsed.issueId);
+    return "issues";
+  }, [route]);
+}
+
+export function Ready({ initial, route: fullRoute, networkSource }: { initial: Bootstrap; route: string; networkSource?: NetworkSource }) {
+  const route = useRouteTarget(fullRoute);
   const controller = useMemo(() => new AuthController(window.machBim, initial), [initial]);
   const project = useMemo(() => new CurrentProjectStore(), []);
   const preferences = useMemo(() => new PreferencesStore(), []);
@@ -244,8 +262,24 @@ export function Ready({ initial, route, networkSource }: { initial: Bootstrap; r
       setNetwork(null);
     };
   }, [networkSource]);
+  const signedIn = view.bootstrap.authState === "SIGNED_IN" && view.bootstrap.userId !== null;
+  const [profile, setProfile] = useState<{ userId: string; displayName: string } | null>(null);
+  useEffect(() => {
+    if (!signedIn) return;
+    let cancelled = false;
+    window.machBim.shared
+      .getCurrentUser({})
+      .then((frame) => {
+        if (!cancelled && "result" in frame) setProfile({ userId: frame.result.userId, displayName: frame.result.displayName });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, view.bootstrap.userId]);
+  const shownName = signedIn && profile?.userId === view.bootstrap.userId ? profile.displayName : null;
   const auth = (
-    <AuthPanel view={view} onSignIn={() => void controller.signIn()} onSignOut={() => void controller.signOut()} />
+    <AuthPanel displayName={shownName} view={view} onSignIn={() => void controller.signIn()} onSignOut={() => void controller.signOut()} />
   );
   if (view.bootstrap.authState !== "SIGNED_IN") return <CenteredScreen>{auth}</CenteredScreen>;
   return (
@@ -254,10 +288,10 @@ export function Ready({ initial, route, networkSource }: { initial: Bootstrap; r
       <div className="shell">
         <Sidebar route={route} footer={auth} />
         <div className="workspace">
-          <Topbar route={route} project={project} actions={<InboxPanel api={window.machBim} preferences={preferences} />} />
+          <Topbar route={route} project={project} actions={<InboxPanel api={window.machBim} events={window.machBim.events} project={project} preferences={preferences} />} />
           {network !== null && <NetworkBanner store={network} authState={view.bootstrap.authState} />}
           <main className="main" id="mainContent" tabIndex={-1}>
-            <NetworkPageOutlet store={network} route={route} bootstrap={view.bootstrap} project={project} preferences={preferences} refreshBootstrap={controller.refreshBootstrap} />
+            <NetworkPageOutlet key={fullRoute} store={network} route={route} bootstrap={view.bootstrap} project={project} preferences={preferences} refreshBootstrap={controller.refreshBootstrap} />
           </main>
           <footer className="app-status">
             <span>{desktopMessages.shell.statusName} · {desktopMessages.appVersion} {appVersion()}</span>

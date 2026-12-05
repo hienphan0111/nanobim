@@ -5,7 +5,14 @@ import addFormats from "ajv-formats";
 import { CONTRACTS_DIR } from "@mach-bim/contracts";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { BridgeCommandPayload } from "@mach-bim/contracts/src/generated/bridge-registry.js";
-import { buildIssueQuery, isOverdue, toExportQuery } from "./views.js";
+import {
+  BOARD_STATUS_ORDER,
+  buildBoardColumnQuery,
+  buildIssueCountsQuery,
+  buildIssueQuery,
+  isOverdue,
+  toExportQuery,
+} from "./views.js";
 
 const ctx = { userId: "u1" };
 
@@ -134,5 +141,45 @@ describe("isOverdue", () => {
     } finally {
       formatter.mockRestore();
     }
+  });
+});
+
+describe("new filters, counts and board queries", () => {
+  const combos = [undefined, "MODEL", "GENERAL"].flatMap((sourceKind) =>
+    [undefined, true, false].map((open) => ({
+      ...(sourceKind ? { sourceKind: sourceKind as "MODEL" | "GENERAL" } : {}),
+      ...(open === undefined ? {} : { open }),
+    })));
+  it("list and export differ only in paging and carry sourceKind and open", () => {
+    for (const f of combos) {
+      const r = buildIssueQuery("ALL", f, {});
+      if (!r.ok) throw new Error("expected ok");
+      expect(r.query.sourceKind).toBe(f.sourceKind);
+      expect(r.query.open).toBe(f.open);
+      expect(toExportQuery({ ...r.query, cursor: "x", limit: 5 })).toEqual(r.query);
+    }
+  });
+  it("counts carry the same sourceKind and open, and only the filters getIssueCounts accepts", () => {
+    for (const f of combos) {
+      const r = buildIssueQuery("ALL", f, {});
+      if (!r.ok) throw new Error("expected ok");
+      expect(buildIssueCountsQuery(f)).toEqual(r.query);
+      expect(buildIssueCountsQuery({ ...f, q: "a", status: "OPEN", assigneeId: "u1", overdue: true })).toEqual(r.query);
+    }
+  });
+  it("board column carries status and user filters", () => {
+    for (const s of BOARD_STATUS_ORDER) {
+      const r = buildBoardColumnQuery({ q: "a", sourceKind: "MODEL" }, "ALL", s);
+      expect(r).toEqual({ ok: true, query: { q: "a", sourceKind: "MODEL", status: s } });
+    }
+  });
+  it("status filter leaves only its own column", () => {
+    const results = BOARD_STATUS_ORDER.map((s) => buildBoardColumnQuery({ status: "CLOSED" }, "ALL", s));
+    expect(results.filter((r) => !("empty" in r))).toHaveLength(1);
+    expect(buildBoardColumnQuery({ status: "CLOSED" }, "ALL", "CLOSED")).toMatchObject({ ok: true, query: { status: "CLOSED" } });
+  });
+  it("open filter empties the contradicting columns", () => {
+    expect(buildBoardColumnQuery({ open: true }, "ALL", "CLOSED")).toEqual({ ok: true, empty: true });
+    expect(buildBoardColumnQuery({ open: false }, "ALL", "OPEN")).toEqual({ ok: true, empty: true });
   });
 });

@@ -2832,6 +2832,44 @@
           "format": "uuid"
         },
         "method": {
+          "const": "local.listOpenDocuments"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "open-document-list.json"
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "const": "local.bindModel"
         },
         "ok": {
@@ -3901,6 +3939,7 @@
             "shared.revokeDevice",
             "shared.listDevices",
             "shared.getEntitlements",
+            "shared.getCurrentUser",
             "local.localHandshake",
             "local.localContext",
             "local.startSnapshot",
@@ -3909,6 +3948,7 @@
             "local.getViewpointImage",
             "local.focusViewpoint",
             "local.listModels",
+            "local.listOpenDocuments",
             "local.bindModel",
             "desktop.bootstrap",
             "auth.signIn",
@@ -3935,7 +3975,9 @@
             "shared.listCheckRuns",
             "shared.updateIssue",
             "shared.getIssueCounts",
-            "assets.exportIssues"
+            "assets.exportIssues",
+            "shared.listIssueActivity",
+            "assets.getIssueEvidenceImage"
           ]
         },
         "ok": {
@@ -4105,6 +4147,49 @@
           "format": "uuid"
         },
         "method": {
+          "const": "shared.getCurrentUser"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "current-user.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
           "const": "shared.updateIssue"
         },
         "ok": {
@@ -4214,6 +4299,87 @@
             "saved"
           ],
           "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.listIssueActivity"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "issue-activity-list.json"
+        },
+        "etag": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "ok",
+        "statusCode",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "assets.getIssueEvidenceImage"
+        },
+        "ok": {
+          "const": true
+        },
+        "statusCode": {
+          "const": 200
+        },
+        "result": {
+          "$ref": "issue-evidence-image.json"
         }
       },
       "required": [

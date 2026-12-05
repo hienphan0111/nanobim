@@ -11,15 +11,11 @@ export interface CommentDetail {
   reload(): Promise<void>;
 }
 
-export const MAX_SESSION_COMMENTS = 50;
-
 export interface IssueCommentState {
   text: string;
   submitting: boolean;
   textInvalid: boolean;
   failure: { kind: "conflict" | "failed" | "requestFailed"; code: string | null } | null;
-  /** Comments posted in this session, oldest first, capped. */
-  comments: IssueCommentDto[];
 }
 
 /**
@@ -28,7 +24,7 @@ export interface IssueCommentState {
  * a 4xx verdict. A conflict is shown, never resent automatically.
  */
 export class IssueCommentController {
-  private state: IssueCommentState = { text: "", submitting: false, textInvalid: false, failure: null, comments: [] };
+  private state: IssueCommentState = { text: "", submitting: false, textInvalid: false, failure: null };
   private readonly listeners = new Set<() => void>();
   private intentId: string | null = null;
   private disposed = false;
@@ -41,6 +37,8 @@ export class IssueCommentController {
     private readonly newIntentId: () => string = () => globalThis.crypto.randomUUID(),
     /** Offline gate: false makes submit() a no-op that sends nothing. */
     private readonly canSubmit: () => boolean = () => true,
+    /** Receives the created comment so the timeline can show it and refresh. */
+    private readonly onPosted: (comment: IssueCommentDto) => void = () => {},
   ) {}
 
   getState = (): IssueCommentState => this.state;
@@ -99,8 +97,8 @@ export class IssueCommentController {
       submitting: false,
       text: "",
       failure: null,
-      comments: [...this.state.comments, comment].slice(-MAX_SESSION_COMMENTS),
     });
+    this.onPosted(comment);
     await this.detail.reload();
   }
 

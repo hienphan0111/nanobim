@@ -142,6 +142,7 @@ paths:
       - name: q
         in: query
         required: false
+        description: Matches the title or the code, case-insensitive.
         schema:
           type: string
           maxLength: 200
@@ -187,6 +188,21 @@ paths:
       - name: awaitingMyReview
         in: query
         required: false
+        schema:
+          type: boolean
+      - name: sourceKind
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - MODEL
+          - DOCUMENT
+          - GENERAL
+      - name: open
+        in: query
+        required: false
+        description: 'true = status is not CLOSED, false = status is CLOSED; combined with status by AND (status=CLOSED&open=true is an empty page, not 422).'
         schema:
           type: boolean
       responses:
@@ -269,7 +285,7 @@ paths:
       x-phase: P2
       description: 'Requires project.read. Takes the same filter query parameters as listIssues
         except cursor and limit and returns every matching issue as a CSV attachment (Content-Disposition).
-        Columns, in order: id,title,status,severity,assigneeId,assigneeName,dueDate,overdue,sourceKind,createdAt,updatedAt.
+        Columns, in order: code,id,title,status,severity,assigneeId,assigneeName,dueDate,overdue,sourceKind,createdAt,updatedAt.
         Encoding UTF-8 with BOM, CRLF line endings, RFC 4180 quoting; a text cell starting
         with = + - @ tab or CR is prefixed with '' (formula injection). More than 5000 matching
         rows returns 422 EXPORT_TOO_LARGE with details.limit = 5000; invalid filters return
@@ -333,6 +349,21 @@ paths:
       - name: awaitingMyReview
         in: query
         required: false
+        schema:
+          type: boolean
+      - name: sourceKind
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - MODEL
+          - DOCUMENT
+          - GENERAL
+      - name: open
+        in: query
+        required: false
+        description: 'true = status is not CLOSED, false = status is CLOSED; combined with status by AND (status=CLOSED&open=true is an empty page, not 422).'
         schema:
           type: boolean
       responses:
@@ -407,6 +438,21 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: sourceKind
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - MODEL
+          - DOCUMENT
+          - GENERAL
+      - name: open
+        in: query
+        required: false
+        description: 'true = status is not CLOSED, false = status is CLOSED; combined with status by AND (status=CLOSED&open=true is an empty page, not 422).'
+        schema:
+          type: boolean
       responses:
         '200':
           description: Success; counts as of asOf.
@@ -650,6 +696,71 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/issue-update.json
+  /projects/{projectId}/issues/{issueId}/activity:
+    get:
+      operationId: listIssueActivity
+      summary: listIssueActivity
+      x-phase: P2
+      description: Requires the same capability and resource scope as getIssue, and answers
+        exactly like getIssue (same status and error code) for an issue the caller cannot
+        read, so existence does not leak. Lists the append-only issue timeline (create,
+        transitions, edits, comments), oldest first, ordered by (at, id), keyset-paged
+        like listIssues (cursor bound to the caller and issue; max100 rows). Each entry
+        holds the full note, evidence revision ids and the changed fields. A bad cursor
+        or a limit outside 1-100 returns 422.
+      parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: *id001
+      - name: issueId
+        in: path
+        required: true
+        schema: *id001
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: Success; oldest first, max100 rows, stable ordering.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/issue-activity-list.json
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '403':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '404':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
+        '422':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /projects/{projectId}/issues/{issueId}/finding-status:
     get:
       operationId: getIssueFindingStatus
@@ -722,7 +833,14 @@ paths:
       x-phase: P2
       description: Membership/capability checks at current resource boundary. Idempotency
         payload conflicts409. ETag required on versioned mutation; schema-valid is
-        not authorization.
+        not authorization. Per-action rules (see issue-transition.json) - TRIAGE and START accept an empty note;
+        SUBMIT needs a non-empty note and at least one evidence id; VERIFY_CLOSE needs a non-empty
+        note and at least one evidence id or a repairRevisionId; REOPEN and REASSIGN need the
+        reason in note. Evidence ids must be ISSUE_EVIDENCE uploads of the same project that are
+        not REJECTED; more than 10 ids or duplicates are rejected. Errors - 409 ISSUE_TRANSITION_INVALID
+        (action illegal in the current status), 403 FORBIDDEN (caller lacks the capability or is
+        not allowed for this action), 422 VALIDATION_FAILED (with a pointer to the offending item),
+        409 PRECONDITION_FAILED_STALE (details.currentRevision), 428 (missing If-Match), 409 PROJECT_ARCHIVED.
       parameters:
       - name: projectId
         in: path
@@ -767,7 +885,7 @@ paths:
               schema:
                 $ref: ./schemas/error.json
         '403':
-          description: Structured domain/auth/validation error
+          description: '403 FORBIDDEN: the caller may not take this action.'
           content:
             application/json:
               schema:
@@ -779,7 +897,7 @@ paths:
               schema:
                 $ref: ./schemas/error.json
         '409':
-          description: Revision/idempotency/context conflict
+          description: '409 ISSUE_TRANSITION_INVALID (action illegal in this status), 409 PRECONDITION_FAILED_STALE (details.currentRevision holds the current revision) or 409 PROJECT_ARCHIVED.'
           content:
             application/json:
               schema:
@@ -791,13 +909,13 @@ paths:
               schema:
                 $ref: ./schemas/error.json
         '422':
-          description: Structured domain/auth/validation error
+          description: '422 VALIDATION_FAILED: note, evidence or assignee rule broken; error.pointer points to the offending item.'
           content:
             application/json:
               schema:
                 $ref: ./schemas/error.json
         '428':
-          description: If-Match required
+          description: '428 If-Match header missing.'
           content:
             application/json:
               schema:
@@ -5644,6 +5762,32 @@ paths:
             application/json:
               schema:
                 $ref: ./schemas/error.json
+  /me:
+    get:
+      operationId: getCurrentUser
+      summary: getCurrentUser
+      x-phase: P1
+      description: The caller's own backend user (users.id) and display name; no project scope. Roles and capabilities are per project (listMembers). Provisioned on first use.
+      responses:
+        '200':
+          description: Success; the caller's backend user.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/current-user.json
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                - no-store
+              description: Always no-store.
+        '401':
+          description: Structured domain/auth/validation error
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/error.json
   /me/entitlements:
     get:
       operationId: getEntitlements
@@ -7354,6 +7498,8 @@ components:
       $ref: ./schemas/viewpoint-create.json
     worker-lease:
       $ref: ./schemas/worker-lease.json
+    current-user:
+      $ref: ./schemas/current-user.json
     entitlement-policy:
       $ref: ./schemas/entitlement-policy.json
     entitlement-summary:

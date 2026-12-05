@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IssueActivity",
+  "description": "One append-only timeline entry of an issue (create, transition, edit or comment), oldest first by (at, id).",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "issueId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "actorId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "CREATED",
+        "TRIAGED",
+        "STARTED",
+        "SUBMITTED",
+        "CLOSED",
+        "REOPENED",
+        "REASSIGNED",
+        "EDITED",
+        "COMMENTED"
+      ]
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 10000,
+      "description": "Full note, may be empty: the transition note, the reopen or reassign reason, or the comment text."
+    },
+    "fromStatus": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "OPEN",
+        "TRIAGED",
+        "IN_PROGRESS",
+        "RESOLVED_PENDING_CHECK",
+        "CLOSED",
+        "REOPENED",
+        null
+      ]
+    },
+    "toStatus": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "OPEN",
+        "TRIAGED",
+        "IN_PROGRESS",
+        "RESOLVED_PENDING_CHECK",
+        "CLOSED",
+        "REOPENED",
+        null
+      ]
+    },
+    "previousAssigneeId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "newAssigneeId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "changedFields": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "title",
+          "description",
+          "severity",
+          "dueDate"
+        ]
+      }
+    },
+    "evidenceRevisionIds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "description": "sourceRevisionId of the SUBMIT and VERIFY_CLOSE evidence and of comment attachments."
+    },
+    "repairRevisionId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    }
+  },
+  "required": [
+    "id",
+    "issueId",
+    "at",
+    "actorId",
+    "kind",
+    "note",
+    "fromStatus",
+    "toStatus",
+    "previousAssigneeId",
+    "newAssigneeId",
+    "changedFields",
+    "evidenceRevisionIds",
+    "repairRevisionId"
+  ],
+  "additionalProperties": false
+}

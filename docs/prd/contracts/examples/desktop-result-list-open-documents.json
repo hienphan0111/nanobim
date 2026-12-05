@@ -1,0 +1,36 @@
+{
+  "bridgeVersion": 1,
+  "requestId": "00000000-0000-4000-8000-000000000618",
+  "rendererSessionId": "00000000-0000-4000-8000-000000000101",
+  "method": "local.listOpenDocuments",
+  "ok": true,
+  "statusCode": 200,
+  "result": {
+    "deviceId": "0b6f3a52-2d1c-4c1e-8a57-3f1d9c7e4a10",
+    "items": [
+      {
+        "sessionId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "revitMajor": 2025,
+        "documentKey": "doc-key-0001",
+        "identityKind": "CENTRAL",
+        "displayName": "Tower-A-Structure",
+        "epoch": 3,
+        "active": true,
+        "activeView": {
+          "uniqueId": "PLACEHOLDER-VIEW-UNIQUE-ID",
+          "name": "Level 1",
+          "viewType": "FloorPlan"
+        }
+      },
+      {
+        "sessionId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "revitMajor": 2025,
+        "documentKey": "doc-key-0002",
+        "identityKind": "SESSION_ONLY",
+        "displayName": "Untitled",
+        "epoch": 0,
+        "active": false
+      }
+    ]
+  }
+}

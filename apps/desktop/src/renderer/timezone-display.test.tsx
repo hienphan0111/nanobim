@@ -26,14 +26,15 @@ afterEach(async () => {
 
 it("updates the open inbox from the preference store without reloading notifications", async () => {
   const preferences = new PreferencesStore();
+  const project = new CurrentProjectStore();
   const bridge = createBridgeApi({ invoke: vi.fn() }, { rendererSessionId: id });
   const createdAt = "2026-10-25T00:00:00Z";
   const getNotifications = vi.fn().mockResolvedValue({ result: {
-    items: [{ id, eventId: id, recipientId: id, projectId: id, type: "ISSUE_ASSIGNED", createdAt, readAt: null }],
+    items: [{ id, eventId: id, recipientId: id, projectId: id, type: "issue.assigned", createdAt, readAt: null }],
     nextCursor: null,
   } });
   const api = { shared: { ...bridge.shared, getNotifications } };
-  await act(async () => root.render(<StrictMode><InboxPanel api={api} preferences={preferences} /></StrictMode>));
+  await act(async () => root.render(<StrictMode><InboxPanel api={api} events={{ subscribe: vi.fn() }} project={project} preferences={preferences} /></StrictMode>));
   const toggle = container.querySelector("button");
   if (!toggle) throw new Error("Missing inbox toggle");
   await act(async () => toggle.click());

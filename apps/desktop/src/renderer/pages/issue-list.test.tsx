@@ -10,6 +10,9 @@ const base: IssueItem = {
   id: "i1",
   projectId: "p",
   revision: 1,
+  code: "ISS-1",
+  allowedActions: [],
+  attachmentRevisionIds: [],
   status: "OPEN",
   title: "Nứt tường",
   assigneeId: "u",
@@ -19,7 +22,7 @@ const base: IssueItem = {
 
 describe("issue list markup", () => {
   it("prompts to select a project, links to project-management and makes no call", () => {
-    const api = { shared: { listIssues: vi.fn(), getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+    const api = { shared: { listIssues: vi.fn(), getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
     const html = renderToStaticMarkup(
       <IssueListPage api={api} events={{ subscribe: vi.fn(), resync: vi.fn(), disposeAll: vi.fn() }} bootstrap={{ userId: "u" }} project={new CurrentProjectStore()} />,
     );
@@ -61,7 +64,9 @@ describe("issue list markup", () => {
     expect(html).toContain("Hạn xử lý");
     expect(html).toContain("Cao");
     expect(html).toContain("Thấp");
-    expect(html).toContain('<td class="issue-due overdue">02/01/2000</td>');
+    expect(html).toContain('<td class="issue-due overdue">02/01/2000 <span class="overdue-mark">');
+    expect(html).toContain("Quá hạn</span>");
+    expect(html.match(/overdue-mark/g)).toHaveLength(1);
     expect(html).toContain('<td class="issue-due">—</td>');
   });
 

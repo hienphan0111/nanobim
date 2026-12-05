@@ -1,18 +1,21 @@
-import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isOverdue, type IssueView } from "@mach-bim/issue-core";
 import { ProjectEventsController } from "../project-events.js";
 import { isInvalidCursorError } from "../keyset-list.js";
 import type { OfflineDecision } from "../network-status.js";
 import "./issue-list.css";
 import { Icon } from "../ui/icons.js";
-import { Badge, EmptyState, MetricCard, Notice, PageHeading, type Tone } from "../ui/components.js";
+import { Badge, EmptyState, MetricCard, Notice, PageHeading, PersonName, type Tone } from "../ui/components.js";
 import { desktopMessages } from "../messages.js";
 import type { PageProps } from "./registry.js";
+import type { IssueEvidenceApi } from "./issue-evidence-attach.js";
+import { IssueBoard } from "./issue-board.js";
 import { IssueDetailPanel } from "./issue-detail.js";
 import { RevitConnectionSection } from "./revit-connection.js";
 import type { RevitConnectionApi, RevitContext } from "./revit-connection-controller.js";
 import type { ServerFocusApi } from "./focus-controller.js";
 import type { IssueImageApi } from "./issue-image-controller.js";
+import type { IssueEvidenceApi as IssueEvidenceImageApi, IssueTimelineApi } from "./issue-timeline-controller.js";
 import type { IssueFindingStatusApi } from "./issue-finding-status-controller.js";
 import { pendingIssueOpen } from "./pending-issue-open.js";
 import { IssueCreateForm } from "./issue-create.js";
@@ -22,11 +25,13 @@ import type { IssueDetailApi } from "./issue-detail-controller.js";
 import type { IssueTransitionApi } from "./issue-transition-controller.js";
 import type { IssueCommentApi } from "./issue-comment-controller.js";
 import type { IssueEditApi } from "./issue-edit-controller.js";
+import { EMPTY_DIRECTORY, MemberDirectory, type MemberDirectoryApi } from "./member-directory.js";
 import {
   fieldErrorMessage,
   IssueListController,
   type IssueListApi,
   type IssueItem,
+  type IssueCard,
 } from "./issue-list-controller.js";
 
 const m = desktopMessages.issueList;
@@ -34,12 +39,15 @@ const m = desktopMessages.issueList;
 const LIVE_EVENT_TYPES = ["issue.created", "issue.assigned", "issue.transitioned"] as const;
 
 /** The list page also opens the detail panel, so it needs both reads. */
-export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueEditApi & IssueImageApi & IssueFindingStatusApi & {
+export type IssueListPageApi = IssueListApi & IssueDetailApi & IssueCreateApi & IssueTransitionApi & IssueCommentApi & IssueEditApi & IssueImageApi & IssueFindingStatusApi & IssueTimelineApi & IssueEvidenceImageApi & {
+  shared: MemberDirectoryApi["shared"] & Partial<IssueEvidenceApi["shared"]>;
+  assets?: Partial<IssueEvidenceApi["assets"]>;
   local?: Partial<RevitConnectionApi>;
   desktop?: Partial<ServerFocusApi>;
 };
 
 export const ISSUE_STATUSES = ["OPEN", "TRIAGED", "IN_PROGRESS", "RESOLVED_PENDING_CHECK", "CLOSED", "REOPENED"] as const;
+export const ISSUE_SOURCES = ["MODEL", "DOCUMENT", "GENERAL"] as const;
 export const ISSUE_SEVERITIES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
 
 const STATUS_ICONS: Readonly<Record<string, string>> = {
@@ -73,6 +81,11 @@ export function statusIcon(status: string): string {
 /** Label text (never colour alone); unknown server codes render raw with a neutral label. */
 export function statusLabel(status: string): string {
   return Object.hasOwn(m.statuses, status) ? m.statuses[status]! : `${status} (${m.unknownStatus})`;
+}
+
+/** Source label (Mô hình / Hồ sơ / Chung); unknown kinds render raw. */
+export function sourceLabel(kind: string): string {
+  return Object.hasOwn(m.sources, kind) ? m.sources[kind]! : kind;
 }
 
 /** Date in the project's timezone (dd/mm/yyyy), never the OS zone. */
@@ -191,6 +204,13 @@ export function IssueListView({
   focusApi?: ServerFocusApi;
   contexts?: readonly RevitContext[];
 }) {
+  const [directory, setDirectory] = useState<MemberDirectory | null>(null);
+  useEffect(() => {
+    const next = new MemberDirectory(api, userId);
+    setDirectory(next);
+    void next.load(projectId);
+    return () => next.dispose();
+  }, [api, projectId, userId]);
   const [session, setSession] = useState<{
     api: IssueListPageApi;
     projectId: string;
@@ -204,13 +224,14 @@ export function IssueListView({
     void controller.load();
     return () => controller.dispose();
   }, [api, projectId, userId]);
-  if (session === null || session.api !== api || session.projectId !== projectId || session.userId !== userId) {
+  if (directory === null || session === null || session.api !== api || session.projectId !== projectId || session.userId !== userId) {
     return <p className="note">{desktopMessages.loading}</p>;
   }
   return (
     <IssueListContent
       api={api}
       controller={session.controller}
+      directory={directory}
       events={events}
       timezone={timezone}
       projectId={projectId}
@@ -225,6 +246,7 @@ export function IssueListView({
 function IssueListContent({
   api,
   controller,
+  directory,
   events,
   timezone,
   projectId,
@@ -235,6 +257,7 @@ function IssueListContent({
 }: {
   api: IssueListPageApi;
   controller: IssueListController;
+  directory: MemberDirectory;
   events: PageProps["events"];
   timezone: string;
   projectId: string;
@@ -244,6 +267,9 @@ function IssueListContent({
   contexts?: readonly RevitContext[];
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
+  const canCreate = directory.currentUserCan("issue.manage");
+  const evidenceApi = evidenceApiOf(api);
   const [live, setLive] = useState<ProjectEventsController | null>(null);
   useEffect(() => {
     const next = new ProjectEventsController(events, projectId, LIVE_EVENT_TYPES);
@@ -252,14 +278,52 @@ function IssueListContent({
   }, [events, projectId]);
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  const pageRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const returnTo = useRef<{ id: string } | null>(null);
+  const closeDetail = useCallback(() => {
+    setOpenId((id) => {
+      returnTo.current = id === null ? null : { id };
+      return null;
+    });
+  }, []);
+  // After a close, focus goes back to the row or card that was open, or to the heading when it is gone.
+  useLayoutEffect(() => {
+    const target = returnTo.current;
+    if (openId !== null || target === null) return;
+    returnTo.current = null;
+    const opener = [...(pageRef.current?.querySelectorAll<HTMLElement>("[data-issue-id]") ?? [])].find(
+      (el) => el.dataset.issueId === target.id,
+    );
+    (opener ?? headingRef.current)?.focus();
+  }, [openId]);
   useEffect(() => {
     // One-shot hand-off from "create issue from capture"; a null take never overrides the user's choice.
     const id = pendingIssueOpen.take();
     if (id !== null) setOpenId(id);
   }, []);
   const [creating, setCreating] = useState(false);
+  // Kept for the session in component state; the controller (and so the filters) outlives the switch.
+  const [mode, setMode] = useState<"list" | "board">("list");
   const { list, filters, view, fieldError, counts, exportState } = state;
   const refreshCounts = useCallback(() => void controller.refreshCounts(), [controller]);
+  // A change made in the detail panel (transition, edit): the rows, the board's columns and the counts follow it.
+  const [boardVersion, setBoardVersion] = useState(0);
+  const onIssueChanged = useCallback(() => {
+    void controller.reload();
+    void controller.refreshCounts();
+    setBoardVersion((v) => v + 1);
+  }, [controller]);
+  const activeCard = controller.activeCard();
+  const applyCard = (card: IssueCard) => {
+    setQ("");
+    void controller.applyCard(card);
+  };
+  const clearAll = () => {
+    setQ("");
+    void controller.clearFilters();
+  };
+  const members = directory.assignableMembers();
   const metric = (value: number | undefined) => (value === undefined ? m.noValue : String(value));
   const shown = counts.status === "ready" ? counts.counts : undefined;
 
@@ -278,8 +342,9 @@ function IssueListContent({
   );
 
   return (
-    <section className="issue-list-page">
+    <section className="issue-list-page" ref={pageRef}>
       <PageHeading
+        headingRef={headingRef}
         eyebrow={m.eyebrow}
         title={m.title}
         lead={m.lead}
@@ -293,9 +358,11 @@ function IssueListContent({
             >
               <Icon name="download" />{m.exportCsv}
             </button>
-            <button type="button" className="button primary" disabled={creating} onClick={() => setCreating(true)}>
-              <Icon name="plus" />{issueCreateMessages.open}
-            </button>
+            {canCreate && (
+              <button type="button" className="button primary" disabled={creating} onClick={() => setCreating(true)}>
+                <Icon name="plus" />{issueCreateMessages.open}
+              </button>
+            )}
           </div>
         }
       />
@@ -306,13 +373,21 @@ function IssueListContent({
         </Notice>
       )}
       <div className="issue-metrics">
-        <MetricCard label={m.metricOpen} value={metric(shown?.open)} caption={m.metricCaption} icon="list" />
-        <MetricCard label={m.metricMine} value={metric(shown?.assignedToMe)} caption={m.metricCaption} icon="list" />
-        <MetricCard label={m.metricAwaiting} value={metric(shown?.awaitingMyReview)} caption={m.metricCaption} icon="list" />
-        <MetricCard label={m.metricOverdue} value={metric(shown?.overdue)} caption={m.metricCaption} icon="clock" />
+        <MetricCard label={m.metricOpen} value={metric(shown?.open)} caption={m.metricCaption} icon="list" active={activeCard === "OPEN"} onClick={() => applyCard("OPEN")} />
+        {controller.canSelect("MINE") ? (
+          <MetricCard label={m.metricMine} value={metric(shown?.assignedToMe)} caption={m.metricCaption} icon="list" active={activeCard === "MINE"} onClick={() => applyCard("MINE")} />
+        ) : (
+          <MetricCard label={m.metricMine} value={metric(shown?.assignedToMe)} caption={m.metricCaption} icon="list" />
+        )}
+        {controller.canSelect("AWAITING_MY_REVIEW") ? (
+          <MetricCard label={m.metricAwaiting} value={metric(shown?.awaitingMyReview)} caption={m.metricCaption} icon="list" active={activeCard === "AWAITING_MY_REVIEW"} onClick={() => applyCard("AWAITING_MY_REVIEW")} />
+        ) : (
+          <MetricCard label={m.metricAwaiting} value={metric(shown?.awaitingMyReview)} caption={m.metricCaption} icon="list" />
+        )}
+        <MetricCard label={m.metricOverdue} value={metric(shown?.overdue)} caption={m.metricCaption} icon="clock" active={activeCard === "OVERDUE"} onClick={() => applyCard("OVERDUE")} />
       </div>
       {counts.status === "error" && <Notice tone="red">{m.countsFailed} ({counts.error})</Notice>}
-      {creating && (
+      {creating && canCreate && (
         <IssueCreateForm
           api={api}
           projectId={projectId}
@@ -324,6 +399,8 @@ function IssueListContent({
           }}
           onCancel={() => setCreating(false)}
           offlineDecision={offlineDecision}
+          directory={directory}
+          {...(evidenceApi === undefined ? {} : { evidenceApi })}
         />
       )}
       {live !== null && (
@@ -337,6 +414,19 @@ function IssueListContent({
       )}
       <div className={openId === null ? "issue-layout" : "issue-layout selected"}>
       <div className="panel">
+        <div className="tabs-compact" role="group" aria-label={m.displayMode}>
+          {(["list", "board"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={mode === id ? "tab active" : "tab"}
+              aria-pressed={mode === id}
+              onClick={() => setMode(id)}
+            >
+              {id === "list" ? m.modeList : m.modeBoard}
+            </button>
+          ))}
+        </div>
         <div className="tabs-compact" role="group" aria-label={m.views}>
           {tab("ALL", m.viewAll, true)}
           {tab("MINE", m.viewMine, controller.canSelect("MINE"))}
@@ -388,7 +478,44 @@ function IssueListContent({
                 <option key={s} value={s}>{m.severities[s]}</option>
               ))}
             </select>
+            <label className="sr" htmlFor="issue-list-assignee">{m.filterAssignee}</label>
+            <select
+              id="issue-list-assignee"
+              className="filter"
+              value={filters.assigneeId ?? ""}
+              onChange={(e) => void controller.setFilters({ assigneeId: e.target.value || undefined })}
+            >
+              <option value="">{m.filterAssignee}: {m.anyOption}</option>
+              {filters.assigneeId !== undefined && !members.some((x) => x.userId === filters.assigneeId) && (
+                <option value={filters.assigneeId}>{directory.nameOf(filters.assigneeId)}</option>
+              )}
+              {members.map((x) => (
+                <option key={x.userId} value={x.userId}>{directory.nameOf(x.userId)}</option>
+              ))}
+            </select>
+            <label className="sr" htmlFor="issue-list-source">{m.filterSource}</label>
+            <select
+              id="issue-list-source"
+              className="filter"
+              value={filters.sourceKind ?? ""}
+              onChange={(e) =>
+                void controller.setFilters({ sourceKind: (e.target.value || undefined) as typeof filters.sourceKind })
+              }
+            >
+              <option value="">{m.filterSource}: {m.anyOption}</option>
+              {ISSUE_SOURCES.map((s) => (
+                <option key={s} value={s}>{sourceLabel(s)}</option>
+              ))}
+            </select>
             <button type="submit" className="button small">{m.searchAction}</button>
+            <button
+              type="button"
+              className="button ghost small"
+              disabled={!controller.hasActiveFilters() && q === "" && filters.q === undefined}
+              onClick={clearAll}
+            >
+              {m.clearFilters}
+            </button>
           </div>
           <div className="issue-filter-line">
             <label className="check-label">
@@ -402,7 +529,7 @@ function IssueListContent({
           </div>
           {fieldError !== null && <Notice tone="red">{fieldErrorMessage(fieldError)}</Notice>}
         </form>
-        {list.error !== null && (
+        {mode === "list" && list.error !== null && (
           <Notice tone="red">
             {m.loadFailed} ({list.error})
             {isInvalidCursorError(list.error) && (
@@ -415,12 +542,25 @@ function IssueListContent({
             )}
           </Notice>
         )}
-        {fieldError === null && (
+        {fieldError === null && mode === "board" && (
+          <IssueBoard
+            key={boardVersion}
+            api={api}
+            projectId={projectId}
+            userId={userId}
+            view={view}
+            filters={filters}
+            timezone={timezone}
+            directory={directory}
+            onOpen={setOpenId}
+          />
+        )}
+        {fieldError === null && mode === "list" && (
           <>
             {!list.loading && list.items.length === 0 && list.error === null ? (
               <EmptyState title={m.emptyTitle}>{m.empty}</EmptyState>
             ) : (
-              <IssueTable items={list.items} timezone={timezone} onOpen={setOpenId} />
+              <IssueTable items={list.items} timezone={timezone} onOpen={setOpenId} directory={directory} />
             )}
             {list.notice !== null && <p className="note">{list.notice}</p>}
             {list.loading && <p className="note">{desktopMessages.loading}</p>}
@@ -439,12 +579,14 @@ function IssueListContent({
           api={api}
           projectId={projectId}
           issueId={openId}
+          directory={directory}
           timezone={timezone}
+          {...(evidenceApi === undefined ? {} : { evidenceApi })}
           offlineDecision={offlineDecision}
           focusApi={focusApi}
           contexts={contexts}
-          onClose={() => setOpenId(null)}
-          onIssueChanged={refreshCounts}
+          onClose={closeDetail}
+          onIssueChanged={onIssueChanged}
         />
       )}
       </div>
@@ -469,17 +611,21 @@ export function IssueTable({
   items,
   timezone,
   onOpen,
+  directory = EMPTY_DIRECTORY,
 }: {
   items: readonly IssueItem[];
   timezone: string;
   onOpen?: (issueId: string) => void;
+  directory?: MemberDirectory;
 }) {
+  useSyncExternalStore(directory.subscribe, directory.getState, directory.getState);
   const now = new Date();
   return (
     <div className="table-scroll">
       <table className="data-table issue-table">
         <thead>
           <tr>
+            <th scope="col">{m.colCode}</th>
             <th scope="col">{m.colTitle}</th>
             <th scope="col">{m.colStatus}</th>
             <th scope="col" className="issue-priority">{m.colSeverity}</th>
@@ -492,11 +638,12 @@ export function IssueTable({
         <tbody>
           {items.map((i) => (
             <tr key={i.id}>
+              <td className="issue-code">{i.code}</td>
               <td>
                 {onOpen === undefined ? (
                   i.title
                 ) : (
-                  <button type="button" className="link-button" onClick={() => onOpen(i.id)}>{i.title}</button>
+                  <button type="button" className="link-button" data-issue-id={i.id} onClick={() => onOpen(i.id)}>{i.title}</button>
                 )}
               </td>
               <td>
@@ -508,11 +655,16 @@ export function IssueTable({
               <td className="issue-priority">
                 {i.severity === undefined ? m.noValue : <Badge tone={SEVERITY_TONES[i.severity] ?? "gray"}>{severityLabel(i.severity)}</Badge>}
               </td>
-              <td className={isOverdue({ status: i.status, dueDate: i.dueDate }, now, timezone) ? "issue-due overdue" : "issue-due"}>
-                {i.dueDate ? formatDueDate(i.dueDate) : m.noValue}
-              </td>
-              <td className="issue-assignee" title={i.assigneeId}>{i.assigneeId}</td>
-              <td>{i.source.kind}</td>
+              {isOverdue({ status: i.status, dueDate: i.dueDate }, now, timezone) ? (
+                <td className="issue-due overdue">
+                  {formatDueDate(i.dueDate ?? "")}{" "}
+                  <span className="overdue-mark"><Icon name="alert" />{m.overdueMark}</span>
+                </td>
+              ) : (
+                <td className="issue-due">{i.dueDate ? formatDueDate(i.dueDate) : m.noValue}</td>
+              )}
+              <td className="issue-assignee"><PersonName {...directory.label(i.assigneeId)} /></td>
+              <td>{sourceLabel(i.source.kind)}</td>
               <td>{formatCreatedAt(i.createdAt, timezone)}</td>
             </tr>
           ))}
@@ -520,4 +672,13 @@ export function IssueTable({
       </table>
     </div>
   );
+}
+
+/** The upload bridge calls, or undefined when the host does not provide all of them. */
+function evidenceApiOf(api: IssueListPageApi): IssueEvidenceApi | undefined {
+  const pick = api.assets?.pick;
+  const upload = api.assets?.upload;
+  const finalizeUpload = api.shared.finalizeUpload;
+  if (pick === undefined || upload === undefined || finalizeUpload === undefined) return undefined;
+  return { assets: { pick, upload }, shared: { finalizeUpload } };
 }

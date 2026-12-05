@@ -171,6 +171,18 @@
                 },
                 "awaitingMyReview": {
                   "type": "boolean"
+                },
+                "sourceKind": {
+                  "type": "string",
+                  "enum": [
+                    "MODEL",
+                    "DOCUMENT",
+                    "GENERAL"
+                  ]
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
                 }
               },
               "required": [],
@@ -5156,6 +5168,44 @@
           "type": "string",
           "format": "uuid"
         },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "local.listOpenDocuments"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
         "intentId": {
           "type": "string",
           "format": "uuid",
@@ -5756,6 +5806,50 @@
         },
         "method": {
           "const": "shared.getEntitlements"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.getCurrentUser"
         },
         "timeoutMs": {
           "type": "integer",
@@ -6812,6 +6906,25 @@
                 "projectId"
               ],
               "additionalProperties": false
+            },
+            "query": {
+              "type": "object",
+              "properties": {
+                "sourceKind": {
+                  "type": "string",
+                  "enum": [
+                    "MODEL",
+                    "DOCUMENT",
+                    "GENERAL"
+                  ]
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
+                }
+              },
+              "required": [],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -6898,6 +7011,18 @@
                 },
                 "awaitingMyReview": {
                   "type": "boolean"
+                },
+                "sourceKind": {
+                  "type": "string",
+                  "enum": [
+                    "MODEL",
+                    "DOCUMENT",
+                    "GENERAL"
+                  ]
+                },
+                "open": {
+                  "type": "boolean",
+                  "description": "true = status is not CLOSED, false = status is CLOSED; combined with status by AND."
                 }
               },
               "required": [],
@@ -6907,6 +7032,150 @@
           "required": [
             "projectId",
             "query"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "shared.listIssueActivity"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "object",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "issueId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "projectId",
+                "issueId"
+              ],
+              "additionalProperties": false
+            },
+            "query": {
+              "type": "object",
+              "properties": {
+                "cursor": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "default": 50
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "bridgeVersion",
+        "requestId",
+        "rendererSessionId",
+        "method",
+        "timeoutMs",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "bridgeVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "intentId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID ổn định cho một ý định mutation; main dẫn xuất Idempotency-Key, renderer không đặt header"
+        },
+        "rendererSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "method": {
+          "const": "assets.getIssueEvidenceImage"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "payload": {
+          "type": "object",
+          "description": "Fetches an issue evidence image (an ISSUE_EVIDENCE revision attached to the issue: creation attachment, submit/close evidence or comment attachment; getSourceDownload of sourceRevisionId) and returns an app:// handle, same transport as assets.getViewpointImage. Presigned URLs stay in main. Errors: NOT_FOUND (unknown issue or revision), SOURCE_NOT_READY, INVALID (hash or signature mismatch), DEADLINE_EXCEEDED, plus the forwarded backend codes.",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "issueId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "sourceRevisionId": {
+              "type": "string",
+              "format": "uuid",
+              "description": "sourceRevisionId of the evidence upload."
+            }
+          },
+          "required": [
+            "projectId",
+            "issueId",
+            "sourceRevisionId"
           ],
           "additionalProperties": false
         }

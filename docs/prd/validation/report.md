@@ -22,11 +22,11 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | wbs JSON CSV consistency | PASS |  |
 | test-cases JSON CSV consistency | PASS |  |
 | OpenAPI3.1 bundled validation | PASS | [] |
-| all73 P1-P3 APIs complete | PASS | [] |
-| catalog95 unique operations | PASS |  |
+| all75 P1-P3 APIs complete | PASS | [] |
+| catalog97 unique operations | PASS |  |
 | method+path unique per boundary | PASS | [] |
 | bundled refs internal only | PASS |  |
-| 129 Draft2020-12 schemas and173 examples (11 expected-invalid rejected) | PASS | [] |
+| 133 Draft2020-12 schemas and220 examples (28 expected-invalid rejected) | PASS | [] |
 | raw MCP refs resolve after unzip | PASS |  |
 | MCP bundle has no external schema refs | PASS | [] |
 | 93 malformed payloads rejected | PASS | [] |
@@ -35,9 +35,10 @@ PASS — consistency/schema only; không nghiệm thu phần mềm.
 | chapter19 requirement phases | PASS |  |
 | UI reference unchanged | PASS |  |
 | receipt/worksharing/version/geometry specified | PASS |  |
-| 94 unique bridge methods,79 API bindings,14 native,1 bridge-only local | PASS |  |
+| 97 unique bridge methods,81 API bindings,15 native,1 bridge-only local | PASS |  |
 | API to desktop bridge bijection | PASS |  |
 | bundled bridge refs resolved | PASS |  |
+| every desktop-bridge entry has one command branch, one success branch and an error-branch method | PASS | [] |
 | IPC request/result session-bound | PASS |  |
 | shared success frames allow optional etag; native do not | PASS |  |
 | native auth available for P1 foundation | PASS |  |

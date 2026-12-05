@@ -32,6 +32,7 @@ def to_public_membership(row: MemberRow) -> dict[str, object]:
         "roles": list(row.roles),
         "active": row.active,
         "revision": row.revision,
+        "displayName": row.display_name,
     }
 
 
@@ -162,6 +163,7 @@ def manage_members(
     if not managers:
         raise AppError(409, LAST_PROJECT_MANAGER, "no active project manager would remain", False)
 
+    names = members.display_names(scope.tenant_id, ids)
     touched: list[MemberRow] = []
     for change, (user_id, roles, active) in zip(changes, planned, strict=True):
         new_revision = members.save(
@@ -183,5 +185,5 @@ def manage_members(
             correlation_id=correlation_id,
             reason=str(change["reason"]),
         )
-        touched.append(MemberRow(user_id, roles, active, new_revision))
+        touched.append(MemberRow(user_id, roles, active, new_revision, names.get(user_id, "")))
     return members.bump_members_revision(scope.project_id), touched

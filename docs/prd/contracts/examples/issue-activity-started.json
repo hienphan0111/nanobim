@@ -1,0 +1,15 @@
+{
+  "id": "00000000-0000-4000-8000-000000000503",
+  "issueId": "00000000-0000-4000-8000-000000000006",
+  "at": "2026-10-14T11:00:00Z",
+  "actorId": "00000000-0000-4000-8000-000000000005",
+  "kind": "STARTED",
+  "note": "",
+  "fromStatus": "TRIAGED",
+  "toStatus": "IN_PROGRESS",
+  "previousAssigneeId": null,
+  "newAssigneeId": null,
+  "changedFields": [],
+  "evidenceRevisionIds": [],
+  "repairRevisionId": null
+}

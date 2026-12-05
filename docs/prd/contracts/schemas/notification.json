@@ -23,7 +23,15 @@
       "format": "uuid"
     },
     "type": {
-      "type": "string"
+      "type": "string",
+      "enum": [
+        "issue.assigned",
+        "issue.submitted",
+        "issue.closed",
+        "issue.reopened",
+        "issue.commented",
+        "issue.unassigned"
+      ]
     },
     "createdAt": {
       "type": "string",
@@ -35,6 +43,17 @@
         "null"
       ],
       "format": "date-time"
+    },
+    "issueCode": {
+      "type": "string",
+      "pattern": "^ISS-[1-9][0-9]*$",
+      "description": "Issue code when the event happened."
+    },
+    "issueTitle": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Issue title when the event happened."
     }
   },
   "required": [

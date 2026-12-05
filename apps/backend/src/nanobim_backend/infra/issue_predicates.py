@@ -5,6 +5,7 @@ Every function returns a SQL fragment over the ``issues i`` alias plus its bind 
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
@@ -25,8 +26,18 @@ def escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+_CODE_Q = re.compile(r"ISS-(\d{1,9})", re.IGNORECASE | re.ASCII)
+
+
 def q_matches(q: str) -> Predicate:
-    return "i.title ILIKE :q ESCAPE '\\'", {"q": f"%{escape_like(q)}%"}
+    """Title contains ``q``, or ``q`` is an ``ISS-<n>`` code (any case): that exact number."""
+    title = "i.title ILIKE :q ESCAPE '\\'"
+    params: dict[str, object] = {"q": f"%{escape_like(q)}%"}
+    code = _CODE_Q.fullmatch(q.strip())
+    if code is None:
+        return title, params
+    params["q_number"] = int(code.group(1))
+    return f"({title} OR i.number = :q_number)", params
 
 
 def status_is(status: str) -> Predicate:
@@ -57,6 +68,11 @@ def is_open() -> Predicate:
     return "i.status <> 'CLOSED'", {}
 
 
+def open_is(value: bool) -> Predicate:
+    """``open`` filter; ``true`` reuses the counts' ``is_open`` so list and count agree."""
+    return is_open() if value else ("i.status = 'CLOSED'", {})
+
+
 def assigned_to_me(caller_id: uuid.UUID) -> Predicate:
     return "i.assignee_id = :caller", {"caller": caller_id}
 
@@ -69,6 +85,10 @@ def awaiting_my_review(caller_id: uuid.UUID, can_verify: bool) -> Predicate:
         "(i.status = 'RESOLVED_PENDING_CHECK' AND i.assignee_id IS DISTINCT FROM :caller)",
         {"caller": caller_id},
     )
+
+
+def source_kind_is(source_kind: str) -> Predicate:
+    return "i.source_kind = :source_kind", {"source_kind": source_kind}
 
 
 def build_where(
@@ -92,6 +112,10 @@ def build_where(
         parts.append(created_by_is(filters.created_by))
     if filters.awaiting_my_review:
         parts.append(awaiting_my_review(caller_id, can_verify))
+    if filters.source_kind:
+        parts.append(source_kind_is(filters.source_kind))
+    if filters.open is not None:
+        parts.append(open_is(filters.open))
     params: dict[str, object] = {}
     for _, p in parts:
         params.update(p)

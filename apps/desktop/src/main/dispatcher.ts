@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   InFlightTracker,
   InMemoryIntentStore,
@@ -21,6 +21,7 @@ import { createAssetsPickHandler } from "./assets-handler.js";
 import type { AssetsPickOptions } from "./assets-handler.js";
 import { createGetEventsHandler } from "./event-stream.js";
 import type { EventStreamSource } from "./event-stream.js";
+import { createIssueEvidenceImageHandler } from "./issue-evidence-image-handler.js";
 import { createViewpointImageHandler } from "./viewpoint-image-handler.js";
 import type { ViewpointImageHandlerOptions } from "./viewpoint-image-handler.js";
 import { createServerFocusHandler } from "./server-focus-handler.js";
@@ -87,7 +88,12 @@ export const FORWARDED_METHODS = [
   "shared.getCheckRun",
   "shared.listCheckRuns",
   "shared.getIssueCounts",
+  "shared.listIssueActivity",
+  "shared.getCurrentUser",
 ] as const satisfies readonly BridgeMethod[];
+
+/** Bounds the backend user lookup a `desktop.bootstrap` waits on, well inside the renderer's bootstrap deadline. */
+const CURRENT_USER_LOOKUP_TIMEOUT_MS = 10_000;
 
 /** Collaboration mutations forwarded once signed in; the dispatcher owns `intentId` and `Idempotency-Key`. */
 export const FORWARDED_MUTATIONS = [
@@ -176,6 +182,8 @@ export interface AppDispatcherDeps {
   viewpointUploader?: Pick<ViewpointUploadOptions, "fetch" | "clock" | "newKey" | "subscribeAbort" | "log">;
   /** With `auth`, `backend` and `local.images`, registers `assets.getViewpointImage` (signed-in only). */
   viewpointImager?: Pick<ViewpointImageHandlerOptions, "fetch" | "subscribeAbort" | "log">;
+  /** With `auth`, `backend` and `local.images`, registers `assets.getIssueEvidenceImage` (signed-in only). */
+  evidenceImager?: Pick<ViewpointImageHandlerOptions, "fetch" | "subscribeAbort" | "log">;
   /** With `auth`, `backend` and `local`, registers `desktop.focusServerViewpoint` (signed in and agent link present). */
   serverFocuser?: Pick<ServerFocusHandlerOptions, "clock" | "newKey" | "subscribeAbort" | "log">;
   /** With `auth`, `backend` and `local`, registers `desktop.publishSnapshot` (signed in and agent link present). */
@@ -291,6 +299,20 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
           ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
         })
       : undefined;
+  const evidenceImageHandler =
+    forwarding && deps.evidenceImager && deps.local?.images
+      ? createIssueEvidenceImageHandler({
+          ...deps.evidenceImager,
+          images: deps.local.images,
+          backend: {
+            baseUrl: backend.baseUrl,
+            getAccessToken: () => auth.session.getAccessToken(),
+            fetch: backend.fetch,
+            ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+          },
+          ...(backend.allowInsecureLoopback !== undefined ? { allowInsecureLoopback: backend.allowInsecureLoopback } : {}),
+        })
+      : undefined;
   const serverFocusHandler =
     forwarding && deps.local
       ? createServerFocusHandler({
@@ -335,6 +357,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     if (uploadHandler && authState === "SIGNED_IN") methods.push("assets.upload");
     if (viewpointUploadHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("assets.uploadViewpointImage");
     if (viewpointImageHandler && authState === "SIGNED_IN") methods.push("assets.getViewpointImage");
+    if (evidenceImageHandler && authState === "SIGNED_IN") methods.push("assets.getIssueEvidenceImage");
     if (serverFocusHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("desktop.focusServerViewpoint");
     if (snapshotPublishHandler && authState === "SIGNED_IN" && deps.local?.channel() !== undefined) methods.push("desktop.publishSnapshot");
     return { ...signedOutPolicy(enabledPhases), enabledMethods: new Set(methods), authState };
@@ -343,28 +366,66 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
     const principal = auth?.session.principalSummary();
     return { authState: principal?.authState ?? "SIGNED_OUT", userId: principal?.userId };
   });
+  // The backend user id of the signed-in subject; memory only, never persisted.
+  let backendUser: { subject: string; userId: string } | undefined;
+  let lookup: { subject: string; promise: Promise<void> } | undefined;
+  const currentSubject = (): string | undefined => {
+    const principal = auth?.session.principalSummary();
+    return principal?.authState === "SIGNED_IN" ? principal.userId : undefined;
+  };
+  const resolveBackendUser = async (rendererSessionId: string): Promise<void> => {
+    const subject = currentSubject();
+    if (subject === undefined || !forwarder) {
+      backendUser = undefined;
+      return;
+    }
+    if (backendUser?.subject === subject) return;
+    backendUser = undefined;
+    if (lookup?.subject !== subject) {
+      const promise = (async () => {
+        try {
+          const outcome = await forwarder({
+            bridgeVersion: 1,
+            requestId: randomUUID(),
+            rendererSessionId,
+            method: "shared.getCurrentUser",
+            timeoutMs: CURRENT_USER_LOOKUP_TIMEOUT_MS,
+            payload: {},
+          });
+          const userId = outcome.ok ? (outcome.result as { userId?: unknown }).userId : undefined;
+          // A sign-out or another account in the meantime discards the answer.
+          if (typeof userId === "string" && UUID.test(userId) && currentSubject() === subject) backendUser = { subject, userId };
+        } catch {
+          // A failed lookup never signs out; the next bootstrap retries.
+        } finally {
+          if (lookup?.subject === subject) lookup = undefined;
+        }
+      })();
+      lookup = { subject, promise };
+    }
+    await lookup.promise;
+  };
   const bootstrapOf = (rendererSessionId: string) => {
-    // The contract types userId as a UUID; an IdP subject of another shape is not exposed.
-    const subject = auth?.session.principalSummary().userId;
+    const subject = currentSubject();
     const settingsScopeIds = scopes.read();
     const agentState = deps.agentState?.() ?? "OFFLINE";
     return buildBootstrap({
       rendererSessionId,
       policy: policy(),
-      userId: subject !== undefined && UUID.test(subject) ? subject : null,
+      userId: subject !== undefined && backendUser?.subject === subject ? backendUser.userId : null,
       agentState,
       agentBuildHash: agentState === "READY" ? (deps.agentBuildHash?.() ?? null) : null,
       ...(settingsScopeIds ? { settingsScopeIds } : {}),
     });
   };
-  const bootstrap: BridgeHandler = async (command) => ({
-    ok: true,
-    statusCode: 200,
-    result: bootstrapOf(command.rendererSessionId),
-  });
+  const bootstrap: BridgeHandler = async (command) => {
+    await resolveBackendUser(command.rendererSessionId);
+    return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
+  };
   const signIn: BridgeHandler = async (command) => {
     if (!auth) throw new BridgeHandlerError(403, { code: "CAPABILITY_NOT_ENABLED", message: "Method is not enabled" });
     scopes.reset();
+    backendUser = undefined;
     const outcome = await auth.controller.signIn();
     scopes.reset();
     if (!outcome.ok) {
@@ -374,11 +435,14 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
         retryable: outcome.code === "AUTH_TIMEOUT" || outcome.code === "TOKEN_ENDPOINT_ERROR",
       });
     }
+    await resolveBackendUser(command.rendererSessionId);
     return { ok: true, statusCode: 200, result: bootstrapOf(command.rendererSessionId) };
   };
   let bindingsSource: ProjectBindingsSource | undefined;
   const signOut: BridgeHandler = async (command) => {
     scopes.reset();
+    backendUser = undefined;
+    lookup = undefined;
     try {
       await auth?.controller.signOut();
     } finally {
@@ -489,6 +553,7 @@ export function createAppDispatcher(enabledPhases?: ReadonlySet<ReleasePhase>, d
       ...(uploadHandler ? { "assets.upload": uploadHandler } : {}),
       ...(viewpointUploadHandler ? { "assets.uploadViewpointImage": viewpointUploadHandler } : {}),
       ...(viewpointImageHandler ? { "assets.getViewpointImage": viewpointImageHandler } : {}),
+      ...(evidenceImageHandler ? { "assets.getIssueEvidenceImage": evidenceImageHandler } : {}),
       ...(serverFocusHandler ? { "desktop.focusServerViewpoint": serverFocusHandler } : {}),
       ...(snapshotPublishHandler ? { "desktop.publishSnapshot": snapshotPublishHandler } : {}),
       ...(deps.assets ? { "assets.pick": createAssetsPickHandler(deps.assets) } : {}),

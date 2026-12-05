@@ -13,6 +13,9 @@ const item = (status: string, n: number): IssueItem => ({
   id: `${n}`.padStart(8, "0") + "-1111-4111-8111-111111111111",
   projectId: P,
   revision: 1,
+  code: "ISS-1",
+  allowedActions: [],
+  attachmentRevisionIds: [],
   status: status as IssueItem["status"],
   title: `Issue ${status}`,
   assigneeId: U,
@@ -35,7 +38,7 @@ afterEach(async () => {
 });
 
 async function mount(listIssues: IssueListPageApi["shared"]["listIssues"], withProject: boolean) {
-  const api = { shared: { listIssues, getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn() }, assets: { getViewpointImage: vi.fn() } };
+  const api = { shared: { listIssues, getIssue: vi.fn(), createIssue: vi.fn(), transitionIssue: vi.fn(), updateIssue: vi.fn(), getIssueFindingStatus: vi.fn(), addIssueComment: vi.fn(), listIssueActivity: vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } }) }, assets: { getViewpointImage: vi.fn(), getIssueEvidenceImage: vi.fn() } };
   const project = new CurrentProjectStore();
   if (withProject) project.select({ projectId: P, code: "P", name: "P", timezone: "UTC" });
   await act(async () => {
@@ -85,5 +88,34 @@ describe("issue list markup", () => {
     root = createRoot(container);
     await mount(vi.fn().mockResolvedValue({ statusCode: 500, error: { code: "INTERNAL" } }) as never, true);
     expect(container.querySelector(".note.red[role=alert]")).not.toBeNull();
+  });
+
+  it("labels every filter control and clears all filters in one click", async () => {
+    const listIssues = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
+    await mount(listIssues as never, true);
+    for (const id of ["issue-list-search", "issue-list-status", "issue-list-severity", "issue-list-assignee", "issue-list-source"]) {
+      expect(container.querySelector(`label[for=${id}]`)?.textContent, id).not.toBe("");
+      expect(container.querySelector(`#${id}`), id).not.toBeNull();
+    }
+    const clear = [...container.querySelectorAll("button")].find((b) => b.textContent === "Xóa bộ lọc") as HTMLButtonElement;
+    expect(clear.disabled).toBe(true);
+    const source = container.querySelector("#issue-list-source") as HTMLSelectElement;
+    await act(async () => {
+      source.value = "MODEL";
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(listIssues.mock.calls.at(-1)![0].query).toEqual({ sourceKind: "MODEL", limit: 50 });
+    expect(clear.disabled).toBe(false);
+    await act(async () => clear.click());
+    expect(listIssues.mock.calls.at(-1)![0].query).toEqual({ limit: 50 });
+    expect(clear.disabled).toBe(true);
+  });
+
+  it("the Đang mở card sends open=true", async () => {
+    const listIssues = vi.fn().mockResolvedValue({ result: { items: [], nextCursor: null } });
+    await mount(listIssues as never, true);
+    const card = [...container.querySelectorAll("button.metric-card")].find((b) => b.textContent?.includes("Đang mở")) as HTMLButtonElement;
+    await act(async () => card.click());
+    expect(listIssues.mock.calls.at(-1)![0].query).toEqual({ open: true, limit: 50 });
   });
 });

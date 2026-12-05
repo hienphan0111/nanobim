@@ -470,6 +470,7 @@ class MemberRow:
     roles: tuple[str, ...]
     active: bool
     revision: int
+    display_name: str
 
 
 @dataclass(frozen=True)
@@ -524,6 +525,12 @@ class MemberRepository(Protocol):
         self, tenant_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
     ) -> set[uuid.UUID]:
         """The subset of ``user_ids`` that are active users of the tenant."""
+        ...
+
+    def display_names(
+        self, tenant_id: uuid.UUID, user_ids: Iterable[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        """Display name, else e-mail, else empty, for each of ``user_ids`` found in the tenant."""
         ...
 
     def save(
@@ -789,6 +796,8 @@ class NotificationRow:
     type: str
     created_at: datetime
     read_at: datetime | None
+    issue_code: str | None = None
+    issue_title: str | None = None
 
 
 class NotificationRepository(Protocol):
@@ -802,8 +811,22 @@ class NotificationRepository(Protocol):
         event_id: uuid.UUID,
         issue_id: uuid.UUID | None,
         type: str,
+        issue_code: str | None = None,
+        issue_title: str | None = None,
     ) -> bool:
         """Insert unread; False when ``(recipient_id, event_id)`` already exists (no duplicate)."""
+        ...
+
+    def active_member_roles(
+        self, tenant_id: uuid.UUID, project_id: uuid.UUID
+    ) -> dict[uuid.UUID, tuple[str, ...]]:
+        """Roles of every active member of the project who is an active tenant user."""
+        ...
+
+    def awaiting_review(
+        self, tenant_id: uuid.UUID, issue_id: uuid.UUID, user_id: uuid.UUID, can_verify: bool
+    ) -> bool:
+        """Whether the issue now matches the ``awaitingMyReview`` predicate for ``user_id``."""
         ...
 
     def list_for_recipient(
@@ -1739,6 +1762,8 @@ class IssueFilters:
     overdue: bool | None = None
     created_by: uuid.UUID | None = None
     awaiting_my_review: bool = False
+    source_kind: str | None = None
+    open: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -1762,9 +1787,11 @@ class IssueRow:
     source_page_index: int | None
     viewpoint_id: uuid.UUID | None
     finding_id: uuid.UUID | None
+    number: int
     created_at: datetime
     updated_at: datetime
     finding_fingerprint: str | None = None
+    attachment_revision_ids: list[uuid.UUID] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -1789,11 +1816,63 @@ class IssueCommentRow:
 
 
 @dataclass(frozen=True)
+class IssueEventRow:
+    """One ``issue_events`` row."""
+
+    id: uuid.UUID
+    issue_id: uuid.UUID
+    at: datetime
+    actor_id: uuid.UUID | None
+    kind: str
+    note: str
+    from_status: str | None
+    to_status: str | None
+    previous_assignee_id: uuid.UUID | None
+    new_assignee_id: uuid.UUID | None
+    changed_fields: list[str]
+    evidence_revision_ids: list[uuid.UUID]
+    repair_revision_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
 class IssueCounts:
     open: int
     assigned_to_me: int
     awaiting_my_review: int
     overdue: int
+
+
+class IssueEventRepository(Protocol):
+    """Append-only: there is deliberately no way to change or remove a row."""
+
+    def append(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        *,
+        actor_id: uuid.UUID | None,
+        kind: str,
+        note: str = "",
+        from_status: str | None = None,
+        to_status: str | None = None,
+        previous_assignee_id: uuid.UUID | None = None,
+        new_assignee_id: uuid.UUID | None = None,
+        changed_fields: Sequence[str] = (),
+        evidence_revision_ids: Sequence[uuid.UUID] = (),
+        repair_revision_id: uuid.UUID | None = None,
+    ) -> None: ...
+
+    def page(
+        self,
+        tenant_id: uuid.UUID,
+        project_id: uuid.UUID,
+        issue_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int,
+    ) -> list[IssueEventRow]:
+        """Oldest first by ``(at, id)``, strictly after the keyset position."""
+        ...
 
 
 class IssueRepository(Protocol):
@@ -1833,8 +1912,12 @@ class IssueRepository(Protocol):
         now: datetime,
         caller_id: uuid.UUID,
         can_verify: bool,
+        filters: IssueFilters | None = None,
     ) -> IssueCounts:
-        """The four metric-card counts from one statement over the shared predicates."""
+        """The four metric-card counts from one statement over the shared predicates.
+
+        ``filters`` (sourceKind, open) narrow every count.
+        """
         ...
 
     def export(
@@ -1900,6 +1983,7 @@ class IssueRepository(Protocol):
         finding_fingerprint: str | None = None,
         finding_id: uuid.UUID | None = None,
         source_snapshot_id: uuid.UUID | None = None,
+        attachment_revision_ids: Sequence[uuid.UUID] = (),
     ) -> IssueRow:
         """Insert an ``OPEN`` revision-1 issue and return the stored row."""
         ...
@@ -1975,6 +2059,9 @@ class UnitOfWork(Protocol):
 
     @property
     def issues(self) -> IssueRepository: ...
+
+    @property
+    def issue_events(self) -> IssueEventRepository: ...
 
     @property
     def settings_scopes(self) -> SettingsScopeRepository: ...

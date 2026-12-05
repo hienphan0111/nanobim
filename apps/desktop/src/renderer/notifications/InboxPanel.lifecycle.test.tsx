@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { createBridgeApi } from "@mach-bim/desktop-preload";
 import { expect, it, vi } from "vitest";
+import { CurrentProjectStore } from "../current-project.js";
 import { PreferencesStore } from "../preferences-store.js";
 import { InboxPanel } from "./InboxPanel.js";
 import { InboxController } from "./inbox-controller.js";
@@ -21,7 +22,7 @@ it("creates a usable controller after effect cleanup and replay, and disposes ea
   const bridge = createBridgeApi({ invoke: vi.fn() }, { rendererSessionId: "test-session" });
   const getNotifications = vi.fn().mockRejectedValue(new Error("offline"));
   const api = { shared: { ...bridge.shared, getNotifications } };
-  renderToStaticMarkup(<InboxPanel api={api} preferences={new PreferencesStore()} />);
+  renderToStaticMarkup(<InboxPanel api={api} events={{ subscribe: vi.fn() }} project={new CurrentProjectStore()} preferences={new PreferencesStore()} />);
   const setup = hooks.effects[0]!;
   const cleanup = setup();
   const first: unknown = hooks.setController.mock.calls[0]![0];
@@ -33,8 +34,9 @@ it("creates a usable controller after effect cleanup and replay, and disposes ea
   expect(second).not.toBe(first);
   expect(getNotifications).not.toHaveBeenCalled();
   if (!(first instanceof InboxController) || !(second instanceof InboxController)) throw new Error("missing controller");
+  // The start-up load is deferred a microtask: only the surviving controller performs it.
   await first.open();
-  expect(getNotifications).not.toHaveBeenCalled();
+  expect(getNotifications).toHaveBeenCalledTimes(1);
   await second.open();
   expect(getNotifications).toHaveBeenCalledTimes(1);
   replayCleanup?.();

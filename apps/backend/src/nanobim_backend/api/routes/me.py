@@ -1,4 +1,4 @@
-"""The caller's own resources: ``getNotifications`` and ``ackNotification``."""
+"""The caller's own resources: ``getCurrentUser``, ``getNotifications``, ``ackNotification``."""
 
 from __future__ import annotations
 
@@ -36,6 +36,8 @@ from nanobim_backend.domain.etag import make_etag
 router = APIRouter(prefix="/v2")
 
 MAX_QUERY_LENGTH = 200
+# The characters btrim() strips in members_repo._NAME, so displayName equals listMembers'.
+_NAME_BLANKS = " \t\n\r"
 
 
 def _bad(path: str, code: str, message: str) -> AppError:
@@ -59,6 +61,24 @@ def _notification_id(raw: str) -> uuid.UUID:
         return parsed
     except ValueError:
         raise _bad("/path/notificationId", "format", "invalid uuid") from None
+
+
+@router.get("/me", operation_id="getCurrentUser")
+def get_current_user(
+    request: Request,
+    principal: Annotated[Principal, Depends(current_principal)],
+) -> JSONResponse:
+    uow = request.app.state.uow_factory()
+    with uow:
+        user = resolve_caller(uow, principal)
+    body = {
+        "userId": str(user.user_id),
+        # Same value and fallback as membership.displayName: trimmed name, else e-mail, else empty.
+        "displayName": (user.display_name or "").strip(_NAME_BLANKS)
+        or (user.email or "").strip(_NAME_BLANKS),
+        "email": user.email or "",
+    }
+    return JSONResponse(body, headers=no_store_headers())
 
 
 @router.get("/me/notifications", operation_id="getNotifications")

@@ -4,12 +4,13 @@ import { validate } from "@mach-bim/contracts/browser";
 import type { BridgeMethod } from "@mach-bim/contracts/src/generated/bridge-registry.js";
 import type { BridgeResponse } from "@mach-bim/desktop-preload";
 import { createMockBridge } from "./mock-bridge.js";
+import { closeAssignedToB, makeSession, userId } from "./mock-issue-test-helpers.js";
 import type { MockBridgeOptions } from "./mock-bridge.js";
 import { evaluateRuleset } from "@mach-bim/check-core";
 import { BASELINE_RULESET } from "../src/renderer/pages/model-rules-baseline.js";
 import { MOCK_SETTINGS_SCOPE_IDS, MOCK_USER_ID } from "./fixtures.js";
 import { CaptureController } from "../src/renderer/pages/capture-controller.js";
-import { ISSUE_SEVERITIES, ISSUE_STATUSES, createFixtures } from "./fixtures.js";
+import { ISSUE_SEVERITIES, ISSUE_STATUSES, MOCK_REVIT, createFixtures } from "./fixtures.js";
 
 const make = (options: MockBridgeOptions = {}) => createMockBridge({ latencyMs: 0, ...options });
 const expectValid = (frame: unknown) => expect(validate("desktop-result", frame)).toEqual({ ok: true });
@@ -28,6 +29,32 @@ async function allProjects(bridge: ReturnType<typeof make>, limit = 50) {
   } while (cursor);
   return { ids, last };
 }
+
+describe("mock current user", () => {
+  it("?mockUser=B gives the same id in desktop.bootstrap and shared.getCurrentUser, and it is B's membership.userId", async () => {
+    const bridge = make({ readUser: () => "B" });
+    const boot = await bridge.desktop.bootstrap({});
+    const me = await bridge.shared.getCurrentUser({});
+    expectValid(boot);
+    expectValid(me);
+    if (!boot.ok || !me.ok) throw new Error("unexpected error frame");
+    expect(me.result.userId).toBe(boot.result.userId);
+    expect(boot.result.enabledMethods).toContain("shared.getCurrentUser");
+    const projects = await allProjects(bridge);
+    const memberIds = new Set<string>();
+    for (const projectId of projects.ids) {
+      const members = await bridge.shared.listMembers({ path: { projectId } });
+      if (members.ok) for (const row of members.result.items) memberIds.add(row.userId);
+    }
+    expect(memberIds.has(me.result.userId)).toBe(true);
+    expect(me.result.userId).not.toBe(MOCK_USER_ID);
+  });
+
+  it("is refused when signed out", async () => {
+    const bridge = make({ signedOut: true });
+    expect(await bridge.shared.getCurrentUser({})).toMatchObject({ ok: false });
+  });
+});
 
 describe("mock bridge frames", () => {
   it("validates bootstrap, sign-in and sign-out frames and mimics the sign-in flow", async () => {
@@ -197,8 +224,15 @@ describe("mock bridge issue workflow and project pages", () => {
     return frame.etag;
   };
 
+  /** The mock only offers legal transitions: this bridge serves the issue as TRIAGED and assigned to the mock user, so START is legal. */
+  const makeStartable = () => {
+    const data = createFixtures();
+    const rows = data.issuesByProject.get(projectId)!.map((r, i) => (i === 0 ? { ...r, issue: { ...r.issue, status: "TRIAGED" as const, assigneeId: MOCK_USER_ID } } : r));
+    return make({ fixtures: { ...data, issuesByProject: new Map([...data.issuesByProject, [projectId, rows]]) } });
+  };
+
   it("gates transitions on If-Match: current succeeds, stale 409, missing 428", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const got = await bridge.shared.getIssue({ path });
     expectValid(got);
     const etag = etagOf(got);
@@ -218,7 +252,7 @@ describe("mock bridge issue workflow and project pages", () => {
   });
 
   it("applies the same If-Match rule to comments and authors them as the mock user", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const etag = etagOf(await bridge.shared.getIssue({ path }));
     const body = { text: "hi", attachmentRevisionIds: [] };
     const comment = await bridge.shared.addIssueComment({ path, header: { "If-Match": etag }, body }, { intentId: "c-1" });
@@ -237,7 +271,7 @@ describe("mock bridge issue workflow and project pages", () => {
   });
 
   it("replays by intentId and conflicts on a different body", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const etag = etagOf(await bridge.shared.getIssue({ path }));
     const first = await transition({ "If-Match": etag }, "same")(bridge);
     const again = await transition({ "If-Match": etag }, "same")(bridge);
@@ -248,7 +282,7 @@ describe("mock bridge issue workflow and project pages", () => {
   });
 
   it("replays equivalent bodies regardless of object property order", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const header = { "If-Match": etagOf(await bridge.shared.getIssue({ path })) };
     const first = await transition(header, "reordered")(bridge);
     const replay = await bridge.shared.transitionIssue({
@@ -260,7 +294,7 @@ describe("mock bridge issue workflow and project pages", () => {
   });
 
   it("retains failed intent results and rejects a changed body after failure", async () => {
-    const bridge = make();
+    const bridge = makeStartable();
     const header = { "If-Match": 'W/"stale"' };
     const first = await transition(header, "failed")(bridge);
     expectValid(first);
@@ -1046,7 +1080,7 @@ describe("project detail, clone and members", () => {
     const listed = await bridge.shared.listProjects({ query: { q: "NEW-1" } });
     expect(listed.ok && listed.result.items.map((p) => p.id)).toEqual([cloned.result.id]);
     const members = await roster(bridge, cloned.result.id);
-    expect(members.items).toEqual([{ userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1 }]);
+    expect(members.items).toEqual([{ userId: MOCK_USER_ID, roles: ["PROJECT_MANAGER"], active: true, revision: 1, displayName: "An (Reviewer)" }]);
     expect((await get(bridge)).etag).toBe(etag);
   });
 
@@ -1103,7 +1137,7 @@ describe("project detail, clone and members", () => {
     expect(remove).toMatchObject({ ok: false, statusCode: 409, error: { code: "LAST_PROJECT_MANAGER" } });
     const demote = await manage(bridge, etag, [{ action: "UPDATE", userId: MOCK_USER_ID, roles: ["VIEWER"] }]);
     expect(demote).toMatchObject({ ok: false, statusCode: 409, error: { code: "LAST_PROJECT_MANAGER" } });
-    const open = await manage(bridge, etag, [{ action: "REMOVE", userId: items.find((m) => m.userId.startsWith("00002000-0001"))!.userId }]);
+    const open = await manage(bridge, etag, [{ action: "REMOVE", userId: userId("B") }]);
     expectValid(open);
     expect(open).toMatchObject({
       ok: false,
@@ -1116,7 +1150,7 @@ describe("project detail, clone and members", () => {
   it("validates handoverUserId and resolves open work without implicitly granting manager roles", async () => {
     const bridge = make();
     const { etag, items } = await roster(bridge);
-    const busy = items.find((m) => m.userId.startsWith("00002000-0001"))!.userId;
+    const busy = userId("B");
     const peer = items.find((m) => m.userId.startsWith("00002000-0002"))!.userId;
     for (const handoverUserId of [uuidN(99), busy]) {
       const bad = await manage(bridge, etag, [{ action: "REMOVE", userId: busy, handoverUserId }]);
@@ -1786,8 +1820,8 @@ describe("viewpoint upload, create and image", () => {
   it("reports a real SHA-256 and size of a PNG consistently across every method", async () => {
     const bridge = make();
     const { local, up, asset } = await evidence(bridge);
-    // Independently computed SHA-256 of the fixed 16-byte PNG-signature fixture.
-    expect(local.imageSha256).toBe("02a3e298f1533f62558c58e4c70edcab9af5a50d62d925fd5390942020fb0fb8");
+    // Independently computed SHA-256 (sha256sum) of the bundled 70-byte PNG.
+    expect(local.imageSha256).toBe("b26679c9006f519b516401e0a0d2351bac2d3377ca99d83ad56135e1c4f9970d");
     expect(up.sha256).toBe(local.imageSha256);
     expect(asset.sha256).toBe(local.imageSha256);
     const vp = must(await create(bridge, { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256 })).result;
@@ -1797,7 +1831,7 @@ describe("viewpoint upload, create and image", () => {
     expect(remote.sha256).toBe(up.sha256);
     expect(remote.byteLength).toBe(up.sizeBytes);
     expect(loc).toMatchObject({ sha256: up.sha256, byteLength: up.sizeBytes });
-    expect(up.sizeBytes).toBe(16);
+    expect(up.sizeBytes).toBe(70);
   });
 
   it("refuses a finalize under another project and a tampered hash or size", async () => {
@@ -2153,7 +2187,8 @@ describe("mock bridge check runs", () => {
       seen.push(...frame.result.items.map((r) => r.id));
       cursor = frame.result.nextCursor ?? undefined;
     } while (cursor);
-    expect(seen).toEqual([...ids].reverse());
+    // The seeded run (seq 1) is the oldest.
+    expect(seen).toEqual([...ids].reverse().concat(MOCK_REVIT.runId));
     const filtered = await bridge.shared.listCheckRuns({ path: { projectId: a.projectId }, query: { snapshotId: b.snapshotId } });
     expect(filtered.ok && filtered.result.items.map((r) => r.id)).toEqual([ids[2]]);
     expect(await bridge.shared.listCheckRuns({ path: { projectId: a.projectId }, query: { cursor: "nope" } })).toMatchObject({ ok: false, statusCode: 422 });
@@ -2357,7 +2392,8 @@ describe("mock bridge finding-linked issues", () => {
 
   async function setup(options: MockBridgeOptions = {}) {
     let partial = false;
-    const bridge = make({ scanPolls: 0, checkPartial: () => partial, ...options });
+    const session = makeSession({ scanPolls: 0, checkPartial: () => partial, ...options });
+    const bridge = session.bridge;
     const list = await bridge.shared.listProjects({ query: { limit: 1 } });
     if (!list.ok) throw new Error("no projects");
     const projectId = list.result.items[0]!.id;
@@ -2387,7 +2423,7 @@ describe("mock bridge finding-linked issues", () => {
     const body = (findingId: string | undefined, extra: Record<string, unknown> = {}) => ({
       path: { projectId },
       body: {
-        title: "Từ phát hiện", description: "d", severity: "HIGH", assigneeId: MOCK_USER_ID,
+        title: "Từ phát hiện", description: "d", severity: "HIGH", assigneeId: userId("B"),
         source: { kind: "MODEL", bindingId: context.bindingId, snapshotId },
         ...(findingId === undefined ? {} : { findingId }),
         ...extra,
@@ -2398,11 +2434,11 @@ describe("mock bridge finding-linked issues", () => {
       expectValid(frame);
       return frame;
     };
-    return { bridge, projectId, snapshotId, publish, scan, body, status };
+    return { bridge, session, projectId, snapshotId, publish, scan, body, status };
   }
 
   it("creates from a FAIL finding, blocks a duplicate, allows it with a reason and after closing", async () => {
-    const { bridge, projectId, scan, body } = await setup();
+    const { bridge, session, projectId, scan, body } = await setup();
     const { findings } = await scan();
     const finding = findings.find((f) => f.status === "FAIL")!;
     const first = await bridge.shared.createIssue(body(finding.id));
@@ -2417,9 +2453,9 @@ describe("mock bridge finding-linked issues", () => {
     expect(second.ok).toBe(true);
     if (!second.ok) throw new Error("unreachable");
     for (const created of [first, second]) {
-      const closed = await bridge.shared.transitionIssue({ path: { projectId, issueId: created.result.id }, header: { "If-Match": created.etag! }, body: { action: "VERIFY_CLOSE", note: "n", evidenceRevisionIds: [] } }, { intentId: `close-${created.result.id}` });
-      expect(closed.ok).toBe(true);
+      await closeAssignedToB(session, projectId, created.result.id);
     }
+    session.as("A");
     const again = await bridge.shared.createIssue(body(finding.id));
     expect(again.ok).toBe(true);
   });
@@ -2480,5 +2516,102 @@ describe("mock bridge finding-linked issues", () => {
     const missing = await bridge.shared.getIssueFindingStatus({ path: { projectId, issueId: general.result.id } });
     expectValid(missing);
     expect(missing).toMatchObject({ ok: false, statusCode: 404 });
+  });
+});
+
+describe("seeded fake Revit context", () => {
+  const { projectId, context } = MOCK_REVIT;
+  const must = <T extends { ok: boolean }>(frame: T): Extract<T, { ok: true }> => {
+    expectValid(frame);
+    if (!frame.ok) throw new Error(`unexpected error frame ${JSON.stringify(frame)}`);
+    return frame as Extract<T, { ok: true }>;
+  };
+  /** A blob: URL is a dev-only deviation from the app:// pattern; everything else in the frame must still match the schema. */
+  const mustBlobImage = (frame: BridgeResponse<"assets.getViewpointImage" | "local.getViewpointImage">, viewpointId: string) => {
+    if (!frame.ok) throw new Error(`unexpected error frame ${JSON.stringify(frame)}`);
+    expectValid({ ...frame, result: { ...frame.result, imageUrl: `app://mach-bim/__viewpoint-image/${viewpointId}` } });
+    expect(frame.result.imageUrl).toMatch(/^blob:/);
+    return frame.result;
+  };
+  const withBlobs = async (run: () => Promise<void>) => {
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    let n = 0;
+    URL.createObjectURL = () => `blob:mock/${(n += 1)}`;
+    URL.revokeObjectURL = () => undefined;
+    try {
+      await run();
+    } finally {
+      URL.createObjectURL = original.create;
+      URL.revokeObjectURL = original.revoke;
+    }
+  };
+
+  it("reports READY with one open document through handshake and context", async () => {
+    const bridge = make();
+    const boot = must(await bridge.desktop.bootstrap({})).result;
+    expect(boot).toMatchObject({ agentState: "READY" });
+    expect(boot.enabledMethods).toEqual(expect.arrayContaining(["local.localHandshake", "local.localContext"]));
+    const hash = "b".repeat(64);
+    const shake = must(await bridge.local.localHandshake({ header: {}, body: { workerBuildHash: boot.agentBuildHash!, expectedAdapterBuildHash: hash, adapterContractVersion: "2.1", nonce: "0".repeat(64), projectId } }, { intentId: "hs" })).result;
+    expect(shake).toMatchObject({ state: "READY", contexts: [context], adapterBuildHash: hash });
+    const ctx = must(await bridge.local.localContext({ path: { projectId }, header: {}, body: { projectId } }, { intentId: "cx" })).result;
+    expect(ctx).toMatchObject({ state: "READY", contexts: [context] });
+  });
+
+  it("captures, uploads, creates a viewpoint and a MODEL issue whose image is a blob: URL", async () => {
+    await withBlobs(async () => {
+      const bridge = make({ blobImageUrls: true });
+      const cap = must(await bridge.local.captureViewpoint({
+        path: { projectId },
+        body: { expectedContext: context, viewUniqueId: "v", scope: { kind: "ACTIVE_VIEW", elementRefs: ["e"], includeLinks: false, scopeHash: "h" } },
+      }, { intentId: "c" })).result;
+      const up = must(await bridge.assets.uploadViewpointImage({ projectId, viewpointId: cap.id })).result;
+      const asset = must(await bridge.shared.finalizeUpload({ path: { projectId, uploadId: up.uploadId }, body: { sha256: up.sha256, sizeBytes: up.sizeBytes } }, { intentId: "f" })).result;
+      if (cap.target === undefined) throw new Error("capture has no target");
+      const vp = must(await bridge.shared.createViewpoint({
+        path: { projectId },
+        body: { imageRevisionId: asset.sourceRevisionId, imageSha256: up.sha256, capturedAt: cap.capturedAt, sourceKind: "REVIT_CAPTURE", target: cap.target },
+      }, { intentId: "vp" })).result;
+      const issue = must(await bridge.shared.createIssue({
+        path: { projectId }, header: {},
+        body: { title: "T", description: "d", severity: "LOW", assigneeId: userId("B"), source: { kind: "MODEL", bindingId: context.bindingId }, viewpointId: vp.id },
+      }, { intentId: "i" })).result;
+      expect(issue.viewpointId).toBe(vp.id);
+      expect(await bridge.assets.getViewpointImage({ projectId, viewpointId: vp.id })).toMatchObject({ ok: false, error: { code: "SOURCE_NOT_READY" } });
+      mustBlobImage(await bridge.assets.getViewpointImage({ projectId, viewpointId: vp.id }), vp.id);
+      mustBlobImage(await bridge.local.getViewpointImage({ path: { projectId, viewpointId: cap.id } }), cap.id);
+    });
+  });
+
+  it("serves a seeded MODEL issue whose image paints at once and that can be focused", async () => {
+    await withBlobs(async () => {
+      const bridge = make({ blobImageUrls: true });
+      const issue = must(await bridge.shared.getIssue({ path: { projectId, issueId: MOCK_REVIT.issueId } })).result;
+      expect(issue).toMatchObject({ source: { kind: "MODEL", bindingId: context.bindingId }, viewpointId: MOCK_REVIT.viewpointId });
+      mustBlobImage(await bridge.assets.getViewpointImage({ projectId, viewpointId: MOCK_REVIT.viewpointId }), MOCK_REVIT.viewpointId);
+      const focus = must(await bridge.desktop.focusServerViewpoint({ projectId, viewpointId: MOCK_REVIT.viewpointId, expectedContext: context })).result;
+      expect(focus).toMatchObject({ state: "APPLIED", actualViewUniqueId: MOCK_REVIT.viewUniqueId });
+      expect(must(await bridge.shared.getViewpoint({ path: { projectId, viewpointId: MOCK_REVIT.viewpointId } })).result.target?.context).toEqual(context);
+    });
+  });
+
+  it("seeds one check run with one FAIL finding that creates one issue, then answers FINDING_ALREADY_LINKED", async () => {
+    const bridge = make();
+    const runs = must(await bridge.shared.listCheckRuns({ path: { projectId } })).result.items;
+    expect(runs.map((r) => r.id)).toEqual([MOCK_REVIT.runId]);
+    expect(must(await bridge.shared.getCheckRun({ path: { projectId, runId: MOCK_REVIT.runId } })).result).toMatchObject({ state: "SUCCEEDED", findingCount: 1 });
+    const findings = must(await bridge.shared.listFindings({ path: { projectId, runId: MOCK_REVIT.runId }, query: { status: "FAIL" } })).result.items;
+    expect(findings).toHaveLength(1);
+    const finding = findings[0]!;
+    const body = {
+      path: { projectId }, header: {},
+      body: { title: "Từ phát hiện", description: "d", severity: "HIGH" as const, assigneeId: userId("B"), source: { kind: "MODEL" as const, bindingId: context.bindingId, snapshotId: MOCK_REVIT.snapshotId }, findingId: finding.id },
+    };
+    const first = must(await bridge.shared.createIssue(body, { intentId: "a" }));
+    expect(first.result.findingId).toBe(finding.id);
+    expectValid(await bridge.shared.getIssueFindingStatus({ path: { projectId, issueId: first.result.id } }));
+    const dup = await bridge.shared.createIssue(body, { intentId: "b" });
+    expectValid(dup);
+    expect(dup).toMatchObject({ ok: false, statusCode: 409, error: { code: "FINDING_ALREADY_LINKED", details: { issueId: first.result.id } } });
   });
 });

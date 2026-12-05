@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { KeyboardEventHandler, ReactNode, Ref } from "react";
 import { Icon, type IconName } from "./icons.js";
 
 // Building blocks with the class names of docs/prd/reference/baseline-ui.html, styled in style.css.
@@ -8,17 +8,20 @@ export function PageHeading({
   title,
   lead,
   actions,
+  headingRef,
 }: {
   eyebrow: string;
   title: string;
   lead?: string;
   actions?: ReactNode;
+  /** Makes the heading a programmatic focus target (`tabIndex=-1`). */
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <div className="app-heading">
       <div>
         <div className="eyebrow">{eyebrow}</div>
-        <h1>{title}</h1>
+        <h1 ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1}>{title}</h1>
         {lead !== undefined && <p>{lead}</p>}
       </div>
       {actions !== undefined && <div className="button-row">{actions}</div>}
@@ -32,6 +35,8 @@ export function Panel({
   children,
   label,
   titleId,
+  titleRef,
+  onKeyDown,
 }: {
   title?: string;
   actions?: ReactNode;
@@ -39,12 +44,15 @@ export function Panel({
   label?: string;
   /** Id for the `h2`; the section is then named by it (`aria-labelledby`) instead of `label`. */
   titleId?: string;
+  /** Makes the `h2` a programmatic focus target (`tabIndex=-1`). */
+  titleRef?: Ref<HTMLHeadingElement>;
+  onKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   return (
-    <section className="panel" aria-label={titleId === undefined ? label : undefined} aria-labelledby={titleId}>
+    <section className="panel" aria-label={titleId === undefined ? label : undefined} aria-labelledby={titleId} onKeyDown={onKeyDown}>
       {(title !== undefined || actions !== undefined) && (
         <div className="panel-header">
-          {title !== undefined && <h2 id={titleId}>{title}</h2>}
+          {title !== undefined && <h2 id={titleId} ref={titleRef} tabIndex={titleRef === undefined ? undefined : -1}>{title}</h2>}
           {actions}
         </div>
       )}
@@ -53,16 +61,30 @@ export function Panel({
   );
 }
 
-export function MetricCard({ label, value, caption, icon }: { label: string; value: ReactNode; caption: string; icon: IconName }) {
-  return (
-    <div className="metric-card">
+export function MetricCard({ label, value, caption, icon, onClick, active }: {
+  label: string;
+  value: ReactNode;
+  caption: string;
+  icon: IconName;
+  /** When set the card is a button (keyboard reachable) that applies its filter. */
+  onClick?: () => void;
+  active?: boolean;
+}) {
+  const body = (
+    <>
       <div className="metric-top">
         {label}
         <Icon name={icon} />
       </div>
       <div className="metric-value">{value}</div>
       <div className="metric-caption">{caption}</div>
-    </div>
+    </>
+  );
+  if (onClick === undefined) return <div className="metric-card">{body}</div>;
+  return (
+    <button type="button" className={active === true ? "metric-card active" : "metric-card"} aria-pressed={active === true} onClick={onClick}>
+      {body}
+    </button>
   );
 }
 
@@ -91,4 +113,9 @@ export function Notice({ tone = "blue", children }: { tone?: "blue" | "amber" | 
       <div>{children}</div>
     </div>
   );
+}
+
+/** A person's name; unknown or unnamed users carry their short id as a tooltip. */
+export function PersonName({ text, title }: { text: string; title?: string }) {
+  return title === undefined ? <span>{text}</span> : <span title={title}>{text}</span>;
 }
